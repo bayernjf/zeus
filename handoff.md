@@ -24,7 +24,7 @@
 - [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + 两套任务集（`am05-fixture.mjs` synthetic 56 facts + `am05-fixture-real.mjs` 真实 58 facts，`AM05_FIXTURE=real` 切换）+ baseline 落盘；详见下方日期段。
 - [x] **W2 AM-03 记忆写安全** — 已落码（2026-11-30）：`mountReadOnly` + runId 强制 + `untrusted`→`quarantined` 检疫 + `promoteFacts` + `tests/memory-injection.test.ts`（5 例）；四决策见 `docs/am03-write-safety-scope-2026-11-29.md`。
 - [ ] **W2 AM-02 dreaming / 离线整理** — scope 已出（2026-11-30，未落码）：`docs/am02-dreaming-scope-2026-11-30.md`（transcript=record 页、确定性 dreaming、diff 四操作、默认写新 store）；P1，数据阻塞（缺多样真实 transcript），落码前置 AM-04 回滚最小闭环。
-- [ ] **W2 AM-04 记忆版本 / 审计 / 脱敏** — scope 已出（2026-11-30，未落码）：`docs/am04-version-audit-scope-2026-11-30.md`（版本快照 + rollbackFact + redact contentHash）；P1/P2，聚焦回滚最小闭环，redact 历史与保留期后置。
+- [x] **W2 AM-04 记忆版本 / 审计 / 脱敏（回滚最小闭环）** — 已落码（2026-11-30）：`FactVersion` 快照 + `rollbackFact` + retract `contentHash` + `tests/memory-version.test.ts`（4 例）；redact 历史与保留期仍 P2 后置，scope 见 `docs/am04-version-audit-scope-2026-11-30.md`。
 
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
