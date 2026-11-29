@@ -52,6 +52,14 @@ export function estimateContextChars(parts: {
   appendixTexts: readonly string[];
   skillInputs: unknown;
   dataDomainHits: unknown;
+  /**
+   * AM-01 layered index (design-context-engineering §10.4): the top-level
+   * `memory-index.md` text injected at dispatch. It is its own fixed budget
+   * (≤200 lines / 25KiB, enforced by buildMemoryIndex) and does not compete
+   * with the recall appendix cap, but it is outbound context and must be
+   * counted in the run watermark.
+   */
+  memoryIndex?: string;
 }): number {
   const json = (value: unknown): string => {
     try {
@@ -63,7 +71,8 @@ export function estimateContextChars(parts: {
   return (
     parts.appendixTexts.reduce((sum, text) => sum + text.length, 0) +
     json(parts.skillInputs).length +
-    json(parts.dataDomainHits).length
+    json(parts.dataDomainHits).length +
+    (parts.memoryIndex?.length ?? 0)
   );
 }
 

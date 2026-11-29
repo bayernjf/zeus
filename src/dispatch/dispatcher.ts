@@ -256,6 +256,15 @@ export type DispatchRequest = {
    */
   contextAppendix?: ContextAppendixEntry[];
   /**
+   * AM-01 layered memory index (design-context-engineering §10.4): the
+   * top-level `memory-index.md` text (≤200 lines / 25KiB) rebuilt deterministically
+   * from the active fact store at dispatch time. Like `contextAppendix`, it is
+   * never supplied by a caller and never written back; a replay may omit it.
+   * It is the always-loaded top-level index — topic files are read on demand and
+   * are not carried on this request.
+   */
+  memoryIndex?: string;
+  /**
    * S1 context engineering V2: skill-declared input assembly (source 2 of the
    * assembly model, design-context-engineering §10.3). Read-only, assembled by
    * the runtime at dispatch time — a caller cannot supply it, a replay may omit
@@ -528,6 +537,9 @@ export class Dispatcher {
                 ...(request.contextAppendix !== undefined && request.contextAppendix.length > 0
                   ? { contextAppendix: request.contextAppendix }
                   : {}),
+                ...(request.memoryIndex !== undefined
+                  ? { memoryIndex: request.memoryIndex }
+                  : {}),
                 ...(request.skillInputs !== undefined && request.skillInputs.length > 0
                   ? { skillInputs: request.skillInputs }
                   : {}),
@@ -552,6 +564,12 @@ export class Dispatcher {
             // what context the runtime gave this branch.
             ...(request.contextAppendix !== undefined && request.contextAppendix.length > 0
               ? { contextAppendix: request.contextAppendix }
+              : {}),
+            // AM-01 (design-context-engineering §10.4): the top-level layered
+            // index rides the same outbound channel — always injected when a
+            // store is configured, never caller-supplied.
+            ...(request.memoryIndex !== undefined
+              ? { memoryIndex: request.memoryIndex }
               : {}),
             // S1 V2 (design-context-engineering §10.3): skill-declared inputs
             // assembled by the runtime ride the same outbound channel — the

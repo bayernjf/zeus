@@ -1,0 +1,197 @@
+{
+  "ranAt": "2026-11-29T10:08:09.552Z",
+  "kind": "synthetic-skeleton",
+  "note": "structural baseline over synthetic facts; NOT a real memory-benefit number (needs a >=50-fact diverse dataDomain)",
+  "taskCount": 10,
+  "totals": {
+    "withRecallHits": 13,
+    "withoutRecallHits": 0,
+    "withSuccess": 10,
+    "withoutSuccess": 10,
+    "withTokens": 2327,
+    "withoutTokens": 0,
+    "withStaleHits": 5
+  },
+  "rows": [
+    {
+      "taskId": "cross-session/01",
+      "type": "cross-session-fact",
+      "with": {
+        "success": true,
+        "recallHits": 2,
+        "staleHits": 1,
+        "tokens": 305,
+        "elapsed": 4
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 1
+      }
+    },
+    {
+      "taskId": "cross-session/02",
+      "type": "cross-session-fact",
+      "with": {
+        "success": true,
+        "recallHits": 2,
+        "staleHits": 1,
+        "tokens": 282,
+        "elapsed": 1
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "cross-session/03",
+      "type": "cross-session-fact",
+      "with": {
+        "success": true,
+        "recallHits": 2,
+        "staleHits": 1,
+        "tokens": 283,
+        "elapsed": 1
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "cross-session/04",
+      "type": "cross-session-fact",
+      "with": {
+        "success": true,
+        "recallHits": 2,
+        "staleHits": 1,
+        "tokens": 273,
+        "elapsed": 1
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "cross-session/05",
+      "type": "cross-session-fact",
+      "with": {
+        "success": true,
+        "recallHits": 2,
+        "staleHits": 1,
+        "tokens": 307,
+        "elapsed": 1
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "preference/01",
+      "type": "preference",
+      "with": {
+        "success": true,
+        "recallHits": 1,
+        "staleHits": 0,
+        "tokens": 175,
+        "elapsed": 0
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "preference/02",
+      "type": "preference",
+      "with": {
+        "success": true,
+        "recallHits": 1,
+        "staleHits": 0,
+        "tokens": 164,
+        "elapsed": 0
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "preference/03",
+      "type": "preference",
+      "with": {
+        "success": true,
+        "recallHits": 1,
+        "staleHits": 0,
+        "tokens": 176,
+        "elapsed": 1
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "single-doc/01",
+      "type": "single-doc-negative",
+      "with": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 181,
+        "elapsed": 0
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    },
+    {
+      "taskId": "single-doc/02",
+      "type": "single-doc-negative",
+      "with": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 181,
+        "elapsed": 0
+      },
+      "without": {
+        "success": true,
+        "recallHits": 0,
+        "staleHits": 0,
+        "tokens": 0,
+        "elapsed": 0
+      }
+    }
+  ]
+}

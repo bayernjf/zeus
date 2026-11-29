@@ -20,7 +20,48 @@
 - [x] **真实组织数据 / 真实任务 dogfood（Z-02）** — 已完成（2026-11-23）：本机独立 Zeus 实例 + agent-world 真实执行臂，运营/开发/内容三岗位各产生 done 任务；内容岗 run `144cbd02-4ef5-45f2-b034-a1cb37d44dee` 8/8 节点 done；证据 `outputs/z02-org-dogfood/10-summary.md`。口径：text/image 为本地 fake provider（合成占位），真实的是调度/状态机/D2 审批/执行臂。
 - [x] **Personal MCP η：CLI chat + daemon（T8/T9）** — 已落码（2026-10-27 Active work 276 销记：5da90b8/082afaf/525d252/944ee6c 在 dev）；顶部原 open 行是台账滞后，不重开开发。
 - [x] **W2 AM-01 分层 memory 索引生成器** — 已完成（2026-11-27）：`src/memory/memory-index.ts` 纯函数确定性重建顶层索引 + topic 文件；详见下方日期段。
+- [x] **W2 AM-01 context assemble 顶层索引注入** — 已完成（2026-11-29）：`DispatchRequest.memoryIndex` + orchestrator dispatch boundary 接线 + dispatcher 出站随行 + watermark 记账；详见下方日期段。
+- [x] **W2 AM-05 记忆收益评估骨架** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + synthetic 任务集（10 条）+ baseline 落盘；详见下方日期段。
 
+
+## 2026-11-29 W2 AM-05 记忆收益评估骨架
+
+- ✅ 新增 `scripts/eval-memory.mjs`：with/without memory 双跑（seed facts + consolidate
+  vs 空 store），采集四指标——成功率（branch ok）、recall 命中数（contextAppendix）、
+  陈旧错误命中（stale fact 是否进 appendix）、token/延迟账本（appendix + memoryIndex 字符、
+  fanOut wall-clock）。
+- ✅ 任务集 schema：`{ id, type, query, seeds, stale, expectRecall }`；type 三类
+  `cross-session-fact`（5）/ `preference`（3）/ `single-doc-negative`（2，负对照）。
+- ✅ synthetic 基线落 `outputs/am-01-05-baseline/baseline.json`；`kind: synthetic-skeleton`，
+  明确**不是真实收益数字**（真实收益需 ≥50 fact 多样 dataDomain）。
+- ✅ 实测（synthetic）：with/without recall hits = 13/0；stale hits（with）= 5；
+  cross-session 每任务命中 seed+stale 两条，preference 每任务命中 1 条，负对照 0 命中。
+- ✅ scope：`docs/am05-memory-eval-scope-2026-11-29.md`（runner 独立性 / 双跑 / 指标 /
+  任务集 schema / synthetic 起步 / 基线语义 / 不照搬 Anthropic 数字）。
+- ⬜ 未做：真实 ≥50 fact 多样 dataDomain 补足（数据阻塞）；真实任务成功率；
+  Anthropic 数字当阈值。
+
+## 2026-11-29 W2 AM-01 context assemble 顶层索引注入
+
+- ✅ 新增 `DispatchRequest.memoryIndex?: string`（`src/dispatch/dispatcher.ts`）：顶层
+  `memory-index.md` 文本随 outbound 层传递，executor 每次预加载；caller 不可供，replay 可缺。
+- ✅ orchestrator dispatch boundary（`src/core/orchestrator/orchestrator.ts`）接线：memoryStore
+  分支内 `memoryStore.facts(id, id)` + `buildMemoryIndex(id, facts).index`；store 失败 / 缺
+  dataDomainId / 空 fact store 均降级 `undefined`（空 store 不注入 `factCount: 0` 的空 header）。
+- ✅ dispatcher 出站随行：`sendTask`（push）与 `sendTaskSubscribe`（SSE）两条路径的 params
+  均携带 `memoryIndex`，与 `contextAppendix`/`skillInputs` 同层。
+- ✅ watermark 记账：`estimateContextChars` 计入 `memoryIndex` 字符数（顶层索引是 outbound
+  context 一部分）。
+- ✅ 边界：顶层索引**不参与** `allocateContextBudget`（自身 ≤200 行/25KiB 已是固定小预算）；
+  索引文本不重复跑 `classifyContentRisk`（fact 已在 consolidation 分类，写边界统一在 AM-03）。
+- ✅ 测试：`tests/boot-context-assembly.test.ts` +2 例（注入确定性 + 无 dataDomainId 时
+  undefined），空 store 断言并入既有用例；全量 244 文件 / 2738 tests 全绿、typecheck 0 错、
+  lint 0 error（1332 warnings 历史基线）；doc-consistency 18/18，漂移锚点 57 处经
+  `scripts/fix-anchors.mjs` 重钉。
+- ✅ scope：`docs/am01-context-assemble-scope-2026-11-29.md`（决策表：字段/注入点/预算/
+  watermark/guardrail/topics/空 store）。
+- ⬜ 未做：与 `searchRecall` 的 A/B 评估（AM-05 评估集前置；当前 `z04-long-session` 25 facts
+  < 50 门槛）；topic 按需读取工具；索引文本 content-risk 二次扫描（AM-03）。
 
 ## 2026-11-27 W2 AM-01 分层 memory 索引生成器
 
@@ -31,8 +72,9 @@
 - ✅ 只索引 `active`/`disputed`，`superseded`/`retracted` 不入索引；fact 排序确定性。
 - ✅ 回归：`tests/memory-index.test.ts` 12 例全绿；全量 244 文件 / 2736 tests 全绿、
   typecheck 0 错、lint 0 error。`recall.ts` 的 `INDEXABLE_STATUSES` 改为 export 供索引复用。
-- ⬜ 未接：context assemble 注入顶层索引、与 `searchRecall` 的 A/B 评估（AM-05 评估集前置；
-  当前 `z04-long-session` 仅 25 facts / 24 同质 transcript，不足文档 §6.2 的 50+ facts 门槛）。
+- ✅ context assemble 注入顶层索引已于 2026-11-29 完成（见上方日期段）；剩余 A/B 评估
+  （AM-05 评估集前置；当前 `z04-long-session` 仅 25 facts / 24 同质 transcript，不足
+  文档 §6.2 的 50+ facts 门槛）。
 
 ## 2026-11-24 Z-04 长会话 compaction/writeback 验收
 
@@ -385,6 +427,8 @@ State of Zeus as of 2026-10-17.
 * [docs/design-dataDomain.md](docs/design-dataDomain.md) — 数据域（dataDomain）设计稿
 * [docs/design-meeting.md](docs/design-meeting.md) — 会议（Meeting）设计 v0.7（2026-11-15）：有界轮次的多 Agent 提案与交叉质疑，人类在收敛点做唯一决策，以主张图留痕；S1 模型/协议/store/CLI、S2 `convene`、S3 `challenge`、S4 ops-console 回放 + 写入（经 zeus `/api/v1/meetings`）、S5 决策写回 memory（`settle.ts` + CLI `settle`）与会议指标（`stats.ts` + CLI `stats`）已落库，Markdown 纪要导出（`export.ts` + CLI `export` + `GET .../markdown`）也已落库，console 触发 `convene` 的 proposals 路由同样落库（S1-S5 全部完成）
 * [docs/design-context-engineering.md](docs/design-context-engineering.md) — 上下文工程（tech map S1）**设计稿 v0.1 → 现行 v0.2**（2026-10-08 设计探索先行不落码：四源装配模型 / 共享裁剪 / 上下文预算 / 长任务换入换出接口，分期 V1 记忆装配 → V2 技能 inputs → V3 预算与交换，预算数值挂 #9 口径；**2026-10-09 升 v0.2（Active work 164）**：补 V1 实现规格（§10）——`src/context/assemble.ts` 纯函数契约（`ContextAppendixEntry`/`ContextAssemblyEvent`/`assembleBranchContext`）、装配点 `orchestrator.fanOutNew`（与 S4 预算闸同层）、`MemoryStore.searchRecall` 窄端口 + `contextOptions.maxEntries` 默认 20（结构守卫，校准挂 #9）、载荷落点 `contextAppendix` 并入分支 `DispatchRequest`（与 dataDomainHits 同层）、幂等/重放注记（派发时瞬时行为，重放不重装）、五条不变量与测试验收清单；**2026-10-09 再升 v0.3（Active work 165）：§10 已落码**——`src/context/assemble.ts` 实现（factId 去重 / 凭证形态敏感面 / 降序截断 / 预算必审计）+ `DispatchRequest.contextAppendix` + `AUDIT_DECISIONS` 三值 + TUI token + boot 接线（memoryStore/contextOptions/onContextAssembled 审计桥）+ 出站 params 随行（dispatcher），基线 1352/122 → 1368/124（新测试 16 例、文件 +2）、冒烟 42 → 43；tech map S1 状态标"V1 已落地"；**2026-10-09 再升 v0.4（Active work 166）：§7 分期表 V2 行标 ✅ 已落地（Active work 166，见 §11）、演进日志加 v0.4 条目（基线 1368/124→1379/125、冒烟 43→45、feature-inventory v0.44、review v0.36）、文末追加 §11 V2 实现规格全文（11.1-11.7：契约/裁剪升级/装配点与数据流/审计口径/不变量/测试验收）**；tech map S1 状态标"V1+V2 已落地"）
+* [docs/am01-context-assemble-scope-2026-11-29.md](docs/am01-context-assemble-scope-2026-11-29.md) — AM-01 context assemble 顶层索引接线 scope（2026-11-29）：`DispatchRequest.memoryIndex` 注入、预算/watermark/guardrail 边界、空 store 不注入；`searchRecall` A/B 评估因 50 facts 数据阻塞不本次做
+* [docs/am05-memory-eval-scope-2026-11-29.md](docs/am05-memory-eval-scope-2026-11-29.md) — AM-05 记忆收益评估 scope（2026-11-29）：with/without memory 双跑 runner 骨架、任务集 schema（跨 session / 偏好 / 单文档负对照）、synthetic 基线落盘；真实收益待 ≥50 fact 多样 dataDomain
 * [docs/e2e-browser-verification.md](docs/e2e-browser-verification.md) — 浏览器 E2E 功能验证手册 **v0.1**（2026-10-17 建立：核心功能 → 验证动作 → 通过信号，Web 监督台九视图核对表 + 会话启动 + 质量回归 + 失败诊断，供 Agent 操作浏览器做 E2E；基线口径 2051/177、冒烟 50/50）
 * [docs/entrypoints.md](docs/entrypoints.md) — 入口分工（Z-03，2026-11-23）：`npm run daily` 为日常默认入口；chat/TUI/Web/HTTP/daemon/MCP/A2A/验证脚本全部保留并按操作者、自动化、协议、开发定位；只定场景，不删入口
 * [docs/review-2026-11-23-original-gap.md](docs/review-2026-11-23-original-gap.md) — 立项 vs 当前差距与待办（2026-11-23，本地自用口径）：决策平台→组织执行 runtime、A2A 口径冲突、真实组织 dogfood、compaction/writeback、P0 Z-01–Z-03；Z-05/Z-07 已 ✅
