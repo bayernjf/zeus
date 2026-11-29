@@ -21,7 +21,7 @@
 - [x] **Personal MCP η：CLI chat + daemon（T8/T9）** — 已落码（2026-10-27 Active work 276 销记：5da90b8/082afaf/525d252/944ee6c 在 dev）；顶部原 open 行是台账滞后，不重开开发。
 - [x] **W2 AM-01 分层 memory 索引生成器** — 已完成（2026-11-27）：`src/memory/memory-index.ts` 纯函数确定性重建顶层索引 + topic 文件；详见下方日期段。
 - [x] **W2 AM-01 context assemble 顶层索引注入** — 已完成（2026-11-29）：`DispatchRequest.memoryIndex` + orchestrator dispatch boundary 接线 + dispatcher 出站随行 + watermark 记账；详见下方日期段。
-- [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + realistic 任务集（`am05-fixture.mjs` 56 facts + 14 查询）+ baseline 落盘；详见下方日期段。
+- [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + 两套任务集（`am05-fixture.mjs` synthetic 56 facts + `am05-fixture-real.mjs` 真实 58 facts，`AM05_FIXTURE=real` 切换）+ baseline 落盘；详见下方日期段。
 
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
@@ -39,7 +39,8 @@
 - ✅ scope：`docs/am05-memory-eval-scope-2026-11-29.md`（runner 独立性 / 双跑 / 指标 /
   任务集 schema / synthetic 起步 / 基线语义 / 不照搬 Anthropic 数字）。
 - ✅ 2026-11-29 补足 ≥50 fact 多样 dataDomain：`scripts/am05-fixture.mjs`（56 facts 跨 preference/fact/decision/episodic 四类 + 14 查询：11 正例 + 3 负对照）。实测 target hits **11/0**（with/without）、recall hits **127/0**。负对照 recall 非零是 offline hashing embedder 的 `hybrid>0` 门放行低余弦噪声，属已知限制，非 fixture 错误。
-- ⬜ 未做：真实个人 dataDomain（仍用 realistic synthetic）；真实任务成功率；Anthropic 数字当阈值。
+- ✅ 2026-11-29 补足真实 dataDomain：`scripts/am05-fixture-real.mjs`（58 facts 从 bayjf 仓 AGENTS.md / PROJECT-TIER-CONVENTION.md / projectCatalog.ts / handoff 提取，非编造）；`eval-memory.mjs` 加 `AM05_FIXTURE=real` 切换 + `baseline-real.json` 输出。实测 target hits **10/0**、recall hits **146/0**。
+- ⬜ 未做：纯个人偏好（编辑器/习惯/目标，代码库无据需 owner 口述）；真实任务成功率；Anthropic 数字当阈值。
 
 ## 2026-11-29 W2 AM-01 context assemble 顶层索引注入
 
