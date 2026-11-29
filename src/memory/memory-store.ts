@@ -53,9 +53,25 @@ export class MemoryEventConflictError extends Error {
   }
 }
 
+/** AM-03: a memory write to a dataDomain mounted read-only was refused. */
+export class MemoryReadOnlyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MemoryReadOnlyError';
+  }
+}
+
+/** AM-03: a memory event failed shape validation before append. */
+export class MemoryEventShapeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MemoryEventShapeError';
+  }
+}
+
 export interface MemoryAuditEntry {
   at: string;
-  reason: 'cross-dataDomain-read' | 'cross-dataDomain-append';
+  reason: 'cross-dataDomain-read' | 'cross-dataDomain-append' | 'read-only-append' | 'read-only-consolidate';
   readerDataDomainId: string;
   targetDataDomainId: string;
 }
@@ -75,6 +91,7 @@ export class MemoryStore {
   private readonly corrections: ReliabilityCorrection[] = [];
   private readonly retractions: RetractionRecord[] = [];
   private readonly writebacks: WritebackRecord[] = [];
+  private readonly readOnlyDataDomains = new Set<string>();
   private readonly indexesByDataDomain = new Map<string, RecallIndex>();
   private readonly embedder: Embedder;
 
@@ -84,7 +101,15 @@ export class MemoryStore {
     this.embedder = options.embedder ?? new LocalHashingEmbedder();
   }
 
+  /** AM-03: mark a dataDomain read-only; later memory writes to it are refused. */
+  mountReadOnly(dataDomainId: string): void {
+    this.readOnlyDataDomains.add(dataDomainId);
+  }
+
   append(event: MemoryEvent): void {
+    if (typeof event.runId !== 'string' || event.runId.trim() === '') {
+      throw new MemoryEventShapeError('memory event must carry a non-empty runId');
+    }
     const existing = this.events.find(e => e.eventId === event.eventId);
     if (existing) {
       if (stableStringify(existing) === stableStringify(event)) return;
@@ -106,6 +131,17 @@ export class MemoryStore {
       });
       throw new MemoryBoundaryError(
         `dataDomain ${writerDataDomainId} cannot append memory to dataDomain ${event.dataDomainId}`,
+      );
+    }
+    if (this.readOnlyDataDomains.has(event.dataDomainId)) {
+      this.audit({
+        at: this.now().toISOString(),
+        reason: 'read-only-append',
+        readerDataDomainId: event.dataDomainId,
+        targetDataDomainId: event.dataDomainId,
+      });
+      throw new MemoryReadOnlyError(
+        `dataDomain ${event.dataDomainId} is read-only; memory write refused`,
       );
     }
     this.append(event);
@@ -144,6 +180,17 @@ export class MemoryStore {
   }
 
   async consolidateDataDomain(dataDomainId: string, options: ConsolidateOptions = {}): Promise<ConsolidationResult> {
+    if (this.readOnlyDataDomains.has(dataDomainId)) {
+      this.audit({
+        at: this.now().toISOString(),
+        reason: 'read-only-consolidate',
+        readerDataDomainId: dataDomainId,
+        targetDataDomainId: dataDomainId,
+      });
+      throw new MemoryReadOnlyError(
+        `dataDomain ${dataDomainId} is read-only; memory consolidation refused`,
+      );
+    }
     const events = this.events.filter(e => e.dataDomainId === dataDomainId);
     const facts = this.factsByDataDomain.get(dataDomainId) ?? [];
     const output = consolidate(events, facts, options);
@@ -285,6 +332,26 @@ export class MemoryStore {
       .filter(f => f.subject.trim().toLowerCase() === normalized)
       .map(f => f.factId);
     return this.retractFacts(dataDomainId, factIds, context);
+  }
+
+  /**
+   * AM-03: promote quarantined facts to active. Quarantined facts are held out
+   * of the recall index until an operator explicitly promotes them — the review
+   * gate for untrusted (transcript-derived) content. Returns the promoted count.
+   * The derived recall index rebuilds on the next search, so no index touch here.
+   */
+  promoteFacts(dataDomainId: string, factIds: string[]): number {
+    const facts = this.factsByDataDomain.get(dataDomainId);
+    if (!facts) return 0;
+    let promoted = 0;
+    for (const factId of factIds) {
+      const fact = facts.find(f => f.factId === factId);
+      if (!fact || fact.status !== 'quarantined') continue;
+      fact.status = 'active';
+      fact.updatedAt = this.now().toISOString();
+      promoted += 1;
+    }
+    return promoted;
   }
 
   listRetractions(): RetractionRecord[] {
