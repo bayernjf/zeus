@@ -44,14 +44,14 @@ function cardFor(name: string) {
 /** Captures every outbound tasks/send payload so the appendix can be asserted. */
 function capturingFetch(): { fetchImpl: typeof fetch; sent: Array<{ name: string; skill?: unknown; params: Record<string, unknown> }> } {
   const sent: Array<{ name: string; skill?: unknown; params: Record<string, unknown> }> = [];
-  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const name = url.split('/')[3]!;
     if (url.includes('/api/a2a/agent-card')) {
-      return new Response(JSON.stringify(cardFor(name)), {
+      return Promise.resolve(new Response(JSON.stringify(cardFor(name)), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
-      });
+      }));
     }
     const body = JSON.parse(String(init?.body)) as {
       method?: string;
@@ -76,7 +76,7 @@ function capturingFetch(): { fetchImpl: typeof fetch; sent: Array<{ name: string
       `data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id ?? 1, result: { kind: 'status-update', taskId, contextId: 'ctx', status: { state: 'working' }, final: false } })}\n\n`,
       `data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id ?? 1, result: task })}\n\n`,
     ];
-    return new Response(frames.join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    return Promise.resolve(new Response(frames.join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
   }) as typeof fetch;
   return { fetchImpl, sent };
 }

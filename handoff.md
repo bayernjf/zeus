@@ -56,7 +56,7 @@
   索引文本不重复跑 `classifyContentRisk`（fact 已在 consolidation 分类，写边界统一在 AM-03）。
 - ✅ 测试：`tests/boot-context-assembly.test.ts` +2 例（注入确定性 + 无 dataDomainId 时
   undefined），空 store 断言并入既有用例；全量 244 文件 / 2738 tests 全绿、typecheck 0 错、
-  lint 0 error（1332 warnings 历史基线）；doc-consistency 18/18，漂移锚点 57 处经
+  lint 0 error（1331 warnings）；doc-consistency 18/18，漂移锚点 57 处经
   `scripts/fix-anchors.mjs` 重钉。
 - ✅ scope：`docs/am01-context-assemble-scope-2026-11-29.md`（决策表：字段/注入点/预算/
   watermark/guardrail/topics/空 store）。
