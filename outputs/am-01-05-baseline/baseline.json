@@ -1,6 +1,7 @@
 {
-  "ranAt": "2026-11-29T15:15:46.315Z",
+  "ranAt": "2026-11-29T15:35:42.686Z",
   "kind": "realistic-fixture",
+  "fixture": "synthetic",
   "note": "structural memory-benefit benchmark over a >=50-fact realistic synthetic fixture; NOT production data or a real recall-quality number. Negative-control recall is non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — a known embedder limitation, not a fixture error.",
   "corpusFactCount": 56,
   "queryCount": 14,
@@ -21,7 +22,7 @@
       "recallHits": 5,
       "targetHit": true,
       "tokens": 165,
-      "elapsed": 11
+      "elapsed": 6
     },
     {
       "queryId": "pref/language",
@@ -29,7 +30,7 @@
       "recallHits": 2,
       "targetHit": true,
       "tokens": 64,
-      "elapsed": 6
+      "elapsed": 1
     },
     {
       "queryId": "pref/package-manager",
@@ -37,7 +38,7 @@
       "recallHits": 3,
       "targetHit": true,
       "tokens": 94,
-      "elapsed": 3
+      "elapsed": 2
     },
     {
       "queryId": "project/zeus-branch",
@@ -45,7 +46,7 @@
       "recallHits": 20,
       "targetHit": true,
       "tokens": 597,
-      "elapsed": 2
+      "elapsed": 1
     },
     {
       "queryId": "project/bayjf-frontend",
@@ -77,7 +78,7 @@
       "recallHits": 2,
       "targetHit": true,
       "tokens": 77,
-      "elapsed": 2
+      "elapsed": 1
     },
     {
       "queryId": "decision/api-access",
@@ -85,7 +86,7 @@
       "recallHits": 3,
       "targetHit": true,
       "tokens": 96,
-      "elapsed": 1
+      "elapsed": 2
     },
     {
       "queryId": "decision/main-branch",
@@ -101,7 +102,7 @@
       "recallHits": 16,
       "targetHit": true,
       "tokens": 592,
-      "elapsed": 2
+      "elapsed": 1
     },
     {
       "queryId": "single-doc/01",
@@ -151,7 +152,7 @@
       "recallHits": 0,
       "targetHit": false,
       "tokens": 0,
-      "elapsed": 0
+      "elapsed": 1
     },
     {
       "queryId": "project/zeus-branch",
@@ -167,7 +168,7 @@
       "recallHits": 0,
       "targetHit": false,
       "tokens": 0,
-      "elapsed": 1
+      "elapsed": 0
     },
     {
       "queryId": "project/commerce-db",
@@ -207,7 +208,7 @@
       "recallHits": 0,
       "targetHit": false,
       "tokens": 0,
-      "elapsed": 1
+      "elapsed": 0
     },
     {
       "queryId": "session/created-today",
@@ -215,7 +216,7 @@
       "recallHits": 0,
       "targetHit": false,
       "tokens": 0,
-      "elapsed": 0
+      "elapsed": 1
     },
     {
       "queryId": "single-doc/01",
