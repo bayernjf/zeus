@@ -1,0 +1,23 @@
+{
+  "applied": [
+    {
+      "subject": "decision:auth",
+      "predicate": "value",
+      "object": "constant-time",
+      "status": "quarantined"
+    },
+    {
+      "subject": "project:loom",
+      "predicate": "backend",
+      "object": "python",
+      "status": "quarantined"
+    },
+    {
+      "subject": "project:zeus",
+      "predicate": "branch",
+      "object": "main",
+      "status": "quarantined"
+    }
+  ],
+  "note": "proposals written as untrusted claims into a new store, held quarantined"
+}

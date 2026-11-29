@@ -1,0 +1,39 @@
+{
+  "ranAt": "2026-11-29T16:34:02.254Z",
+  "kind": "deterministic-dreaming",
+  "transcriptClaims": 5,
+  "operationCount": 4,
+  "tokenChars": 265,
+  "wallMs": 6,
+  "operations": [
+    {
+      "type": "correct",
+      "subject": "project:zeus",
+      "predicate": "branch",
+      "from": "dev",
+      "to": "main",
+      "transcriptRef": "record-02.md"
+    },
+    {
+      "type": "merge",
+      "subject": "project:loom",
+      "predicate": "backend",
+      "object": "python",
+      "transcriptRef": "record-03.md"
+    },
+    {
+      "type": "merge",
+      "subject": "decision:auth",
+      "predicate": "value",
+      "object": "constant-time",
+      "transcriptRef": "record-03.md"
+    },
+    {
+      "type": "promote",
+      "subject": "operator",
+      "predicate": "instruction",
+      "factId": "8c55b9b9c173c0d33b94c3a0",
+      "transcriptRef": "record-04.md"
+    }
+  ]
+}
