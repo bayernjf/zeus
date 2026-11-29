@@ -22,6 +22,7 @@
 - [x] **W2 AM-01 分层 memory 索引生成器** — 已完成（2026-11-27）：`src/memory/memory-index.ts` 纯函数确定性重建顶层索引 + topic 文件；详见下方日期段。
 - [x] **W2 AM-01 context assemble 顶层索引注入** — 已完成（2026-11-29）：`DispatchRequest.memoryIndex` + orchestrator dispatch boundary 接线 + dispatcher 出站随行 + watermark 记账；详见下方日期段。
 - [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + 两套任务集（`am05-fixture.mjs` synthetic 56 facts + `am05-fixture-real.mjs` 真实 58 facts，`AM05_FIXTURE=real` 切换）+ baseline 落盘；详见下方日期段。
+- [ ] **W2 AM-03 记忆写安全** — scope 已出（2026-11-29，未落码）：`docs/am03-write-safety-scope-2026-11-29.md` 四决策（read_only 分区 / provenance 强制 / 检疫 / 注入测试集）；P1，开放写前必须，待拍板后落码。
 
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
