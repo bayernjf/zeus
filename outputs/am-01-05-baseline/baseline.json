@@ -1,197 +1,245 @@
 {
-  "ranAt": "2026-11-29T10:08:09.552Z",
-  "kind": "synthetic-skeleton",
-  "note": "structural baseline over synthetic facts; NOT a real memory-benefit number (needs a >=50-fact diverse dataDomain)",
-  "taskCount": 10,
+  "ranAt": "2026-11-29T15:15:46.315Z",
+  "kind": "realistic-fixture",
+  "note": "structural memory-benefit benchmark over a >=50-fact realistic synthetic fixture; NOT production data or a real recall-quality number. Negative-control recall is non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — a known embedder limitation, not a fixture error.",
+  "corpusFactCount": 56,
+  "queryCount": 14,
   "totals": {
-    "withRecallHits": 13,
+    "withRecallHits": 127,
     "withoutRecallHits": 0,
-    "withSuccess": 10,
-    "withoutSuccess": 10,
-    "withTokens": 2327,
-    "withoutTokens": 0,
-    "withStaleHits": 5
+    "withTargetHits": 11,
+    "withoutTargetHits": 0,
+    "withSuccess": 14,
+    "withoutSuccess": 14,
+    "withTokens": 4137,
+    "withoutTokens": 0
   },
-  "rows": [
+  "with": [
     {
-      "taskId": "cross-session/01",
-      "type": "cross-session-fact",
-      "with": {
-        "success": true,
-        "recallHits": 2,
-        "staleHits": 1,
-        "tokens": 305,
-        "elapsed": 4
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 1
-      }
+      "queryId": "pref/editor",
+      "success": true,
+      "recallHits": 5,
+      "targetHit": true,
+      "tokens": 165,
+      "elapsed": 11
     },
     {
-      "taskId": "cross-session/02",
-      "type": "cross-session-fact",
-      "with": {
-        "success": true,
-        "recallHits": 2,
-        "staleHits": 1,
-        "tokens": 282,
-        "elapsed": 1
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "pref/language",
+      "success": true,
+      "recallHits": 2,
+      "targetHit": true,
+      "tokens": 64,
+      "elapsed": 6
     },
     {
-      "taskId": "cross-session/03",
-      "type": "cross-session-fact",
-      "with": {
-        "success": true,
-        "recallHits": 2,
-        "staleHits": 1,
-        "tokens": 283,
-        "elapsed": 1
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "pref/package-manager",
+      "success": true,
+      "recallHits": 3,
+      "targetHit": true,
+      "tokens": 94,
+      "elapsed": 3
     },
     {
-      "taskId": "cross-session/04",
-      "type": "cross-session-fact",
-      "with": {
-        "success": true,
-        "recallHits": 2,
-        "staleHits": 1,
-        "tokens": 273,
-        "elapsed": 1
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "project/zeus-branch",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 597,
+      "elapsed": 2
     },
     {
-      "taskId": "cross-session/05",
-      "type": "cross-session-fact",
-      "with": {
-        "success": true,
-        "recallHits": 2,
-        "staleHits": 1,
-        "tokens": 307,
-        "elapsed": 1
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "project/bayjf-frontend",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 594,
+      "elapsed": 1
     },
     {
-      "taskId": "preference/01",
-      "type": "preference",
-      "with": {
-        "success": true,
-        "recallHits": 1,
-        "staleHits": 0,
-        "tokens": 175,
-        "elapsed": 0
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "project/commerce-db",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 606,
+      "elapsed": 1
     },
     {
-      "taskId": "preference/02",
-      "type": "preference",
-      "with": {
-        "success": true,
-        "recallHits": 1,
-        "staleHits": 0,
-        "tokens": 164,
-        "elapsed": 0
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "project/loom-backend",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 634,
+      "elapsed": 1
     },
     {
-      "taskId": "preference/03",
-      "type": "preference",
-      "with": {
-        "success": true,
-        "recallHits": 1,
-        "staleHits": 0,
-        "tokens": 176,
-        "elapsed": 1
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "project/observability-stack",
+      "success": true,
+      "recallHits": 2,
+      "targetHit": true,
+      "tokens": 77,
+      "elapsed": 2
     },
     {
-      "taskId": "single-doc/01",
-      "type": "single-doc-negative",
-      "with": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 181,
-        "elapsed": 0
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "decision/api-access",
+      "success": true,
+      "recallHits": 3,
+      "targetHit": true,
+      "tokens": 96,
+      "elapsed": 1
     },
     {
-      "taskId": "single-doc/02",
-      "type": "single-doc-negative",
-      "with": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 181,
-        "elapsed": 0
-      },
-      "without": {
-        "success": true,
-        "recallHits": 0,
-        "staleHits": 0,
-        "tokens": 0,
-        "elapsed": 0
-      }
+      "queryId": "decision/main-branch",
+      "success": true,
+      "recallHits": 3,
+      "targetHit": true,
+      "tokens": 116,
+      "elapsed": 1
+    },
+    {
+      "queryId": "session/created-today",
+      "success": true,
+      "recallHits": 16,
+      "targetHit": true,
+      "tokens": 592,
+      "elapsed": 2
+    },
+    {
+      "queryId": "single-doc/01",
+      "success": true,
+      "recallHits": 2,
+      "targetHit": false,
+      "tokens": 74,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/02",
+      "success": true,
+      "recallHits": 1,
+      "targetHit": false,
+      "tokens": 41,
+      "elapsed": 1
+    },
+    {
+      "queryId": "single-doc/03",
+      "success": true,
+      "recallHits": 10,
+      "targetHit": false,
+      "tokens": 387,
+      "elapsed": 1
+    }
+  ],
+  "without": [
+    {
+      "queryId": "pref/editor",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "pref/language",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "pref/package-manager",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/zeus-branch",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/bayjf-frontend",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 1
+    },
+    {
+      "queryId": "project/commerce-db",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/loom-backend",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/observability-stack",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "decision/api-access",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "decision/main-branch",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 1
+    },
+    {
+      "queryId": "session/created-today",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/01",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/02",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/03",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
     }
   ]
 }
