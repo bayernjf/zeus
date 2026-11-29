@@ -191,6 +191,38 @@ describe('S1 memory appendix in a booted runtime', () => {
     expect(sent[0]!.params.contextAppendix).toBeDefined();
   });
 
+  it('injects the top-level memory index alongside the recall appendix (AM-01)', async () => {
+    const { runtime, sent } = await bootedWithMemory();
+    await runtime.orchestrator.fanOut({
+      skill: 'review',
+      params: { message: 'please review my typescript setup' },
+      dataDomain: 'personal',
+      dataDomainId: 'personal',
+      executors: ['loom'],
+    });
+    const memoryIndex = sent[0]!.params.memoryIndex as string | undefined;
+    expect(memoryIndex).toBeDefined();
+    // Deterministic rebuild from the fact store: header + dataDomain + fact count.
+    expect(memoryIndex).toContain('# memory-index');
+    expect(memoryIndex).toContain('dataDomain: personal');
+    expect(memoryIndex).toContain('factCount: 2');
+    // The top-level index does not compete with the recall appendix cap — the
+    // recall hits still ride the same outbound payload.
+    expect(sent[0]!.params.contextAppendix).toBeDefined();
+  });
+
+  it('omits the memory index when no dataDomain is named', async () => {
+    const { runtime, sent } = await bootedWithMemory();
+    await runtime.orchestrator.fanOut({
+      skill: 'review',
+      params: { message: 'review this' },
+      dataDomain: 'personal',
+      executors: ['loom'],
+    });
+    expect(sent[0]!.params.memoryIndex).toBeUndefined();
+    expect(sent[0]!.params.contextAppendix).toBeUndefined();
+  });
+
   it('recalls nothing when memory has no matching facts but still dispatches', async () => {
     const { fetchImpl, sent } = capturingFetch();
     const runtime = await bootRuntime({ fetchImpl, executorSeeds: [SEED] });
@@ -203,6 +235,9 @@ describe('S1 memory appendix in a booted runtime', () => {
     });
     expect(result.branches[0]?.ok).toBe(true);
     expect(sent[0]!.params.contextAppendix).toBeUndefined();
+    // Empty fact store injects no index — an `factCount: 0` header has no links
+    // and would only spend tokens.
+    expect(sent[0]!.params.memoryIndex).toBeUndefined();
   });
 });
 

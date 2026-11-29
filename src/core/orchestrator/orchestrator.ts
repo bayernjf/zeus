@@ -34,6 +34,7 @@ import { accumulateWatermark, estimateContextChars, watermarkDetail, type Contex
 import { assembleSkillInputs } from '../../context/skill-inputs.js';
 import { allocateContextBudget, DEFAULT_BRANCH_CONTEXT_LIMIT } from '../../context/budget.js';
 import type { MemoryStore } from '../../memory/memory-store.js';
+import { buildMemoryIndex } from '../../memory/memory-index.js';
 import type { RecallHit } from '../../memory/types.js';
 import type {
   BranchOutcome,
@@ -736,6 +737,7 @@ export class Orchestrator {
       // degrades exactly like an unconfigured store: zero appendix, zero audit.
       let contextAppendix: DispatchRequest['contextAppendix'] = [];
       let skillInputs: DispatchRequest['skillInputs'] = [];
+      let memoryIndex: DispatchRequest['memoryIndex'];
       let contextEvents: ContextAssemblyEvent[] = [];
       if (this.options.memoryStore && request.dataDomainId !== undefined) {
         const maxEntries = this.options.contextOptions?.maxEntries ?? CONTEXT_APPENDIX_DEFAULT_MAX;
@@ -761,6 +763,19 @@ export class Orchestrator {
         });
         contextAppendix = assembled.appendix;
         contextEvents = assembled.events;
+        // AM-01 (design-context-engineering §10.4): rebuild the top-level layered
+        // index from the active fact store and inject it alongside the recall
+        // appendix. `buildMemoryIndex` is deterministic and already carries its own
+        // budget (≤200 lines / 25KiB); a store failure or a missing dataDomainId
+        // degrades to `undefined` exactly like an unconfigured store. An empty fact
+        // store injects nothing — an index with `factCount: 0` would only spend
+        // tokens carrying a header with no links.
+        try {
+          const facts = this.options.memoryStore.facts(request.dataDomainId, request.dataDomainId);
+          memoryIndex = facts.length > 0 ? buildMemoryIndex(request.dataDomainId, facts).index : undefined;
+        } catch {
+          memoryIndex = undefined;
+        }
       }
       // S1 context engineering V2 (design-context-engineering §10.3): the
       // skill-declared input shape (source 2 of the assembly model) is resolved
@@ -812,6 +827,7 @@ export class Orchestrator {
           appendixTexts: contextAppendix.map(entry => entry.text),
           skillInputs,
           dataDomainHits: budgetedDataDomainHits ?? [],
+          ...(memoryIndex !== undefined ? { memoryIndex } : {}),
         });
         this.contextWatermarks.set(runId, accumulateWatermark(this.contextWatermarks.get(runId), contextEvents, contextChars));
         this.options.onContextAssembled?.(contextEvents, {
@@ -899,6 +915,7 @@ export class Orchestrator {
               signals.get(name)?.signal,
               contextAppendix,
               skillInputs,
+              memoryIndex,
               budgetedDataDomainHits,
             );
           })
@@ -1513,6 +1530,7 @@ export class Orchestrator {
     signal?: AbortSignal,
     contextAppendix?: DispatchRequest['contextAppendix'],
     skillInputs?: DispatchRequest['skillInputs'],
+    memoryIndex?: DispatchRequest['memoryIndex'],
     budgetedDataDomainHits?: DispatchRequest['dataDomainHits'],
   ): Promise<BranchOutcome> {
     const branchRunId = this.branchRunId(parentRunId, executor, resumeNo);
@@ -1571,7 +1589,7 @@ export class Orchestrator {
         this.emit({ type: 'branch-diverted', intentId, runId: branchRunId, from: divertedFrom, to: executor, skill: request.skill, at: this.now().toISOString() });
         this.options.onDiverted?.({ skill: request.skill, dataDomain: request.dataDomain, from: divertedFrom, to: executor, at: this.now().toISOString() });
       }
-      branch = await this.runBranch(executor, request, parentRunId, resumeNo, signal, contextAppendix, skillInputs, budgetedDataDomainHits, intentId);
+      branch = await this.runBranch(executor, request, parentRunId, resumeNo, signal, contextAppendix, skillInputs, memoryIndex, budgetedDataDomainHits, intentId);
     } finally {
       release();
     }
@@ -1644,7 +1662,7 @@ export class Orchestrator {
     this.emit({ type: 'branch-delta', intentId, ...delta });
   }
 
-  private async runBranch(executor: string, request: FanOutRequest, parentRunId: string, resumeNo = 0, signal?: AbortSignal, contextAppendix?: DispatchRequest['contextAppendix'], skillInputs?: DispatchRequest['skillInputs'], budgetedDataDomainHits?: DispatchRequest['dataDomainHits'], intentId?: string): Promise<BranchOutcome> {
+  private async runBranch(executor: string, request: FanOutRequest, parentRunId: string, resumeNo = 0, signal?: AbortSignal, contextAppendix?: DispatchRequest['contextAppendix'], skillInputs?: DispatchRequest['skillInputs'], memoryIndex?: DispatchRequest['memoryIndex'], budgetedDataDomainHits?: DispatchRequest['dataDomainHits'], intentId?: string): Promise<BranchOutcome> {
     const branchRunId = this.branchRunId(parentRunId, executor, resumeNo);
     // deferred #33: execute-mode gate. An execute is an irreversible external
     // write, so it must carry a verified, unconsumed execution delegation; the
@@ -1694,6 +1712,10 @@ export class Orchestrator {
       // the dispatch boundary rides the same layer as dataDomainHits — read-only,
       // assembled once per intent, shared by every branch of this fan-out.
       ...(contextAppendix !== undefined && contextAppendix.length > 0 ? { contextAppendix } : {}),
+      // AM-01 (design-context-engineering §10.4): the top-level layered index
+      // rides the same read-only outbound layer — always injected when a store
+      // is configured, never caller-supplied, never written back.
+      ...(memoryIndex !== undefined ? { memoryIndex } : {}),
       // S1 V2 (design-context-engineering §10.3): skill-declared input
       // assembly rides the same layer — the branch sees which declared fields
       // were supplied and which were left unavailable.
