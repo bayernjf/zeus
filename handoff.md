@@ -22,7 +22,8 @@
 - [x] **W2 AM-01 分层 memory 索引生成器** — 已完成（2026-11-27）：`src/memory/memory-index.ts` 纯函数确定性重建顶层索引 + topic 文件；详见下方日期段。
 - [x] **W2 AM-01 context assemble 顶层索引注入** — 已完成（2026-11-29）：`DispatchRequest.memoryIndex` + orchestrator dispatch boundary 接线 + dispatcher 出站随行 + watermark 记账；详见下方日期段。
 - [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + 两套任务集（`am05-fixture.mjs` synthetic 56 facts + `am05-fixture-real.mjs` 真实 58 facts，`AM05_FIXTURE=real` 切换）+ baseline 落盘；详见下方日期段。
-- [ ] **W2 AM-03 记忆写安全** — scope 已出（2026-11-29，未落码）：`docs/am03-write-safety-scope-2026-11-29.md` 四决策（read_only 分区 / provenance 强制 / 检疫 / 注入测试集）；P1，开放写前必须，待拍板后落码。
+- [x] **W2 AM-03 记忆写安全** — 已落码（2026-11-30）：`mountReadOnly` + runId 强制 + `untrusted`→`quarantined` 检疫 + `promoteFacts` + `tests/memory-injection.test.ts`（5 例）；四决策见 `docs/am03-write-safety-scope-2026-11-29.md`。
+- [ ] **W2 AM-02 dreaming / 离线整理** — scope 已出（2026-11-30，未落码）：`docs/am02-dreaming-scope-2026-11-30.md`（transcript=record 页、确定性 dreaming、diff 四操作、默认写新 store）；P1，数据阻塞（缺多样真实 transcript），落码前置 AM-04 回滚最小闭环。
 
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
@@ -432,6 +433,7 @@ State of Zeus as of 2026-10-17.
 * [docs/am01-context-assemble-scope-2026-11-29.md](docs/am01-context-assemble-scope-2026-11-29.md) — AM-01 context assemble 顶层索引接线 scope（2026-11-29）：`DispatchRequest.memoryIndex` 注入、预算/watermark/guardrail 边界、空 store 不注入；`searchRecall` A/B 评估因 50 facts 数据阻塞不本次做
 * [docs/am05-memory-eval-scope-2026-11-29.md](docs/am05-memory-eval-scope-2026-11-29.md) — AM-05 记忆收益评估 scope（2026-11-29）：with/without memory 双跑 runner 骨架、任务集 schema（跨 session / 偏好 / 单文档负对照）、synthetic 基线落盘；真实收益待 ≥50 fact 多样 dataDomain
 * [docs/am03-write-safety-scope-2026-11-29.md](docs/am03-write-safety-scope-2026-11-29.md) — AM-03 记忆写安全 scope（2026-11-29）：read_only 分区 / provenance 强制 / 外部内容检疫 / prompt-injection 测试集四决策；P1 开放写前必须
+* [docs/am02-dreaming-scope-2026-11-30.md](docs/am02-dreaming-scope-2026-11-30.md) — AM-02 离线 consolidation / dreaming scope（2026-11-30）：transcript=record 页、确定性 dreaming、merge/supersede/correct/promote 四操作、默认写新 store；数据阻塞（缺多样真实 transcript），落码前置 AM-04 回滚最小闭环
 * [docs/e2e-browser-verification.md](docs/e2e-browser-verification.md) — 浏览器 E2E 功能验证手册 **v0.1**（2026-10-17 建立：核心功能 → 验证动作 → 通过信号，Web 监督台九视图核对表 + 会话启动 + 质量回归 + 失败诊断，供 Agent 操作浏览器做 E2E；基线口径 2051/177、冒烟 50/50）
 * [docs/entrypoints.md](docs/entrypoints.md) — 入口分工（Z-03，2026-11-23）：`npm run daily` 为日常默认入口；chat/TUI/Web/HTTP/daemon/MCP/A2A/验证脚本全部保留并按操作者、自动化、协议、开发定位；只定场景，不删入口
 * [docs/review-2026-11-23-original-gap.md](docs/review-2026-11-23-original-gap.md) — 立项 vs 当前差距与待办（2026-11-23，本地自用口径）：决策平台→组织执行 runtime、A2A 口径冲突、真实组织 dogfood、compaction/writeback、P0 Z-01–Z-03；Z-05/Z-07 已 ✅
