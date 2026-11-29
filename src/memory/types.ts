@@ -142,6 +142,27 @@ export interface RetractionRecord {
   reason: string;
   requestedBy: string;
   at: string;
+  /** SHA-256 of the redacted fact's `factText`, so the removal keeps an audit anchor (AM-04). */
+  contentHash?: string;
+}
+
+/**
+ * Immutable per-fact version snapshot captured before a change (merge /
+ * supersede / promote / retract) so the fact can be rolled back (AM-04). The
+ * event log stays append-only; versions are a derived per-fact history, never
+ * edited in place.
+ */
+export interface FactVersion {
+  factId: string;
+  dataDomainId: string;
+  /** The fact's version number before the change that produced this snapshot. */
+  version: number;
+  object: unknown;
+  status: FactStatus;
+  updatedAt: string;
+  provenance: string[];
+  /** The event id that triggered the change, when known. */
+  changedBy?: string;
 }
 
 /**
@@ -230,4 +251,6 @@ export type MemoryState = {
   retractions?: RetractionRecord[];
   /** Write-back cards (经验卡); persisted in the user-dir snapshot (D3). */
   writebacks?: WritebackRecord[];
+  /** Per-fact version snapshots for rollback (AM-04). */
+  factVersions?: FactVersion[];
 };

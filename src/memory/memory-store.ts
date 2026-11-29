@@ -1,5 +1,6 @@
 import { consolidate, stableStringify } from './consolidate.js';
-import { LocalHashingEmbedder, RecallIndex } from './recall.js';
+import { LocalHashingEmbedder, RecallIndex, factText } from './recall.js';
+import { sha256Hex } from '../util/crypto.js';
 import { verifyMemoryState } from './reconcile.js';
 import type { MemoryConsistencyViolation } from './reconcile.js';
 import type {
@@ -8,6 +9,7 @@ import type {
   DecayResult,
   Embedder,
   FactRecord,
+  FactVersion,
   MemoryEvent,
   MemoryState,
   RecallHit,
@@ -92,6 +94,7 @@ export class MemoryStore {
   private readonly retractions: RetractionRecord[] = [];
   private readonly writebacks: WritebackRecord[] = [];
   private readonly readOnlyDataDomains = new Set<string>();
+  private readonly factVersions: FactVersion[] = [];
   private readonly indexesByDataDomain = new Map<string, RecallIndex>();
   private readonly embedder: Embedder;
 
@@ -104,6 +107,20 @@ export class MemoryStore {
   /** AM-03: mark a dataDomain read-only; later memory writes to it are refused. */
   mountReadOnly(dataDomainId: string): void {
     this.readOnlyDataDomains.add(dataDomainId);
+  }
+
+  /** AM-04: record a fact's current state before it changes, so it can be rolled back. */
+  private captureVersion(fact: FactRecord, changedBy?: string): void {
+    this.factVersions.push({
+      factId: fact.factId,
+      dataDomainId: fact.dataDomainId,
+      version: fact.version,
+      object: fact.object,
+      status: fact.status,
+      updatedAt: fact.updatedAt,
+      provenance: [...fact.provenance],
+      ...(changedBy !== undefined ? { changedBy } : {}),
+    });
   }
 
   append(event: MemoryEvent): void {
@@ -193,7 +210,14 @@ export class MemoryStore {
     }
     const events = this.events.filter(e => e.dataDomainId === dataDomainId);
     const facts = this.factsByDataDomain.get(dataDomainId) ?? [];
+    const before = new Map(facts.map(f => [f.factId, f]));
     const output = consolidate(events, facts, options);
+    // AM-04: capture the pre-change version for every fact the consolidator
+    // merged or superseded, so the change is reversible.
+    for (const factId of [...output.result.merged.map(m => m.factId), ...output.result.superseded]) {
+      const old = before.get(factId);
+      if (old) this.captureVersion(old);
+    }
     this.factsByDataDomain.set(dataDomainId, output.facts);
     // The index is derived; refresh only when one has been materialised.
     const index = this.indexesByDataDomain.get(dataDomainId);
@@ -304,6 +328,7 @@ export class MemoryStore {
     for (const factId of factIds) {
       const fact = facts.find(f => f.factId === factId);
       if (!fact || fact.status === 'retracted') continue;
+      this.captureVersion(fact, 'retract');
       fact.status = 'retracted';
       fact.updatedAt = this.now().toISOString();
       this.indexesByDataDomain.get(dataDomainId)?.remove(factId);
@@ -314,6 +339,7 @@ export class MemoryStore {
         reason: context.reason,
         requestedBy: context.requestedBy,
         at: this.now().toISOString(),
+        contentHash: sha256Hex(factText(fact)),
       };
       this.retractions.push(record);
       records.push(record);
@@ -347,11 +373,43 @@ export class MemoryStore {
     for (const factId of factIds) {
       const fact = facts.find(f => f.factId === factId);
       if (!fact || fact.status !== 'quarantined') continue;
+      this.captureVersion(fact, 'promote');
       fact.status = 'active';
       fact.updatedAt = this.now().toISOString();
       promoted += 1;
     }
     return promoted;
+  }
+
+  /**
+   * AM-04: roll a fact back to a captured version. The current state is itself
+   * captured first (so a rollback is reversible), then object/status/provenance
+   * are restored and the fact's version advances. Returns false when the fact
+   * or the target version does not exist.
+   */
+  rollbackFact(dataDomainId: string, factId: string, toVersion: number): boolean {
+    const facts = this.factsByDataDomain.get(dataDomainId);
+    if (!facts) return false;
+    const fact = facts.find(f => f.factId === factId);
+    if (!fact) return false;
+    const version = this.factVersions.find(
+      v => v.dataDomainId === dataDomainId && v.factId === factId && v.version === toVersion,
+    );
+    if (!version) return false;
+    this.captureVersion(fact, 'rollback');
+    fact.object = version.object;
+    fact.status = version.status;
+    fact.provenance = [...version.provenance];
+    fact.version += 1;
+    fact.updatedAt = this.now().toISOString();
+    return true;
+  }
+
+  /** AM-04: expose the version history for inspection (read-only copy). */
+  listVersions(dataDomainId?: string): FactVersion[] {
+    return this.factVersions
+      .filter(v => dataDomainId === undefined || v.dataDomainId === dataDomainId)
+      .map(v => ({ ...v, provenance: [...v.provenance] }));
   }
 
   listRetractions(): RetractionRecord[] {
@@ -507,6 +565,7 @@ export class MemoryStore {
       corrections: this.corrections.map(c => ({ ...c })),
       retractions: this.retractions.map(r => ({ ...r })),
       writebacks: this.writebacks.map(w => ({ ...w })),
+      factVersions: this.factVersions.map(v => ({ ...v, provenance: [...v.provenance] })),
     };
   }
 
@@ -516,6 +575,7 @@ export class MemoryStore {
     this.corrections.length = 0;
     this.retractions.length = 0;
     this.writebacks.length = 0;
+    this.factVersions.length = 0;
     // Indexes are derived and never imported; they rebuild lazily.
     this.indexesByDataDomain.clear();
     for (const event of state.events) this.append(event);
@@ -525,6 +585,7 @@ export class MemoryStore {
     for (const correction of state.corrections ?? []) this.corrections.push({ ...correction });
     for (const retraction of state.retractions ?? []) this.retractions.push({ ...retraction });
     for (const writeback of state.writebacks ?? []) this.writebacks.push({ ...writeback });
+    for (const version of state.factVersions ?? []) this.factVersions.push({ ...version, provenance: [...version.provenance] });
   }
 
   static fromState(
