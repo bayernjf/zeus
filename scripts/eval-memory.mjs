@@ -76,10 +76,10 @@ function memoryClaim(m) {
 function makeCapture() {
   /** @type {Array<{ contextAppendix?: unknown[]; memoryIndex?: string }>} */
   const sent = [];
-  const fetchImpl = /** @type {typeof fetch} */ (async (input, init) => {
+  const fetchImpl = /** @type {typeof fetch} */ ((input, init) => {
     const url = String(input);
     if (url.includes('/api/a2a/agent-card')) {
-      return new Response(JSON.stringify({
+      return Promise.resolve(new Response(JSON.stringify({
         name: 'eval-agent',
         url: 'http://127.0.0.1/eval-agent/api/a2a/tasks',
         version: '0.1.0',
@@ -95,7 +95,7 @@ function makeCapture() {
           dataDomains: ['personal'], dataPolicy: 'read-task-scope',
           reportBack: true, escalationPolicy: 'auto',
         },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }
     const body = JSON.parse(String(init?.body));
     const data = body?.params?.message?.parts?.[0]?.data ?? {};
@@ -114,7 +114,7 @@ function makeCapture() {
       `data: ${JSON.stringify({ jsonrpc: '2.0', id: body?.id ?? 1, result: { kind: 'status-update', taskId: 'eval-agent-task', contextId: 'eval', status: { state: 'working' }, final: false }})}\n\n`,
       `data: ${JSON.stringify({ jsonrpc: '2.0', id: body?.id ?? 1, result: task })}\n\n`,
     ];
-    return new Response(frames.join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    return Promise.resolve(new Response(frames.join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
   });
   return { fetchImpl, sent };
 }
