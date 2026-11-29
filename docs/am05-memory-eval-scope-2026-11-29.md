@@ -89,3 +89,4 @@ node scripts/eval-memory.mjs
 
 - 2026-11-29：立档，scope + 决策；实现见 `handoff.md` 本日段。
 - 2026-11-29：数据阻塞解除——新增 `scripts/am05-fixture.mjs`（56 facts 四类 + 14 查询），`eval-memory.mjs` 改为 seed 全 corpus + 共享 store 多查询，实测 target hits 11/0（with/without）。负对照 recall 非零为 offline hashing embedder 已知限制。
+- 2026-11-29：补足真实 dataDomain——新增 `scripts/am05-fixture-real.mjs`（58 facts 从 bayjf 仓 AGENTS.md / PROJECT-TIER-CONVENTION.md / projectCatalog.ts / handoff 提取，非编造），`eval-memory.mjs` 加 `AM05_FIXTURE=real` 切换 + `baseline-real.json`，实测 target hits 10/0。

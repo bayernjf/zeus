@@ -27,10 +27,16 @@ import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bootRuntime } from '../dist/state/boot.js';
-import { CORPUS, QUERIES } from './am05-fixture.mjs';
+import { CORPUS as SYNTHETIC_CORPUS, QUERIES as SYNTHETIC_QUERIES } from './am05-fixture.mjs';
+import { CORPUS as REAL_CORPUS, QUERIES as REAL_QUERIES } from './am05-fixture-real.mjs';
+
+const USE_REAL = process.env.AM05_FIXTURE === 'real';
+const CORPUS = USE_REAL ? REAL_CORPUS : SYNTHETIC_CORPUS;
+const QUERIES = USE_REAL ? REAL_QUERIES : SYNTHETIC_QUERIES;
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(REPO, 'outputs', 'am-01-05-baseline');
+const BASELINE_NAME = USE_REAL ? 'baseline-real.json' : 'baseline.json';
 
 /** @param {{ subject: string; predicate: string; object: unknown; category?: string; }} m */
 function memoryClaim(m) {
@@ -173,8 +179,11 @@ for (const row of withRows) {
 
 const summary = {
   ranAt: new Date().toISOString(),
-  kind: 'realistic-fixture',
-  note: 'structural memory-benefit benchmark over a >=50-fact realistic synthetic fixture; NOT production data or a real recall-quality number. Negative-control recall is non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — a known embedder limitation, not a fixture error.',
+  kind: USE_REAL ? 'real-fixture' : 'realistic-fixture',
+  fixture: USE_REAL ? 'real' : 'synthetic',
+  note: USE_REAL
+    ? 'structural memory-benefit benchmark over a real dataDomain extracted from the operator repo (not fabricated). Negative-control recall may be non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — an embedder limitation, not a fixture error.'
+    : 'structural memory-benefit benchmark over a >=50-fact realistic synthetic fixture; NOT production data or a real recall-quality number. Negative-control recall is non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — a known embedder limitation, not a fixture error.',
   corpusFactCount: CORPUS.length,
   queryCount: QUERIES.length,
   totals: {
@@ -191,9 +200,9 @@ const summary = {
   without: withoutRows,
 };
 mkdirSync(OUT_DIR, { recursive: true });
-const outPath = join(OUT_DIR, 'baseline.json');
+const outPath = join(OUT_DIR, BASELINE_NAME);
 writeFileSync(outPath, `${JSON.stringify(summary, null, 2)}\n`);
-console.log(`\nbaseline -> ${outPath}`);
+console.log(`\nbaseline -> ${outPath} (fixture: ${summary.fixture})`);
 console.log(`corpus facts: ${CORPUS.length}; queries: ${QUERIES.length}`);
 console.log(`target hits: ${summary.totals.withTargetHits}/${summary.totals.withoutTargetHits} (with/without)`);
 console.log(`recall hits: ${summary.totals.withRecallHits}/${summary.totals.withoutRecallHits} (with/without)`);

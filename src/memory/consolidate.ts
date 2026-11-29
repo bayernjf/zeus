@@ -247,7 +247,13 @@ export function consolidate(
       subject,
       predicate,
       object,
-      status: unresolved.length > 0 ? 'disputed' : 'active',
+      // AM-03 write safety: a claim marked untrusted (external transcript) lands
+      // as quarantined, never active, so it cannot be recalled as trusted memory.
+      status: leadContent.untrusted === true
+        ? 'quarantined'
+        : unresolved.length > 0
+          ? 'disputed'
+          : 'active',
       provenance: claimEvents.map(e => e.eventId),
       // S8 V2 (design-guardrails §3.3): a claim is an execution agent's
       // output — data, never an operator instruction — so the fact is

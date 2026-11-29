@@ -12,7 +12,7 @@ export interface MemoryEvent {
   eventId: string;
   dataDomainId: string;
   runId: string;
-  source: { agentId: string; taskId?: string };
+  source: { agentId: string; taskId?: string; transcriptId?: string };
   kind: MemoryKind;
   content: unknown;
   /** Source references (DataDomain itemId / evidence pointers). */
@@ -22,7 +22,7 @@ export interface MemoryEvent {
   occurredAt: string;
 }
 
-export type FactStatus = 'active' | 'superseded' | 'disputed' | 'retracted';
+export type FactStatus = 'active' | 'superseded' | 'disputed' | 'retracted' | 'quarantined';
 
 /**
  * Cross-session memory category fixed onto a fact at consolidation
@@ -101,6 +101,13 @@ export interface ClaimContent {
   category?: FactCategory;
   /** Explicit importance override; clamped to 0..1 at consolidation. */
   importance?: number;
+  /**
+   * AM-03 write safety: marks a claim derived from untrusted external content
+   * (an AM-02 transcript, not an execution-agent verdict). Such a claim
+   * consolidates to a `quarantined` fact instead of `active`, and is never
+   * recalled until an operator explicitly promotes it.
+   */
+  untrusted?: boolean;
 }
 
 export interface ConsolidateOptions {

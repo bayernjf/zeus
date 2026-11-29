@@ -21,7 +21,9 @@
 - [x] **Personal MCP η：CLI chat + daemon（T8/T9）** — 已落码（2026-10-27 Active work 276 销记：5da90b8/082afaf/525d252/944ee6c 在 dev）；顶部原 open 行是台账滞后，不重开开发。
 - [x] **W2 AM-01 分层 memory 索引生成器** — 已完成（2026-11-27）：`src/memory/memory-index.ts` 纯函数确定性重建顶层索引 + topic 文件；详见下方日期段。
 - [x] **W2 AM-01 context assemble 顶层索引注入** — 已完成（2026-11-29）：`DispatchRequest.memoryIndex` + orchestrator dispatch boundary 接线 + dispatcher 出站随行 + watermark 记账；详见下方日期段。
-- [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + realistic 任务集（`am05-fixture.mjs` 56 facts + 14 查询）+ baseline 落盘；详见下方日期段。
+- [x] **W2 AM-05 记忆收益评估** — 已完成（2026-11-29）：`scripts/eval-memory.mjs` with/without memory 双跑 runner + 两套任务集（`am05-fixture.mjs` synthetic 56 facts + `am05-fixture-real.mjs` 真实 58 facts，`AM05_FIXTURE=real` 切换）+ baseline 落盘；详见下方日期段。
+- [x] **W2 AM-03 记忆写安全** — 已落码（2026-11-30）：`mountReadOnly` + runId 强制 + `untrusted`→`quarantined` 检疫 + `promoteFacts` + `tests/memory-injection.test.ts`（5 例）；四决策见 `docs/am03-write-safety-scope-2026-11-29.md`。
+- [ ] **W2 AM-02 dreaming / 离线整理** — scope 已出（2026-11-30，未落码）：`docs/am02-dreaming-scope-2026-11-30.md`（transcript=record 页、确定性 dreaming、diff 四操作、默认写新 store）；P1，数据阻塞（缺多样真实 transcript），落码前置 AM-04 回滚最小闭环。
 
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
@@ -39,7 +41,8 @@
 - ✅ scope：`docs/am05-memory-eval-scope-2026-11-29.md`（runner 独立性 / 双跑 / 指标 /
   任务集 schema / synthetic 起步 / 基线语义 / 不照搬 Anthropic 数字）。
 - ✅ 2026-11-29 补足 ≥50 fact 多样 dataDomain：`scripts/am05-fixture.mjs`（56 facts 跨 preference/fact/decision/episodic 四类 + 14 查询：11 正例 + 3 负对照）。实测 target hits **11/0**（with/without）、recall hits **127/0**。负对照 recall 非零是 offline hashing embedder 的 `hybrid>0` 门放行低余弦噪声，属已知限制，非 fixture 错误。
-- ⬜ 未做：真实个人 dataDomain（仍用 realistic synthetic）；真实任务成功率；Anthropic 数字当阈值。
+- ✅ 2026-11-29 补足真实 dataDomain：`scripts/am05-fixture-real.mjs`（58 facts 从 bayjf 仓 AGENTS.md / PROJECT-TIER-CONVENTION.md / projectCatalog.ts / handoff 提取，非编造）；`eval-memory.mjs` 加 `AM05_FIXTURE=real` 切换 + `baseline-real.json` 输出。实测 target hits **10/0**、recall hits **146/0**。
+- ⬜ 未做：纯个人偏好（编辑器/习惯/目标，代码库无据需 owner 口述）；真实任务成功率；Anthropic 数字当阈值。
 
 ## 2026-11-29 W2 AM-01 context assemble 顶层索引注入
 
@@ -429,6 +432,8 @@ State of Zeus as of 2026-10-17.
 * [docs/design-context-engineering.md](docs/design-context-engineering.md) — 上下文工程（tech map S1）**设计稿 v0.1 → 现行 v0.2**（2026-10-08 设计探索先行不落码：四源装配模型 / 共享裁剪 / 上下文预算 / 长任务换入换出接口，分期 V1 记忆装配 → V2 技能 inputs → V3 预算与交换，预算数值挂 #9 口径；**2026-10-09 升 v0.2（Active work 164）**：补 V1 实现规格（§10）——`src/context/assemble.ts` 纯函数契约（`ContextAppendixEntry`/`ContextAssemblyEvent`/`assembleBranchContext`）、装配点 `orchestrator.fanOutNew`（与 S4 预算闸同层）、`MemoryStore.searchRecall` 窄端口 + `contextOptions.maxEntries` 默认 20（结构守卫，校准挂 #9）、载荷落点 `contextAppendix` 并入分支 `DispatchRequest`（与 dataDomainHits 同层）、幂等/重放注记（派发时瞬时行为，重放不重装）、五条不变量与测试验收清单；**2026-10-09 再升 v0.3（Active work 165）：§10 已落码**——`src/context/assemble.ts` 实现（factId 去重 / 凭证形态敏感面 / 降序截断 / 预算必审计）+ `DispatchRequest.contextAppendix` + `AUDIT_DECISIONS` 三值 + TUI token + boot 接线（memoryStore/contextOptions/onContextAssembled 审计桥）+ 出站 params 随行（dispatcher），基线 1352/122 → 1368/124（新测试 16 例、文件 +2）、冒烟 42 → 43；tech map S1 状态标"V1 已落地"；**2026-10-09 再升 v0.4（Active work 166）：§7 分期表 V2 行标 ✅ 已落地（Active work 166，见 §11）、演进日志加 v0.4 条目（基线 1368/124→1379/125、冒烟 43→45、feature-inventory v0.44、review v0.36）、文末追加 §11 V2 实现规格全文（11.1-11.7：契约/裁剪升级/装配点与数据流/审计口径/不变量/测试验收）**；tech map S1 状态标"V1+V2 已落地"）
 * [docs/am01-context-assemble-scope-2026-11-29.md](docs/am01-context-assemble-scope-2026-11-29.md) — AM-01 context assemble 顶层索引接线 scope（2026-11-29）：`DispatchRequest.memoryIndex` 注入、预算/watermark/guardrail 边界、空 store 不注入；`searchRecall` A/B 评估因 50 facts 数据阻塞不本次做
 * [docs/am05-memory-eval-scope-2026-11-29.md](docs/am05-memory-eval-scope-2026-11-29.md) — AM-05 记忆收益评估 scope（2026-11-29）：with/without memory 双跑 runner 骨架、任务集 schema（跨 session / 偏好 / 单文档负对照）、synthetic 基线落盘；真实收益待 ≥50 fact 多样 dataDomain
+* [docs/am03-write-safety-scope-2026-11-29.md](docs/am03-write-safety-scope-2026-11-29.md) — AM-03 记忆写安全 scope（2026-11-29）：read_only 分区 / provenance 强制 / 外部内容检疫 / prompt-injection 测试集四决策；P1 开放写前必须
+* [docs/am02-dreaming-scope-2026-11-30.md](docs/am02-dreaming-scope-2026-11-30.md) — AM-02 离线 consolidation / dreaming scope（2026-11-30）：transcript=record 页、确定性 dreaming、merge/supersede/correct/promote 四操作、默认写新 store；数据阻塞（缺多样真实 transcript），落码前置 AM-04 回滚最小闭环
 * [docs/e2e-browser-verification.md](docs/e2e-browser-verification.md) — 浏览器 E2E 功能验证手册 **v0.1**（2026-10-17 建立：核心功能 → 验证动作 → 通过信号，Web 监督台九视图核对表 + 会话启动 + 质量回归 + 失败诊断，供 Agent 操作浏览器做 E2E；基线口径 2051/177、冒烟 50/50）
 * [docs/entrypoints.md](docs/entrypoints.md) — 入口分工（Z-03，2026-11-23）：`npm run daily` 为日常默认入口；chat/TUI/Web/HTTP/daemon/MCP/A2A/验证脚本全部保留并按操作者、自动化、协议、开发定位；只定场景，不删入口
 * [docs/review-2026-11-23-original-gap.md](docs/review-2026-11-23-original-gap.md) — 立项 vs 当前差距与待办（2026-11-23，本地自用口径）：决策平台→组织执行 runtime、A2A 口径冲突、真实组织 dogfood、compaction/writeback、P0 Z-01–Z-03；Z-05/Z-07 已 ✅

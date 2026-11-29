@@ -1,0 +1,214 @@
+{
+  "ranAt": "2026-11-29T15:35:42.585Z",
+  "kind": "real-fixture",
+  "fixture": "real",
+  "note": "structural memory-benefit benchmark over a real dataDomain extracted from the operator repo (not fabricated). Negative-control recall may be non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — an embedder limitation, not a fixture error.",
+  "corpusFactCount": 58,
+  "queryCount": 12,
+  "totals": {
+    "withRecallHits": 146,
+    "withoutRecallHits": 0,
+    "withTargetHits": 10,
+    "withoutTargetHits": 0,
+    "withSuccess": 12,
+    "withoutSuccess": 12,
+    "withTokens": 4496,
+    "withoutTokens": 0
+  },
+  "with": [
+    {
+      "queryId": "pref/package-manager",
+      "success": true,
+      "recallHits": 9,
+      "targetHit": true,
+      "tokens": 253,
+      "elapsed": 7
+    },
+    {
+      "queryId": "pref/container-runtime",
+      "success": true,
+      "recallHits": 4,
+      "targetHit": true,
+      "tokens": 148,
+      "elapsed": 1
+    },
+    {
+      "queryId": "project/bayjf-frontend",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 609,
+      "elapsed": 1
+    },
+    {
+      "queryId": "project/bayjf-api",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 609,
+      "elapsed": 2
+    },
+    {
+      "queryId": "project/bayjf-db",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 616,
+      "elapsed": 1
+    },
+    {
+      "queryId": "registry/tier0",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 581,
+      "elapsed": 1
+    },
+    {
+      "queryId": "project/growth-os-tier",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 574,
+      "elapsed": 1
+    },
+    {
+      "queryId": "project/loom-backend",
+      "success": true,
+      "recallHits": 20,
+      "targetHit": true,
+      "tokens": 602,
+      "elapsed": 2
+    },
+    {
+      "queryId": "decision/security",
+      "success": true,
+      "recallHits": 2,
+      "targetHit": true,
+      "tokens": 64,
+      "elapsed": 2
+    },
+    {
+      "queryId": "decision/branch",
+      "success": true,
+      "recallHits": 2,
+      "targetHit": true,
+      "tokens": 73,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/01",
+      "success": true,
+      "recallHits": 1,
+      "targetHit": false,
+      "tokens": 37,
+      "elapsed": 1
+    },
+    {
+      "queryId": "single-doc/02",
+      "success": true,
+      "recallHits": 8,
+      "targetHit": false,
+      "tokens": 330,
+      "elapsed": 1
+    }
+  ],
+  "without": [
+    {
+      "queryId": "pref/package-manager",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 1
+    },
+    {
+      "queryId": "pref/container-runtime",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/bayjf-frontend",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/bayjf-api",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/bayjf-db",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "registry/tier0",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/growth-os-tier",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "project/loom-backend",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 1
+    },
+    {
+      "queryId": "decision/security",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "decision/branch",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/01",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    },
+    {
+      "queryId": "single-doc/02",
+      "success": true,
+      "recallHits": 0,
+      "targetHit": false,
+      "tokens": 0,
+      "elapsed": 0
+    }
+  ]
+}
