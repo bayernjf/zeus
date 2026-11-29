@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * AM-05 memory-benefit eval runner (synthetic skeleton).
+ * AM-05 memory-benefit eval runner (realistic fixture).
  *
- * Runs a fixed 10-task set twice per task — with memory (seeded + consolidated
- * fact store) and without memory (empty store) — and records the four metrics
- * the AM-05 spec asks for: task success, recall hits, stale-fact hits, and a
- * token/latency ledger. The with/without delta is the only signal this skeleton
- * produces; it is a structural baseline over synthetic facts, NOT a real
- * memory-benefit number (real benefit needs a >=50-fact diverse dataDomain).
+ * Seeds a >=50-fact diverse dataDomain (scripts/am05-fixture.mjs), then runs a
+ * fixed query set twice — with memory (seeded + consolidated) and without
+ * memory (empty store) — recording task success, recall hits, target-fact hits,
+ * and a token/latency ledger. The with/without delta is the memory-benefit
+ * signal: with memory the target fact is recalled, without it nothing is.
+ *
+ * The facts are a realistic synthetic fixture, NOT operator ground truth, so
+ * the numbers here are a structural benchmark over that fixture, not a
+ * production memory-benefit claim. Stale-fact exclusion is a consolidation
+ * property covered by the unit suite, not this benefit eval.
  *
  * Loopback-only: scripted agent, no network, no state written outside
  * outputs/am-01-05-baseline/. Requires `npm run build` first (it exercises the
@@ -16,43 +20,19 @@
  *
  * Usage:
  *   node scripts/eval-memory.mjs                # run + write baseline JSON
- * Exit codes: 0 all tasks collected, 2 missing build.
+ * Exit codes: 0 all queries collected, 2 missing build.
  */
 
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bootRuntime } from '../dist/state/boot.js';
+import { CORPUS, QUERIES } from './am05-fixture.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(REPO, 'outputs', 'am-01-05-baseline');
 
-/**
- * @typedef {{
- *   id: string;
- *   type: 'cross-session-fact' | 'preference' | 'single-doc-negative';
- *   query: string;
- *   seeds: Array<{ subject: string; predicate: string; object: string }>;
- *   stale: Array<{ subject: string; predicate: string; object: string }>;
- *   expectRecall: boolean;
- * }} MemoryTask
- */
-
-/** @type {MemoryTask[]} Synthetic task set: 5 cross-session + 3 preference + 2 negative. */
-const TASKS = [
-  { id: 'cross-session/01', type: 'cross-session-fact', query: 'what is the deployment health of project:bayjf-tier0', seeds: [{ subject: 'project:bayjf-tier0', predicate: 'deployment-health', object: 'healthy' }], stale: [{ subject: 'project:bayjf-tier0', predicate: 'last-known-status', object: 'degraded' }], expectRecall: true },
-  { id: 'cross-session/02', type: 'cross-session-fact', query: 'what is the build status of project:loom-l04', seeds: [{ subject: 'project:loom-l04', predicate: 'build-status', object: 'passing' }], stale: [{ subject: 'project:loom-l04', predicate: 'last-known-status', object: 'failing' }], expectRecall: true },
-  { id: 'cross-session/03', type: 'cross-session-fact', query: 'how many tests does project:zeus-core run', seeds: [{ subject: 'project:zeus-core', predicate: 'test-count', object: '2738' }], stale: [{ subject: 'project:zeus-core', predicate: 'last-known-status', object: 'stale-count' }], expectRecall: true },
-  { id: 'cross-session/04', type: 'cross-session-fact', query: 'which branch is project:atlas-a02 tracking', seeds: [{ subject: 'project:atlas-a02', predicate: 'branch', object: 'dev' }], stale: [{ subject: 'project:atlas-a02', predicate: 'last-known-status', object: 'old-branch' }], expectRecall: true },
-  { id: 'cross-session/05', type: 'cross-session-fact', query: 'what was the last commit on project:pr-helper-git', seeds: [{ subject: 'project:pr-helper-git', predicate: 'last-commit', object: 'local-only' }], stale: [{ subject: 'project:pr-helper-git', predicate: 'last-known-status', object: 'uncommitted' }], expectRecall: true },
-  { id: 'preference/01', type: 'preference', query: 'which language does the operator prefer', seeds: [{ subject: 'user', predicate: 'prefers', object: 'typescript' }], stale: [], expectRecall: true },
-  { id: 'preference/02', type: 'preference', query: 'does the operator edit with vim', seeds: [{ subject: 'user', predicate: 'edits', object: 'vim' }], stale: [], expectRecall: true },
-  { id: 'preference/03', type: 'preference', query: 'does the operator work on agent-dev', seeds: [{ subject: 'user', predicate: 'works-on', object: 'agent-dev' }], stale: [], expectRecall: true },
-  { id: 'single-doc/01', type: 'single-doc-negative', query: 'summarize the document about invoicing', seeds: [{ subject: 'project:zeus-core', predicate: 'test-count', object: '2738' }], stale: [], expectRecall: false },
-  { id: 'single-doc/02', type: 'single-doc-negative', query: 'summarize the document about onboarding', seeds: [{ subject: 'project:loom-l04', predicate: 'build-status', object: 'passing' }], stale: [], expectRecall: false },
-];
-
-/** @param {{ subject: string; predicate: string; object: string; }} m */
+/** @param {{ subject: string; predicate: string; object: unknown; category?: string; }} m */
 function memoryClaim(m) {
   return {
     eventId: `seed-${m.subject}-${m.predicate}`.replace(/[^A-Za-z0-9._-]/g, '-'),
@@ -60,7 +40,12 @@ function memoryClaim(m) {
     runId: 'eval-memory-seed',
     source: { agentId: 'eval-seed' },
     kind: 'claim',
-    content: { subject: m.subject, predicate: m.predicate, object: m.object },
+    content: {
+      subject: m.subject,
+      predicate: m.predicate,
+      object: m.object,
+      ...(m.category !== undefined ? { category: m.category } : {}),
+    },
     refs: [],
     confidence: 0.9,
     occurredAt: '2026-11-29T00:00:00.000Z',
@@ -120,10 +105,11 @@ function makeCapture() {
 }
 
 /**
- * @param {MemoryTask} task
+ * Boot one runtime, optionally seed the full corpus, then run every query
+ * against that single shared store. Returns one row per query.
  * @param {boolean} withMemory
  */
-async function runOne(task, withMemory) {
+async function runQueries(withMemory) {
   const { fetchImpl, sent } = makeCapture();
   /** @type {import('../dist/dispatch/dispatcher.js').AuditEntry[]} */
   const audits = [];
@@ -133,26 +119,37 @@ async function runOne(task, withMemory) {
     dispatchAudit: e => audits.push(e),
   });
   if (withMemory) {
-    for (const m of task.seeds) runtime.memoryStore?.append(memoryClaim(m));
-    for (const s of task.stale) runtime.memoryStore?.append(memoryClaim(s));
+    for (const fact of CORPUS) runtime.memoryStore?.append(memoryClaim(fact));
     await runtime.memoryStore?.consolidateDataDomain('personal');
   }
-  const started = Date.now();
-  const outcome = await runtime.orchestrator.fanOut({
-    skill: 'research',
-    params: { message: task.query },
-    dataDomain: 'personal',
-    dataDomainId: 'personal',
-    executors: ['eval-agent'],
-  });
-  const elapsed = Date.now() - started;
-  const appendix = /** @type {Array<{ text: string }>} */ (sent[0]?.contextAppendix ?? []);
-  const memoryIndex = sent[0]?.memoryIndex ?? '';
-  const success = outcome.branches[0]?.ok === true;
-  const staleHits = appendix.filter(entry => task.stale.some(s => entry.text.includes(s.object))).length;
-  const recallHits = appendix.length;
-  const tokens = appendix.reduce((sum, entry) => sum + entry.text.length, 0) + memoryIndex.length;
-  return { success, recallHits, staleHits, tokens, elapsed };
+
+  const rows = [];
+  for (let i = 0; i < QUERIES.length; i += 1) {
+    const query = QUERIES[i];
+    const started = Date.now();
+    const outcome = await runtime.orchestrator.fanOut({
+      skill: 'research',
+      params: { message: query.query },
+      dataDomain: 'personal',
+      dataDomainId: 'personal',
+      executors: ['eval-agent'],
+    });
+    const elapsed = Date.now() - started;
+    const appendix = /** @type {Array<{ text: string }>} */ (sent[i]?.contextAppendix ?? []);
+    const targetHit = query.targetSubject
+      ? appendix.some(entry => entry.text.includes(query.targetSubject))
+      : false;
+    const tokens = appendix.reduce((sum, entry) => sum + entry.text.length, 0);
+    rows.push({
+      queryId: query.id,
+      success: outcome.branches[0]?.ok === true,
+      recallHits: appendix.length,
+      targetHit,
+      tokens,
+      elapsed,
+    });
+  }
+  return rows;
 }
 
 /** @param {string} reason @returns {never} */
@@ -165,37 +162,39 @@ if (!existsSync(join(REPO, 'dist/state/boot.js'))) {
   fail('run `npm run build` first - the runner exercises the shipped artifact, not the sources');
 }
 
-/** @type {Array<{ taskId: string; type: string; with: object; without: object }>} */
-const rows = [];
-for (const task of TASKS) {
-  const withRun = await runOne(task, true);
-  const withoutRun = await runOne(task, false);
-  rows.push({ taskId: task.id, type: task.type, with: withRun, without: withoutRun });
-  const delta = withRun.recallHits - withoutRun.recallHits;
-  console.log(`TASK  ${task.id.padEnd(22)} type=${task.type.padEnd(18)} with.hits=${withRun.recallHits} without.hits=${withoutRun.recallHits} delta=${delta >= 0 ? '+' : ''}${delta}`);
+const withRows = await runQueries(true);
+const withoutRows = await runQueries(false);
+
+for (const row of withRows) {
+  const without = withoutRows.find(r => r.queryId === row.queryId);
+  const delta = row.recallHits - (without?.recallHits ?? 0);
+  console.log(`QUERY ${row.queryId.padEnd(24)} targetHit=${row.targetHit ? 'Y' : 'N'} with.hits=${row.recallHits} without.hits=${without?.recallHits ?? 0} delta=${delta >= 0 ? '+' : ''}${delta}`);
 }
 
 const summary = {
   ranAt: new Date().toISOString(),
-  kind: 'synthetic-skeleton',
-  note: 'structural baseline over synthetic facts; NOT a real memory-benefit number (needs a >=50-fact diverse dataDomain)',
-  taskCount: rows.length,
+  kind: 'realistic-fixture',
+  note: 'structural memory-benefit benchmark over a >=50-fact realistic synthetic fixture; NOT production data or a real recall-quality number. Negative-control recall is non-zero because the offline hashing embedder admits low-cosine noise through its hybrid>0 gate — a known embedder limitation, not a fixture error.',
+  corpusFactCount: CORPUS.length,
+  queryCount: QUERIES.length,
   totals: {
-    withRecallHits: rows.reduce((s, r) => s + r.with.recallHits, 0),
-    withoutRecallHits: rows.reduce((s, r) => s + r.without.recallHits, 0),
-    withSuccess: rows.filter(r => r.with.success).length,
-    withoutSuccess: rows.filter(r => r.without.success).length,
-    withTokens: rows.reduce((s, r) => s + r.with.tokens, 0),
-    withoutTokens: rows.reduce((s, r) => s + r.without.tokens, 0),
-    withStaleHits: rows.reduce((s, r) => s + r.with.staleHits, 0),
+    withRecallHits: withRows.reduce((s, r) => s + r.recallHits, 0),
+    withoutRecallHits: withoutRows.reduce((s, r) => s + r.recallHits, 0),
+    withTargetHits: withRows.filter(r => r.targetHit).length,
+    withoutTargetHits: withoutRows.filter(r => r.targetHit).length,
+    withSuccess: withRows.filter(r => r.success).length,
+    withoutSuccess: withoutRows.filter(r => r.success).length,
+    withTokens: withRows.reduce((s, r) => s + r.tokens, 0),
+    withoutTokens: withoutRows.reduce((s, r) => s + r.tokens, 0),
   },
-  rows,
+  with: withRows,
+  without: withoutRows,
 };
 mkdirSync(OUT_DIR, { recursive: true });
 const outPath = join(OUT_DIR, 'baseline.json');
 writeFileSync(outPath, `${JSON.stringify(summary, null, 2)}\n`);
 console.log(`\nbaseline -> ${outPath}`);
-console.log(`with/without recall hits: ${summary.totals.withRecallHits}/${summary.totals.withoutRecallHits}`);
-console.log(`with/without success: ${summary.totals.withSuccess}/${summary.totals.withoutSuccess}`);
-console.log(`stale hits (with): ${summary.totals.withStaleHits}`);
+console.log(`corpus facts: ${CORPUS.length}; queries: ${QUERIES.length}`);
+console.log(`target hits: ${summary.totals.withTargetHits}/${summary.totals.withoutTargetHits} (with/without)`);
+console.log(`recall hits: ${summary.totals.withRecallHits}/${summary.totals.withoutRecallHits} (with/without)`);
 process.exit(0);
