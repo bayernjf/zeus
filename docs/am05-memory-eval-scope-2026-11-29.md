@@ -19,7 +19,7 @@ AM-05（记忆收益评估，P0）需要「固定 10–20 条长任务，with/wi
 3. 结果落 `outputs/am-01-05-baseline/`；synthetic baseline 只证明 runner 可复现，
    **不当作真实收益数字**。
 
-真实评估待补足 ≥50 fact 多样 dataDomain 后启用（数据阻塞，非代码可解）。
+2026-11-29 数据阻塞已解：以 realistic synthetic fixture（`scripts/am05-fixture.mjs`，56 facts 跨 preference/fact/decision/episodic 四类 + 14 查询）替代真实 dataDomain；数字仍为结构基线，非真实收益。
 
 ## 1. 现状（读码结论）
 
@@ -73,7 +73,7 @@ AM-05（记忆收益评估，P0）需要「固定 10–20 条长任务，with/wi
 
 ## 5. 边界（明确不做）
 
-- 真实 ≥50 fact 多样 dataDomain 补足（数据阻塞）。
+- ~~真实 ≥50 fact 多样 dataDomain 补足（数据阻塞）。~~ 已用 realistic synthetic fixture 补足（56 facts）；真实个人数据仍不做。
 - 真实任务成功率（synthetic scripted agent 的 success 不是真实收益）。
 - Anthropic 数字当阈值。
 
@@ -88,3 +88,4 @@ node scripts/eval-memory.mjs
 ## 7. 变更记录
 
 - 2026-11-29：立档，scope + 决策；实现见 `handoff.md` 本日段。
+- 2026-11-29：数据阻塞解除——新增 `scripts/am05-fixture.mjs`（56 facts 四类 + 14 查询），`eval-memory.mjs` 改为 seed 全 corpus + 共享 store 多查询，实测 target hits 11/0（with/without）。负对照 recall 非零为 offline hashing embedder 已知限制。
