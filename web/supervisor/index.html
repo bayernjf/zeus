@@ -5,67 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zeus 监督台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f1419'/%3E%3Cpath d='M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z' fill='none' stroke='%23e2a336' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='11.5' r='2' fill='%23e2a336'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../zeus-tokens.css">
 <style>
-  :root {
-    --bg: #0f1419;
-    --panel: #151c24;
-    --panel-2: #1a222c;
-    --line: #232d3a;
-    --line-soft: #1d2630;
-    --text: #d8dee6;
-    --text-2: #8b96a3;
-    --text-3: #7d8a97;
-    --accent: #4d9de0;
-    --ok: #3fb68b;
-    --warn: #e2a336;
-    --bad: #e05b4d;
-    --btn-primary-bg: #20334a;
-    --btn-primary-line: #2c4a6b;
-    --btn-danger-line: #5c2b27;
-    --btn-danger-text: #f0a59b;
-    --st-ok-line: #24483a;
-    --st-warn-line: #4a3a1f;
-    --st-bad-line: #552a26;
-    --st-info-line: #22415e;
-    --branch-bad-text: #d39a92;
-    --code-bg: #0d1218;
-    --shadow: rgba(0,0,0,.4);
-    --dag-ok: #2e7d32;
-    --dag-bad: #c62828;
-    --dag-pending: #b26a00;
-    --mask-bg: rgba(0,0,0,.45);
-    --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
-    --sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  }
-  :root[data-theme="light"] {
-    --bg: #f4f6f8;
-    --panel: #ffffff;
-    --panel-2: #eef1f4;
-    --line: #d7dee5;
-    --line-soft: #e3e9ee;
-    --text: #1c2630;
-    --text-2: #4d5a68;
-    --text-3: #5d6a78;
-    --accent: #1f6fb8;
-    --ok: #147a56;
-    --warn: #8a5c0a;
-    --bad: #c0392b;
-    --btn-primary-bg: #dceaf7;
-    --btn-primary-line: #a8c8e4;
-    --btn-danger-line: #e4b3ad;
-    --btn-danger-text: #a93226;
-    --st-ok-line: #a8d8c4;
-    --st-warn-line: #e0c48a;
-    --st-bad-line: #e4b3ad;
-    --st-info-line: #a8c8e4;
-    --branch-bad-text: #a93226;
-    --code-bg: #e8edf2;
-    --shadow: rgba(28,38,48,.18);
-    --dag-ok: #2e7d32;
-    --dag-bad: #c62828;
-    --dag-pending: #b26a00;
-    --mask-bg: rgba(28,38,48,.25);
-  }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
   a { color: var(--accent); }

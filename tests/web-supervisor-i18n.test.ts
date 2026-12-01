@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
 
 function loadRes(): Record<string, Record<string, string>> {
   const begin = HTML.indexOf('// I18N-RES-BEGIN');
@@ -109,7 +110,7 @@ describe('web supervisor UX foundations', () => {
 
   it('ships the confirm dialog root and light/dark theme toggle', () => {
     expect(HTML).toContain('id="dlgRoot"');
-    expect(HTML).toContain(':root[data-theme="light"]');
+    expect(HTML).toContain('href="../zeus-tokens.css"');
     expect(HTML).toContain('id="btnTheme"');
     expect(HTML).toContain('id="btnLang"');
     expect(HTML).toContain('zeus-supervisor-theme');
@@ -155,7 +156,7 @@ describe('web supervisor accessibility and responsive guards', () => {
 const STYLE = HTML.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 
 function themeTokens(selector: string): Record<string, string> {
-  const block = STYLE.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([\\s\\S]*?)\\n  \\}`))!;
+  const block = TOKENS.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([\\s\\S]*?)\\n  \\}`))!;
   expect(block, `${selector} block missing`).toBeTruthy();
   const out: Record<string, string> = {};
   for (const m of block[1]!.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.trim();
@@ -196,9 +197,7 @@ describe('web supervisor design tokens (§7.1/§7.2/§7.3)', () => {
   });
 
   it('keeps raw color values out of the stylesheet outside the two token blocks', () => {
-    const stripped = STYLE
-      .replace(/:root \{[\s\S]*?\n  \}/, '')
-      .replace(/:root\[data-theme="light"\] \{[\s\S]*?\n  \}/, '');
+    const stripped = STYLE;
     const rawHex = stripped.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
     expect(rawHex).toEqual([]);
     // every color consumption goes through a variable
