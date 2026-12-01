@@ -61,7 +61,7 @@ supervisor 的交互基础明显优于 portal：有 `@media (max-width:760px)` �
 | ZS-02 | 已修 | Toast 按 `bad` 切 `role=alert/aria-live=assertive`，其余 `status/polite`，并设 `aria-atomic` |
 | ZS-03 | 已修 | 760px 以下 `.btn/.btn.small/.cm-gate/.nav-item` 最小高度 44px；实测可见按钮最小 44px |
 | ZS-04 | 已修 | 导航循环重写，移除“先 toggle 再清空”缺陷；当前项加 `.active` 与 `aria-current=page`，实测唯一当前项 |
-| ZS-05 | 保留 | 两页仍各自内联令牌。单文件自包含是现有静态契约（`tests/web-portal.test.ts` / `tests/web-supervisor-i18n.test.ts` 直接解析内联 `:root`），抽取共享 CSS 需同步改测试与部署路径，留作独立重构 |
+| ZS-05 | 已修复（第二轮） | 新增 `web/zeus-tokens.css`，portal/supervisor 均改为 `../zeus-tokens.css` 并删除各自内联 `:root`；两页测试改为读取共享文件。目标测试 51 项通过，运行时两页均加载共享 CSS、axe WCAG 2A/2AA 0 violations；全量 `pnpm test` 仍有 4 文件/29 个网络/环境相关失败，未归因本改动 |
 
 ### 额外修复
 
@@ -76,3 +76,16 @@ supervisor 的交互基础明显优于 portal：有 `@media (max-width:760px)` �
 - Playwright 320×720 / 375×812：portal 页面无横向溢出、按钮 44px、表格容器可横向滚动；supervisor 页面无横向溢出、可见按钮最小 44px。
 - 截图：`/tmp/zeus-portal.png`、`/tmp/zeus-portal-mobile.png`、`/tmp/zeus-portal-light.png`、`/tmp/zeus-supervisor.png`、`/tmp/zeus-supervisor-mobile.png`。
 
+
+## 第二轮修复（2026-12-02）
+
+### ZS-05 共享设计令牌
+
+- 新增 `web/zeus-tokens.css`，承载完整 `:root` 与 `:root[data-theme="light"]` 令牌；portal、supervisor 的 `index.html` 改为外链，删除两页重复令牌块。
+- `tests/web-portal.test.ts`、`tests/web-supervisor-i18n.test.ts` 改为从共享 CSS 读取令牌，保留令牌完整性、裸 hex 与对比度断言。
+- 验证：
+  - `pnpm exec vitest run tests/web-portal.test.ts tests/web-supervisor-i18n.test.ts`：2 文件 / 51 测试通过。
+  - 静态服务 `python3 -m http.server 8001 --directory web` 下运行时检查：两页 `link[href="../zeus-tokens.css"]` 生效，`--bg`/`--text` 可解析，axe WCAG 2A/2AA 均 0 violations；截图 `/tmp/zeus-portal-tokens.png`、`/tmp/zeus-supervisor-tokens.png`。
+  - 全量 `pnpm test`：247 文件 / 2728 通过 / 29 失败 / 4 文件失败，失败集中于 `outbound-dns.test.ts` 等网络与环境依赖用例（`fetch failed`、`invalid onError method`），未确认与本轮令牌抽取相关；未将其描述为全绿。
+- 提交：`57acdfb refactor(web): extract shared design tokens`。
+- 未做：supervisor 内联 JS 与组件的进一步拆分，仍属 ZS-05 原始“单文件”治理的后续范围。
