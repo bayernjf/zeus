@@ -438,6 +438,7 @@ State of Zeus as of 2026-10-17.
 * [docs/am04-version-audit-scope-2026-11-30.md](docs/am04-version-audit-scope-2026-11-30.md) — AM-04 记忆版本/审计/脱敏 scope（2026-11-30）：FactVersion 快照 + rollbackFact + redact contentHash；P1/P2，聚焦回滚最小闭环，redact 历史与保留期后置
 * [docs/e2e-browser-verification.md](docs/e2e-browser-verification.md) — 浏览器 E2E 功能验证手册 **v0.1**（2026-10-17 建立：核心功能 → 验证动作 → 通过信号，Web 监督台九视图核对表 + 会话启动 + 质量回归 + 失败诊断，供 Agent 操作浏览器做 E2E；基线口径 2051/177、冒烟 50/50）
 * [docs/entrypoints.md](docs/entrypoints.md) — 入口分工（Z-03，2026-11-23）：`npm run daily` 为日常默认入口；chat/TUI/Web/HTTP/daemon/MCP/A2A/验证脚本全部保留并按操作者、自动化、协议、开发定位；只定场景，不删入口
+* [docs/ui-ux-review-2026-12-01.md](docs/ui-ux-review-2026-12-01.md) — Tier 0 UI/UX 评审（2026-12-01）：portal ZP-01–ZP-05、supervisor ZS-01–ZS-05，共 10 条（P1 5 / P2 5），含证据、修复建议与验收判据；本轮已修复 ZP-01–ZP-05、ZS-01–ZS-04，ZS-05 共享令牌抽取保留（单文件自包含契约）
 * [docs/review-2026-11-23-original-gap.md](docs/review-2026-11-23-original-gap.md) — 立项 vs 当前差距与待办（2026-11-23，本地自用口径）：决策平台→组织执行 runtime、A2A 口径冲突、真实组织 dogfood、compaction/writeback、P0 Z-01–Z-03；Z-05/Z-07 已 ✅
 * [docs/z04-long-session-acceptance.md](docs/z04-long-session-acceptance.md) — Z-04 长会话 compaction/writeback 验收（2026-11-24）：24 个独立 `daily` 进程 + 本地确定性 A2A peer，实测 watermark/写回/事实可追溯读数；含两个真实缺陷修复、复现入口与「20+ 轮非一周自然使用、未实现摘要式 compaction」边界
 * [docs/z07-matrix-acceptance.md](docs/z07-matrix-acceptance.md) — Z-07 矩阵真实 run 逐条验收（2026-11-24）：六产品 × 组织执行臂矩阵，agent-world/agent-dev 真实 run、atlas 真实 A2A 图 run、pr-helper/loom plan-only 未接、job-agent 未接 A2A、bayjf 非执行臂；含复现入口与边界

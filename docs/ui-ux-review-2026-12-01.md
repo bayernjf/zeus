@@ -47,3 +47,32 @@ supervisor 的交互基础明显优于 portal：有 `@media (max-width:760px)` �
 
 - portal 是否只面向桌面浏览器？若不是，ZP-01 必须进入本轮 P1。
 - supervisor 的 176px 固定侧栏是否允许用户收起？当前只有移动端重排，桌面无折叠。
+
+## 修复状态（2026-12-01）
+
+| 编号 | 状态 | 实现与验证 |
+|---|---|---|
+| ZP-01 | 已修 | 768/480px 断点、`.table-wrap` 横向滚动、`setup input` 弹性宽度、`.kv` 单列；320px 视口 `scrollWidth=320`，表格容器可横向滚动 |
+| ZP-02 | 已修 | 主题/语言按钮补 `aria-label`，主题补 `aria-pressed` 并随 `setTheme` 更新；中英文标签均复验 |
+| ZP-03 | 已修 | 新增 `.sr-only#liveSummary[role=status][aria-live=polite]`，在空态判断前播报名册条数；空名册播报“名册 0 条” |
+| ZP-04 | 已修 | 768px 以下按钮 `min-height:44px`；提示、表头、技能列、审计计数提升至 12px |
+| ZP-05 | 已修 | 统一 `:focus-visible` 2px accent 轮廓；主题按钮键盘可见 |
+| ZS-01 | 已修 | 删除表单与审计过滤输入 `outline:none`，补 `:focus-visible`；保留 `:focus` 边框色作为补充 |
+| ZS-02 | 已修 | Toast 按 `bad` 切 `role=alert/aria-live=assertive`，其余 `status/polite`，并设 `aria-atomic` |
+| ZS-03 | 已修 | 760px 以下 `.btn/.btn.small/.cm-gate/.nav-item` 最小高度 44px；实测可见按钮最小 44px |
+| ZS-04 | 已修 | 导航循环重写，移除“先 toggle 再清空”缺陷；当前项加 `.active` 与 `aria-current=page`，实测唯一当前项 |
+| ZS-05 | 保留 | 两页仍各自内联令牌。单文件自包含是现有静态契约（`tests/web-portal.test.ts` / `tests/web-supervisor-i18n.test.ts` 直接解析内联 `:root`），抽取共享 CSS 需同步改测试与部署路径，留作独立重构 |
+
+### 额外修复
+
+- 两页 `--text-3` 按主题分别提到 `#7d8a97`（暗）/`#5d6a78`（亮）；浅色 `--ok`/`--warn` 提到 `#147a56`/`#8a5c0a`，portal axe WCAG 2A/2AA 明暗两主题均为 0 violations。
+- portal 名册摘要前移到空态分支前，修复空名册不播报；supervisor toast 容器不设 live，避免整块重复播报。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm test` 247 个文件 2757 个测试全部通过（含新增 portal 3 例、supervisor 3 例守卫）。
+- Playwright 1280×900：portal 2 行名册、live 摘要、主题 pressed 切换、语言标签切换、axe 0；supervisor 当前导航 `roster`、active 唯一。
+- Playwright 320×720 / 375×812：portal 页面无横向溢出、按钮 44px、表格容器可横向滚动；supervisor 页面无横向溢出、可见按钮最小 44px。
+- 截图：`/tmp/zeus-portal.png`、`/tmp/zeus-portal-mobile.png`、`/tmp/zeus-portal-light.png`、`/tmp/zeus-supervisor.png`、`/tmp/zeus-supervisor-mobile.png`。
+
