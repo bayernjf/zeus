@@ -129,6 +129,24 @@ describe('web supervisor UX foundations', () => {
   });
 });
 
+describe('web supervisor accessibility and responsive guards', () => {
+  it('marks the active navigation item for assistive technology', () => {
+    expect(HTML).toContain("n.setAttribute('aria-current', 'page')");
+    expect(HTML).toContain("n.classList.toggle('active', current)");
+  });
+
+  it('gives toasts status or alert semantics', () => {
+    expect(HTML).toContain("el.setAttribute('role', kind === 'bad' ? 'alert' : 'status')");
+    expect(HTML).toContain("el.setAttribute('aria-live', kind === 'bad' ? 'assertive' : 'polite')");
+  });
+
+  it('keeps focus rings and mobile controls usable', () => {
+    expect(HTML).not.toContain('outline: none');
+    expect(HTML).toContain('.btn:focus-visible');
+    expect(HTML).toMatch(/@media \(max-width: 760px\)[\s\S]*?\.btn, \.btn\.small, \.cm-gate, \.nav-item \{ min-height: 44px; \}/);
+  });
+});
+
 /**
  * design-ui-foundations §7 gates 1/2/3/8: token completeness across themes,
  * no raw values outside token definitions, contrast floor, audit-equivalence

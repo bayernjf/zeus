@@ -103,6 +103,28 @@ describe('web portal design tokens', () => {
   });
 });
 
+describe('web portal accessibility and responsive guards', () => {
+  it('names and exposes state on the icon toggles', () => {
+    expect(HTML).toContain('id="btnTheme" aria-label="切换主题" aria-pressed="false"');
+    expect(HTML).toContain('id="btnLang" aria-label="切换语言"');
+    expect(HTML).toContain('t("top.theme")');
+    expect(HTML).toContain('t("top.lang")');
+  });
+
+  it('announces roster count and wraps the roster table for narrow screens', () => {
+    expect(HTML).toContain('id="liveSummary" role="status" aria-live="polite" aria-atomic="true"');
+    expect(HTML).toContain('t("roster.summary", { n: entries.length })');
+    expect(HTML).toContain('class="table-wrap"');
+    expect(HTML).toContain('.table-wrap { overflow-x: auto;');
+  });
+
+  it('ships visible focus and 44px mobile controls', () => {
+    expect(HTML).toContain(':focus-visible');
+    expect(HTML).toContain('outline: 2px solid var(--accent)');
+    expect(HTML).toMatch(/@media \(max-width: 768px\)[\s\S]*?\.btn \{ min-height: 44px; \}/);
+  });
+});
+
 describe('web portal read-only public surface', () => {
   it('calls only the three unauthenticated public endpoints', () => {
     const fetches = [...HTML.matchAll(/fetch\(([^)]*)\)/g)].map(m => m[1]!);
