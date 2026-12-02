@@ -56,9 +56,16 @@ export class McpClient {
     this.callTimeoutSeconds = deps.callTimeoutSeconds ?? DEFAULT_CALL_TIMEOUT_SECONDS;
     this.maxResponseBytes = deps.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.token = deps.token;
+    this.tokenProvider = deps.tokenProvider;
   }
 
   private token: string | undefined;
+  private tokenProvider: { getToken(): Promise<string> } | undefined;
+
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider) return this.tokenProvider.getToken();
+    return this.token;
+  }
 
   /**
    * One POST: session header (once the server issued one), an AbortSignal tied
@@ -70,12 +77,13 @@ export class McpClient {
     const timer = setTimeout(() => controller.abort(), this.callTimeoutSeconds * 1000);
     if (typeof timer.unref === 'function') timer.unref();
     try {
+      const token = await this.resolveToken();
       const res = await this.fetchImpl(this.endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           accept: 'application/json, text/event-stream',
-          ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
           // M-07: streamable-HTTP servers may bind the connection to a session
           // id issued on initialize; every later POST must echo it.
           ...(this.sessionId !== undefined ? { 'mcp-session-id': this.sessionId } : {}),

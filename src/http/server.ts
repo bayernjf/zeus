@@ -33,6 +33,7 @@ import type { DecisionBackend, DecisionBackendKind } from '../decision/types.js'
 import type { HubTestPort } from '../decision/hub-backend.js';
 import { recognizeIntent } from '../intent/recognize.js';
 import { readAuditLog } from '../dispatch/audit.js';
+import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
 import type { OrgService, OrgTaskExecutor, TaskWorker } from '../core/index.js';
@@ -187,6 +188,10 @@ export type HttpDeps = {
   rosterKey?: { keyId: string; source: 'configured' | 'ephemeral' };
   /** Bearer token for the whole internal/operator face. When unset, H2 routes and GET /api/roster are not mounted. */
   internalToken?: string;
+  /** Symmetric HS256 key for verifying service-identity JWTs minted by
+   * model-hub. When set, H2 routes additionally accept a service credential
+   * scoped to that route. */
+  serviceIdentityVerifyKey?: string;
   now?: () => Date;
   version?: string;
   sealMaxAgeSeconds?: number;
@@ -572,6 +577,45 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       }
     };
 
+    // Accept the operator bearer token or a service-identity credential that
+    // carries `requiredScope` for this audience (serviceId `zeus`). Used by H2
+    // routes a service may call; routes that only the operator may call keep
+    // `requireBearer`.
+    const requireServiceScope =
+      (requiredScope: string) =>
+      async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+        const header = request.headers.authorization ?? '';
+        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
+        if (!presented) {
+          await reply
+            .code(401)
+            .header('WWW-Authenticate', 'Bearer')
+            .send({ error: 'unauthorized' });
+          return;
+        }
+        if (constantTimeEqual(presented, expected)) {
+          return;
+        }
+        if (deps.serviceIdentityVerifyKey) {
+          const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
+          if (
+            claims &&
+            authorizeServiceCredential(
+              claims,
+              'zeus',
+              requiredScope,
+              Math.floor(Date.now() / 1000),
+            )
+          ) {
+            return;
+          }
+        }
+        await reply
+          .code(401)
+          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+          .send({ error: 'unauthorized' });
+      };
+
     // E3.4: MCP streamable HTTP exposure (design-dataDomain §6.5, deferred #18 ruling).
     // One JSON-RPC endpoint fed into the same transport-agnostic handler as the
     // stdio scaffold; the host pre-connected dataDomainIds are the whitelist, and the
@@ -870,7 +914,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // §4 "internal/public each sealed"), but it keeps revoked rows — those carry
     // permanent (non-expiring) revocation attestations — plus internal endpoints
     // and probe details. Bearer-protected and never cached by intermediaries.
-    app.get('/api/roster', { preHandler: requireBearer }, async (_request, reply) => {
+    app.get('/api/roster', { preHandler: requireServiceScope('zeus:roster:read') }, async (_request, reply) => {
       const at = now();
       const all = deps.registry.listAll();
       const snapshot = projectInternalRoster(all, () => at);
@@ -1328,7 +1372,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // query layer before anything leaves the process.
     if (deps.traceExporter) {
       const traceExporter = deps.traceExporter;
-      app.get('/api/v1/traces', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
+      app.get('/api/v1/traces', { preHandler: requireServiceScope('zeus:trace:read') }, async (request: FastifyRequest, reply: FastifyReply) => {
         const q = request.query as Record<string, string | undefined>;
         const param = (name: string): string | undefined => {
           const v = q[name];
@@ -3273,7 +3317,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // the trigger was not assembled, so "routed" and "assembled" are
     // distinguishable from outside (the same probe the DAG face uses).
     if (deps.watches) {
-      app.post('/api/watch-tick', { preHandler: requireBearer }, async (_request: FastifyRequest, reply: FastifyReply) => {
+      app.post('/api/watch-tick', { preHandler: requireServiceScope('zeus:watch:write') }, async (_request: FastifyRequest, reply: FastifyReply) => {
         if (!deps.runWatchTick) {
           return error(reply, 503, 'not_assembled', 'watch tick is not assembled in this process');
         }
@@ -3286,30 +3330,30 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // Mounted only when the service was assembled at boot.
     if (deps.decisionService) {
       const decisionV1 = deps.decisionService;
-      app.post('/api/v1/decisions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/decisions', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createDecisionRoute(decisionV1, request, reply));
-      app.get('/api/v1/decisions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/decisions', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listDecisionsRoute(decisionV1, request, reply));
-      app.get('/api/v1/decisions/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/decisions/:id', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getDecisionRoute(decisionV1, request, reply));
-      app.post('/api/v1/decisions/:id/approval', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/decisions/:id/approval', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         approvalRoute(decisionV1, request, reply));
-      app.get('/api/v1/decisions/:id/replay', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/decisions/:id/replay', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         replayRoute(decisionV1, request, reply));
-      app.get('/api/v1/policy', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/policy', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getPolicyRoute(decisionV1, request, reply));
-      app.put('/api/v1/policy', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.put('/api/v1/policy', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         putPolicyRoute(decisionV1, request, reply));
 
       // Decision webhook subscriptions: push lifecycle events instead of polling
       // listPending. Mounted only when a registry was assembled at boot.
       if (deps.decisionWebhookStore) {
         const webhookStore = deps.decisionWebhookStore;
-        app.get('/api/v1/decision-webhooks', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.get('/api/v1/decision-webhooks', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           listWebhooksRoute(webhookStore, request, reply));
-        app.post('/api/v1/decision-webhooks', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.post('/api/v1/decision-webhooks', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           addWebhookRoute(webhookStore, request, reply));
-        app.delete('/api/v1/decision-webhooks/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.delete('/api/v1/decision-webhooks/:id', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           deleteWebhookRoute(webhookStore, request, reply));
       }
     }
@@ -3319,21 +3363,21 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // src/meeting/protocol.ts; mounted only when a store was assembled.
     if (deps.meetingsStore) {
       const meetings = deps.meetingsStore;
-      app.get('/api/v1/meetings', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/meetings', { preHandler: requireServiceScope('zeus:meetings:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listMeetingsRoute(meetings, request, reply));
-      app.post('/api/v1/meetings', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         openMeetingRoute(meetings, request, reply));
-      app.get('/api/v1/meetings/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/meetings/:id', { preHandler: requireServiceScope('zeus:meetings:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/utterances', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/utterances', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         sayMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/advance', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/advance', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         advanceMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/decision', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/decision', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         decideMeetingRoute(meetings, request, reply));
-      app.get('/api/v1/meetings/:id/markdown', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/meetings/:id/markdown', { preHandler: requireServiceScope('zeus:meetings:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         markdownMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/proposals', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/proposals', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         conveneMeetingRoute(meetings, request, reply));
     }
 
@@ -3343,55 +3387,55 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       const orgV1 = deps.orgService;
       const orgExecutor = deps.orgExecutor;
       const orgTaskWorker = deps.orgTaskWorker;
-      app.post('/api/v1/org/organizations', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/organizations', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createOrganizationRoute(orgV1, request, reply));
-      app.get('/api/v1/org/organizations', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/organizations', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listOrganizationsRoute(orgV1, request, reply));
-      app.get('/api/v1/org/organizations/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/organizations/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getOrganizationRoute(orgV1, request, reply));
-      app.post('/api/v1/org/departments', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/departments', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createDepartmentRoute(orgV1, request, reply));
-      app.get('/api/v1/org/departments', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/departments', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listDepartmentsRoute(orgV1, request, reply));
-      app.post('/api/v1/org/positions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/positions', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createPositionRoute(orgV1, request, reply));
-      app.get('/api/v1/org/positions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/positions', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listPositionsRoute(orgV1, request, reply));
-      app.post('/api/v1/org/positions/:id/assign-agent', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/positions/:id/assign-agent', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         assignAgentRoute(orgV1, request, reply));
-      app.post('/api/v1/org/tasks', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/tasks', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createTaskRoute(orgV1, request, reply));
-      app.get('/api/v1/org/tasks', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listTasksRoute(orgV1, request, reply));
-      app.get('/api/v1/org/tasks/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/tasks/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getTaskRoute(orgV1, request, reply));
-      app.post('/api/v1/org/tasks/:id/dispatch', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/tasks/:id/dispatch', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         dispatchTaskRoute(orgV1, orgExecutor, request, reply, orgTaskWorker));
-      app.post('/api/v1/org/tasks/:id/resume', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/tasks/:id/resume', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         resumeTaskRoute(orgV1, orgExecutor, request, reply, orgTaskWorker));
-      app.post('/api/v1/org/policy/thresholds', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/policy/thresholds', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         applyThresholdsRoute(orgV1, request, reply));
       // F4.2: rule-derived candidates, the human review gate, and the catalog
       // read view where promoted candidates surface as advisories.
-      app.get('/api/v1/org/experience', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/experience', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listExperienceRoute(orgV1, request, reply));
-      app.post('/api/v1/org/experience/:id/promote', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/experience/:id/promote', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         promoteExperienceRoute(orgV1, request, reply));
-      app.get('/api/v1/org/sops', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/sops', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listSopsRoute(orgV1, request, reply));
       // F5.1 goals: flat intent records (no OKR hierarchy). PATCH is the
       // update path; DELETE is a hard delete, while archival remains a status.
-      app.get('/api/v1/org/goal-templates', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/goal-templates', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listGoalTemplatesRoute(orgV1, request, reply));
-      app.post('/api/v1/org/goals', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/org/goals', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createGoalRoute(orgV1, request, reply));
-      app.get('/api/v1/org/goals', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/goals', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listGoalsRoute(orgV1, request, reply));
-      app.get('/api/v1/org/goals/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/org/goals/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getGoalRoute(orgV1, request, reply));
-      app.patch('/api/v1/org/goals/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.patch('/api/v1/org/goals/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         updateGoalRoute(orgV1, request, reply));
-      app.delete('/api/v1/org/goals/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.delete('/api/v1/org/goals/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         deleteGoalRoute(orgV1, request, reply));
     }
   }

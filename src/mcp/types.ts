@@ -47,6 +47,8 @@ export interface ConnectorDeclaration {
   permissions: string[];
   /** Optional bearer token presented to the connected system. */
   token?: string;
+  /** Optional rotating service-identity credential (preferred over token). */
+  credential?: { hubUrl: string; projectToken: string };
 }
 
 export interface ConnectorCapabilities {
@@ -71,11 +73,13 @@ export interface ConnectorRecord extends ConnectorDeclaration {
  * the process; a connector restored from a snapshot comes back without them and
  * has to be re-declared to authenticate upstream again.
  */
-export type PersistedConnectorRecord = Omit<ConnectorRecord, 'token' | 'env'>;
+export type PersistedConnectorRecord = Omit<ConnectorRecord, 'token' | 'env' | 'credential'>;
 
 export interface McpClientDeps {
   fetchImpl?: typeof fetch;
   token?: string;
+  /** Rotating credential supplier; preferred over a static token. */
+  tokenProvider?: { getToken(): Promise<string> };
   /** Per-request wall-clock bound in seconds before the request is aborted. */
   callTimeoutSeconds?: number;
   /** Maximum response body size in bytes; larger bodies are rejected. */

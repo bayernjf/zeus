@@ -387,7 +387,15 @@ async function main(): Promise<void> {
   let orgExecutor: OrgTaskExecutor | undefined;
   let orgTaskWorker: TaskWorker | undefined;
   let orgScheduler: CronOrgScheduler | undefined;
-  if (process.env.ZEUS_INTERNAL_TOKEN) {
+  // Service/durable-mode assembly. Decoupled from the operator credential
+  // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
+  // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
+  // until M4 removes the shared static token.
+  const durableEnabled =
+    process.env.ZEUS_DURABLE === '1' ||
+    Boolean(process.env.ZEUS_DB_FILE) ||
+    Boolean(process.env.ZEUS_INTERNAL_TOKEN);
+  if (durableEnabled) {
     // Durable mode (T-M6-01) when ZEUS_DB_FILE is set: open SQLite, migrate
     // (idempotent), hydrate policy/records/org from disk. Without it, the
     // in-memory stores remain the single-process demo/test mode.
@@ -648,6 +656,9 @@ async function main(): Promise<void> {
     // down and reported by the two faces that answer "which key is this?".
     rosterKey: { keyId: signer.keyId, source: ephemeral ? 'ephemeral' : 'configured' },
     ...(process.env.ZEUS_INTERNAL_TOKEN !== undefined ? { internalToken: process.env.ZEUS_INTERNAL_TOKEN } : {}),
+    ...(process.env.SERVICE_IDENTITY_VERIFY_KEY
+      ? { serviceIdentityVerifyKey: process.env.SERVICE_IDENTITY_VERIFY_KEY }
+      : {}),
     ...(process.env.ZEUS_CORS_ORIGINS
       ? { corsOrigins: process.env.ZEUS_CORS_ORIGINS.split(',').map(s => s.trim()).filter(s => s.length > 0) }
       : {}),
