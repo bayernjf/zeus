@@ -33,6 +33,7 @@ import type { DecisionBackend, DecisionBackendKind } from '../decision/types.js'
 import type { HubTestPort } from '../decision/hub-backend.js';
 import { recognizeIntent } from '../intent/recognize.js';
 import { readAuditLog } from '../dispatch/audit.js';
+import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
 import type { OrgService, OrgTaskExecutor, TaskWorker } from '../core/index.js';
@@ -187,6 +188,10 @@ export type HttpDeps = {
   rosterKey?: { keyId: string; source: 'configured' | 'ephemeral' };
   /** Bearer token for the whole internal/operator face. When unset, H2 routes and GET /api/roster are not mounted. */
   internalToken?: string;
+  /** Symmetric HS256 key for verifying service-identity JWTs minted by
+   * model-hub. When set, H2 routes additionally accept a service credential
+   * scoped to that route. */
+  serviceIdentityVerifyKey?: string;
   now?: () => Date;
   version?: string;
   sealMaxAgeSeconds?: number;
@@ -571,6 +576,45 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           .send({ error: 'unauthorized' });
       }
     };
+
+    // Accept the operator bearer token or a service-identity credential that
+    // carries `requiredScope` for this audience (serviceId `zeus`). Used by H2
+    // routes a service may call; routes that only the operator may call keep
+    // `requireBearer`.
+    const requireServiceScope =
+      (requiredScope: string) =>
+      async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+        const header = request.headers.authorization ?? '';
+        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
+        if (!presented) {
+          await reply
+            .code(401)
+            .header('WWW-Authenticate', 'Bearer')
+            .send({ error: 'unauthorized' });
+          return;
+        }
+        if (constantTimeEqual(presented, expected)) {
+          return;
+        }
+        if (deps.serviceIdentityVerifyKey) {
+          const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
+          if (
+            claims &&
+            authorizeServiceCredential(
+              claims,
+              'zeus',
+              requiredScope,
+              Math.floor(Date.now() / 1000),
+            )
+          ) {
+            return;
+          }
+        }
+        await reply
+          .code(401)
+          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+          .send({ error: 'unauthorized' });
+      };
 
     // E3.4: MCP streamable HTTP exposure (design-dataDomain §6.5, deferred #18 ruling).
     // One JSON-RPC endpoint fed into the same transport-agnostic handler as the
@@ -3286,19 +3330,19 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // Mounted only when the service was assembled at boot.
     if (deps.decisionService) {
       const decisionV1 = deps.decisionService;
-      app.post('/api/v1/decisions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/decisions', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createDecisionRoute(decisionV1, request, reply));
-      app.get('/api/v1/decisions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/decisions', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listDecisionsRoute(decisionV1, request, reply));
-      app.get('/api/v1/decisions/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/decisions/:id', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getDecisionRoute(decisionV1, request, reply));
-      app.post('/api/v1/decisions/:id/approval', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/decisions/:id/approval', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         approvalRoute(decisionV1, request, reply));
-      app.get('/api/v1/decisions/:id/replay', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/decisions/:id/replay', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         replayRoute(decisionV1, request, reply));
-      app.get('/api/v1/policy', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/policy', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getPolicyRoute(decisionV1, request, reply));
-      app.put('/api/v1/policy', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.put('/api/v1/policy', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         putPolicyRoute(decisionV1, request, reply));
 
       // Decision webhook subscriptions: push lifecycle events instead of polling
