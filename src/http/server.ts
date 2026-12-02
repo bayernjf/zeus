@@ -3349,11 +3349,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // listPending. Mounted only when a registry was assembled at boot.
       if (deps.decisionWebhookStore) {
         const webhookStore = deps.decisionWebhookStore;
-        app.get('/api/v1/decision-webhooks', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.get('/api/v1/decision-webhooks', { preHandler: requireServiceScope('zeus:decision:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           listWebhooksRoute(webhookStore, request, reply));
-        app.post('/api/v1/decision-webhooks', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.post('/api/v1/decision-webhooks', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           addWebhookRoute(webhookStore, request, reply));
-        app.delete('/api/v1/decision-webhooks/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.delete('/api/v1/decision-webhooks/:id', { preHandler: requireServiceScope('zeus:decision:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           deleteWebhookRoute(webhookStore, request, reply));
       }
     }
@@ -3363,21 +3363,21 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // src/meeting/protocol.ts; mounted only when a store was assembled.
     if (deps.meetingsStore) {
       const meetings = deps.meetingsStore;
-      app.get('/api/v1/meetings', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/meetings', { preHandler: requireServiceScope('zeus:meetings:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listMeetingsRoute(meetings, request, reply));
-      app.post('/api/v1/meetings', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         openMeetingRoute(meetings, request, reply));
-      app.get('/api/v1/meetings/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/meetings/:id', { preHandler: requireServiceScope('zeus:meetings:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/utterances', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/utterances', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         sayMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/advance', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/advance', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         advanceMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/decision', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/decision', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         decideMeetingRoute(meetings, request, reply));
-      app.get('/api/v1/meetings/:id/markdown', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/meetings/:id/markdown', { preHandler: requireServiceScope('zeus:meetings:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         markdownMeetingRoute(meetings, request, reply));
-      app.post('/api/v1/meetings/:id/proposals', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/meetings/:id/proposals', { preHandler: requireServiceScope('zeus:meetings:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         conveneMeetingRoute(meetings, request, reply));
     }
 
