@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createHttpServer } from '../src/http/server.js';
@@ -248,5 +249,94 @@ describe('T-M1-06 Decision API v1 over HTTP', () => {
       payload: { version: 3, defaultGrade: 'D9', rules: [] },
     });
     expect(malformed.statusCode).toBe(400);
+  });
+});
+
+describe('Decision API v1 accepts service-identity credentials (M3)', () => {
+  const VERIFY_KEY = 'test-verify-key-that-is-long-enough-0123456789';
+
+  function sign(header: object, payload: object): string {
+    const h = Buffer.from(JSON.stringify(header)).toString('base64url');
+    const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = createHmac('sha256', VERIFY_KEY).update(`${h}.${p}`).digest().toString('base64url');
+    return `${h}.${p}.${sig}`;
+  }
+
+  function serviceJwt(scope: string[]): string {
+    const now = Math.floor(Date.now() / 1000);
+    return sign({ alg: 'HS256', typ: 'JWT' }, {
+      iss: 'model-hub',
+      sub: 'commerce-os',
+      aud: ['zeus'],
+      scope,
+      iat: now,
+      exp: now + 900,
+      jti: '8c9e1f2a-0000-4000-8000-000000000001',
+    });
+  }
+
+  async function app(): Promise<FastifyInstance> {
+    const registry = new ExecutorRegistry();
+    const rskSigner = new Ed25519MemorySigner('zeus-rsk-test');
+    const auditSigner = new Ed25519MemorySigner('audit-seal-test');
+    const policyStore = new MemoryPolicyStore();
+    policyStore.put(DEFAULT_POLICY_V1);
+    const decisionService = new DecisionService({
+      policyStore,
+      recordStore: new MemoryDecisionStore(),
+      audit: new DecisionAuditChain(auditSigner),
+    });
+    return createHttpServer({
+      registry,
+      signer: rskSigner,
+      internalToken: TOKEN,
+      serviceIdentityVerifyKey: VERIFY_KEY,
+      decisionService,
+    });
+  }
+
+  it('accepts a write-scoped credential on the create endpoint', async () => {
+    const server = await app();
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/v1/decisions',
+      headers: { authorization: `Bearer ${serviceJwt(['zeus:decision:write'])}` },
+      payload: { intent: 'note', domain: 'self', impact: 'self', reversibility: 'reversible' },
+    });
+    expect(res.statusCode).toBe(201);
+  });
+
+  it('rejects a credential whose scope does not cover the route', async () => {
+    const server = await app();
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/v1/decisions',
+      headers: { authorization: `Bearer ${serviceJwt(['zeus:decision:read'])}` },
+      payload: { intent: 'note', domain: 'self', impact: 'self', reversibility: 'reversible' },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('rejects a credential on an operator-only route', async () => {
+    const server = await app();
+    const res = await server.inject({
+      method: 'GET',
+      url: '/api/roster',
+      headers: { authorization: `Bearer ${serviceJwt(['zeus:decision:write'])}` },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('rejects a credential with an invalid signature', async () => {
+    const server = await app();
+    const forged = serviceJwt(['zeus:decision:write']);
+    const tampered = `${forged.slice(0, -1)}X`;
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/v1/decisions',
+      headers: { authorization: `Bearer ${tampered}` },
+      payload: { intent: 'note', domain: 'self', impact: 'self', reversibility: 'reversible' },
+    });
+    expect(res.statusCode).toBe(401);
   });
 });
