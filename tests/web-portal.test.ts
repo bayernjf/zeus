@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const HTML = readFileSync('web/portal/index.html', 'utf8');
+const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
 
 function loadRes(): Record<string, Record<string, string>> {
   const begin = HTML.indexOf('// I18N-RES-BEGIN');
@@ -71,7 +72,7 @@ describe('web portal i18n resources', () => {
 const STYLE = HTML.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 
 function themeTokens(selector: string): Record<string, string> {
-  const block = STYLE.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([\\s\\S]*?)\\n  \\}`))!;
+  const block = TOKENS.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([\\s\\S]*?)\\n  \\}`))!;
   expect(block, `${selector} block missing`).toBeTruthy();
   const out: Record<string, string> = {};
   for (const m of block[1]!.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.trim();
@@ -89,17 +90,39 @@ describe('web portal design tokens', () => {
   });
 
   it('uses no raw hex colors outside the token definitions', () => {
-    const tokenBlock = /:root(?:\[data-theme="light"])? \{[\s\S]*?\n  \}/g;
-    const withoutTokens = STYLE.replace(tokenBlock, '');
-    expect(withoutTokens.match(/#[0-9a-fA-F]{3,8}\b/)).toBeNull();
+    expect(STYLE.match(/#[0-9a-fA-F]{3,8}\b/)).toBeNull();
+    expect(TOKENS).toContain(':root {');
+    expect(TOKENS).toContain(':root[data-theme="light"]');
   });
 
   it('ships the theme and language toggles with persisted preferences', () => {
-    expect(HTML).toContain(':root[data-theme="light"]');
+    expect(HTML).toContain('href="../zeus-tokens.css"');
     expect(HTML).toContain('id="btnTheme"');
     expect(HTML).toContain('id="btnLang"');
     expect(HTML).toContain('zeus-portal-theme');
     expect(HTML).toContain('zeus-portal-lang');
+  });
+});
+
+describe('web portal accessibility and responsive guards', () => {
+  it('names and exposes state on the icon toggles', () => {
+    expect(HTML).toContain('id="btnTheme" aria-label="切换主题" aria-pressed="false"');
+    expect(HTML).toContain('id="btnLang" aria-label="切换语言"');
+    expect(HTML).toContain('t("top.theme")');
+    expect(HTML).toContain('t("top.lang")');
+  });
+
+  it('announces roster count and wraps the roster table for narrow screens', () => {
+    expect(HTML).toContain('id="liveSummary" role="status" aria-live="polite" aria-atomic="true"');
+    expect(HTML).toContain('t("roster.summary", { n: entries.length })');
+    expect(HTML).toContain('class="table-wrap"');
+    expect(HTML).toContain('.table-wrap { overflow-x: auto;');
+  });
+
+  it('ships visible focus and 44px mobile controls', () => {
+    expect(HTML).toContain(':focus-visible');
+    expect(HTML).toContain('outline: 2px solid var(--accent)');
+    expect(HTML).toMatch(/@media \(max-width: 768px\)[\s\S]*?\.btn \{ min-height: 44px; \}/);
   });
 });
 
