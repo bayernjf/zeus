@@ -4,6 +4,7 @@ import { SkillValidationError } from '../skills/validate-spec.js';
 import { DomainError } from '../util/domain-error.js';
 import { assertOutboundUrlAllowed } from '../util/outbound-url.js';
 import { McpClient } from './client.js';
+import { ServiceCredentialProvider } from './service-credential-provider.js';
 import { McpStdioClient, type StdioSpawnOptions } from './stdio-client.js';
 import type {
   ConnectorCapabilities,
@@ -20,6 +21,23 @@ export interface ConnectorAuditEntry {
 }
 
 export class ConnectorError extends DomainError {}
+
+/** Build McpClient deps from a record: prefer a rotating credential, fall back
+ *  to the static bearer token, and pass through the test fetch seam. */
+function mcpClientDeps(
+  record: ConnectorRecord,
+  fetchImpl?: typeof fetch,
+): { fetchImpl?: typeof fetch; token?: string; tokenProvider?: { getToken(): Promise<string> } } {
+  const deps: { fetchImpl?: typeof fetch; token?: string; tokenProvider?: { getToken(): Promise<string> } } = {
+    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+  };
+  if (record.credential) {
+    deps.tokenProvider = new ServiceCredentialProvider(record.credential);
+  } else if (record.token !== undefined) {
+    deps.token = record.token;
+  }
+  return deps;
+}
 
 export interface ConnectorRegistryDeps {
   /** Injection seam for tests; McpStdioClient otherwise spawns itself. */
@@ -106,6 +124,7 @@ export class ConnectorRegistry {
             : input.token
               ? { token: input.token }
               : {}),
+          ...(input.credential ? { credential: input.credential } : {}),
         };
 
     // A-12: an http connector's endpoint is caller-supplied and the handshake
@@ -147,10 +166,7 @@ export class ConnectorRegistry {
           stdio.close();
         }
       } else {
-        capabilities = await new McpClient(record.endpoint!, {
-          ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-          ...(record.token !== undefined ? { token: record.token } : {}),
-        }).initialize();
+        capabilities = await new McpClient(record.endpoint!, mcpClientDeps(record, fetchImpl)).initialize();
       }
     } catch (error) {
       this.log('refused', id, error instanceof Error ? error.message : 'handshake failed');
@@ -256,10 +272,7 @@ export class ConnectorRegistry {
     }
     // A-12: the tool call is another outbound POST to the same endpoint.
     assertOutboundUrlAllowed(record.endpoint!);
-    const client = new McpClient(record.endpoint!, {
-      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-      ...(record.token !== undefined ? { token: record.token } : {}),
-    });
+    const client = new McpClient(record.endpoint!, mcpClientDeps(record, fetchImpl));
     // M-07: each call uses a fresh HTTP client; a session-bearing server needs
     // the initialize handshake (and its Mcp-Session-Id) before tools/call.
     await client.initialize();
