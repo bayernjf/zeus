@@ -330,7 +330,9 @@ describe('Decision API v1 accepts service-identity credentials (M3)', () => {
   it('rejects a credential with an invalid signature', async () => {
     const server = await app();
     const forged = serviceJwt(['zeus:decision:write']);
-    const tampered = `${forged.slice(0, -1)}X`;
+    const [header, payload, signature] = forged.split('.');
+    if (!header || !payload || !signature) throw new Error('malformed test jwt');
+    const tampered = `${header}.${payload}.${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
     const res = await server.inject({
       method: 'POST',
       url: '/api/v1/decisions',

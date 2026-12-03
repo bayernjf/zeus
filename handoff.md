@@ -1,15 +1,17 @@
-# Handoff
+# Handoff — zeus
 
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-11-24
+> 最近同步：2026-12-03
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
 |---|---|---|---|---|---|---|---|
 | Z-06 | MCP E3.4 OAuth subject 复核 | blocked | p1 | external | 本地出现读 Agent 时复核；拒绝/放行两路测试 | `zeus/docs/z07-matrix-acceptance.md` | 2026-11-24 |
 <!-- /tier0:todos -->
+
+> 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
 
 > 立项差距台账：P0 Z-01–Z-03 已完成；P1 Z-04/Z-05/Z-07 已完成；仅剩 Z-06（外部条件）。详见 `zeus/docs/review-2026-11-23-original-gap.md`。
 
@@ -26,6 +28,17 @@
 - [x] **W2 AM-02 dreaming / 离线整理（确定性半）** — 已落码（2026-11-30）：`src/memory/dreaming.ts` `computeDreamDiff`（merge/correct/promote）+ `scripts/dreaming.mjs` CLI（`--apply` 写新 store 落 quarantined）+ 4 测试；真实验收（≥3 真实长会话 + 矛盾纠正）仍卡数据阻塞，synthetic fixture 已跑通结构。scope 见 `docs/am02-dreaming-scope-2026-11-30.md`。
 - [x] **W2 AM-04 记忆版本 / 审计 / 脱敏（回滚最小闭环）** — 已落码（2026-11-30）：`FactVersion` 快照 + `rollbackFact` + retract `contentHash` + `tests/memory-version.test.ts`（4 例）；redact 历史与保留期仍 P2 后置，scope 见 `docs/am04-version-audit-scope-2026-11-30.md`。
 
+
+
+## 文档地图
+
+- 文档入口：`docs/README.md`。
+- 待办入口：本文件 `## 待办登记（标准）`。
+
+## 归档惯例
+
+- 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
+- 归档文件冻结只读，不再追加新决策。
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
 
