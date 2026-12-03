@@ -58,3 +58,9 @@ Zeus 项目的 AI 协作规范。写任何代码或文档前先读本节。
 - 作者保持用户身份，不加 AI co-author
 
 git commit message 详细规范，看 [git-commit-message.md](./git-commit-message.md)
+
+## 全局文档与 Git 规范
+
+- Git 分支、提交、PR：遵循 [`bayjf/docs/GIT-CONVENTION.md`](../bayjf/docs/GIT-CONVENTION.md)。
+- 文档目录、命名、handoff 与归档：遵循 [`bayjf/docs/DOC-CONVENTION.md`](../bayjf/docs/DOC-CONVENTION.md)。
+- 本仓文档入口：[`docs/README.md`](docs/README.md)。
