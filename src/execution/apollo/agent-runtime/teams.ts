@@ -174,8 +174,8 @@ export const agentTeamSchema = z
   .object({
     id: z.string().min(1).max(100).regex(teamIdPattern, 'Team ID must be lowercase alphanumeric with hyphens'),
     ...teamBaseShape,
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
   })
   .superRefine(addTeamIssues);
 

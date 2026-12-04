@@ -70,8 +70,8 @@ export const agentRoleSchema = z.object({
   runtimePolicy: roleRuntimePolicySchema,
   budget: costBudgetSchema.optional(),
   enabled: z.boolean().default(true),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
 }).superRefine((role, context) => {
   if (!role.baseAgentId && !role.profileId) {
     context.addIssue({

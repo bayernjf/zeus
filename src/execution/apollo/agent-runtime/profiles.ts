@@ -59,8 +59,8 @@ export const agentProfileSchema = z.object({
   baseAgentId: z.string().min(1).max(100),
   icon: z.string().max(10).optional(),
   overrides: agentProfileOverridesSchema.default({}),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
 });
 
 export const agentProfileCreateSchema = z.object({
