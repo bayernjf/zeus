@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { openSqlite, migrate } from './index.js';
+import { SqliteBoardStore } from './sqlite-board-store.js';
+import type { BoardTask } from '../../board/model.js';
+
+function sample(overrides: Partial<BoardTask> = {}): BoardTask {
+  return {
+    format: 'zeus-board-task',
+    version: 1,
+    id: 'b-001',
+    title: 'Board store roundtrip',
+    description: 'line one\nline two',
+    status: 'todo',
+    assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    origin: { type: 'human', id: 'cli', name: 'cli' },
+    acceptance: 'tests pass',
+    evidence: 'run org-t-1 · done',
+    dependsOn: ['b-000'],
+    execution: { orgTaskId: 'org-t-1', repo: '/tmp/repo', baseRef: 'dev', runtimeId: 'codex' },
+    createdAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:01:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('SqliteBoardStore', () => {
+  it('creates board_tasks through migration 0014', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const row = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='board_tasks'")
+      .get() as { name: string } | undefined;
+    expect(row?.name).toBe('board_tasks');
+    const migration = db
+      .prepare("SELECT id FROM schema_migrations WHERE id='0014_board_tasks'")
+      .get() as { id: string } | undefined;
+    expect(migration?.id).toBe('0014_board_tasks');
+  });
+
+  it('round-trips every projection', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    store.put(sample());
+
+    const loaded = store.get('b-001');
+    expect(loaded).toEqual(sample());
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it('upserts and deletes', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    store.put(sample());
+    store.put(sample({ title: 'Renamed', status: 'done', evidence: null }));
+    expect(store.get('b-001')?.title).toBe('Renamed');
+    expect(store.get('b-001')?.status).toBe('done');
+    expect(store.get('b-001')?.evidence).toBeNull();
+    expect(store.delete('b-001')).toBe(true);
+    expect(store.delete('b-001')).toBe(false);
+    expect(store.get('b-001')).toBeUndefined();
+  });
+
+  it('keeps minimal cards minimal', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    const minimal: BoardTask = {
+      format: 'zeus-board-task',
+      version: 1,
+      id: 'b-002',
+      title: 'minimal',
+      status: 'backlog',
+      createdAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+    };
+    store.put(minimal);
+    const loaded = store.get('b-002')!;
+    expect(loaded.description).toBeUndefined();
+    expect(loaded.assignee).toBeUndefined();
+    expect(loaded.dependsOn).toBeUndefined();
+    expect(loaded.execution).toBeUndefined();
+    // SQLite cannot tell "absent" from null; the column reads back as null.
+    expect(loaded.evidence).toBeNull();
+  });
+});

@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import type { OrgService } from '../core/org/org-service.js';
+import type { Position } from '../core/org/types.js';
+import { BoardError, BoardService } from './service.js';
+import { MemoryBoardStore } from './store.js';
+
+function position(overrides: Partial<Position> = {}): Position {
+  return {
+    format: 'zeus-position',
+    version: 1,
+    id: 'pos-ui',
+    organizationId: 'org-1',
+    departmentId: 'dep-1',
+    name: 'UI Engineer',
+    responsibilities: [],
+    requiredSkills: [],
+    allowedTools: ['apollo:run-codex'],
+    decisionScope: 'D1',
+    agentId: 'codex',
+    createdAt: '2026-12-05T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function fakeOrg(positions: Position[]): OrgService {
+  return {
+    listPositions: () => positions,
+    getPosition: (id: string) => {
+      const found = positions.find((p) => p.id === id);
+      if (!found) throw new Error(`position ${id} not found`);
+      return found;
+    },
+  } as unknown as OrgService;
+}
+
+function service(positions: Position[] = [position()]): BoardService {
+  let tick = 0;
+  return new BoardService({
+    store: new MemoryBoardStore(),
+    org: fakeOrg(positions),
+    now: () => `2026-12-05T00:00:0${tick++}.000Z`,
+  });
+}
+
+describe('BoardService', () => {
+  it('creates cards in backlog and moves assigned cards to todo', () => {
+    const board = service();
+    const plain = board.create({ title: '  Write the page  ' });
+    expect(plain.id).toBe('b-001');
+    expect(plain.title).toBe('Write the page');
+    expect(plain.status).toBe('backlog');
+    expect(plain.format).toBe('zeus-board-task');
+
+    const assigned = board.create({
+      title: 'Assigned',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    expect(assigned.id).toBe('b-002');
+    expect(assigned.status).toBe('todo');
+  });
+
+  it('rejects empty titles and unknown statuses', () => {
+    const board = service();
+    expect(() => board.create({ title: '   ' })).toThrow(BoardError);
+    expect(() => board.create({ title: 'x', status: 'nope' as never })).toThrow(/unknown board status/);
+  });
+
+  it('enforces the six-state transitions on move but lets sync jump', () => {
+    const board = service();
+    const task = board.create({ title: 'Do it' });
+    expect(() => board.move(task.id, 'in_progress')).toThrow(/illegal board transition/);
+    board.move(task.id, 'todo');
+    board.move(task.id, 'in_progress');
+    board.move(task.id, 'in_review');
+    board.move(task.id, 'done');
+    expect(() => board.move(task.id, 'todo')).toThrow(/illegal/);
+
+    const other = board.create({ title: 'Sync me' });
+    board.setStatus(other.id, 'done');
+    expect(board.get(other.id).status).toBe('done');
+  });
+
+  it('patches metadata and clears fields with null', () => {
+    const board = service();
+    const task = board.create({ title: 'Old', description: 'body', acceptance: 'green' });
+    const updated = board.update(task.id, {
+      title: 'New',
+      description: null,
+      acceptance: 'tests pass',
+      assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
+    });
+    expect(updated.title).toBe('New');
+    expect(updated.description).toBeUndefined();
+    expect(updated.acceptance).toBe('tests pass');
+    expect(updated.assignee?.id).toBe('pos-ui');
+    expect(updated.updatedAt).not.toBe(task.updatedAt);
+  });
+
+  it('resolves assignable refs from positions', () => {
+    const board = service();
+    expect(board.resolveAssignable('@agent:codex')).toEqual({
+      type: 'agent',
+      id: 'codex',
+      name: 'codex',
+    });
+    expect(board.resolveAssignable('@role:pos-ui')).toMatchObject({ type: 'role', id: 'pos-ui' });
+    expect(() => board.resolveAssignable('@agent:missing')).toThrow(/unknown agent/);
+  });
+
+  it('finds the position a card runs under', () => {
+    const board = service();
+    const byAgent = board.create({
+      title: 'agent',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    const byRole = board.create({
+      title: 'role',
+      assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
+    });
+    const human = board.create({
+      title: 'human',
+      assignee: { type: 'human', id: 'alice', name: 'alice' },
+    });
+    expect(board.positionForTask(byAgent)?.id).toBe('pos-ui');
+    expect(board.positionForTask(byRole)?.id).toBe('pos-ui');
+    expect(board.positionForTask(human)).toBeUndefined();
+  });
+
+  it('lists participants as agents then positions', () => {
+    const board = service();
+    const participants = board.participants();
+    expect(participants[0]).toEqual({ type: 'agent', id: 'codex', name: 'codex' });
+    expect(participants[1]).toMatchObject({ type: 'role', id: 'pos-ui' });
+  });
+
+  it('links execution and promotes a backlog card to todo', () => {
+    const board = service();
+    const task = board.create({ title: 'linked' });
+    const linked = board.linkExecution(task.id, {
+      orgTaskId: 'org-t-1',
+      repo: '/tmp/repo',
+      baseRef: 'dev',
+      runtimeId: 'codex',
+    });
+    expect(linked.status).toBe('todo');
+    expect(linked.execution?.orgTaskId).toBe('org-t-1');
+  });
+});

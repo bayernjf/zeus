@@ -592,7 +592,9 @@ describe('documentation consistency', () => {
     const routes = [
       ...readFileSync('src/http/server.ts', 'utf8').matchAll(/app\.(get|post|put|delete|patch)\(\s*'([^']+)'/g),
     ].map(match => match[2] ?? '');
-    const publicPaths = new Set(['/healthz', '/metrics', '/api/roster/public', '/api/roster/keys', '/api/audit/summary']);
+    const publicPaths = new Set(['/healthz', '/metrics', '/api/roster/public', '/api/roster/keys', '/api/audit/summary',
+    // The board page is a public HTML shell; its data face is bearer-scoped.
+    '/board']);
     const publicCount = routes.filter(path => publicPaths.has(path)).length;
     const bearerCount = routes.length - publicCount;
 
@@ -605,7 +607,7 @@ describe('documentation consistency', () => {
     // The group table describes the bearer face, so its cells must add up to it.
     const groupRows = inventory
       .split('\n')
-      .filter(line => /^\| (名册与执行 Agent|意图与编排|监督台|指标与状态|组织编制|记忆|日记|技能与带教|连接器|数据域与跨域|决策后端|决策 API v1|组织 API v1|会议 API v1) \| \d+ \|/.test(line));
+      .filter(line => /^\| (名册与执行 Agent|意图与编排|监督台|指标与状态|组织编制|记忆|日记|技能与带教|连接器|数据域与跨域|决策后端|决策 API v1|组织 API v1|会议 API v1|交付看板) \| \d+ \|/.test(line));
     expect(groupRows.length, 'internal route group table anchor not found').toBeGreaterThan(9);
     const groupSum = groupRows.reduce((sum, line) => sum + Number(line.split('|')[2]?.trim() ?? 'NaN'), 0);
     expect(groupSum, `route groups sum to ${groupSum}, the bearer face has ${bearerCount}`).toBe(bearerCount);

@@ -31,6 +31,7 @@ const TUI = readdirSync('src/tui')
   .filter(f => f.endsWith('.ts'))
   .map(f => readFileSync(join('src', 'tui', f), 'utf8'))
   .join('\n');
+const BOARD_PAGE = readFileSync(join('src', 'http', 'board-page.ts'), 'utf8');
 const SCRIPTS = readdirSync('scripts')
   .filter(f => f.endsWith('.mjs'))
   .map(f => readFileSync(join('scripts', f), 'utf8'))
@@ -40,6 +41,7 @@ const CORPORA: Array<[string, string]> = [
   ['web', WEB],
   ['tui', TUI],
   ['scripts', SCRIPTS],
+  ['board', BOARD_PAGE],
 ];
 
 /** Collapse a path's parameter segments and the call sites' interpolations to
@@ -265,6 +267,9 @@ const READ_PROTOCOL_FACES = new Set([
   'GET /metrics',
   'GET /api/roster/public',
   'GET /api/roster/keys',
+  // The board page is its own surface: the operator opens it in a browser and
+  // it calls the JSON face. Nothing fetches the HTML itself.
+  'GET /board',
   'GET /api/audit/summary',
   'GET /.well-known/agent-card.json',
   'GET /mcp',

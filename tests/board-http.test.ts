@@ -1,0 +1,151 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { BoardService } from '../src/board/service.js';
+import { MemoryBoardStore } from '../src/board/store.js';
+import { createHttpServer } from '../src/http/server.js';
+import { ExecutorRegistry } from '../src/registry/registry.js';
+import { Ed25519MemorySigner } from '../src/registry/signing.js';
+import type { OrgService } from '../src/core/org/org-service.js';
+import type { Position } from '../src/core/org/types.js';
+
+const TOKEN = 'operator-secret';
+const AUTH = { authorization: `Bearer ${TOKEN}` };
+
+const position: Position = {
+  format: 'zeus-position',
+  version: 1,
+  id: 'pos-ui',
+  organizationId: 'org-1',
+  departmentId: 'dep-1',
+  name: 'UI Engineer',
+  responsibilities: [],
+  requiredSkills: [],
+  allowedTools: ['apollo:run-codex'],
+  decisionScope: 'D1',
+  agentId: 'codex',
+  createdAt: '2026-12-05T00:00:00.000Z',
+};
+
+const org = {
+  listPositions: () => [position],
+  getPosition: (id: string) => {
+    if (id !== position.id) throw new Error('missing');
+    return position;
+  },
+} as unknown as OrgService;
+
+let app: FastifyInstance | undefined;
+
+async function assemble(): Promise<FastifyInstance> {
+  const board = new BoardService({ store: new MemoryBoardStore(), org });
+  app = await createHttpServer({
+    registry: new ExecutorRegistry(),
+    signer: new Ed25519MemorySigner('zeus-rsk-test'),
+    internalToken: TOKEN,
+    orgService: org,
+    boardService: board,
+  });
+  return app;
+}
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+describe('board HTTP face', () => {
+  it('serves the page and requires the operator bearer for the API', async () => {
+    const server = await assemble();
+    const page = await server.inject({ method: 'GET', url: '/board' });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.body).toContain('Apollo · 项目看板');
+    expect(page.body).toContain('/api/v1/board');
+
+    const unauthorized = await server.inject({ method: 'GET', url: '/api/v1/board/tasks' });
+    expect(unauthorized.statusCode).toBe(401);
+  });
+
+  it('creates, lists, moves and reads a card', async () => {
+    const server = await assemble();
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'Ship the board', assignee: '@agent:codex', acceptance: 'drag works' },
+    });
+    expect(created.statusCode).toBe(201);
+    const card = created.json() as { id: string; status: string; assignee: { type: string; id: string } };
+    expect(card.id).toBe('b-001');
+    expect(card.status).toBe('todo');
+    expect(card.assignee).toMatchObject({ type: 'agent', id: 'codex' });
+
+    const listed = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: AUTH });
+    expect((listed.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
+
+    const illegal = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/move',
+      headers: AUTH,
+      payload: { status: 'done' },
+    });
+    expect(illegal.statusCode).toBe(409);
+    expect((illegal.json() as { code: string }).code).toBe('BOARD_CONFLICT');
+
+    const moved = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/move',
+      headers: AUTH,
+      payload: { status: 'in_progress' },
+    });
+    expect(moved.statusCode).toBe(200);
+    expect((moved.json() as { status: string }).status).toBe('in_progress');
+  });
+
+  it('lists participants and fails run closed without an arm', async () => {
+    const server = await assemble();
+    const participants = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/participants',
+      headers: AUTH,
+    });
+    expect((participants.json() as { participants: unknown[] }).participants[0]).toEqual({
+      type: 'agent',
+      id: 'codex',
+      name: 'codex',
+    });
+
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'run me', assignee: '@agent:codex' },
+    });
+    const run = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/run',
+      headers: AUTH,
+      payload: { repo: '/tmp/repo' },
+    });
+    expect(run.statusCode).toBe(503);
+    expect((run.json() as { code: string }).code).toBe('BOARD_EXEC_UNCONFIGURED');
+  });
+
+  it('rejects unknown status filters and unknown cards', async () => {
+    const server = await assemble();
+    const filter = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks?status=nope',
+      headers: AUTH,
+    });
+    expect(filter.statusCode).toBe(400);
+
+    const missing = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks/b-404',
+      headers: AUTH,
+    });
+    expect(missing.statusCode).toBe(404);
+    expect((missing.json() as { code: string }).code).toBe('BOARD_NOT_FOUND');
+  });
+});
