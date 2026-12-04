@@ -23,6 +23,7 @@ export const MIGRATION_0009_ORG_GOAL_SCHEDULES = '0009_org_goal_schedules';
 export const MIGRATION_0010_ORG_GOAL_TEMPLATES = '0010_org_goal_templates';
 export const MIGRATION_0011_APOLLO_RUN_EVIDENCE = '0011_apollo_run_evidence';
 export const MIGRATION_0012_POSITION_BUDGET = '0012_position_budget';
+export const MIGRATION_0013_ORG_TASK_WORKSPACE = '0013_org_task_workspace';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -134,6 +135,9 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   idempotency_key TEXT,
   unmatched_reason TEXT,
   workspace_path TEXT,
+  workspace_base_repo TEXT,
+  workspace_base_ref TEXT,
+  workspace_policy TEXT,
   outcome_json TEXT,
   transitions_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -359,6 +363,17 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0012_POSITION_BUDGET,
     up: (db) => {
       addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
+    },
+  },
+  {
+    // F1.2 workspace isolation was written to the task contract and the HTTP
+    // input but never persisted, so a durable (SQLite) deployment dropped it at
+    // create time and every apollo run failed closed on the missing worktree.
+    id: MIGRATION_0013_ORG_TASK_WORKSPACE,
+    up: (db) => {
+      addColumnIfMissing(db, 'org_tasks', 'workspace_base_repo', 'TEXT');
+      addColumnIfMissing(db, 'org_tasks', 'workspace_base_ref', 'TEXT');
+      addColumnIfMissing(db, 'org_tasks', 'workspace_policy', 'TEXT');
     },
   },
 ];

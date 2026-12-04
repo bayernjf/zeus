@@ -229,12 +229,14 @@ export class SqliteOrgStore implements OrgStore {
           assigned_agent_id, run_id, status, decision_id, result_json, error,
           attempts, failed_kind, progress_json, next_attempt_at, deadline_at,
           idempotency_key, unmatched_reason, workspace_path, outcome_json,
+          workspace_base_repo, workspace_base_ref, workspace_policy,
           depends_on_json, transitions_json, created_at, updated_at
         ) VALUES (
           @id, @organization_id, @title, @payload_json, @required_skill, @position_id,
           @assigned_agent_id, @run_id, @status, @decision_id, @result_json, @error,
           @attempts, @failed_kind, @progress_json, @next_attempt_at, @deadline_at,
           @idempotency_key, @unmatched_reason, @workspace_path, @outcome_json,
+          @workspace_base_repo, @workspace_base_ref, @workspace_policy,
           @depends_on_json, @transitions_json, @created_at, @updated_at
         )
         ON CONFLICT(id) DO UPDATE SET
@@ -244,6 +246,8 @@ export class SqliteOrgStore implements OrgStore {
           next_attempt_at=@next_attempt_at, deadline_at=@deadline_at,
           idempotency_key=@idempotency_key, unmatched_reason=@unmatched_reason,
           workspace_path=@workspace_path, outcome_json=@outcome_json,
+          workspace_base_repo=@workspace_base_repo, workspace_base_ref=@workspace_base_ref,
+          workspace_policy=@workspace_policy,
           depends_on_json=@depends_on_json, transitions_json=@transitions_json,
           updated_at=@updated_at`,
       )
@@ -268,6 +272,9 @@ export class SqliteOrgStore implements OrgStore {
         idempotency_key: opt(task.idempotencyKey),
         unmatched_reason: opt(task.unmatchedReason),
         workspace_path: opt(task.workspacePath),
+        workspace_base_repo: opt(task.workspaceBaseRepo),
+        workspace_base_ref: opt(task.workspaceBaseRef),
+        workspace_policy: opt(task.workspacePolicy),
         outcome_json: opt(task.outcome ? JSON.stringify(task.outcome) : undefined),
         depends_on_json: opt(task.dependsOn?.length ? JSON.stringify(task.dependsOn) : undefined),
         transitions_json: JSON.stringify(task.transitions),
@@ -308,6 +315,13 @@ export class SqliteOrgStore implements OrgStore {
             ? { unmatchedReason: String(row.unmatched_reason) }
             : {}),
           ...(row.workspace_path ? { workspacePath: String(row.workspace_path) } : {}),
+          ...(row.workspace_base_repo
+            ? { workspaceBaseRepo: String(row.workspace_base_repo) }
+            : {}),
+          ...(row.workspace_base_ref ? { workspaceBaseRef: String(row.workspace_base_ref) } : {}),
+          ...(row.workspace_policy
+            ? { workspacePolicy: String(row.workspace_policy) as 'archive' | 'discard' }
+            : {}),
           ...(row.outcome_json
             ? { outcome: parse<OrgTaskOutcome>(String(row.outcome_json)) }
             : {}),
