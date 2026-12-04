@@ -65,6 +65,7 @@ import {
   RoutingToolInvoker,
   ApolloOrgTaskExecutor,
   ApolloToolInvoker,
+  SqliteApolloRunStore,
   hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
@@ -553,8 +554,18 @@ async function main(): Promise<void> {
     // the only spawn adapter, so executor/invoker stay free of child_process.
     const useApollo = process.env.ZEUS_APOLLO_ARM?.trim() !== '0';
     if (useApollo) {
-      armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn);
+      // Durable run evidence needs the SQLite handle; in-memory mode keeps the
+      // evidence in the task result only. No budget source is wired yet — zeus
+      // positions carry no budget field — so the resolver returns null and the
+      // pre-check stays inert until one exists.
+      armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
+        ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
+        budget: () => null,
+      });
       armInvokers.apollo = new ApolloToolInvoker();
+      if (!db) {
+        log.warn('org-service', 'apollo run evidence is not durable without ZEUS_DB_FILE');
+      }
     }
 
     if (useAgentWorld && agentWorldBaseUrl) {
