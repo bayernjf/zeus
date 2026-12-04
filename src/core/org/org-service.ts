@@ -32,6 +32,7 @@ import {
   type ActionResultStore,
   type OrgTaskExecutorV2,
   type RetryPolicy,
+  type TaskSettlement,
   type ToolInvoker,
 } from './execution/index.js';
 import {
@@ -160,6 +161,13 @@ export class OrgService {
   private readonly experience: ExperienceStore;
   /** Per-task idempotent action results for the default in-memory wiring. */
   private readonly actionStores = new Map<string, ActionResultStore>();
+  /**
+   * Abort controllers for tasks currently awaited by `runClaimed`. A cancel
+   * request for a running task fires the signal the runner already honours
+   * (same path as the deadline race), and the settlement is then discarded
+   * because the task row is already `cancelled`.
+   */
+  private readonly activeRuns = new Map<string, AbortController>();
   private counter = 0;
 
   constructor(deps: OrgServiceDeps = {}) {
@@ -849,6 +857,34 @@ export class OrgService {
   }
 
   /**
+   * Owner-initiated cancellation (apollo's `cancelled` state, mapped in per
+   * Phase 1). Pending / dispatched / awaiting_decision tasks are marked
+   * cancelled directly. A running task is marked cancelled *before* its runner
+   * is aborted, so the settlement cannot overwrite the terminal state; the
+   * abort uses the same signal path the deadline already honours.
+   *
+   * Cancelling an already-cancelled task is idempotent. Cancelling a task that
+   * already settled (done / failed) is a conflict — that outcome is
+   * authoritative and must not be rewritten.
+   */
+  cancel(taskId: string, note?: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status === 'cancelled') return task;
+    if (task.status === 'done' || task.status === 'failed') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is already ${task.status}`);
+    }
+    const controller = this.activeRuns.get(taskId);
+    const cancelled = this.transition(task, 'cancelled', note?.trim() || 'cancelled');
+    this.activeRuns.delete(taskId);
+    controller?.abort();
+    // A running task's workspace is released by runClaimed right after the
+    // abort settles. Only settle it here when no runner owns the task
+    // (e.g. a `running` row recovered after a restart with no live controller).
+    if (!controller) this.settleWorkspace(task);
+    return cancelled;
+  }
+
+  /**
    * Run the hardened runner for a task already in running (freshly claimed or
    * recovered after a restart) and map the settlement onto the task state.
    * Resume is inferred from a carried, already-decided decision.
@@ -873,25 +909,42 @@ export class OrgService {
     const actionStore = this.actionStoreFor(task.id);
     const progress: OrgTaskProgress[] = [...(task.progress ?? [])];
 
-    const settlement = await runTask({
-      task,
-      position,
-      agentId: position.agentId!,
-      executor,
-      ...(this.decisions ? { decisions: this.decisions } : {}),
-      ...(resumed ? { resumed: true } : {}),
-      ...(lastDecision ? { lastDecision } : {}),
-      actionStore,
-      retryPolicy: this.retryPolicy,
-      deadlineMs: this.taskDeadlineMs,
-      maxDecisionHops: this.maxDecisionHops,
-      ...(position.credentialRefs && position.credentialRefs.length
-        ? { credentialRefs: position.credentialRefs }
-        : {}),
-      ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
-      iso: this.clock,
-      onProgress: p => progress.push(p),
-    });
+    const controller = new AbortController();
+    this.activeRuns.set(task.id, controller);
+    let settlement: TaskSettlement;
+    try {
+      settlement = await runTask({
+        task,
+        position,
+        agentId: position.agentId!,
+        executor,
+        abort: controller.signal,
+        ...(this.decisions ? { decisions: this.decisions } : {}),
+        ...(resumed ? { resumed: true } : {}),
+        ...(lastDecision ? { lastDecision } : {}),
+        actionStore,
+        retryPolicy: this.retryPolicy,
+        deadlineMs: this.taskDeadlineMs,
+        maxDecisionHops: this.maxDecisionHops,
+        ...(position.credentialRefs && position.credentialRefs.length
+          ? { credentialRefs: position.credentialRefs }
+          : {}),
+        ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
+        iso: this.clock,
+        onProgress: p => progress.push(p),
+      });
+    } finally {
+      this.activeRuns.delete(task.id);
+    }
+
+    // A cancel that landed while the runner was awaiting is authoritative: its
+    // settlement (usually a timeout failure from the abort) must not rewrite
+    // the terminal `cancelled` row.
+    const live = this.store.getTask(task.id);
+    if (live?.status === 'cancelled') {
+      this.settleWorkspace(task);
+      return { task: live };
+    }
 
     const progressPatch = progress.length ? { progress } : {};
 

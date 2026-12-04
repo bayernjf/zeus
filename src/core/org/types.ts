@@ -139,13 +139,19 @@ export interface Position {
   createdAt: string;
 }
 
+/**
+ * `cancelled` is the owner-initiated terminal state (apollo's xstate `cancelled`
+ * mapped in). It is terminal like done/failed but is not a business settlement:
+ * no outcome row and no experience candidate are written for it.
+ */
 export type OrgTaskStatus =
   | 'pending'
   | 'dispatched'
   | 'running'
   | 'awaiting_decision'
   | 'done'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 /**
  * Failure classification for a failed task (T-M7-01 hardened runner). Kept as a
