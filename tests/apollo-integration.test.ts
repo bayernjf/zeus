@@ -36,7 +36,7 @@ import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import { MemoryPolicyStore } from '../src/core/grading/policy-loader.js';
 import { DEFAULT_POLICY_V1 } from '../src/core/grading/default-policy.js';
 import type { DecisionRecord } from '../src/core/decision-service/types.js';
-import type { OrgTask, Position } from '../src/core/org/types.js';
+import type { Json, OrgTask, Position } from '../src/core/org/types.js';
 import type { Grade } from '../src/core/types.js';
 
 const ROOT = new URL('../src/execution/apollo/', import.meta.url).pathname;
@@ -83,7 +83,7 @@ function makePosition(allowedTools: string[], decisionScope: Grade = 'D2'): Posi
   };
 }
 
-function makeTask(payload: Record<string, unknown>): OrgTask {
+function makeTask(payload: Json, workspacePath?: string | null): OrgTask {
   return {
     format: 'zeus-org-task',
     version: 1,
@@ -95,17 +95,17 @@ function makeTask(payload: Record<string, unknown>): OrgTask {
     assignedAgentId: 'agent-1',
     status: 'running',
     transitions: [],
+    ...(workspacePath ? { workspacePath } : {}),
     createdAt: NOW,
     updatedAt: NOW,
   };
 }
 
-function apolloPayload(runtimeId: string): Record<string, unknown> {
+function apolloPayload(runtimeId: string): Json {
   return {
     system: 'apollo',
     runtimeId,
     instruction: 'write a file',
-    workspacePath: '/tmp/w',
   };
 }
 
@@ -127,22 +127,44 @@ interface ApolloRunOptions {
   actionStore?: InMemoryActionStore;
   resumed?: boolean;
   lastDecision?: DecisionRecord;
+  /** Task worktree path; null models a task that runs without isolation. */
+  workspacePath?: string | null;
+  /** Payload override for the rejection cases. */
+  payload?: Json;
+  invoker?: ToolInvoker;
 }
 
 function apolloParams(opts: ApolloRunOptions): RunTaskParams {
   const runTool = apolloRunTool(opts.runtimeId);
   return {
-    task: makeTask(apolloPayload(opts.runtimeId)),
+    task: makeTask(
+      opts.payload ?? apolloPayload(opts.runtimeId),
+      opts.workspacePath === undefined ? '/tmp/w' : opts.workspacePath,
+    ),
     position: makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
     agentId: 'agent-1',
     executor: new ApolloOrgTaskExecutor(opts.spawn),
     decisions: opts.decisions,
-    toolInvoker: new ApolloToolInvoker() as ToolInvoker,
+    toolInvoker: opts.invoker ?? (new ApolloToolInvoker() as ToolInvoker),
     deadlineMs: 60_000,
     retryPolicy: { ...NO_RETRY },
     ...(opts.actionStore ? { actionStore: opts.actionStore } : {}),
     ...(opts.resumed ? { resumed: true } : {}),
     ...(opts.lastDecision ? { lastDecision: opts.lastDecision } : {}),
+  };
+}
+
+function recordingInvoker(): { invoker: ToolInvoker; calls: { tool: string; args: Record<string, unknown> }[] } {
+  const inner = new ApolloToolInvoker();
+  const calls: { tool: string; args: Record<string, unknown> }[] = [];
+  return {
+    calls,
+    invoker: {
+      async invoke(tool, args, ctx) {
+        calls.push({ tool, args });
+        return inner.invoke(tool, args, ctx);
+      },
+    },
   };
 }
 
@@ -318,5 +340,51 @@ describe('apollo grade gating', () => {
     });
     expect(r.outcome).toBe('failed');
     if (r.outcome === 'failed') expect(r.failureKind).toBe('tool_denied');
+  });
+});
+
+describe('apollo worktree enforcement', () => {
+  it('H7a: a payload-supplied workspacePath is rejected', async () => {
+    const { spawn, calls } = recordingSpawn();
+    const r = await runTask(
+      apolloParams({
+        runtimeId: 'codex',
+        spawn,
+        decisions: makeDecisions(),
+        payload: { system: 'apollo', runtimeId: 'codex', instruction: 'write a file', workspacePath: '/etc' },
+      }),
+    );
+    expect(r.outcome).toBe('failed');
+    if (r.outcome === 'failed') {
+      expect(r.failureKind).toBe('business');
+      expect(r.error).toMatch(/must not carry workspacePath/);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('H7b: a task without an acquired worktree fails closed', async () => {
+    const { spawn, calls } = recordingSpawn();
+    const r = await runTask(
+      apolloParams({ runtimeId: 'codex', spawn, decisions: makeDecisions(), workspacePath: null }),
+    );
+    expect(r.outcome).toBe('failed');
+    if (r.outcome === 'failed') {
+      expect(r.failureKind).toBe('business');
+      expect(r.error).toMatch(/isolated task worktree/);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('H7c: the run uses the acquired task worktree', async () => {
+    const { spawn, calls } = recordingSpawn();
+    const invoker = recordingInvoker();
+    const workspacePath = '/tmp/zeus-worktrees/org-test/task-1';
+    const r = await runTask(
+      apolloParams({ runtimeId: 'codex', spawn, decisions: makeDecisions(), workspacePath, invoker: invoker.invoker }),
+    );
+    expect(r.outcome).toBe('complete');
+    expect(invoker.calls[0]?.tool).toBe('apollo:run-codex');
+    expect(invoker.calls[0]?.args.workspacePath).toBe(workspacePath);
+    expect(calls[0]?.cwd).toBe(workspacePath);
   });
 });
