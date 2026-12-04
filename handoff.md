@@ -48,6 +48,7 @@
 - ✅ **验收清单收口**：方案 §六 12 项里 10 项已关闭并附证据（授权链 `H4`/`H6`、白名单 `fails closed for a repo outside the allow-list`、幂等 `H5`/`E5`、成本 `E3`/`E4`、备份目录与 tag）。数字修正：apollo 仓测试文件 **72**（不是 78），kernel 5 包 36，按 S-1-c 迁的切片 16。
 - ✅ 验证（Node 22.23.4）：`tsc --noEmit` 通过；`npx eslint .` 0 error（存量 warning 不增）；`npm test` **268 文件 / 2,953 项全绿**（删 7 加 2）；`npm run build` 通过；`npm run smoke:core` 50/50。
 - 口径：只读探针（版本查询 / 账号发现 / doctor）仍直连 `node:child_process`，不在本次收敛范围；它们不携带 instruction，也不建 worktree。
+- ✅ **源仓已归档（2026-12-05）**：`bayernjf/apollo` 已转 private + archived，本地目录已删除（备份 `~/000mycodes-backups/apollo-zeus-2026-12-05/`，含 `apollo-local-all.bundle` 与工作树 tar）。**zeus 的 `src/execution/apollo/` 现为 kernel 唯一活跃副本**，改它不需要再同步任何外部仓；产品面 `plugins/webapp-delivery` 未迁移，如需复活从备份或 tag `apollo-pre-zeus` 取。
 
 ## 2026-12-05 apollo 真实 e2e 首跑：两处阻塞缺陷修复
 
