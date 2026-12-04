@@ -1,0 +1,204 @@
+/**
+ * Board → org task execution.
+ *
+ * A card runs by creating an org task in the organization its position belongs
+ * to. The payload is the apollo arm contract (`system: 'apollo'`, `runtimeId`,
+ * `instruction`); the workspace carries the repo/base ref. Dispatch mirrors
+ * `POST /api/v1/org/tasks/:id/dispatch`: claim synchronously and enqueue when a
+ * worker exists, otherwise execute inline.
+ */
+
+import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
+import type { OrgTask, Position } from '../core/org/types.js';
+import type { TaskWorker } from '../core/org/task-worker.js';
+import { mapOrgTaskStatus, type BoardTask } from './model.js';
+import type { BoardService } from './service.js';
+
+export interface BoardRunDeps {
+  board: BoardService;
+  org: OrgService;
+  executor?: OrgTaskExecutor | undefined;
+  worker?: TaskWorker | undefined;
+}
+
+export interface RunBoardTaskOptions {
+  repo: string;
+  baseRef?: string | undefined;
+  instruction?: string | undefined;
+}
+
+export class BoardExecutionError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'BOARD_EXEC_UNCONFIGURED' | 'BOARD_EXEC_INVALID' | 'BOARD_EXEC_CONFLICT',
+  ) {
+    super(message);
+    this.name = 'BoardExecutionError';
+  }
+}
+
+const TERMINAL = new Set(['done', 'failed', 'cancelled']);
+
+function requirePosition(deps: BoardRunDeps, task: BoardTask): Position {
+  const position = deps.board.positionForTask(task);
+  if (!position) {
+    throw new BoardExecutionError(
+      'assignee must be a bound position (@role:<id>) or an agent bound to a position (@agent:<id>)',
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  const agentId = position.agentId;
+  if (!agentId) {
+    throw new BoardExecutionError(
+      `position ${position.id} has no bound agent (zeus org assign-agent first)`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  const tool = `apollo:run-${agentId}`;
+  if (!position.allowedTools.includes(tool)) {
+    throw new BoardExecutionError(
+      `position ${position.id} is missing allowed tool ${tool}; the apollo runtime guard would reject this run`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  return position;
+}
+
+function instructionFor(task: BoardTask, override?: string): string {
+  const base = override ?? task.description ?? task.title;
+  const acceptance = task.acceptance ? `\n\nAcceptance criteria:\n${task.acceptance}` : '';
+  return `${base}${acceptance}`;
+}
+
+/** Run a card; returns the card after the link is persisted. */
+export async function runBoardTask(
+  deps: BoardRunDeps,
+  id: string,
+  options: RunBoardTaskOptions,
+): Promise<BoardTask> {
+  if (!deps.executor && !deps.worker) {
+    throw new BoardExecutionError(
+      'no task executor assembled at this process (ZEUS_ORCH_TEMPLATE_RUNTIME + apollo arm required)',
+      'BOARD_EXEC_UNCONFIGURED',
+    );
+  }
+  const task = deps.board.get(id);
+  if (task.status === 'done') {
+    throw new BoardExecutionError('done cards are terminal; create a new card', 'BOARD_EXEC_CONFLICT');
+  }
+  if (task.execution) {
+    const previous = deps.org.getTask(task.execution.orgTaskId);
+    if (!TERMINAL.has(previous.status)) {
+      throw new BoardExecutionError(
+        `card already has an active run ${previous.id} (${previous.status})`,
+        'BOARD_EXEC_CONFLICT',
+      );
+    }
+  }
+  const dependsOn = task.dependsOn ?? [];
+  for (const depId of dependsOn) {
+    const dep = deps.board.get(depId);
+    if (dep.status !== 'done') {
+      throw new BoardExecutionError(
+        `dependency ${depId} is ${dep.status}, expected done`,
+        'BOARD_EXEC_CONFLICT',
+      );
+    }
+  }
+
+  const position = requirePosition(deps, task);
+  const agentId = position.agentId!;
+  const repo = options.repo.trim();
+  if (!repo) throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
+
+  if (task.status === 'backlog' || task.status === 'blocked') {
+    deps.board.move(id, 'todo');
+  }
+  if (task.status === 'backlog' || task.status === 'blocked' || task.status === 'todo') {
+    deps.board.move(id, 'in_progress');
+  }
+
+  const orgDeps = dependsOn
+    .map((depId) => deps.board.get(depId).execution?.orgTaskId)
+    .filter((value): value is string => Boolean(value));
+
+  const previousAttempts = task.execution ? 1 : 0;
+  let orgTask: OrgTask;
+  try {
+    orgTask = deps.org.createTask({
+      organizationId: position.organizationId,
+      title: task.title,
+      positionId: position.id,
+      payload: {
+        system: 'apollo',
+        runtimeId: agentId,
+        instruction: instructionFor(task, options.instruction),
+        roleId: position.id,
+      },
+      workspace: {
+        baseRepo: repo,
+        ...(options.baseRef ? { baseRef: options.baseRef } : {}),
+        policy: 'archive',
+      },
+      ...(orgDeps.length ? { dependsOn: orgDeps } : {}),
+      idempotencyKey: `board:${task.id}:run:${previousAttempts}`,
+    });
+
+    if (deps.worker) {
+      const claimed = deps.org.claim(orgTask.id);
+      if (claimed.status === 'running') deps.worker.enqueue(orgTask.id);
+    } else {
+      await deps.org.dispatch(orgTask.id, deps.executor!);
+    }
+  } catch (error) {
+    // The card already moved; do not strand it in in_progress without a run.
+    const message = error instanceof Error ? error.message : String(error);
+    deps.board.setEvidence(id, `dispatch failed: ${message}`);
+    deps.board.setStatus(id, 'blocked');
+    throw error;
+  }
+
+  deps.board.linkExecution(id, {
+    orgTaskId: orgTask.id,
+    repo,
+    baseRef: options.baseRef ?? 'HEAD',
+    runtimeId: agentId,
+  });
+  // Worker path: claimed → running, so the card lands in in_progress. Inline
+  // path: dispatch already settled, so project the terminal state directly.
+  deps.board.setStatus(id, mapOrgTaskStatus(deps.org.getTask(orgTask.id).status));
+  return deps.board.get(id);
+}
+
+function summarize(orgTask: OrgTask): string {
+  const parts = [
+    `run ${orgTask.id} · ${orgTask.status}`,
+    `attempts ${orgTask.attempts ?? 0}`,
+  ];
+  if (orgTask.assignedAgentId) parts.push(`agent ${orgTask.assignedAgentId}`);
+  if (orgTask.workspacePath) parts.push(`worktree ${orgTask.workspacePath}`);
+  if (orgTask.error) parts.push(`error: ${orgTask.error}`);
+  if (orgTask.result !== null && orgTask.result !== undefined) {
+    const result = JSON.stringify(orgTask.result);
+    parts.push(`result: ${result.length > 500 ? `${result.slice(0, 500)}…` : result}`);
+  }
+  return parts.join('\n');
+}
+
+export interface SyncResult {
+  task: BoardTask;
+  orgStatus: string;
+}
+
+/** Project an org task's state back onto its card. */
+export function syncBoardTask(deps: BoardRunDeps, id: string): SyncResult {
+  const task = deps.board.get(id);
+  if (!task.execution) {
+    throw new BoardExecutionError('card has no linked run', 'BOARD_EXEC_CONFLICT');
+  }
+  const orgTask = deps.org.getTask(task.execution.orgTaskId);
+  const next = mapOrgTaskStatus(orgTask.status);
+  deps.board.setStatus(id, next);
+  deps.board.setEvidence(id, summarize(orgTask));
+  return { task: deps.board.get(id), orgStatus: orgTask.status };
+}

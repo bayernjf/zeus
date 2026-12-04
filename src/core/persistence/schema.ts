@@ -24,6 +24,7 @@ export const MIGRATION_0010_ORG_GOAL_TEMPLATES = '0010_org_goal_templates';
 export const MIGRATION_0011_APOLLO_RUN_EVIDENCE = '0011_apollo_run_evidence';
 export const MIGRATION_0012_POSITION_BUDGET = '0012_position_budget';
 export const MIGRATION_0013_ORG_TASK_WORKSPACE = '0013_org_task_workspace';
+export const MIGRATION_0014_BOARD_TASKS = '0014_board_tasks';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -153,6 +154,23 @@ CREATE TABLE IF NOT EXISTS org_task_actions (
   PRIMARY KEY (task_id, action_key),
   FOREIGN KEY (task_id) REFERENCES org_tasks(id)
 );
+
+CREATE TABLE IF NOT EXISTS board_tasks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL,
+  assignee_json TEXT,
+  origin_json TEXT,
+  acceptance TEXT,
+  evidence TEXT,
+  depends_on_json TEXT NOT NULL DEFAULT '[]',
+  execution_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_board_tasks_status ON board_tasks(status);
 
 CREATE TABLE IF NOT EXISTS decision_webhooks (
   id TEXT PRIMARY KEY,
@@ -374,6 +392,29 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       addColumnIfMissing(db, 'org_tasks', 'workspace_base_repo', 'TEXT');
       addColumnIfMissing(db, 'org_tasks', 'workspace_base_ref', 'TEXT');
       addColumnIfMissing(db, 'org_tasks', 'workspace_policy', 'TEXT');
+    },
+  },
+  {
+    // apollo's project board returns as zeus's own delivery face: cards keep
+    // their six delivery states, and each card links to the org task that ran
+    // it. The table carries no FK to org_tasks — the card must outlive a run.
+    id: MIGRATION_0014_BOARD_TASKS,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS board_tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT,
+        status TEXT NOT NULL,
+        assignee_json TEXT,
+        origin_json TEXT,
+        acceptance TEXT,
+        evidence TEXT,
+        depends_on_json TEXT NOT NULL DEFAULT '[]',
+        execution_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_board_tasks_status ON board_tasks(status)');
     },
   },
 ];
