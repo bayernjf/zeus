@@ -35,6 +35,27 @@ function parseCredentialRefs(value: unknown): string[] | undefined {
   }
 }
 
+/**
+ * Read a position budget. Null/empty/malformed maps to undefined (no budget
+ * configured — nothing is refused). Unknown keys are dropped on read.
+ */
+function parsePositionBudget(value: unknown): Position['budget'] {
+  if (typeof value !== 'string' || value.length === 0) return undefined;
+  try {
+    const raw = parse<unknown>(value);
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+    const src = raw as Record<string, unknown>;
+    const limits: NonNullable<Position['budget']> = {};
+    for (const key of ['maxCostUsd', 'maxInputTokens', 'maxOutputTokens'] as const) {
+      const limit = src[key];
+      if (typeof limit === 'number' && Number.isFinite(limit) && limit > 0) limits[key] = limit;
+    }
+    return Object.keys(limits).length ? limits : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class SqliteOrgStore implements OrgStore {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -136,17 +157,17 @@ export class SqliteOrgStore implements OrgStore {
         `INSERT INTO positions (
           id, organization_id, department_id, name, responsibilities_json,
           required_skills_json, allowed_tools_json, credential_refs_json,
-          decision_scope, agent_id, created_at
+          decision_scope, budget_json, agent_id, created_at
         ) VALUES (
           @id, @organization_id, @department_id, @name, @responsibilities_json,
           @required_skills_json, @allowed_tools_json, @credential_refs_json,
-          @decision_scope, @agent_id, @created_at
+          @decision_scope, @budget_json, @agent_id, @created_at
         )
         ON CONFLICT(id) DO UPDATE SET
           name=@name, responsibilities_json=@responsibilities_json,
           required_skills_json=@required_skills_json, allowed_tools_json=@allowed_tools_json,
           credential_refs_json=@credential_refs_json,
-          decision_scope=@decision_scope, agent_id=@agent_id`,
+          decision_scope=@decision_scope, budget_json=@budget_json, agent_id=@agent_id`,
       )
       .run({
         id: pos.id,
@@ -158,6 +179,7 @@ export class SqliteOrgStore implements OrgStore {
         allowed_tools_json: JSON.stringify(pos.allowedTools),
         credential_refs_json: JSON.stringify(pos.credentialRefs ?? []),
         decision_scope: pos.decisionScope,
+        budget_json: pos.budget ? JSON.stringify(pos.budget) : null,
         agent_id: opt(pos.agentId),
         created_at: pos.createdAt,
       });
@@ -168,6 +190,7 @@ export class SqliteOrgStore implements OrgStore {
       | Record<string, unknown>
       | undefined;
     const credentialRefs = row ? parseCredentialRefs(row.credential_refs_json) : undefined;
+    const budget = row ? parsePositionBudget(row.budget_json) : undefined;
     return row
       ? {
           format: 'zeus-position',
@@ -181,6 +204,7 @@ export class SqliteOrgStore implements OrgStore {
           allowedTools: parse<string[]>(row.allowed_tools_json as string),
           ...(credentialRefs ? { credentialRefs } : {}),
           decisionScope: row.decision_scope as Position['decisionScope'],
+          ...(budget ? { budget } : {}),
           ...(row.agent_id ? { agentId: String(row.agent_id) } : {}),
           createdAt: String(row.created_at),
         }

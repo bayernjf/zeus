@@ -57,6 +57,7 @@ import {
   type OrgTaskOutcome,
   type OrgTaskProgress,
   type Position,
+  type PositionBudget,
   type ScaleTier,
   type UpdateOrgGoalInput,
 } from './types.js';
@@ -74,6 +75,43 @@ const VALID_GOAL_STATUSES: OrgGoalStatus[] = ['active', 'paused', 'done', 'archi
 const VALID_GRADES: Grade[] = ['D0', 'D1', 'D2', 'D3'];
 /** Default cap on distinct decision points a task may traverse. */
 const DEFAULT_MAX_DECISION_HOPS = 10;
+
+/**
+ * Validate a position budget. Limits mirror apollo's `CostBudget` zod schema:
+ * at least one limit, positive numbers, integer token counts, hard upper
+ * bounds. Unknown keys are ignored (forward-compatible HTTP input).
+ */
+export function normalizePositionBudget(input: unknown): PositionBudget | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget must be an object');
+  }
+  const src = input as Record<string, unknown>;
+  const maxByKey = {
+    maxCostUsd: 100_000,
+    maxInputTokens: 1_000_000_000,
+    maxOutputTokens: 1_000_000_000,
+  } as const;
+  const out: PositionBudget = {};
+  for (const key of Object.keys(maxByKey) as (keyof typeof maxByKey)[]) {
+    const value = src[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > maxByKey[key]) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `budget.${key} must be a positive number no greater than ${maxByKey[key]}`,
+      );
+    }
+    if (key !== 'maxCostUsd' && !Number.isInteger(value)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `budget.${key} must be an integer`);
+    }
+    out[key] = value;
+  }
+  if (Object.keys(out).length === 0) {
+    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget needs at least one limit');
+  }
+  return out;
+}
 
 export interface OrgServiceDeps {
   store?: OrgStore;
@@ -305,6 +343,7 @@ export class OrgService {
     if (!VALID_GRADES.includes(decisionScope)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid decisionScope: ${decisionScope}`);
     }
+    const budget = normalizePositionBudget(input.budget);
     const now = this.clock();
     const id = input.id?.trim() || idFromName('pos', dept.organizationId, name, now);
     if (this.store.getPosition(id)) {
@@ -324,6 +363,7 @@ export class OrgService {
         ? { credentialRefs: [...new Set(input.credentialRefs.filter((r) => typeof r === 'string' && r.trim() !== ''))] }
         : {}),
       decisionScope,
+      ...(budget ? { budget } : {}),
       createdAt: now,
     };
     this.store.putPosition(pos);
@@ -338,6 +378,17 @@ export class OrgService {
 
   listPositions(organizationId?: string): Position[] {
     return this.store.listPositions(organizationId);
+  }
+
+  /**
+   * Budget of the position the task is matched to (apollo arm's budget source).
+   * Null when the task is unknown/unmatched or the position has no budget —
+   * either way "no budget configured", so nothing is refused.
+   */
+  positionBudgetForTask(taskId: string): PositionBudget | null {
+    const task = this.store.getTask(taskId);
+    if (!task?.positionId) return null;
+    return this.store.getPosition(task.positionId)?.budget ?? null;
   }
 
   assignAgent(positionId: string, input: AssignAgentInput): Position {

@@ -22,6 +22,7 @@ export const MIGRATION_0008_ORG_GOALS = '0008_org_goals';
 export const MIGRATION_0009_ORG_GOAL_SCHEDULES = '0009_org_goal_schedules';
 export const MIGRATION_0010_ORG_GOAL_TEMPLATES = '0010_org_goal_templates';
 export const MIGRATION_0011_APOLLO_RUN_EVIDENCE = '0011_apollo_run_evidence';
+export const MIGRATION_0012_POSITION_BUDGET = '0012_position_budget';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -105,6 +106,7 @@ CREATE TABLE IF NOT EXISTS positions (
   allowed_tools_json TEXT NOT NULL,
   credential_refs_json TEXT NOT NULL DEFAULT '[]',
   decision_scope TEXT NOT NULL,
+  budget_json TEXT,
   agent_id TEXT,
   created_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES organizations(id),
@@ -348,6 +350,15 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_run_events_run_seq
         ON apollo_run_events(run_id, seq);`);
+    },
+  },
+  {
+    // Role ↔ Position mapping: apollo's per-role `CostBudget` becomes a position
+    // column so the apollo arm's budget resolver has a durable source. NULL
+    // means no budget configured — nothing is refused.
+    id: MIGRATION_0012_POSITION_BUDGET,
+    up: (db) => {
+      addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
     },
   },
 ];

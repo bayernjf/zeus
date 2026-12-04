@@ -538,6 +538,11 @@ async function main(): Promise<void> {
     const useAgentWorld = requestedExecutor !== 'agent-dev' && Boolean(agentWorldBaseUrl);
     const useAgentDev = requestedExecutor !== 'agent-world' && Boolean(agentDevBaseUrl);
 
+    // OrgService is assembled after the arms (it needs the routed invoker), so
+    // the template executor and the apollo budget resolver both reach it through
+    // this deferred reference.
+    const orgRef: { current?: OrgService } = {};
+
     const armExecutors: {
       agentWorld?: OrgTaskExecutor;
       agentDev?: OrgTaskExecutor;
@@ -555,12 +560,19 @@ async function main(): Promise<void> {
     const useApollo = process.env.ZEUS_APOLLO_ARM?.trim() !== '0';
     if (useApollo) {
       // Durable run evidence needs the SQLite handle; in-memory mode keeps the
-      // evidence in the task result only. No budget source is wired yet — zeus
-      // positions carry no budget field — so the resolver returns null and the
-      // pre-check stays inert until one exists.
+      // evidence in the task result only. The budget source is the matched
+      // position's optional `budget` (Role ↔ Position mapping); a position
+      // without one, or a task that has no position yet, means no budget and
+      // the pre-check refuses nothing.
       armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
         ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
-        budget: () => null,
+        budget: ({ orgTaskId }) => {
+          try {
+            return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;
+          } catch {
+            return null;
+          }
+        },
       });
       armInvokers.apollo = new ApolloToolInvoker();
       if (!db) {
@@ -598,7 +610,7 @@ async function main(): Promise<void> {
 
     const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev || armExecutors.apollo);
     let templateExecutor: TemplateOrgTaskExecutor | undefined;
-    const templateOrgRef: { current?: OrgService } = {};
+    const templateOrgRef = orgRef;
     if (hasExternalArm) {
       templateExecutor = new TemplateOrgTaskExecutor({
         listTasks: organizationId => {
