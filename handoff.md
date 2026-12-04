@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-03
+> 最近同步：2026-12-05
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -39,6 +39,15 @@
 
 - 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
 - 归档文件冻结只读，不再追加新决策。
+
+## 2026-12-05 apollo 执行臂增量五：cancelled 任务态 + 岗位预算接线
+
+来源：`bayjf/docs/tier0/Tier0-apollo并入zeus-迁移方案-2026-12-05.md` Phase 2 增量五（前四增量记录见该方案文档）。
+
+- `OrgTaskStatus` 新增 `cancelled`：owner 发起的终态，但不是业务结算（不写 `outcome`、不产生 experience candidate）。`OrgService.cancel()` 对 pending / dispatched / awaiting_decision 直接转移；running 先转移再 abort 其 runner（`activeRuns` 注册的 `AbortController`，与 deadline 同一 `signal` 路径），`runClaimed` 结算前检查终态、丢弃会被覆盖的结算；已 cancelled 幂等、done / failed 返回 `TASK_CONFLICT`；无 controller 的 running 行直接 `settleWorkspace`。`TaskWorker.execute()` 跳过排队期被取消的任务。HTTP 面 `POST /api/v1/org/tasks/:id/cancel`（`zeus:org:write`）。
+- `Position` 新增可选 `budget`（`maxCostUsd` / `maxInputTokens` / `maxOutputTokens`）：创建时校验（至少一项、正数、token 整数、上限 100,000 USD / 1,000,000,000 tokens），迁移 `0012_position_budget` 落 `positions.budget_json`，sqlite 读写往返；`positionBudgetForTask` 解析匹配岗位的预算，`serve.ts` 的 apollo 臂 `budget` 从 `() => null` 改为读它，预检不再惰性。
+- 验证（Node 22.23.4）：typecheck / eslint（0 error，1,373 条存量 warning）/ build 通过；`npm test` **266 文件 / 2,955 项全绿**（前基线 266 / 2,950）；`smoke:core` 50/50；`doc-consistency` 18/18（路由普查 **151（5 公开 + 146 bearer）**，组织 API v1 组 24）；`operator-surface-coverage` 10/10。
+- 提交 `1a1e048..e238eb7` 五笔（cancelled / position budget / 测试 / 文档锚点与普查 / lint 豁免），本地 `feat/apollo-execution`，**未 push**。
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
 
