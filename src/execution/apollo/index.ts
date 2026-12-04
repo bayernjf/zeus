@@ -19,6 +19,19 @@ export { ApolloOrgTaskExecutor, isApolloTool } from './executor.js';
 export type { ApolloTaskPayload, ApolloSpawn, ApolloSpawnResult } from './executor.js';
 export { requiredGradeForRun } from './authority.js';
 export type { ApolloRunAuthority } from './authority.js';
+export {
+  taskRunStates,
+  taskRunTransitions,
+  taskRunFinalStates,
+  createTaskRunActor,
+  restoreTaskRunActor,
+  type TaskRunState,
+  type TaskRunContext,
+  type TaskRunEvent,
+  type TaskRunEventType,
+  type TaskRunSnapshot,
+  type TaskRunActor,
+} from './workflow/index.js';
 export { hostSpawn } from './host-spawn.js';
 export { RuntimeRegistry, runtimeRegistry, getAgentAdapterStatus, getRuntimeAdapter } from './agent-runtime/runtime-registry.js';
 export type {
