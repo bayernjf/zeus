@@ -1,8 +1,5 @@
-import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildAgentExecutionPlan, describeRuntimeExecutorRejection, executeCodexPlan, getAgentAdapterStatus, isAgentExecutable, probeCodexRuntime, resolveRuntimeExecutor, runCodexProcess, runCodexProcessOnPlatform, runtimeProviderAgentId, WINDOWS_EXECUTION_UNSUPPORTED_CODE } from '../../../src/execution/apollo/agent-runtime/index.js';
+import { buildAgentExecutionPlan, describeRuntimeExecutorRejection, getAgentAdapterStatus, isAgentExecutable, probeCodexRuntime, resolveRuntimeExecutor, runtimeProviderAgentId } from '../../../src/execution/apollo/agent-runtime/index.js';
 import type { AgentProfile } from '../../../src/execution/apollo/agent-runtime/profiles.js';
 
 describe('Local Codex Runtime', () => {
@@ -17,58 +14,6 @@ describe('Local Codex Runtime', () => {
   it('reports CLI presence without claiming authenticated execution', () => {
     expect(probeCodexRuntime()).toMatchObject({ command: 'codex', executionVerified: false });
   });
-
-  it('requires an explicit execute plan before starting a process', async () => {
-    const task = { id: 'task-2', title: 'Add status', objective: 'Show status.', acceptanceCriteria: ['Status renders.'] };
-    const dryRun = buildAgentExecutionPlan(task, '/tmp/agent-task', 'codex');
-    await expect(executeCodexPlan(dryRun, async () => {
-      throw new Error('runner should not be called');
-    })).rejects.toThrow('explicitly approved execute plan');
-  });
-
-  it('runs an explicitly approved plan through the injected process runner', async () => {
-    const plan = buildAgentExecutionPlan({ id: 'task-3', title: 'Add status', objective: 'Show status.', acceptanceCriteria: ['Status renders.'] }, '/tmp/agent-task', 'codex', { execute: true });
-    const result = await executeCodexPlan(plan, async (command, arguments_, options) => {
-      expect(command).toBe('codex');
-      expect(arguments_).toContain('--sandbox');
-      expect(options.cwd).toBe('/tmp/agent-task');
-      expect(options.env.HOME).toBeDefined();
-      return { exitCode: 0, signal: null, timedOut: false, output: '{"type":"turn.completed"}', startedAt: '2026-08-07T00:00:00.000Z', completedAt: '2026-08-07T00:00:01.000Z' };
-    });
-    expect(result).toMatchObject({ exitCode: 0, timedOut: false });
-  });
-
-  it('passes output callbacks through to the process runner', async () => {
-    const plan = buildAgentExecutionPlan({ id: 'task-stream', title: 'Stream', objective: 'Stream output.', acceptanceCriteria: ['Chunks arrive.'] }, '/tmp/agent-task', 'codex', { execute: true });
-    const chunks: Array<{ chunk: string; stream: 'stdout' | 'stderr' }> = [];
-    await executeCodexPlan(plan, async (_command, _arguments, options) => {
-      options.onOutput?.('hello', 'stdout');
-      options.onOutput?.('oops', 'stderr');
-      return { exitCode: 0, signal: null, timedOut: false, output: 'hellooops', startedAt: '2026-08-07T00:00:00.000Z', completedAt: '2026-08-07T00:00:01.000Z' };
-    }, undefined, { onOutput: (chunk, stream) => chunks.push({ chunk, stream }) });
-    expect(chunks).toEqual([
-      { chunk: 'hello', stream: 'stdout' },
-      { chunk: 'oops', stream: 'stderr' },
-    ]);
-  });
-
-  it('cancels a running process through AbortSignal', async () => {
-    const plan = buildAgentExecutionPlan({ id: 'task-cancel', title: 'Cancel', objective: 'Stop.', acceptanceCriteria: ['Stops.'] }, process.cwd(), 'codex', { execute: true });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 100);
-    try {
-      const result = await executeCodexPlan(
-        { ...plan, command: ['node', '-e', 'setInterval(() => {}, 1000)'] },
-        runCodexProcess,
-        20_000,
-        { signal: controller.signal },
-      );
-      expect(result.cancelled).toBe(true);
-      expect(result.timedOut).toBe(false);
-    } finally {
-      clearTimeout(timer);
-    }
-  }, 20_000);
 
   it('allows candidate adapters to prepare a dry-run but blocks execution', () => {
     const task = { id: 'task-4', title: 'Add status', objective: 'Show status.', acceptanceCriteria: ['Status renders.'] };
@@ -90,48 +35,6 @@ describe('Local Codex Runtime', () => {
     expect(getAgentAdapterStatus('auriga')).toBe('verified');
     const executePlan = buildAgentExecutionPlan(task, '/tmp/agent-task', 'auriga', { execute: true });
     expect(executePlan).toMatchObject({ mode: 'execute', executionAllowed: true });
-  });
-
-  it('refuses Windows instead of spawning a shim it cannot resolve', async () => {
-    // The marker proves the refusal happens before spawn: if the guard regressed, node would run
-    // and write it, so the assertion fails somewhere other than in prose.
-    const marker = join(tmpdir(), `apollo-win32-refusal-${Date.now()}.txt`);
-    const plan = buildAgentExecutionPlan({ id: 'task-win', title: 'Never runs', objective: 'Refuse.', acceptanceCriteria: ['Refused.'] }, tmpdir(), 'codex', { execute: true });
-    const result = await executeCodexPlan(
-      { ...plan, command: [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`] },
-      runCodexProcessOnPlatform('win32'),
-    );
-    expect(result).toMatchObject({ exitCode: null, timedOut: false, errorCode: WINDOWS_EXECUTION_UNSUPPORTED_CODE });
-    expect(result.output).toContain('not supported on Windows');
-    expect(result.output).toContain('Next steps');
-    expect(existsSync(marker)).toBe(false);
-  });
-
-  it('force-kills a process that keeps running through SIGTERM', async () => {
-    const plan = buildAgentExecutionPlan({ id: 'task-5', title: 'Ignore signals', objective: 'Keep working.', acceptanceCriteria: ['Never finishes.'] }, process.cwd(), 'codex', { execute: true });
-    const ignoresSigterm = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
-    // 500ms 低于本机 `node` 冷启动延迟（实测约 1s），SIGTERM 会在子进程注册 handler 之前
-    // 到达，子进程走默认 SIGTERM 退出路径，无法验证 SIGTERM→SIGKILL 升级。2s 让子进程完成
-    // 启动并注册空 handler，再触发真实的 5s 升级路径。
-    const result = await executeCodexPlan({ ...plan, command: ['node', '-e', ignoresSigterm] }, runCodexProcess, 2_000);
-    // The assertion is "the process was terminated", not which signal did it: on Windows
-    // child.kill() terminates the process without POSIX signals, so signal stays null.
-    expect(result.timedOut).toBe(true);
-    if (process.platform === 'win32') {
-      expect(result.exitCode).not.toBe(0);
-    } else {
-      expect(result.signal).toBe('SIGKILL');
-    }
-  }, 20_000);
-
-  it('gives a real feature task more than three minutes by default', async () => {
-    const plan = buildAgentExecutionPlan({ id: 'task-6', title: 'Add status', objective: 'Show status.', acceptanceCriteria: ['Status renders.'] }, '/tmp/agent-task', 'codex', { execute: true });
-    let observed = 0;
-    await executeCodexPlan(plan, async (_command, _arguments, options) => {
-      observed = options.timeoutMs;
-      return { exitCode: 0, signal: null, timedOut: false, output: '', startedAt: '2026-08-23T00:00:00.000Z', completedAt: '2026-08-23T00:00:01.000Z' };
-    });
-    expect(observed).toBeGreaterThan(180_000);
   });
 });
 

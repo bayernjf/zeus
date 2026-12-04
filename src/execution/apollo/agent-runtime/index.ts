@@ -1,5 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { probeAgentVersion } from './catalog.js';
+import { spawnSync } from 'node:child_process';
 export { discoverAgentRuntimes, probeAgentCapabilities, probeAgentVersion, resolveExecutablePath, resolveProbeExecutable, runProbe, type AgentDescriptor, type AgentCapability, type CustomAgentInput, type AgentSource, type CapabilityProbe, type ProbeSpawn, type ProbeResult } from './catalog.js';
 export {
   type AgentAdapterStatus,
@@ -117,9 +116,6 @@ export {
   formatDoctorSummary,
 } from './doctor.js';
 import type { AgentProfile } from './profiles.js';
-
-const SAFE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'TMP', 'TEMP', 'NO_COLOR'];
-const MAX_OUTPUT_LENGTH = 2_000_000;
 
 export type ApprovedTask = {
   id: string;
@@ -385,152 +381,4 @@ function buildRolePromptSection(role: AgentRole): string {
   lines.push(`- Blocked tools: ${role.runtimePolicy.blockedTools.length > 0 ? role.runtimePolicy.blockedTools.join(', ') : '(none)'}`);
   lines.push(`- Approval mode: ${role.runtimePolicy.approvalMode}`);
   return lines.join('\n');
-}
-
-function boundedAppend(current: string, chunk: string) {
-  const next = current + chunk;
-  return next.length > MAX_OUTPUT_LENGTH ? `${next.slice(0, MAX_OUTPUT_LENGTH)}\n[output truncated]` : next;
-}
-
-function safeEnvironment() {
-  return Object.fromEntries(SAFE_ENV_KEYS.flatMap(key => process.env[key] ? [[key, process.env[key] as string]] : []));
-}
-
-export type CodexOutputListener = (chunk: string, stream: 'stdout' | 'stderr') => void;
-
-export type CodexProcessOptions = {
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-  timeoutMs: number;
-  /** Called for each raw stdout/stderr chunk as the child process produces it. */
-  onOutput?: CodexOutputListener;
-  /** Aborting this signal terminates the child process group and resolves with `cancelled: true`. */
-  signal?: AbortSignal;
-};
-
-export type CodexProcessRunner = (command: string, arguments_: string[], options: CodexProcessOptions) => Promise<CodexExecutionResult>;
-
-/**
- * Builds the runner for one platform. Exposed so the Windows refusal is testable on macOS/Linux CI;
- * production code only ever uses `runCodexProcess`, bound to the platform it runs on.
- */
-export function runCodexProcessOnPlatform(platform: NodeJS.Platform): CodexProcessRunner {
-  return async (command, arguments_, options) => {
-    if (platform === 'win32') {
-      const refusedAt = new Date().toISOString();
-      return {
-        exitCode: null,
-        signal: null,
-        timedOut: false,
-        cancelled: options.signal?.aborted,
-        errorCode: WINDOWS_EXECUTION_UNSUPPORTED_CODE,
-        output: describeWindowsExecutionUnsupported(command),
-        startedAt: refusedAt,
-        completedAt: refusedAt,
-        runtimeVersion: null,
-      };
-    }
-    // A missing or failed version probe must not block or fail the actual run.
-    const runtimeVersion = await probeAgentVersion(command).catch(() => null);
-    return new Promise(resolve => {
-      const startedAt = new Date().toISOString();
-      const child: ChildProcess = spawn(command, arguments_, { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] });
-      let output = '';
-      let timedOut = false;
-      let cancelled = false;
-      let exited = false;
-      // eslint-disable-next-line prefer-const -- the exit callbacks close over it before setTimeout assigns it
-      let timeout: NodeJS.Timeout | undefined;
-      let killTimer: NodeJS.Timeout | undefined;
-      const emit = (chunk: string, stream: 'stdout' | 'stderr') => {
-        if (!options.onOutput) return;
-        try {
-          options.onOutput(chunk, stream);
-        } catch {
-          // A listener must never break the child-process lifecycle.
-        }
-      };
-      const cleanup = () => {
-        if (timeout) clearTimeout(timeout);
-        if (killTimer) clearTimeout(killTimer);
-        options.signal?.removeEventListener('abort', onAbort);
-      };
-      const onAbort = () => {
-        if (exited || cancelled) return;
-        cancelled = true;
-        if (timeout) clearTimeout(timeout);
-        child.kill('SIGTERM');
-        // A child that ignores SIGTERM must not keep the cancellation hanging forever.
-        killTimer = setTimeout(() => {
-          if (!exited) child.kill('SIGKILL');
-        }, 5_000);
-        killTimer.unref();
-      };
-      child.stdout?.on('data', chunk => {
-        const text = String(chunk);
-        emit(text, 'stdout');
-        output = boundedAppend(output, text);
-      });
-      child.stderr?.on('data', chunk => {
-        const text = String(chunk);
-        emit(text, 'stderr');
-        output = boundedAppend(output, text);
-      });
-      child.once('error', error => {
-        exited = true;
-        cleanup();
-        resolve({ exitCode: null, signal: null, timedOut, cancelled, output: boundedAppend(output, error.message), startedAt, completedAt: new Date().toISOString(), runtimeVersion });
-      });
-      child.once('close', (exitCode, signal) => {
-        exited = true;
-        cleanup();
-        resolve({ exitCode, signal, timedOut, cancelled, output, startedAt, completedAt: new Date().toISOString(), runtimeVersion });
-      });
-      timeout = setTimeout(() => {
-        timedOut = true;
-        child.kill('SIGTERM');
-        // `child.killed` only records that a signal was delivered, so it is already true here and can
-        // never report whether the process actually died. An agent that keeps working through SIGTERM
-        // has to be escalated against observed exit, otherwise the timeout bounds nothing.
-        killTimer = setTimeout(() => {
-          if (!exited) child.kill('SIGKILL');
-        }, 5_000);
-        killTimer.unref();
-      }, options.timeoutMs);
-      if (options.signal) {
-        if (options.signal.aborted) onAbort();
-        else options.signal.addEventListener('abort', onAbort, { once: true });
-      }
-    });
-  };
-}
-
-export const runCodexProcess: CodexProcessRunner = runCodexProcessOnPlatform(process.platform);
-
-// A real feature task spends most of its wall clock inside model turns, not inside the shell. The
-// first live run on this machine was still reading files at 5m22s, so a three-minute bound cut off
-// work that was progressing normally and reported it as a failure.
-const DEFAULT_EXECUTION_TIMEOUT_MS = 900_000;
-
-export type ExecutePlanOptions = {
-  onOutput?: CodexOutputListener;
-  signal?: AbortSignal;
-};
-
-export async function executeCodexPlan(
-  plan: CodexExecutionPlan,
-  runner: CodexProcessRunner = runCodexProcess,
-  timeoutMs = DEFAULT_EXECUTION_TIMEOUT_MS,
-  options: ExecutePlanOptions = {},
-) {
-  if (!plan.executionAllowed || plan.mode !== 'execute' || plan.noExternalChanges) {
-    throw new Error('Agent execution requires an explicitly approved execute plan.');
-  }
-  const env = { ...safeEnvironment(), ...(plan.profileEnv ?? {}) };
-  return runner(plan.command[0]!, plan.command.slice(1), {
-    cwd: plan.workspacePath,
-    env,
-    timeoutMs,
-    ...options,
-  });
 }
