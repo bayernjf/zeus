@@ -46,6 +46,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --chown=node:node scripts/gen-rsk-key.mjs ./scripts/gen-rsk-key.mjs
+# The apollo arm's opencode adapter spawns this driver by absolute path, so it
+# has to travel with the image the same way dist does.
+COPY --chown=node:node scripts/opencode2-driver.mjs ./scripts/opencode2-driver.mjs
 RUN chmod 644 scripts/gen-rsk-key.mjs
 USER node
 VOLUME ["/data"]
