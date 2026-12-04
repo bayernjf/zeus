@@ -84,8 +84,11 @@ import {
   SqliteExperienceStore,
   SqliteActionStore,
   SqliteDecisionWebhookStore,
+  SqliteBoardStore,
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
+import { BoardService } from '../board/service.js';
+import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
 import { GitWorktreeManager } from '../core/org/index.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
@@ -392,6 +395,9 @@ async function main(): Promise<void> {
   let orgExecutor: OrgTaskExecutor | undefined;
   let orgTaskWorker: TaskWorker | undefined;
   let orgScheduler: CronOrgScheduler | undefined;
+  // apollo delivery board: durable SQLite cards when a DB is open, in-memory
+  // otherwise. Mounted with the org face so a card always has a run arm.
+  let boardService: BoardService | undefined;
   // Service/durable-mode assembly. Decoupled from the operator credential
   // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
   // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
@@ -711,6 +717,15 @@ async function main(): Promise<void> {
       timezone: 'UTC',
       execution: orgTaskWorker ? 'worker' : 'pending-only',
     });
+
+    boardService = new BoardService({
+      store: db ? new SqliteBoardStore(db) : new MemoryBoardStore(),
+      org: orgService,
+    });
+    log.info('board-service', 'assembled', {
+      store: db ? 'sqlite' : 'memory',
+      page: '/board',
+    });
   }
 
   // The start primitive owns the bind defaults (loopback:8787, design-http-transport
@@ -869,6 +884,7 @@ async function main(): Promise<void> {
     ...(orgService ? { orgService } : {}),
     ...(orgExecutor ? { orgExecutor } : {}),
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
+    ...(boardService ? { boardService } : {}),
   }, {
     ...(process.env.ZEUS_HOST ? { host: process.env.ZEUS_HOST } : {}),
     ...(process.env.ZEUS_PORT ? { port: Number(process.env.ZEUS_PORT) } : {}),

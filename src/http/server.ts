@@ -87,6 +87,18 @@ import {
   resumeTaskRoute,
   updateGoalRoute,
 } from './org-v1.js';
+import {
+  createBoardTaskRoute,
+  getBoardTaskRoute,
+  listBoardParticipantsRoute,
+  listBoardTasksRoute,
+  moveBoardTaskRoute,
+  patchBoardTaskRoute,
+  runBoardTaskRoute,
+  syncBoardTaskRoute,
+} from './board-v1.js';
+import { BOARD_PAGE_HTML } from './board-page.js';
+import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
 import type { IntentArchiveLookup, RetentionMode } from '../state/archive.js';
 import type { MemoryStore } from '../memory/memory-store.js';
@@ -262,6 +274,9 @@ export type HttpDeps = {
   /** T-M7-01: when provided, task dispatch/resume claim synchronously and run
    *  on this worker (202 + poll) instead of executing inside the HTTP call. */
   orgTaskWorker?: TaskWorker;
+  /** apollo delivery board (six columns) over the org task arm. Mounts
+   *  `/board` and `/api/v1/board/*` only when provided. */
+  boardService?: BoardService;
   /** H2 (E4.7): JSONL dispatch + governance audit log to expose read-only. */
   auditFile?: string;
   /**
@@ -3440,6 +3455,36 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         updateGoalRoute(orgV1, request, reply));
       app.delete('/api/v1/org/goals/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         deleteGoalRoute(orgV1, request, reply));
+    }
+
+    // Delivery board (apollo's product face, rebased on zeus storage and the
+    // org task arm). The page is a static single file; the API is JSON.
+    if (deps.boardService && deps.orgService) {
+      const board = deps.boardService;
+      const boardDeps = {
+        board,
+        org: deps.orgService,
+        ...(deps.orgExecutor ? { executor: deps.orgExecutor } : {}),
+        ...(deps.orgTaskWorker ? { worker: deps.orgTaskWorker } : {}),
+      };
+      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) =>
+        reply.type('text/html; charset=utf-8').send(BOARD_PAGE_HTML));
+      app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listBoardParticipantsRoute(board, request, reply));
+      app.get('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listBoardTasksRoute(board, request, reply));
+      app.post('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createBoardTaskRoute(board, request, reply));
+      app.get('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getBoardTaskRoute(board, request, reply));
+      app.patch('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        patchBoardTaskRoute(board, request, reply));
+      app.post('/api/v1/board/tasks/:id/move', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        moveBoardTaskRoute(board, request, reply));
+      app.post('/api/v1/board/tasks/:id/run', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        runBoardTaskRoute(boardDeps, request, reply));
+      app.post('/api/v1/board/tasks/:id/sync', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        syncBoardTaskRoute(boardDeps, request, reply));
     }
   }
 
