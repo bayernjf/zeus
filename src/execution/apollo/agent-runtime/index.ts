@@ -439,6 +439,7 @@ export function runCodexProcessOnPlatform(platform: NodeJS.Platform): CodexProce
       let timedOut = false;
       let cancelled = false;
       let exited = false;
+      // eslint-disable-next-line prefer-const -- the exit callbacks close over it before setTimeout assigns it
       let timeout: NodeJS.Timeout | undefined;
       let killTimer: NodeJS.Timeout | undefined;
       const emit = (chunk: string, stream: 'stdout' | 'stderr') => {
