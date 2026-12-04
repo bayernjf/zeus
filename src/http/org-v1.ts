@@ -178,6 +178,26 @@ export async function dispatchTaskRoute(
   }
 }
 
+/**
+ * Owner-initiated cancellation. A cancel for a running task marks the row
+ * cancelled and aborts the runner through the signal the deadline already
+ * uses; the caller polls GET /tasks/:id for the terminal `cancelled` state.
+ */
+export async function cancelTaskRoute(
+  org: OrgService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = request.body as { note?: string } | undefined;
+    const task = org.cancel(id, body?.note);
+    return reply.send({ task });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
 export async function resumeTaskRoute(
   org: OrgService,
   executor: OrgTaskExecutor | undefined,

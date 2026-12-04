@@ -21,6 +21,9 @@ export const MIGRATION_0007_ORG_EXPERIENCE = '0007_org_experience';
 export const MIGRATION_0008_ORG_GOALS = '0008_org_goals';
 export const MIGRATION_0009_ORG_GOAL_SCHEDULES = '0009_org_goal_schedules';
 export const MIGRATION_0010_ORG_GOAL_TEMPLATES = '0010_org_goal_templates';
+export const MIGRATION_0011_APOLLO_RUN_EVIDENCE = '0011_apollo_run_evidence';
+export const MIGRATION_0012_POSITION_BUDGET = '0012_position_budget';
+export const MIGRATION_0013_ORG_TASK_WORKSPACE = '0013_org_task_workspace';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -104,6 +107,7 @@ CREATE TABLE IF NOT EXISTS positions (
   allowed_tools_json TEXT NOT NULL,
   credential_refs_json TEXT NOT NULL DEFAULT '[]',
   decision_scope TEXT NOT NULL,
+  budget_json TEXT,
   agent_id TEXT,
   created_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES organizations(id),
@@ -131,6 +135,9 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   idempotency_key TEXT,
   unmatched_reason TEXT,
   workspace_path TEXT,
+  workspace_base_repo TEXT,
+  workspace_base_ref TEXT,
+  workspace_policy TEXT,
   outcome_json TEXT,
   transitions_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -310,6 +317,63 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     up: (db) => {
       addColumnIfMissing(db, 'org_goals', 'template_ref', 'TEXT');
       addColumnIfMissing(db, 'org_tasks', 'depends_on_json', 'TEXT');
+    },
+  },
+  {
+    // Apollo execution arm: durable run evidence and the usage/cost figures a
+    // budget is checked against. Deliberately no foreign key to org_tasks: the
+    // evidence is an append-only record of what a runtime did and must outlive
+    // the task row it was produced for.
+    id: MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS apollo_runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        org_task_id TEXT NOT NULL,
+        runtime_id TEXT NOT NULL DEFAULT '',
+        role_id TEXT,
+        status TEXT NOT NULL,
+        command TEXT NOT NULL DEFAULT '',
+        runtime_version TEXT,
+        input_tokens INTEGER,
+        output_tokens INTEGER,
+        cost_usd REAL,
+        artifacts_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_runs_org_task
+        ON apollo_runs(org_task_id, created_at);`);
+      db.exec(`CREATE TABLE IF NOT EXISTS apollo_run_events (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        data TEXT,
+        at TEXT NOT NULL,
+        FOREIGN KEY (run_id) REFERENCES apollo_runs(id)
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_run_events_run_seq
+        ON apollo_run_events(run_id, seq);`);
+    },
+  },
+  {
+    // Role ↔ Position mapping: apollo's per-role `CostBudget` becomes a position
+    // column so the apollo arm's budget resolver has a durable source. NULL
+    // means no budget configured — nothing is refused.
+    id: MIGRATION_0012_POSITION_BUDGET,
+    up: (db) => {
+      addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
+    },
+  },
+  {
+    // F1.2 workspace isolation was written to the task contract and the HTTP
+    // input but never persisted, so a durable (SQLite) deployment dropped it at
+    // create time and every apollo run failed closed on the missing worktree.
+    id: MIGRATION_0013_ORG_TASK_WORKSPACE,
+    up: (db) => {
+      addColumnIfMissing(db, 'org_tasks', 'workspace_base_repo', 'TEXT');
+      addColumnIfMissing(db, 'org_tasks', 'workspace_base_ref', 'TEXT');
+      addColumnIfMissing(db, 'org_tasks', 'workspace_policy', 'TEXT');
     },
   },
 ];

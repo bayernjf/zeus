@@ -1,0 +1,55 @@
+/**
+ * Host-side process spawn for the apollo execution module.
+ *
+ * This is the ONLY place in the apollo arm that touches node:child_process.
+ * It is injected into ApolloOrgTaskExecutor by the host (serve.ts), never
+ * imported by the executor/invoker. Keeping it here makes the boundary
+ * auditable: grep for node:child_process under execution/apollo/ stays clean.
+ */
+import { spawn } from 'node:child_process';
+import type { ApolloSpawn, ApolloSpawnResult } from './executor.js';
+
+export const hostSpawn: ApolloSpawn = (command, opts) =>
+  new Promise<ApolloSpawnResult>(resolve => {
+    const startedAt = new Date().toISOString();
+    const [binary, ...args] = command;
+    if (!binary) {
+      resolve({ exitCode: null, output: 'apollo: empty command', timedOut: false, startedAt, completedAt: startedAt });
+      return;
+    }
+    // stdin is '/dev/null', not an open pipe: the agent CLIs treat a piped
+    // stdin as "instructions follow" and block on EOF forever, which is how a
+    // codex run hung for minutes with no output and no exit. They also must
+    // never inherit a TTY, so all three descriptors are explicit.
+    const child = spawn(binary, args, {
+      cwd: opts.cwd,
+      signal: opts.signal,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    let timedOut = false;
+    child.stdout?.on('data', chunk => { output += String(chunk); });
+    child.stderr?.on('data', chunk => { output += String(chunk); });
+    // Wall-clock budget comes from ctx.remainingMs; the runner aborts via the
+    // signal, so no second timer is needed here.
+    opts.signal.addEventListener('abort', () => { timedOut = true; });
+    child.on('close', (code, signal) => {
+      resolve({
+        exitCode: code,
+        ...(signal ? { signal } : {}),
+        timedOut,
+        output,
+        startedAt,
+        completedAt: new Date().toISOString(),
+      });
+    });
+    child.on('error', error => {
+      resolve({
+        exitCode: null,
+        output: `${output}\napollo spawn error: ${error.message}`,
+        timedOut,
+        startedAt,
+        completedAt: new Date().toISOString(),
+      });
+    });
+  });

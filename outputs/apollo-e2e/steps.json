@@ -1,0 +1,106 @@
+{
+  "steps": [
+    {
+      "name": "organization",
+      "at": "2026-12-04T20:07:17.639Z",
+      "data": {
+        "id": "org:apollo-e2e-org"
+      }
+    },
+    {
+      "name": "department",
+      "at": "2026-12-04T20:07:17.642Z",
+      "data": {
+        "id": "dept:org:apollo-e2e-org:engineering"
+      }
+    },
+    {
+      "name": "position",
+      "at": "2026-12-04T20:07:17.645Z",
+      "data": {
+        "id": "pos:org:apollo-e2e-org:coder",
+        "decisionScope": "D0",
+        "budget": {
+          "maxCostUsd": 5,
+          "maxInputTokens": 2000000,
+          "maxOutputTokens": 500000
+        }
+      }
+    },
+    {
+      "name": "assign-agent",
+      "at": "2026-12-04T20:07:17.647Z",
+      "data": {
+        "agentId": "codex"
+      }
+    },
+    {
+      "name": "task-created",
+      "at": "2026-12-04T20:07:17.650Z",
+      "data": {
+        "id": "task-mx9f0fwx-08jvm",
+        "status": "pending"
+      }
+    },
+    {
+      "name": "dispatch",
+      "at": "2026-12-04T20:07:17.682Z",
+      "data": {
+        "httpStatus": 202,
+        "status": "running"
+      }
+    },
+    {
+      "name": "awaiting",
+      "at": "2026-12-04T20:07:17.684Z",
+      "data": {
+        "status": "awaiting_decision",
+        "decisionId": "dec_mx9f0fxt_1",
+        "error": null
+      }
+    },
+    {
+      "name": "resume",
+      "at": "2026-12-04T20:07:17.687Z",
+      "data": {
+        "httpStatus": 202,
+        "status": "running"
+      }
+    },
+    {
+      "name": "terminal",
+      "at": "2026-12-04T20:07:26.712Z",
+      "data": {
+        "status": "done",
+        "runId": "run-mx9f0mop-1569b",
+        "error": null,
+        "workspacePath": "/private/tmp/zeus-apollo-e2e/worktrees/org:apollo-e2e-org/task-mx9f0fwx-08jvm",
+        "outcome": {
+          "status": "done",
+          "attempts": 1,
+          "decisions": [
+            {
+              "id": "dec_mx9f0fxt_1",
+              "status": "decided"
+            }
+          ],
+          "startedAt": "2026-12-04T20:07:17.686Z",
+          "settledAt": "2026-12-04T20:07:26.425Z",
+          "durationMs": 8739,
+          "workspace": {
+            "path": "/private/tmp/zeus-apollo-e2e/worktrees/org:apollo-e2e-org/task-mx9f0fwx-08jvm",
+            "artifact": "/private/tmp/zeus-apollo-e2e/worktrees/org:apollo-e2e-org/task-mx9f0fwx-08jvm.tar.gz",
+            "policy": "archive"
+          },
+          "resultSummary": "{\"runtimeId\":\"codex\",\"exitCode\":0,\"output\":\"Reading additional input from stdin...\\n{\\\"type\\\":\\\"thread.started\\\",\\\"thread_id\\\":\\\"01a242ab-1493-70e2-9d18-ed96919d5967\\\"}\\n{\\\"type\\\":\\\"turn.started\\\"}\\n{"
+        },
+        "resultHead": {
+          "runtimeId": "codex",
+          "exitCode": 0,
+          "runId": "task-mx9f0fwx-08jvm:codex",
+          "outputHead": "Reading additional input from stdin...\n{\"type\":\"thread.started\",\"thread_id\":\"01a242ab-1493-70e2-9d18-ed96919d5967\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.started\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc \\\"printf 'ok' > e2e.txt\\\"\",\"aggregated_output\":\"\",\"exit_code\":nu"
+        }
+      }
+    }
+  ]
+}

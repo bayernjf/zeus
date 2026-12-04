@@ -64,6 +64,7 @@ import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
 import {
   applyThresholdsRoute,
   assignAgentRoute,
+  cancelTaskRoute,
   createDepartmentRoute,
   createOrganizationRoute,
   createPositionRoute,
@@ -3413,6 +3414,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         dispatchTaskRoute(orgV1, orgExecutor, request, reply, orgTaskWorker));
       app.post('/api/v1/org/tasks/:id/resume', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         resumeTaskRoute(orgV1, orgExecutor, request, reply, orgTaskWorker));
+      app.post('/api/v1/org/tasks/:id/cancel', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        cancelTaskRoute(orgV1, request, reply));
       app.post('/api/v1/org/policy/thresholds', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         applyThresholdsRoute(orgV1, request, reply));
       // F4.2: rule-derived candidates, the human review gate, and the catalog

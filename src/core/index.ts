@@ -259,3 +259,36 @@ export type {
   RoutingOrgTaskExecutorOptions,
   RoutingToolInvokerOptions,
 } from './org/index.js';
+
+// Apollo execution module (local runtime arm). The RuntimeRegistry stays
+// internal; consumers reach it only through the ToolInvoker / executor
+// boundary so tool-guard and grade-guard remain the single auth path.
+export {
+  ApolloToolInvoker,
+  ApolloOrgTaskExecutor,
+  hostSpawn,
+  APOLLO_TOOL_PREFIX,
+  APOLLO_PLAN_TOOL,
+  APOLLO_PROBE_TOOL,
+  apolloRunTool,
+  runtimeIdFromTool,
+  planApolloRun,
+  isApolloTool,
+  SqliteApolloRunStore,
+  evaluateBudget,
+} from '../execution/apollo/index.js';
+export type {
+  ApolloTaskPayload,
+  ApolloSpawn,
+  ApolloSpawnResult,
+  ApolloBudgetResolver,
+  ApolloExecutorOptions,
+  ApolloRunStore,
+  ApolloRunRecord,
+  ApolloRunEventRecord,
+  ApolloRunEventType,
+  ApolloRunArtifacts,
+  ApolloRunUsage,
+  ApolloBudgetSpend,
+  ApolloBudgetStatus,
+} from '../execution/apollo/index.js';

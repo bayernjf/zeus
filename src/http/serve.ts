@@ -21,7 +21,7 @@
  * — restarts invalidate every signature, and with it the published key).
  */
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -63,6 +63,10 @@ import {
   TemplateOrgTaskExecutor,
   RoutingOrgTaskExecutor,
   RoutingToolInvoker,
+  ApolloOrgTaskExecutor,
+  ApolloToolInvoker,
+  SqliteApolloRunStore,
+  hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
   type OrgTaskExecutor,
@@ -83,6 +87,7 @@ import {
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import type { OrgStore } from '../core/org/store.js';
+import { GitWorktreeManager } from '../core/org/index.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
 import {
@@ -492,6 +497,35 @@ async function main(): Promise<void> {
       ...(db ? { experience: new SqliteExperienceStore(db) } : {}),
     };
 
+    // F1.2 workspace isolation. The apollo arm runs a CLI that writes, so it may
+    // only run inside a worktree this manager acquired from an allow-listed base
+    // repo. Without the configuration the manager is not assembled, and every
+    // task that requests a worktree fails closed at claim instead of running in
+    // place.
+    const workspaceRoot = process.env.ZEUS_WORKSPACE_ROOT?.trim();
+    const workspaceAllowedRepos = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
+      .split(',')
+      .map(repo => repo.trim())
+      .filter(repo => repo.length > 0);
+    if (workspaceRoot && workspaceAllowedRepos.length > 0) {
+      try {
+        mkdirSync(workspaceRoot, { recursive: true });
+        orgDeps.workspaces = new GitWorktreeManager({
+          root: workspaceRoot,
+          allowedRepos: workspaceAllowedRepos,
+        });
+      } catch (error) {
+        log.warn('org-service', 'workspace manager not assembled', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      log.warn('org-service', 'workspace manager not configured; tasks that request a worktree fail closed', {
+        workspaceRoot: workspaceRoot ?? null,
+        allowedRepos: workspaceAllowedRepos.length,
+      });
+    }
+
     // T-M7-02 / F1.3 / P0: execution arms are opt-in by base URL. A single
     // process can now assemble more than one arm; RoutingOrgTaskExecutor
     // chooses by task payload (templateRef / system=agent-dev / workflow).
@@ -504,14 +538,47 @@ async function main(): Promise<void> {
     const useAgentWorld = requestedExecutor !== 'agent-dev' && Boolean(agentWorldBaseUrl);
     const useAgentDev = requestedExecutor !== 'agent-world' && Boolean(agentDevBaseUrl);
 
+    // OrgService is assembled after the arms (it needs the routed invoker), so
+    // the template executor and the apollo budget resolver both reach it through
+    // this deferred reference.
+    const orgRef: { current?: OrgService } = {};
+
     const armExecutors: {
       agentWorld?: OrgTaskExecutor;
       agentDev?: OrgTaskExecutor;
+      apollo?: OrgTaskExecutor;
     } = {};
     const armInvokers: {
       agentWorld?: ToolInvoker;
       agentDev?: ToolInvoker;
+      apollo?: ToolInvoker;
     } = {};
+
+    // Apollo is a LOCAL execution arm: no base URL, no remote daemon. It is
+    // assembled by default; opt out with ZEUS_APOLLO_ARM=0. The host supplies
+    // the only spawn adapter, so executor/invoker stay free of child_process.
+    const useApollo = process.env.ZEUS_APOLLO_ARM?.trim() !== '0';
+    if (useApollo) {
+      // Durable run evidence needs the SQLite handle; in-memory mode keeps the
+      // evidence in the task result only. The budget source is the matched
+      // position's optional `budget` (Role ↔ Position mapping); a position
+      // without one, or a task that has no position yet, means no budget and
+      // the pre-check refuses nothing.
+      armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
+        ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
+        budget: ({ orgTaskId }) => {
+          try {
+            return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;
+          } catch {
+            return null;
+          }
+        },
+      });
+      armInvokers.apollo = new ApolloToolInvoker();
+      if (!db) {
+        log.warn('org-service', 'apollo run evidence is not durable without ZEUS_DB_FILE');
+      }
+    }
 
     if (useAgentWorld && agentWorldBaseUrl) {
       const secrets = createLocalSecretBackend();
@@ -541,9 +608,9 @@ async function main(): Promise<void> {
       }
     }
 
-    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev);
+    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev || armExecutors.apollo);
     let templateExecutor: TemplateOrgTaskExecutor | undefined;
-    const templateOrgRef: { current?: OrgService } = {};
+    const templateOrgRef = orgRef;
     if (hasExternalArm) {
       templateExecutor = new TemplateOrgTaskExecutor({
         listTasks: organizationId => {
@@ -563,9 +630,9 @@ async function main(): Promise<void> {
     }
 
     const routedToolInvoker: ToolInvoker | undefined =
-      armInvokers.agentWorld && armInvokers.agentDev
-        ? new RoutingToolInvoker({ agentWorld: armInvokers.agentWorld, agentDev: armInvokers.agentDev })
-        : armInvokers.agentDev ?? armInvokers.agentWorld;
+      armInvokers.agentWorld || armInvokers.agentDev || armInvokers.apollo
+        ? new RoutingToolInvoker({ ...armInvokers })
+        : undefined;
     if (routedToolInvoker) orgDeps.toolInvoker = routedToolInvoker;
 
     orgService = new OrgService(orgDeps);
@@ -597,6 +664,7 @@ async function main(): Promise<void> {
         arms: [
           ...(armExecutors.agentWorld ? ['agent-world'] : []),
           ...(armExecutors.agentDev ? ['agent-dev'] : []),
+          ...(armExecutors.apollo ? ['apollo'] : []),
           'template',
         ],
         agentWorldBaseUrl: agentWorldBaseUrl ?? null,

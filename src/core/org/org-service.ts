@@ -32,6 +32,7 @@ import {
   type ActionResultStore,
   type OrgTaskExecutorV2,
   type RetryPolicy,
+  type TaskSettlement,
   type ToolInvoker,
 } from './execution/index.js';
 import {
@@ -56,6 +57,7 @@ import {
   type OrgTaskOutcome,
   type OrgTaskProgress,
   type Position,
+  type PositionBudget,
   type ScaleTier,
   type UpdateOrgGoalInput,
 } from './types.js';
@@ -73,6 +75,43 @@ const VALID_GOAL_STATUSES: OrgGoalStatus[] = ['active', 'paused', 'done', 'archi
 const VALID_GRADES: Grade[] = ['D0', 'D1', 'D2', 'D3'];
 /** Default cap on distinct decision points a task may traverse. */
 const DEFAULT_MAX_DECISION_HOPS = 10;
+
+/**
+ * Validate a position budget. Limits mirror apollo's `CostBudget` zod schema:
+ * at least one limit, positive numbers, integer token counts, hard upper
+ * bounds. Unknown keys are ignored (forward-compatible HTTP input).
+ */
+export function normalizePositionBudget(input: unknown): PositionBudget | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget must be an object');
+  }
+  const src = input as Record<string, unknown>;
+  const maxByKey = {
+    maxCostUsd: 100_000,
+    maxInputTokens: 1_000_000_000,
+    maxOutputTokens: 1_000_000_000,
+  } as const;
+  const out: PositionBudget = {};
+  for (const key of Object.keys(maxByKey) as (keyof typeof maxByKey)[]) {
+    const value = src[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > maxByKey[key]) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `budget.${key} must be a positive number no greater than ${maxByKey[key]}`,
+      );
+    }
+    if (key !== 'maxCostUsd' && !Number.isInteger(value)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `budget.${key} must be an integer`);
+    }
+    out[key] = value;
+  }
+  if (Object.keys(out).length === 0) {
+    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget needs at least one limit');
+  }
+  return out;
+}
 
 export interface OrgServiceDeps {
   store?: OrgStore;
@@ -160,6 +199,13 @@ export class OrgService {
   private readonly experience: ExperienceStore;
   /** Per-task idempotent action results for the default in-memory wiring. */
   private readonly actionStores = new Map<string, ActionResultStore>();
+  /**
+   * Abort controllers for tasks currently awaited by `runClaimed`. A cancel
+   * request for a running task fires the signal the runner already honours
+   * (same path as the deadline race), and the settlement is then discarded
+   * because the task row is already `cancelled`.
+   */
+  private readonly activeRuns = new Map<string, AbortController>();
   private counter = 0;
 
   constructor(deps: OrgServiceDeps = {}) {
@@ -297,6 +343,7 @@ export class OrgService {
     if (!VALID_GRADES.includes(decisionScope)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid decisionScope: ${decisionScope}`);
     }
+    const budget = normalizePositionBudget(input.budget);
     const now = this.clock();
     const id = input.id?.trim() || idFromName('pos', dept.organizationId, name, now);
     if (this.store.getPosition(id)) {
@@ -316,6 +363,7 @@ export class OrgService {
         ? { credentialRefs: [...new Set(input.credentialRefs.filter((r) => typeof r === 'string' && r.trim() !== ''))] }
         : {}),
       decisionScope,
+      ...(budget ? { budget } : {}),
       createdAt: now,
     };
     this.store.putPosition(pos);
@@ -330,6 +378,17 @@ export class OrgService {
 
   listPositions(organizationId?: string): Position[] {
     return this.store.listPositions(organizationId);
+  }
+
+  /**
+   * Budget of the position the task is matched to (apollo arm's budget source).
+   * Null when the task is unknown/unmatched or the position has no budget —
+   * either way "no budget configured", so nothing is refused.
+   */
+  positionBudgetForTask(taskId: string): PositionBudget | null {
+    const task = this.store.getTask(taskId);
+    if (!task?.positionId) return null;
+    return this.store.getPosition(task.positionId)?.budget ?? null;
   }
 
   assignAgent(positionId: string, input: AssignAgentInput): Position {
@@ -849,6 +908,34 @@ export class OrgService {
   }
 
   /**
+   * Owner-initiated cancellation (apollo's `cancelled` state, mapped in per
+   * Phase 1). Pending / dispatched / awaiting_decision tasks are marked
+   * cancelled directly. A running task is marked cancelled *before* its runner
+   * is aborted, so the settlement cannot overwrite the terminal state; the
+   * abort uses the same signal path the deadline already honours.
+   *
+   * Cancelling an already-cancelled task is idempotent. Cancelling a task that
+   * already settled (done / failed) is a conflict — that outcome is
+   * authoritative and must not be rewritten.
+   */
+  cancel(taskId: string, note?: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status === 'cancelled') return task;
+    if (task.status === 'done' || task.status === 'failed') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is already ${task.status}`);
+    }
+    const controller = this.activeRuns.get(taskId);
+    const cancelled = this.transition(task, 'cancelled', note?.trim() || 'cancelled');
+    this.activeRuns.delete(taskId);
+    controller?.abort();
+    // A running task's workspace is released by runClaimed right after the
+    // abort settles. Only settle it here when no runner owns the task
+    // (e.g. a `running` row recovered after a restart with no live controller).
+    if (!controller) this.settleWorkspace(task);
+    return cancelled;
+  }
+
+  /**
    * Run the hardened runner for a task already in running (freshly claimed or
    * recovered after a restart) and map the settlement onto the task state.
    * Resume is inferred from a carried, already-decided decision.
@@ -873,25 +960,42 @@ export class OrgService {
     const actionStore = this.actionStoreFor(task.id);
     const progress: OrgTaskProgress[] = [...(task.progress ?? [])];
 
-    const settlement = await runTask({
-      task,
-      position,
-      agentId: position.agentId!,
-      executor,
-      ...(this.decisions ? { decisions: this.decisions } : {}),
-      ...(resumed ? { resumed: true } : {}),
-      ...(lastDecision ? { lastDecision } : {}),
-      actionStore,
-      retryPolicy: this.retryPolicy,
-      deadlineMs: this.taskDeadlineMs,
-      maxDecisionHops: this.maxDecisionHops,
-      ...(position.credentialRefs && position.credentialRefs.length
-        ? { credentialRefs: position.credentialRefs }
-        : {}),
-      ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
-      iso: this.clock,
-      onProgress: p => progress.push(p),
-    });
+    const controller = new AbortController();
+    this.activeRuns.set(task.id, controller);
+    let settlement: TaskSettlement;
+    try {
+      settlement = await runTask({
+        task,
+        position,
+        agentId: position.agentId!,
+        executor,
+        abort: controller.signal,
+        ...(this.decisions ? { decisions: this.decisions } : {}),
+        ...(resumed ? { resumed: true } : {}),
+        ...(lastDecision ? { lastDecision } : {}),
+        actionStore,
+        retryPolicy: this.retryPolicy,
+        deadlineMs: this.taskDeadlineMs,
+        maxDecisionHops: this.maxDecisionHops,
+        ...(position.credentialRefs && position.credentialRefs.length
+          ? { credentialRefs: position.credentialRefs }
+          : {}),
+        ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
+        iso: this.clock,
+        onProgress: p => progress.push(p),
+      });
+    } finally {
+      this.activeRuns.delete(task.id);
+    }
+
+    // A cancel that landed while the runner was awaiting is authoritative: its
+    // settlement (usually a timeout failure from the abort) must not rewrite
+    // the terminal `cancelled` row.
+    const live = this.store.getTask(task.id);
+    if (live?.status === 'cancelled') {
+      this.settleWorkspace(task);
+      return { task: live };
+    }
 
     const progressPatch = progress.length ? { progress } : {};
 

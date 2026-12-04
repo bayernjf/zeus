@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-03
+> 最近同步：2026-12-05
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -39,6 +39,35 @@
 
 - 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
 - 归档文件冻结只读，不再追加新决策。
+
+## 2026-12-05 apollo 验收自查：删掉第二个执行器 + 钉住进程边界
+
+- ✅ **发现一处「名义通过、实际不成立」的验收项**：「`execution/apollo/` 内无直接 spawn/execFile」。实测除 `host-spawn.ts` 外还有 4 个文件 `import 'node:child_process'`，其中 `agent-runtime/index.ts` 带着 apollo 自己的 `executeCodexPlan` / `runCodexProcess`——**第二个能起 agent 进程的执行器**，只是恰好没人调用（`grep` 确认生产代码零调用者）。
+- ✅ **删掉那套死执行器**（`8408bd7`）：`src/execution/apollo/agent-runtime/index.ts` 536 → 384 行，去掉 `executeCodexPlan`、`runCodexProcess`、`runCodexProcessOnPlatform` 及只服务于它们的 `safeEnvironment` / `boundedAppend` / 两个常量；`buildAgentExecutionPlan`、`probeCodexRuntime`、`runtimeProviderAgentId` 等契约与探针保留（`tsc --noEmit` 通过）。测试同步删 7 例。
+- ✅ **钉住边界**（`9fe81de`）：新增 `tests/apollo-process-boundary.test.ts`——遍历 `src/execution/apollo/` 断言 `node:child_process` 的 importer 恰为白名单 5 个（`host-spawn.ts` 执行边界；`agent-runtime/index.ts` / `catalog.ts` / `doctor.ts` / `policy/connectors.ts` 只读探针），并断言第二执行器不被重新引入。以后多一处 import 就红，改白名单必须显式提交。
+- ✅ **验收清单收口**：方案 §六 12 项里 10 项已关闭并附证据（授权链 `H4`/`H6`、白名单 `fails closed for a repo outside the allow-list`、幂等 `H5`/`E5`、成本 `E3`/`E4`、备份目录与 tag）。数字修正：apollo 仓测试文件 **72**（不是 78），kernel 5 包 36，按 S-1-c 迁的切片 16。
+- ✅ 验证（Node 22.23.4）：`tsc --noEmit` 通过；`npx eslint .` 0 error（存量 warning 不增）；`npm test` **268 文件 / 2,953 项全绿**（删 7 加 2）；`npm run build` 通过；`npm run smoke:core` 50/50。
+- 口径：只读探针（版本查询 / 账号发现 / doctor）仍直连 `node:child_process`，不在本次收敛范围；它们不携带 instruction，也不建 worktree。
+- ✅ **源仓已归档（2026-12-05）**：`bayernjf/apollo` 已转 private + archived，本地目录已删除（备份 `~/000mycodes-backups/apollo-zeus-2026-12-05/`，含 `apollo-local-all.bundle` 与工作树 tar）。**zeus 的 `src/execution/apollo/` 现为 kernel 唯一活跃副本**，改它不需要再同步任何外部仓；产品面 `plugins/webapp-delivery` 未迁移，如需复活从备份或 tag `apollo-pre-zeus` 取。
+
+## 2026-12-05 apollo 真实 e2e 首跑：两处阻塞缺陷修复
+
+- ✅ **真实 e2e 跑通（首次）**：本地 SQLite 持久化 + apollo 本地臂 + 真实 `codex` 运行时（v0.139.0，`glm-5.3-flash` / `ark_agentplan`）。链路：建组织 → 部门 → 岗位（`decisionScope: D0` + budget 5 USD / 2M in / 500k out）→ 绑 `codex` → 建任务（`payload.system=apollo`，`workspace.baseRepo` 指向临时仓库）→ `POST /dispatch` 202 → `awaiting_decision`（D2 检查点 `dec_mx9f0fxt_1`）→ `POST /resume {decision:"approve"}` 202 → codex 在隔离 worktree 内 `printf 'ok' > e2e.txt` → `done`。
+- ✅ **证据**：`org_task.outcome` = `{status:"done", attempts:1, decisions:[{status:"decided"}], durationMs:8739, workspace:{policy:"archive", artifact:…tar.gz}}`；`apollo_runs` 一行 `status=done`、`exitCode=0`；`apollo_run_events` 恰 `started`/`completed` 各 1；归档包解出的 `e2e.txt` 内容为 `ok`（2 字节）。
+- ✅ **缺陷一（阻塞级）：workspace 隔离请求没落盘**。`org_tasks` 有 `workspace_path` 却没有 `workspace_base_repo/base_ref/policy`，durable 部署下 `createTask` 写入的 `workspace` 在 SQLite 往返后丢失，apollo 臂每个任务都在 claim 后、executor 内 fail-closed（`apollo run requires an isolated task worktree`）。修：迁移 `0013_org_task_workspace`（三列，基线同列）+ `sqlite-org-store` 读写 + 回归用例 `round-trips the workspace isolation request (0013)`。
+- ✅ **缺陷二（阻塞级）：`hostSpawn` 给了子进程一条永不关闭的 stdin 管道**。codex/claude/opencode 都把「stdin 是管道」理解为「后面还有指令」，一直等 EOF；真实 run 卡在 `running` 8 分钟无输出无退出，只有 deadline 能救。修：`stdio: ['ignore','pipe','pipe']`（stdin 接 `/dev/null`，同时杜绝继承 TTY）+ 回归用例 `tests/apollo-host-spawn.test.ts`（子进程只在 stdin EOF 后才退出，回退成管道会超时失败）。
+- ✅ 证据包：`outputs/apollo-e2e/`（task / run / events / 决策审计链 + README 写明哪部分真实、哪部分不是）。
+- ✅ 验证（Node 22.23.4）：`tsc --noEmit` 通过；`npx eslint .` 0 error；`npm test` **267 文件 / 2,958 项全绿**（增量五后 266 / 2,955）；`npm run build` 通过；`npm run smoke:core` 50/50。
+- 口径：真实的是调度/状态机/D2 人环/隔离 worktree/真实模型执行；临时仓库与临时 DB 在 `/tmp`，不入仓。未跑：失败路径（非零退出、超时、预算拒绝）在真实长任务下的观察，仍是单测与 resolver 级覆盖。
+
+## 2026-12-05 apollo 执行臂增量五：cancelled 任务态 + 岗位预算接线
+
+来源：`bayjf/docs/tier0/Tier0-apollo并入zeus-迁移方案-2026-12-05.md` Phase 2 增量五（前四增量记录见该方案文档）。
+
+- `OrgTaskStatus` 新增 `cancelled`：owner 发起的终态，但不是业务结算（不写 `outcome`、不产生 experience candidate）。`OrgService.cancel()` 对 pending / dispatched / awaiting_decision 直接转移；running 先转移再 abort 其 runner（`activeRuns` 注册的 `AbortController`，与 deadline 同一 `signal` 路径），`runClaimed` 结算前检查终态、丢弃会被覆盖的结算；已 cancelled 幂等、done / failed 返回 `TASK_CONFLICT`；无 controller 的 running 行直接 `settleWorkspace`。`TaskWorker.execute()` 跳过排队期被取消的任务。HTTP 面 `POST /api/v1/org/tasks/:id/cancel`（`zeus:org:write`）。
+- `Position` 新增可选 `budget`（`maxCostUsd` / `maxInputTokens` / `maxOutputTokens`）：创建时校验（至少一项、正数、token 整数、上限 100,000 USD / 1,000,000,000 tokens），迁移 `0012_position_budget` 落 `positions.budget_json`，sqlite 读写往返；`positionBudgetForTask` 解析匹配岗位的预算，`serve.ts` 的 apollo 臂 `budget` 从 `() => null` 改为读它，预检不再惰性。
+- 验证（Node 22.23.4）：typecheck / eslint（0 error，1,373 条存量 warning）/ build 通过；`npm test` **266 文件 / 2,955 项全绿**（前基线 266 / 2,950）；`smoke:core` 50/50；`doc-consistency` 18/18（路由普查 **151（5 公开 + 146 bearer）**，组织 API v1 组 24）；`operator-surface-coverage` 10/10。
+- 提交 `1a1e048..e238eb7` 五笔（cancelled / position budget / 测试 / 文档锚点与普查 / lint 豁免），本地 `feat/apollo-execution`，**未 push**。
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
 
