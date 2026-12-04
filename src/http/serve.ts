@@ -63,6 +63,9 @@ import {
   TemplateOrgTaskExecutor,
   RoutingOrgTaskExecutor,
   RoutingToolInvoker,
+  ApolloOrgTaskExecutor,
+  ApolloToolInvoker,
+  hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
   type OrgTaskExecutor,
@@ -507,11 +510,22 @@ async function main(): Promise<void> {
     const armExecutors: {
       agentWorld?: OrgTaskExecutor;
       agentDev?: OrgTaskExecutor;
+      apollo?: OrgTaskExecutor;
     } = {};
     const armInvokers: {
       agentWorld?: ToolInvoker;
       agentDev?: ToolInvoker;
+      apollo?: ToolInvoker;
     } = {};
+
+    // Apollo is a LOCAL execution arm: no base URL, no remote daemon. It is
+    // assembled by default; opt out with ZEUS_APOLLO_ARM=0. The host supplies
+    // the only spawn adapter, so executor/invoker stay free of child_process.
+    const useApollo = process.env.ZEUS_APOLLO_ARM?.trim() !== '0';
+    if (useApollo) {
+      armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn);
+      armInvokers.apollo = new ApolloToolInvoker();
+    }
 
     if (useAgentWorld && agentWorldBaseUrl) {
       const secrets = createLocalSecretBackend();
@@ -541,7 +555,7 @@ async function main(): Promise<void> {
       }
     }
 
-    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev);
+    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev || armExecutors.apollo);
     let templateExecutor: TemplateOrgTaskExecutor | undefined;
     const templateOrgRef: { current?: OrgService } = {};
     if (hasExternalArm) {
@@ -563,9 +577,9 @@ async function main(): Promise<void> {
     }
 
     const routedToolInvoker: ToolInvoker | undefined =
-      armInvokers.agentWorld && armInvokers.agentDev
-        ? new RoutingToolInvoker({ agentWorld: armInvokers.agentWorld, agentDev: armInvokers.agentDev })
-        : armInvokers.agentDev ?? armInvokers.agentWorld;
+      armInvokers.agentWorld || armInvokers.agentDev || armInvokers.apollo
+        ? new RoutingToolInvoker({ ...armInvokers })
+        : undefined;
     if (routedToolInvoker) orgDeps.toolInvoker = routedToolInvoker;
 
     orgService = new OrgService(orgDeps);
@@ -597,6 +611,7 @@ async function main(): Promise<void> {
         arms: [
           ...(armExecutors.agentWorld ? ['agent-world'] : []),
           ...(armExecutors.agentDev ? ['agent-dev'] : []),
+          ...(armExecutors.apollo ? ['apollo'] : []),
           'template',
         ],
         agentWorldBaseUrl: agentWorldBaseUrl ?? null,
