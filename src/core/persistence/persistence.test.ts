@@ -20,6 +20,7 @@ import {
   MIGRATION_0009_ORG_GOAL_SCHEDULES,
   MIGRATION_0010_ORG_GOAL_TEMPLATES,
   MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+  MIGRATION_0012_POSITION_BUDGET,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -85,7 +86,9 @@ function samplePosition(): Position {
     format: 'zeus-position', version: 1, id: 'pos-1', organizationId: 'org-1',
     departmentId: 'dept-1', name: '运营岗', responsibilities: ['上架'],
     requiredSkills: ['listing'], allowedTools: ['loom'],
-    credentialRefs: ['agent-world:service-token'], decisionScope: 'D1', createdAt: TS,
+    credentialRefs: ['agent-world:service-token'], decisionScope: 'D1',
+    budget: { maxCostUsd: 12.5, maxInputTokens: 8_000 },
+    createdAt: TS,
   };
 }
 function sampleTask(): OrgTask {
@@ -114,6 +117,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0009_ORG_GOAL_SCHEDULES,
       MIGRATION_0010_ORG_GOAL_TEMPLATES,
       MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+      MIGRATION_0012_POSITION_BUDGET,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -128,6 +132,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0009_ORG_GOAL_SCHEDULES,
       MIGRATION_0010_ORG_GOAL_TEMPLATES,
       MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+      MIGRATION_0012_POSITION_BUDGET,
     ]);
     db.close();
   });
@@ -352,6 +357,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(org2.getDepartment('dept-1')?.mission).toBe('电商经营');
     expect(org2.getPosition('pos-1')?.decisionScope).toBe('D1');
     expect(org2.getPosition('pos-1')?.credentialRefs).toEqual(['agent-world:service-token']);
+    expect(org2.getPosition('pos-1')?.budget).toEqual({ maxCostUsd: 12.5, maxInputTokens: 8_000 });
     const task = org2.getTask('task-1');
     expect(task?.status).toBe('pending');
     expect(task?.transitions).toHaveLength(1);

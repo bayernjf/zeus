@@ -287,6 +287,35 @@ describe('org contract: task dispatch (T-M2-03)', () => {
     ]);
   });
 
+  it('cancels a pending task over HTTP, is idempotent, and rejects cancelling a settled task', async () => {
+    const { org, position } = await bootstrapOrg();
+    await api(`/api/v1/org/positions/${position.id}/assign-agent`, {
+      method: 'POST',
+      body: { agentId: 'agent-ops-1' },
+    });
+    const taskBody = { organizationId: org.id, title: '上架', payload: { sku: 'sku-1' }, requiredSkill: 'ops' };
+
+    const pending = await api('/api/v1/org/tasks', { method: 'POST', body: taskBody });
+    expect((await api(`/api/v1/org/tasks/${pending.body.id}/cancel`, { method: 'POST', token: null })).status).toBe(401);
+
+    const cancelled = await api(`/api/v1/org/tasks/${pending.body.id}/cancel`, {
+      method: 'POST',
+      body: { note: 'owner abort' },
+    });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.task.status).toBe('cancelled');
+    expect(cancelled.body.task.transitions.at(-1)).toMatchObject({ status: 'cancelled', note: 'owner abort' });
+    expect((await api(`/api/v1/org/tasks/${pending.body.id}/cancel`, { method: 'POST' })).status).toBe(200);
+
+    const settled = await api('/api/v1/org/tasks', { method: 'POST', body: taskBody });
+    stack.setExecutor({ run: async () => ({ outcome: 'complete' }) });
+    const dispatched = await api(`/api/v1/org/tasks/${settled.body.id}/dispatch`, { method: 'POST' });
+    expect(dispatched.body.task.status).toBe('done');
+    const conflict = await api(`/api/v1/org/tasks/${settled.body.id}/cancel`, { method: 'POST' });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe('TASK_CONFLICT');
+  });
+
   it('returns 503 ORG_EXECUTOR_UNCONFIGURED when no executor is assembled', async () => {
     // A second process assembled with org service but no task executor.
     const policyStore2 = new MemoryPolicyStore();
