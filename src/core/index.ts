@@ -274,4 +274,21 @@ export {
   runtimeIdFromTool,
   planApolloRun,
   isApolloTool,
+  SqliteApolloRunStore,
+  evaluateBudget,
+} from '../execution/apollo/index.js';
+export type {
+  ApolloTaskPayload,
+  ApolloSpawn,
+  ApolloSpawnResult,
+  ApolloBudgetResolver,
+  ApolloExecutorOptions,
+  ApolloRunStore,
+  ApolloRunRecord,
+  ApolloRunEventRecord,
+  ApolloRunEventType,
+  ApolloRunArtifacts,
+  ApolloRunUsage,
+  ApolloBudgetSpend,
+  ApolloBudgetStatus,
 } from '../execution/apollo/index.js';

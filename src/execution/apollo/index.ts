@@ -16,9 +16,27 @@ export {
 } from './invoker.js';
 export type { ApolloPlan } from './invoker.js';
 export { ApolloOrgTaskExecutor, isApolloTool } from './executor.js';
-export type { ApolloTaskPayload, ApolloSpawn, ApolloSpawnResult } from './executor.js';
+export type {
+  ApolloTaskPayload,
+  ApolloSpawn,
+  ApolloSpawnResult,
+  ApolloBudgetResolver,
+  ApolloExecutorOptions,
+} from './executor.js';
+export { APOLLO_RUN_OUTPUT_LIMIT, APOLLO_RUN_COMMAND_LIMIT } from './executor.js';
 export { requiredGradeForRun } from './authority.js';
 export type { ApolloRunAuthority } from './authority.js';
+export { SqliteApolloRunStore, evaluateBudget } from './store/run-evidence.js';
+export type {
+  ApolloRunStore,
+  ApolloRunRecord,
+  ApolloRunEventRecord,
+  ApolloRunEventType,
+  ApolloRunArtifacts,
+  ApolloRunUsage,
+  ApolloBudgetSpend,
+  ApolloBudgetStatus,
+} from './store/run-evidence.js';
 export {
   taskRunStates,
   taskRunTransitions,
