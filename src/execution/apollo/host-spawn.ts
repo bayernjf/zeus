@@ -17,7 +17,15 @@ export const hostSpawn: ApolloSpawn = (command, opts) =>
       resolve({ exitCode: null, output: 'apollo: empty command', timedOut: false, startedAt, completedAt: startedAt });
       return;
     }
-    const child = spawn(binary, args, { cwd: opts.cwd, signal: opts.signal });
+    // stdin is '/dev/null', not an open pipe: the agent CLIs treat a piped
+    // stdin as "instructions follow" and block on EOF forever, which is how a
+    // codex run hung for minutes with no output and no exit. They also must
+    // never inherit a TTY, so all three descriptors are explicit.
+    const child = spawn(binary, args, {
+      cwd: opts.cwd,
+      signal: opts.signal,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     let timedOut = false;
     child.stdout?.on('data', chunk => { output += String(chunk); });
