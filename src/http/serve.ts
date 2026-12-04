@@ -21,7 +21,7 @@
  * — restarts invalidate every signature, and with it the published key).
  */
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -86,6 +86,7 @@ import {
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import type { OrgStore } from '../core/org/store.js';
+import { GitWorktreeManager } from '../core/org/index.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
 import {
@@ -494,6 +495,35 @@ async function main(): Promise<void> {
       // them in memory like the rest of the org store.
       ...(db ? { experience: new SqliteExperienceStore(db) } : {}),
     };
+
+    // F1.2 workspace isolation. The apollo arm runs a CLI that writes, so it may
+    // only run inside a worktree this manager acquired from an allow-listed base
+    // repo. Without the configuration the manager is not assembled, and every
+    // task that requests a worktree fails closed at claim instead of running in
+    // place.
+    const workspaceRoot = process.env.ZEUS_WORKSPACE_ROOT?.trim();
+    const workspaceAllowedRepos = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
+      .split(',')
+      .map(repo => repo.trim())
+      .filter(repo => repo.length > 0);
+    if (workspaceRoot && workspaceAllowedRepos.length > 0) {
+      try {
+        mkdirSync(workspaceRoot, { recursive: true });
+        orgDeps.workspaces = new GitWorktreeManager({
+          root: workspaceRoot,
+          allowedRepos: workspaceAllowedRepos,
+        });
+      } catch (error) {
+        log.warn('org-service', 'workspace manager not assembled', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      log.warn('org-service', 'workspace manager not configured; tasks that request a worktree fail closed', {
+        workspaceRoot: workspaceRoot ?? null,
+        allowedRepos: workspaceAllowedRepos.length,
+      });
+    }
 
     // T-M7-02 / F1.3 / P0: execution arms are opt-in by base URL. A single
     // process can now assemble more than one arm; RoutingOrgTaskExecutor
