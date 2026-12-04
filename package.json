@@ -30,6 +30,7 @@
     "build:client": "tsc -p packages/zeus-client/tsconfig.json",
     "start": "node dist/http/serve.js",
     "daily": "node dist/daily/cli.js",
+    "board": "node dist/board/cli.js",
     "chat": "node dist/chat/cli.js",
     "meeting": "node dist/meeting/cli.js",
     "agent:example": "node dist/a2a/example-agent.js",
