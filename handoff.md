@@ -40,6 +40,15 @@
 - 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
 - 归档文件冻结只读，不再追加新决策。
 
+## 2026-12-05 opencode 适配器修复：补迁 driver + 规划阶段去副作用
+
+- ✅ **缺陷一（迁移遗漏）**：`scripts/opencode2-driver.mjs` 未随 `agent-runtime` 迁入 zeus，适配器 argv 指向不存在的文件，**任何 opencode run 必然 ENOENT**，而适配器仍报 `status: 'verified'`。已从 `~/000mycodes-backups/apollo-zeus-2026-12-05/apollo/packages/agent-runtime/scripts/` 补迁到 `scripts/`（与既有出货脚本同目录），`Dockerfile` runner 段同步 COPY；src 与 dist 两种布局下 `../../../../scripts/` 均解析到仓库根 `scripts/`（已实测 dist 路径存在）。
+- ✅ **缺陷二（契约与实现不符）**：`invoker.ts` 声明 `planApolloRun` 为「Pure: no I/O, no spawn」，但 opencode 的 `buildCommand` 实际 `mkdirSync` + `writeFileSync` 到 `os.tmpdir()`，文件名 `randomUUID()` 且无回收——规划发生在授权检查之前，被拒绝的 run 也会留下文件。修法：`RuntimeAdapter` 增可选 `materialize(prompt, workspacePath, policy)`，`buildCommand` 只算确定性路径（`<worktree>/.apollo/opencode-prompt.md`），写入移到 `materialize`；`executor.ts` 在 `ctx.action` 的 spawn 回调内调用，replay 不重复写，文件随 worktree 清理。
+- ✅ **门禁**（Node 22.23.4）：`tsc --noEmit` exit 0；`eslint .` 0 error（1,369 条存量 warning，无新增）；`npm test` **274 文件 / 2,997 项全绿**（+4 例）；`npm run build` exit 0；`smoke:core` 50/50；`doc-consistency` 18/18、`operator-surface-coverage` 10/10。
+- ✅ **承重注入**：把 driver 路径改回悬空相对路径、在 `buildCommand` 内写文件、`materialize` 置空、prompt 文件名随机化——**新增 4 例恰好全红**，既有 3 例不受影响；还原后 7/7 绿。
+- ⚠️ **仍未验证**：`opencode` 本机无 auth 文件，driver 未端到端实跑；其 `status: 'verified'` 沿用 apollo 原仓声明，**在 zeus 内尚无本机执行证据**。若要严谨应降为 `candidate`（后果：每次运行需 D3 人审），属产品决策，未擅自改。
+- 提交 `c20839e` / `6dc4806` / `374041f`，本地 `dev`，**未 push**。
+
 ## 2026-12-05 zod 4 升级：生产依赖审计转绿
 
 - ✅ **根因**：`zod ^3.25.76` 命中 GHSA-mrhx-c7xc-m3w5（high，校验超大受约束集合可耗尽内存），`<4.6.6` 受影响、4.6.7 为首个修复版本；这是 `dev` CI `Production dependency audit` 的唯一红项（typecheck / build / test / lint / smoke / eval / 容量门禁此前全过）。
