@@ -3,16 +3,22 @@
  *
  * The RuntimeRegistry (invoker) produces argv; this executor performs the
  * effect through the framework surface only:
- *   - ctx.tool(APOLLO_PLAN_TOOL)  → run-request projection (argv + policy)
- *   - ctx.action(...)            → spawn, idempotent across replay
- *   - ctx.requestDecision(...)   → D2 human gate when the runtime must write
+ *   - ctx.requestDecision(...)          → human gate when the position's scope
+ *                                         does not reach the run's grade
+ *   - ctx.tool(apollo:run-<runtimeId>)  → run-request projection (argv + policy);
+ *                                         the runner enforces tool-guard and
+ *                                         grade-guard on this call
+ *   - ctx.action(...)                   → spawn, idempotent across replay
  *
  * No direct spawn/execFile in this file. That is what keeps zeus's
  * tool-guard / grade-guard as the single authorization path.
  */
 import { ExecutorError } from '../../core/org/execution/errors.js';
 import type { ExecutorCompletion, ExecutorContext, OrgTaskExecutorV2 } from '../../core/org/execution/contract.js';
+import { GRADE_RAISE_ARG, gradeAtLeast } from '../../core/org/sop/catalog.js';
 import { APOLLO_PLAN_TOOL, apolloRunTool, runtimeIdFromTool, type ApolloPlan } from './invoker.js';
+import { requiredGradeForRun } from './authority.js';
+import { runtimeRegistry } from './agent-runtime/runtime-registry.js';
 
 export type ApolloTaskPayload = {
   system: 'apollo';
@@ -78,22 +84,53 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
   async run(ctx: ExecutorContext): Promise<ExecutorCompletion> {
     const payload = parsePayload(ctx.task.payload);
 
-    // The tool name is checked against position.allowedTools by ctx.tool's
-    // guard before any argv is produced. A runtime with toolPolicy
-    // 'unsupported' cannot express read-only on its own, so this check is
-    // the ONLY enforcement point for those six adapters.
-    const tool = apolloRunTool(payload.runtimeId);
-    if (!ctx.allowedTools.includes(tool)) {
-      throw ExecutorError.business(`position is not granted "${tool}"`);
+    const adapter = runtimeRegistry.get(payload.runtimeId);
+    if (!adapter) {
+      throw ExecutorError.business(`apollo executor: unknown runtime "${payload.runtimeId}"`);
+    }
+
+    // The grade comes from the registry, never from the payload. When the bound
+    // position's autonomous scope does not reach it, the run parks on a decision
+    // checkpoint instead of proceeding; the grade raise on the run tool below is
+    // the fail-closed backstop if this checkpoint were ever skipped.
+    const authority = requiredGradeForRun(adapter);
+    if (!gradeAtLeast(ctx.position.decisionScope ?? 'D2', authority.grade)) {
+      ctx.reportProgress({
+        stage: 'apollo:awaiting-decision',
+        data: { runtimeId: payload.runtimeId, grade: authority.grade },
+      });
+      const decision = await ctx.requestDecision({
+        intent: `apollo runtime ${payload.runtimeId} write run in the task worktree`,
+        impact: authority.impact,
+        reversibility: authority.reversibility,
+        proposal: {
+          system: 'apollo',
+          runtimeId: payload.runtimeId,
+          orgTaskId: ctx.task.id,
+          workspacePath: payload.workspacePath,
+          instruction: payload.instruction,
+        },
+        // Stable across replays: a resume reuses the resolved record by this key
+        // instead of creating a second checkpoint.
+        idempotencyKey: `${ctx.task.id}:apollo-run:${payload.runtimeId}`,
+      });
+      if (decision.result?.outcome === 'rejected') {
+        throw ExecutorError.business(`apollo runtime ${payload.runtimeId} run was rejected by the reviewer`);
+      }
     }
 
     ctx.reportProgress({ stage: 'apollo:plan', data: { runtimeId: payload.runtimeId } });
-    const plan = (await ctx.tool(APOLLO_PLAN_TOOL, {
+    // ctx.tool enforces both guards on this call: the position must grant
+    // apollo:run-<runtimeId> (tool-guard) and the run's grade must be reachable
+    // from the position scope or an approved decision (grade-guard). The runner
+    // strips the raise hint before the invoker sees it.
+    const plan = (await ctx.tool(apolloRunTool(payload.runtimeId), {
       runtimeId: payload.runtimeId,
       instruction: payload.instruction,
       workspacePath: payload.workspacePath,
       orgTaskId: ctx.task.id,
       policy: { readOnly: false },
+      [GRADE_RAISE_ARG]: authority.grade,
       ...(payload.baseRepo ? { baseRepo: payload.baseRepo } : {}),
       ...(payload.baseRef ? { baseRef: payload.baseRef } : {}),
       ...(payload.baseCommit ? { baseCommit: payload.baseCommit } : {}),

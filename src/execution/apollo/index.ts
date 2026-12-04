@@ -17,6 +17,8 @@ export {
 export type { ApolloPlan } from './invoker.js';
 export { ApolloOrgTaskExecutor, isApolloTool } from './executor.js';
 export type { ApolloTaskPayload, ApolloSpawn, ApolloSpawnResult } from './executor.js';
+export { requiredGradeForRun } from './authority.js';
+export type { ApolloRunAuthority } from './authority.js';
 export { hostSpawn } from './host-spawn.js';
 export { RuntimeRegistry, runtimeRegistry, getAgentAdapterStatus, getRuntimeAdapter } from './agent-runtime/runtime-registry.js';
 export type {
