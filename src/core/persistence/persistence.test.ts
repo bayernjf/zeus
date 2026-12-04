@@ -19,6 +19,7 @@ import {
   MIGRATION_0008_ORG_GOALS,
   MIGRATION_0009_ORG_GOAL_SCHEDULES,
   MIGRATION_0010_ORG_GOAL_TEMPLATES,
+  MIGRATION_0011_APOLLO_RUN_EVIDENCE,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -112,6 +113,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0008_ORG_GOALS,
       MIGRATION_0009_ORG_GOAL_SCHEDULES,
       MIGRATION_0010_ORG_GOAL_TEMPLATES,
+      MIGRATION_0011_APOLLO_RUN_EVIDENCE,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -125,6 +127,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0008_ORG_GOALS,
       MIGRATION_0009_ORG_GOAL_SCHEDULES,
       MIGRATION_0010_ORG_GOAL_TEMPLATES,
+      MIGRATION_0011_APOLLO_RUN_EVIDENCE,
     ]);
     db.close();
   });
