@@ -40,6 +40,14 @@
 - 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
 - 归档文件冻结只读，不再追加新决策。
 
+## 2026-12-05 zod 4 升级：生产依赖审计转绿
+
+- ✅ **根因**：`zod ^3.25.76` 命中 GHSA-mrhx-c7xc-m3w5（high，校验超大受约束集合可耗尽内存），`<4.6.6` 受影响、4.6.7 为首个修复版本；这是 `dev` CI `Production dependency audit` 的唯一红项（typecheck / build / test / lint / smoke / eval / 容量门禁此前全过）。
+- ✅ **改动**：`zod ^3.25.76 → ^4.6.7`（`7727ef1`）；4 个使用点全在 `src/execution/apollo/agent-runtime/`，`z.record` 已是两参、`.superRefine` 与 `.default` 语义未变；`.datetime()` 迁 `z.iso.datetime()`（`profiles.ts` / `roles.ts` / `teams.ts` 共 6 处，`52f4ef7`），UTC-only 默认与 zod 3 一致，测试锁定的行为无变化。
+- ✅ **门禁**（Node 22.23.4）：`tsc --noEmit`、`npm test` **274 文件 / 2,993 项**、`npm run build`、`npm run smoke:core` 50/50、`eslint .` 0 error（1,369 条存量 warning，与看板基线同）；`npm audit --omit=dev --registry=https://registry.npmjs.org` **0 漏洞**。
+- ⚠️ **复核口径**：本机 npm 默认指向 npmmirror，其无 audit 端点（`NOT_IMPLEMENTED`），审计必须显式带官方 registry；CI runner 解析官方 registry，无此问题。
+- **未 push**（等用户授权）；push 后以 CI `Production dependency audit` 复绿为准。
+
 ## 2026-12-05 apollo 执行臂合入 dev
 
 - ✅ **`feat/apollo-execution` 已合入 `dev`**（merge commit `d402801`，40 笔提交，含 kernel 迁移、进程边界钉、真实 e2e 证据与归档记录）；`dev` 已 push 到 `origin/dev`。
@@ -81,7 +89,7 @@
 - `OrgTaskStatus` 新增 `cancelled`：owner 发起的终态，但不是业务结算（不写 `outcome`、不产生 experience candidate）。`OrgService.cancel()` 对 pending / dispatched / awaiting_decision 直接转移；running 先转移再 abort 其 runner（`activeRuns` 注册的 `AbortController`，与 deadline 同一 `signal` 路径），`runClaimed` 结算前检查终态、丢弃会被覆盖的结算；已 cancelled 幂等、done / failed 返回 `TASK_CONFLICT`；无 controller 的 running 行直接 `settleWorkspace`。`TaskWorker.execute()` 跳过排队期被取消的任务。HTTP 面 `POST /api/v1/org/tasks/:id/cancel`（`zeus:org:write`）。
 - `Position` 新增可选 `budget`（`maxCostUsd` / `maxInputTokens` / `maxOutputTokens`）：创建时校验（至少一项、正数、token 整数、上限 100,000 USD / 1,000,000,000 tokens），迁移 `0012_position_budget` 落 `positions.budget_json`，sqlite 读写往返；`positionBudgetForTask` 解析匹配岗位的预算，`serve.ts` 的 apollo 臂 `budget` 从 `() => null` 改为读它，预检不再惰性。
 - 验证（Node 22.23.4）：typecheck / eslint（0 error，1,373 条存量 warning）/ build 通过；`npm test` **266 文件 / 2,955 项全绿**（前基线 266 / 2,950）；`smoke:core` 50/50；`doc-consistency` 18/18（路由普查 **151（5 公开 + 146 bearer）**，组织 API v1 组 24）；`operator-surface-coverage` 10/10。
-- 提交 `1a1e048..e238eb7` 五笔（cancelled / position budget / 测试 / 文档锚点与普查 / lint 豁免），本地 `feat/apollo-execution`，**未 push**。
+- 提交 `1a1e048..98a13d5` 六笔（cancelled / position budget / 测试 / 文档锚点与普查 / lint 豁免 / handoff 记录），经 `feat/apollo-execution` 合入 `dev`（merge `d402801`），已 push；临时分支已删除。
 
 ## 2026-11-29 W2 AM-05 记忆收益评估骨架
 
