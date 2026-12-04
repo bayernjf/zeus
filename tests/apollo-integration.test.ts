@@ -6,9 +6,11 @@
  * grade-guard and the decision checkpoint are exercised as the framework
  * actually enforces them rather than through a permissive fake context.
  */
-import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import {
   ApolloToolInvoker,
   APOLLO_PLAN_TOOL,
@@ -16,9 +18,16 @@ import {
   runtimeIdFromTool,
   planApolloRun,
 } from '../src/execution/apollo/invoker.js';
-import { ApolloOrgTaskExecutor, type ApolloSpawn } from '../src/execution/apollo/executor.js';
+import {
+  APOLLO_RUN_OUTPUT_LIMIT,
+  ApolloOrgTaskExecutor,
+  type ApolloExecutorOptions,
+  type ApolloSpawn,
+} from '../src/execution/apollo/executor.js';
 import { requiredGradeForRun } from '../src/execution/apollo/authority.js';
 import { runtimeRegistry } from '../src/execution/apollo/agent-runtime/runtime-registry.js';
+import { SqliteApolloRunStore, type ApolloRunRecord } from '../src/execution/apollo/store/run-evidence.js';
+import { openSqlite, migrate } from '../src/core/persistence/index.js';
 import {
   InMemoryActionStore,
   runTask,
@@ -132,6 +141,8 @@ interface ApolloRunOptions {
   /** Payload override for the rejection cases. */
   payload?: Json;
   invoker?: ToolInvoker;
+  /** Host-injected evidence store / budget resolver. */
+  executorOptions?: ApolloExecutorOptions;
 }
 
 function apolloParams(opts: ApolloRunOptions): RunTaskParams {
@@ -143,7 +154,7 @@ function apolloParams(opts: ApolloRunOptions): RunTaskParams {
     ),
     position: makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
     agentId: 'agent-1',
-    executor: new ApolloOrgTaskExecutor(opts.spawn),
+    executor: new ApolloOrgTaskExecutor(opts.spawn, opts.executorOptions ?? {}),
     decisions: opts.decisions,
     toolInvoker: opts.invoker ?? (new ApolloToolInvoker() as ToolInvoker),
     deadlineMs: 60_000,
@@ -165,6 +176,50 @@ function recordingInvoker(): { invoker: ToolInvoker; calls: { tool: string; args
         return inner.invoke(tool, args, ctx);
       },
     },
+  };
+}
+
+const dbDirs: string[] = [];
+
+afterEach(() => {
+  while (dbDirs.length > 0) {
+    const dir = dbDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function freshRunStore(): { db: DatabaseSync; store: SqliteApolloRunStore } {
+  const dir = mkdtempSync(join(tmpdir(), 'zeus-apollo-exec-'));
+  dbDirs.push(dir);
+  const db = openSqlite(join(dir, 'zeus.sqlite'));
+  migrate(db);
+  return { db, store: new SqliteApolloRunStore(db) };
+}
+
+function priorRun(overrides: Partial<ApolloRunRecord> = {}): ApolloRunRecord {
+  return {
+    id: 'task-1:prior',
+    orgTaskId: 'task-1',
+    runtimeId: 'codex',
+    roleId: null,
+    status: 'done',
+    command: 'codex exec',
+    runtimeVersion: null,
+    usage: { inputTokens: null, outputTokens: null, costUsd: null },
+    artifacts: {
+      output: '',
+      outputTruncated: false,
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      cancelled: false,
+      startedAt: '2026-12-05T00:00:00.000Z',
+      completedAt: '2026-12-05T00:00:01.000Z',
+      durationMs: 1000,
+    },
+    createdAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:01.000Z',
+    ...overrides,
   };
 }
 
@@ -386,5 +441,148 @@ describe('apollo worktree enforcement', () => {
     expect(invoker.calls[0]?.tool).toBe('apollo:run-codex');
     expect(invoker.calls[0]?.args.workspacePath).toBe(workspacePath);
     expect(calls[0]?.cwd).toBe(workspacePath);
+  });
+});
+
+describe('apollo run evidence and budget', () => {
+  it('E1: persists the run, its usage and its lifecycle events on success', async () => {
+    const { db, store } = freshRunStore();
+    const spawn: ApolloSpawn = async () => ({
+      exitCode: 0,
+      output: 'ok',
+      startedAt: '2026-12-05T00:00:00.000Z',
+      completedAt: '2026-12-05T00:00:02.000Z',
+      timedOut: false,
+      runtimeVersion: '1.2.3',
+      usage: { inputTokens: 10, outputTokens: 20, costUsd: 0.5 },
+    });
+    const r = await runTask(
+      apolloParams({ runtimeId: 'codex', spawn, decisions: makeDecisions(), executorOptions: { runs: store } }),
+    );
+    expect(r.outcome).toBe('complete');
+    const runs = store.listRuns('task-1');
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe('done');
+    expect(runs[0]?.usage).toEqual({ inputTokens: 10, outputTokens: 20, costUsd: 0.5 });
+    expect(runs[0]?.runtimeVersion).toBe('1.2.3');
+    expect(runs[0]?.artifacts.durationMs).toBe(2000);
+    expect(store.listEvents('task-1:codex').map(event => event.type)).toEqual(['started', 'completed']);
+    db.close();
+  });
+
+  it('E2: records a failed run before settling the task as a business failure', async () => {
+    const { db, store } = freshRunStore();
+    const spawn: ApolloSpawn = async () => ({
+      exitCode: 1,
+      output: 'boom',
+      startedAt: '2026-12-05T00:00:00.000Z',
+      completedAt: '2026-12-05T00:00:01.000Z',
+      timedOut: false,
+    });
+    const r = await runTask(
+      apolloParams({ runtimeId: 'codex', spawn, decisions: makeDecisions(), executorOptions: { runs: store } }),
+    );
+    expect(r.outcome).toBe('failed');
+    if (r.outcome === 'failed') expect(r.failureKind).toBe('business');
+    expect(store.listRuns('task-1')[0]?.status).toBe('failed');
+    expect(store.listEvents('task-1:codex').map(event => event.type)).toEqual(['started', 'failed']);
+    db.close();
+  });
+
+  it('E3: refuses to start when the task is already over budget', async () => {
+    const { db, store } = freshRunStore();
+    store.recordRun(priorRun({ usage: { inputTokens: 10, outputTokens: null, costUsd: 2 } }));
+    const { spawn, calls } = recordingSpawn();
+    const r = await runTask(
+      apolloParams({
+        runtimeId: 'codex',
+        spawn,
+        decisions: makeDecisions(),
+        executorOptions: { runs: store, budget: () => ({ maxCostUsd: 1 }) },
+      }),
+    );
+    expect(r.outcome).toBe('failed');
+    if (r.outcome === 'failed') {
+      expect(r.failureKind).toBe('business');
+      expect(r.error).toMatch(/budget exceeded/);
+    }
+    expect(calls).toEqual([]);
+    db.close();
+  });
+
+  it('E4: does not refuse when the exceeded dimension was never reported', async () => {
+    const { db, store } = freshRunStore();
+    store.recordRun(priorRun());
+    const { spawn, calls } = recordingSpawn();
+    const r = await runTask(
+      apolloParams({
+        runtimeId: 'codex',
+        spawn,
+        decisions: makeDecisions(),
+        executorOptions: { runs: store, budget: () => ({ maxCostUsd: 0.0001 }) },
+      }),
+    );
+    expect(r.outcome).toBe('complete');
+    expect(calls).toHaveLength(1);
+    db.close();
+  });
+
+  it('E5: writes evidence once across a replay', async () => {
+    const { db, store } = freshRunStore();
+    const { spawn, calls } = recordingSpawn();
+    const decisions = makeDecisions();
+    const actionStore = new InMemoryActionStore();
+    const opts = {
+      runtimeId: 'codex',
+      spawn,
+      decisions,
+      actionStore,
+      executorOptions: { runs: store },
+    };
+    const first = await runTask(apolloParams(opts));
+    const second = await runTask(apolloParams(opts));
+    expect(first.outcome).toBe('complete');
+    expect(second.outcome).toBe('complete');
+    expect(calls).toHaveLength(1);
+    expect(store.listRuns('task-1')).toHaveLength(1);
+    expect(store.listEvents('task-1:codex')).toHaveLength(2);
+    db.close();
+  });
+
+  it('E6: returns evidence and budget status when no store is wired', async () => {
+    const spawn: ApolloSpawn = async () => ({
+      exitCode: 0,
+      output: 'ok',
+      startedAt: '2026-12-05T00:00:00.000Z',
+      completedAt: '2026-12-05T00:00:01.000Z',
+      timedOut: false,
+      usage: { inputTokens: 1, outputTokens: 2, costUsd: 3 },
+    });
+    const r = await runTask(apolloParams({ runtimeId: 'codex', spawn, decisions: makeDecisions() }));
+    expect(r.outcome).toBe('complete');
+    if (r.outcome === 'complete') {
+      const result = r.result as { runId?: string; usage?: unknown; budget?: { configured: boolean } };
+      expect(result.runId).toBe('task-1:codex');
+      expect(result.usage).toEqual({ inputTokens: 1, outputTokens: 2, costUsd: 3 });
+      expect(result.budget?.configured).toBe(false);
+    }
+  });
+
+  it('E7: bounds the persisted output', async () => {
+    const { db, store } = freshRunStore();
+    const spawn: ApolloSpawn = async () => ({
+      exitCode: 0,
+      output: 'x'.repeat(APOLLO_RUN_OUTPUT_LIMIT + 10),
+      startedAt: '2026-12-05T00:00:00.000Z',
+      completedAt: '2026-12-05T00:00:01.000Z',
+      timedOut: false,
+    });
+    await runTask(
+      apolloParams({ runtimeId: 'codex', spawn, decisions: makeDecisions(), executorOptions: { runs: store } }),
+    );
+    const [stored] = store.listRuns('task-1');
+    expect(stored?.artifacts.output).toHaveLength(APOLLO_RUN_OUTPUT_LIMIT);
+    expect(stored?.artifacts.outputTruncated).toBe(true);
+    db.close();
   });
 });
