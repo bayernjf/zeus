@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RuntimeRegistry, runtimeRegistry, getAgentAdapterStatus, getRuntimeAdapter } from '../../../src/execution/apollo/agent-runtime/runtime-registry.js';
 
@@ -100,5 +103,57 @@ describe('RuntimeRegistry', () => {
       },
       buildCommand: prompt => [prompt],
     })).toThrow('trimmed');
+  });
+});
+
+describe('opencode adapter prompt file', () => {
+  it('keeps buildCommand free of filesystem side effects', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'zeus-opencode-plan-'));
+    const before = readdirSync(tmpdir()).length;
+
+    const command = getRuntimeAdapter('opencode')?.buildCommand('write a file', workspace);
+
+    // Planning runs before the authorization checks resolve, so any write here
+    // would outlive a rejected run. The driver path and the prompt path are
+    // computed, nothing is created.
+    expect(command).toBeDefined();
+    expect(readdirSync(workspace)).toEqual([]);
+    expect(readdirSync(tmpdir()).length).toBe(before);
+  });
+
+  it('materializes the prompt inside the task worktree, not the OS temp dir', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'zeus-opencode-run-'));
+    const adapter = getRuntimeAdapter('opencode');
+    const command = adapter?.buildCommand('write a file', workspace) ?? [];
+    const promptArg = command.find(arg => arg.startsWith('--prompt='));
+    const promptFile = promptArg?.slice('--prompt='.length) ?? '';
+
+    expect(promptFile.startsWith(workspace)).toBe(true);
+    expect(existsSync(promptFile)).toBe(false);
+
+    adapter?.materialize?.('write a file', workspace);
+
+    expect(readFileSync(promptFile, 'utf8')).toBe('write a file');
+  });
+
+  it('resolves a driver script that ships with the repository', () => {
+    const command = getRuntimeAdapter('opencode')?.buildCommand('x', '/ws') ?? [];
+    const driver = command[1] ?? '';
+
+    // The argv must point at a script that exists in the checkout; the
+    // migration left this path dangling, which made every opencode run fail
+    // with ENOENT while the adapter still reported status 'verified'.
+    expect(driver.endsWith('scripts/opencode2-driver.mjs')).toBe(true);
+    expect(existsSync(driver)).toBe(true);
+  });
+
+  it('produces the same argv for the same prompt and workspace', () => {
+    const adapter = getRuntimeAdapter('opencode');
+    const first = adapter?.buildCommand('same prompt', '/ws');
+    const second = adapter?.buildCommand('same prompt', '/ws');
+
+    // A resume replans; a random prompt file name would change the argv between
+    // attempts and break the deterministic plan.
+    expect(second).toEqual(first);
   });
 });
