@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export type AgentAdapterStatus = 'verified' | 'candidate' | 'experimental' | 'unsupported';
@@ -31,7 +29,23 @@ export type RuntimeAdapter = {
   id: string;
   status: Exclude<AgentAdapterStatus, 'unsupported'>;
   capabilities: RuntimeCapabilities;
+  /**
+   * Translate a prompt + policy into argv. MUST stay pure: no file writes, no
+   * process spawn, no I/O of any kind. Planning runs before the authorization
+   * checks resolve, so an adapter that writes here leaves side effects on
+   * rejected runs. Adapters that cannot express the prompt as argv alone
+   * declare a deterministic path in buildCommand and do the write in
+   * `materialize`, which the executor calls inside the spawn action.
+   */
   buildCommand: (prompt: string, workspacePath: string, policy?: RuntimeCommandPolicy) => string[];
+  /**
+   * Optional effect hook: create whatever `buildCommand` referenced (a prompt
+   * file, a config file) inside the task worktree. Called by the executor
+   * immediately before spawning, never during planning, so a rejected or
+   * replayed run leaves nothing behind. Must be idempotent: the executor may
+   * call it again on a resume, and the spawn action replays from its cache.
+   */
+  materialize?: (prompt: string, workspacePath: string, policy?: RuntimeCommandPolicy) => void;
 };
 
 /**
@@ -70,6 +84,15 @@ export class RuntimeRegistry {
 }
 
 export const runtimeRegistry = new RuntimeRegistry();
+
+/**
+ * Deterministic prompt-file path for the opencode driver, inside the task
+ * worktree. Deterministic on purpose: a resume replans the same argv, so a
+ * random name would make the plan differ between attempts.
+ */
+function opencodePromptFile(workspacePath: string): string {
+  return join(workspacePath, '.apollo', 'opencode-prompt.md');
+}
 
 runtimeRegistry.register({
   id: 'codex',
@@ -140,13 +163,21 @@ runtimeRegistry.register({
   // gateway (1M context / 128K output), avoiding the exhausted paid/plan quota that blocks Codex
   // and the deprecated/rate-limited free models (`hy3-free`, `big-pickle`, `ling-3.0-flash-free`).
   // Execution contract exercised locally: the driver wrote a file, ran `ls`, and exited 0.
-  buildCommand: (prompt, cwd) => {
-    const promptDir = join(tmpdir(), 'apollo-opencode');
-    mkdirSync(promptDir, { recursive: true });
-    const promptFile = join(promptDir, `${randomUUID()}.md`);
-    writeFileSync(promptFile, prompt);
-    const driver = fileURLToPath(new URL('../scripts/opencode2-driver.mjs', import.meta.url));
+  // The prompt is passed through a file rather than argv because an org task instruction has
+  // no length cap and argv strings are bounded by the platform. buildCommand only computes the
+  // deterministic path; materialize writes it inside the task worktree right before the spawn,
+  // so planning stays side-effect free and a rejected run leaves nothing behind. The file
+  // lives under `.apollo/` in the worktree — the same directory the driver's debug journal
+  // uses — so it is removed with the worktree instead of leaking into the OS temp directory.
+  buildCommand: (_prompt, cwd) => {
+    const promptFile = opencodePromptFile(cwd);
+    const driver = fileURLToPath(new URL('../../../../scripts/opencode2-driver.mjs', import.meta.url));
     return ['node', driver, cwd, 'nemotron-3-ultra-free', 'opencode', `--prompt=${promptFile}`];
+  },
+  materialize: (prompt, cwd) => {
+    const promptFile = opencodePromptFile(cwd);
+    mkdirSync(dirname(promptFile), { recursive: true });
+    writeFileSync(promptFile, prompt);
   },
 });
 

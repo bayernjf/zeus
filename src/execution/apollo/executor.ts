@@ -216,15 +216,18 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     }
 
     // Spawn happens exactly once per action key; replay returns the stored
-    // result and never starts a second CLI run.
+    // result and never starts a second CLI run. Adapters that need a file on
+    // disk (opencode's prompt) create it here, not during planning, so a
+    // rejected run or a cached replay leaves no side effect behind.
     ctx.reportProgress({ stage: 'apollo:execute', data: { runtimeId: plan.runtime.id } });
-    const result = await ctx.action(`apollo:run:${ctx.task.id}:${plan.runtime.id}`, () =>
-      this.spawn(plan.command, {
+    const result = await ctx.action(`apollo:run:${ctx.task.id}:${plan.runtime.id}`, () => {
+      adapter.materialize?.(payload.instruction, plan.workspace.path, plan.policy);
+      return this.spawn(plan.command, {
         cwd: plan.workspace.path,
         signal: ctx.signal,
         timeoutMs: ctx.remainingMs,
-      }),
-    );
+      });
+    });
 
     // Evidence is written before the exit-code check so a failed run is recorded
     // too, and under its own action key so a replay never appends a second run
