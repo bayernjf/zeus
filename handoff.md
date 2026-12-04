@@ -46,6 +46,7 @@
 - ✅ **证据**：`org_task.outcome` = `{status:"done", attempts:1, decisions:[{status:"decided"}], durationMs:8739, workspace:{policy:"archive", artifact:…tar.gz}}`；`apollo_runs` 一行 `status=done`、`exitCode=0`；`apollo_run_events` 恰 `started`/`completed` 各 1；归档包解出的 `e2e.txt` 内容为 `ok`（2 字节）。
 - ✅ **缺陷一（阻塞级）：workspace 隔离请求没落盘**。`org_tasks` 有 `workspace_path` 却没有 `workspace_base_repo/base_ref/policy`，durable 部署下 `createTask` 写入的 `workspace` 在 SQLite 往返后丢失，apollo 臂每个任务都在 claim 后、executor 内 fail-closed（`apollo run requires an isolated task worktree`）。修：迁移 `0013_org_task_workspace`（三列，基线同列）+ `sqlite-org-store` 读写 + 回归用例 `round-trips the workspace isolation request (0013)`。
 - ✅ **缺陷二（阻塞级）：`hostSpawn` 给了子进程一条永不关闭的 stdin 管道**。codex/claude/opencode 都把「stdin 是管道」理解为「后面还有指令」，一直等 EOF；真实 run 卡在 `running` 8 分钟无输出无退出，只有 deadline 能救。修：`stdio: ['ignore','pipe','pipe']`（stdin 接 `/dev/null`，同时杜绝继承 TTY）+ 回归用例 `tests/apollo-host-spawn.test.ts`（子进程只在 stdin EOF 后才退出，回退成管道会超时失败）。
+- ✅ 证据包：`outputs/apollo-e2e/`（task / run / events / 决策审计链 + README 写明哪部分真实、哪部分不是）。
 - ✅ 验证（Node 22.23.4）：`tsc --noEmit` 通过；`npx eslint .` 0 error；`npm test` **267 文件 / 2,958 项全绿**（增量五后 266 / 2,955）；`npm run build` 通过；`npm run smoke:core` 50/50。
 - 口径：真实的是调度/状态机/D2 人环/隔离 worktree/真实模型执行；临时仓库与临时 DB 在 `/tmp`，不入仓。未跑：失败路径（非零退出、超时、预算拒绝）在真实长任务下的观察，仍是单测与 resolver 级覆盖。
 
