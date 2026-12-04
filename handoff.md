@@ -40,6 +40,12 @@
 - 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
 - 归档文件冻结只读，不再追加新决策。
 
+## 2026-12-05 apollo 执行臂合入 dev
+
+- ✅ **`feat/apollo-execution` 已合入 `dev`**（merge commit `d402801`，40 笔提交，含 kernel 迁移、进程边界钉、真实 e2e 证据与归档记录）；`dev` 已 push 到 `origin/dev`。
+- ✅ **合并前验收门全绿**：`tsc --noEmit`、`eslint .`（0 error，1369 warning）、`vitest` **268 文件 / 2,953 项**、`npm run build`、`npm run smoke:core` 50/50。
+- ✅ **临时分支已清理**：`feat/apollo-execution` 本地与远端均删除，长期分支只保留 `dev` / `main`。
+
 ## 2026-12-05 apollo 验收自查：删掉第二个执行器 + 钉住进程边界
 
 - ✅ **发现一处「名义通过、实际不成立」的验收项**：「`execution/apollo/` 内无直接 spawn/execFile」。实测除 `host-spawn.ts` 外还有 4 个文件 `import 'node:child_process'`，其中 `agent-runtime/index.ts` 带着 apollo 自己的 `executeCodexPlan` / `runCodexProcess`——**第二个能起 agent 进程的执行器**，只是恰好没人调用（`grep` 确认生产代码零调用者）。
