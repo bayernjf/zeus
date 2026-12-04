@@ -8,17 +8,30 @@
  *   - ctx.tool(apollo:run-<runtimeId>)  → run-request projection (argv + policy);
  *                                         the runner enforces tool-guard and
  *                                         grade-guard on this call
- *   - ctx.action(...)                   → spawn, idempotent across replay
+ *   - ctx.action(...)                   → spawn and evidence write, both
+ *                                         idempotent across replay
  *
- * No direct spawn/execFile in this file. That is what keeps zeus's
- * tool-guard / grade-guard as the single authorization path.
+ * Durable run evidence and the budget pre-check go through host-injected ports
+ * (ApolloRunStore / ApolloBudgetResolver); neither the executor nor the invoker
+ * touches the database. No direct spawn/execFile in this file either — that is
+ * what keeps zeus's tool-guard / grade-guard as the single authorization path.
  */
 import { ExecutorError } from '../../core/org/execution/errors.js';
-import type { ExecutorCompletion, ExecutorContext, OrgTaskExecutorV2 } from '../../core/org/execution/contract.js';
+import type { EffectResult, ExecutorCompletion, ExecutorContext, OrgTaskExecutorV2 } from '../../core/org/execution/contract.js';
 import { GRADE_RAISE_ARG, gradeAtLeast } from '../../core/org/sop/catalog.js';
 import { APOLLO_PLAN_TOOL, apolloRunTool, runtimeIdFromTool, type ApolloPlan } from './invoker.js';
 import { requiredGradeForRun } from './authority.js';
 import { runtimeRegistry } from './agent-runtime/runtime-registry.js';
+import type { CostBudget } from './agent-runtime/roles.js';
+import {
+  evaluateBudget,
+  type ApolloBudgetStatus,
+  type ApolloRunEventType,
+  type ApolloRunRecord,
+  type ApolloRunStore,
+  type ApolloRunUsage,
+} from './store/run-evidence.js';
+import type { TaskRunState } from './workflow/index.js';
 
 export type ApolloTaskPayload = {
   system: 'apollo';
@@ -74,6 +87,12 @@ export type ApolloSpawnResult = {
   output: string;
   startedAt: string;
   completedAt: string;
+  /** Runtime version probed from the executed command, when available. */
+  runtimeVersion?: string | null;
+  /** Usage reported by the runtime; absent means "not reported", never zero. */
+  usage?: ApolloRunUsage;
+  /** True when the run was cancelled rather than timing out. */
+  cancelled?: boolean;
 };
 
 export type ApolloSpawn = (
@@ -81,8 +100,36 @@ export type ApolloSpawn = (
   opts: { cwd: string; signal: AbortSignal; timeoutMs: number },
 ) => Promise<ApolloSpawnResult>;
 
+/** Budget limits for one task; null means no budget is configured. */
+export type ApolloBudgetResolver = (input: { orgTaskId: string; roleId: string | null }) => CostBudget | null;
+
+export interface ApolloExecutorOptions {
+  /** Durable run evidence. Absent means evidence is returned but not persisted. */
+  runs?: ApolloRunStore;
+  /** Budget limits. Absent means no budget is configured and nothing is refused. */
+  budget?: ApolloBudgetResolver;
+}
+
+/** apollo's persistence caps, kept so evidence cannot grow without bound. */
+export const APOLLO_RUN_OUTPUT_LIMIT = 64_000;
+export const APOLLO_RUN_COMMAND_LIMIT = 4_000;
+
+function boundText(value: string, limit: number): { text: string; truncated: boolean } {
+  return value.length <= limit ? { text: value, truncated: false } : { text: value.slice(0, limit), truncated: true };
+}
+
+function durationMs(startedAt: string, completedAt: string): number {
+  const start = Date.parse(startedAt);
+  const end = Date.parse(completedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return end - start;
+}
+
 export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
-  constructor(private readonly spawn: ApolloSpawn) {}
+  constructor(
+    private readonly spawn: ApolloSpawn,
+    private readonly options: ApolloExecutorOptions = {},
+  ) {}
 
   async run(ctx: ExecutorContext): Promise<ExecutorCompletion> {
     const payload = parsePayload(ctx.task.payload);
@@ -100,6 +147,21 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     const adapter = runtimeRegistry.get(payload.runtimeId);
     if (!adapter) {
       throw ExecutorError.business(`apollo executor: unknown runtime "${payload.runtimeId}"`);
+    }
+
+    // Budget pre-check, ported from apollo's assertBudget: work that would run
+    // past an already-exceeded budget is refused before anything is planned or
+    // spawned. Only reported usage is compared, so a dimension the runtime never
+    // reports can never block on its own. Without a store there is no cumulative
+    // spend to check, and without a resolver no budget is configured.
+    const budget = this.options.budget?.({ orgTaskId: ctx.task.id, roleId: payload.roleId ?? null }) ?? null;
+    const priorRuns = this.options.runs ? this.options.runs.listRuns(ctx.task.id) : [];
+    const priorBudget = evaluateBudget(priorRuns, budget);
+    if (priorBudget.exceeded) {
+      throw ExecutorError.business(
+        `apollo budget exceeded for task ${ctx.task.id}: ${priorBudget.reasons.join('; ')}`,
+        { detail: { spend: priorBudget.spend, limits: priorBudget.limits } as Record<string, unknown> },
+      );
     }
 
     // The grade comes from the registry, never from the payload. When the bound
@@ -164,6 +226,35 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
       }),
     );
 
+    // Evidence is written before the exit-code check so a failed run is recorded
+    // too, and under its own action key so a replay never appends a second run
+    // row or a second pair of events.
+    const evidence = (await ctx.action(`apollo:evidence:${ctx.task.id}:${plan.runtime.id}`, async () => {
+      const run = this.buildRunRecord(ctx.task.id, payload.roleId ?? null, plan, result);
+      const terminal: ApolloRunEventType =
+        run.status === 'done' ? 'completed' : run.status === 'cancelled' ? 'cancelled' : 'failed';
+      this.options.runs?.recordRun(run);
+      this.options.runs?.appendEvent({
+        id: `${run.id}:started`,
+        runId: run.id,
+        seq: 1,
+        type: 'started',
+        data: null,
+        at: run.artifacts.startedAt || run.createdAt,
+      });
+      this.options.runs?.appendEvent({
+        id: `${run.id}:${terminal}`,
+        runId: run.id,
+        seq: 2,
+        type: terminal,
+        data: null,
+        at: run.artifacts.completedAt || run.updatedAt,
+      });
+      return run as unknown as EffectResult;
+    })) as unknown as ApolloRunRecord;
+
+    const budgetStatus: ApolloBudgetStatus = evaluateBudget([...priorRuns, evidence], budget);
+
     if (result.exitCode !== 0) {
       throw ExecutorError.business(
         `apollo runtime ${plan.runtime.id} exited with code ${String(result.exitCode)}`,
@@ -172,6 +263,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
             runtimeId: plan.runtime.id,
             exitCode: result.exitCode,
             output: result.output.slice(0, 2000),
+            runId: evidence.id,
           },
         },
       );
@@ -185,7 +277,50 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
         output: result.output,
         startedAt: result.startedAt,
         completedAt: result.completedAt,
+        runId: evidence.id,
+        usage: evidence.usage,
+        budget: budgetStatus,
+      } as unknown as EffectResult,
+    };
+  }
+
+  /** Bounded run evidence for one execution; the store persists it verbatim. */
+  private buildRunRecord(
+    orgTaskId: string,
+    roleId: string | null,
+    plan: ApolloPlan,
+    result: ApolloSpawnResult,
+  ): ApolloRunRecord {
+    const now = new Date().toISOString();
+    const output = boundText(result.output, APOLLO_RUN_OUTPUT_LIMIT);
+    const command = boundText(plan.command.join(' '), APOLLO_RUN_COMMAND_LIMIT);
+    const status: TaskRunState = result.cancelled === true ? 'cancelled' : result.exitCode === 0 ? 'done' : 'failed';
+    return {
+      id: `${orgTaskId}:${plan.runtime.id}`,
+      orgTaskId,
+      runtimeId: plan.runtime.id,
+      roleId,
+      status,
+      command: command.text,
+      runtimeVersion: result.runtimeVersion ?? null,
+      usage: {
+        inputTokens: result.usage?.inputTokens ?? null,
+        outputTokens: result.usage?.outputTokens ?? null,
+        costUsd: result.usage?.costUsd ?? null,
       },
+      artifacts: {
+        output: output.text,
+        outputTruncated: output.truncated,
+        exitCode: result.exitCode,
+        signal: result.signal ?? null,
+        timedOut: result.timedOut,
+        cancelled: result.cancelled === true,
+        startedAt: result.startedAt,
+        completedAt: result.completedAt,
+        durationMs: durationMs(result.startedAt, result.completedAt),
+      },
+      createdAt: result.startedAt || now,
+      updatedAt: result.completedAt || now,
     };
   }
 }
