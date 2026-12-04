@@ -24,7 +24,6 @@ export type ApolloTaskPayload = {
   system: 'apollo';
   runtimeId: string;
   instruction: string;
-  workspacePath: string;
   /** Present when the task was created from an apollo Role/Team. */
   roleId?: string | undefined;
   teamId?: string | undefined;
@@ -38,23 +37,27 @@ function parsePayload(raw: unknown): ApolloTaskPayload {
   if (value.system !== 'apollo') {
     throw ExecutorError.business('apollo executor requires payload.system === "apollo"');
   }
+  // The workspace is never taken from the payload: it must come from the
+  // worktree OrgService acquired through GitWorktreeManager (allow-listed base
+  // repos, contained target path). Reject the field outright so a caller that
+  // still passes one fails loudly instead of being silently ignored.
+  if ('workspacePath' in value) {
+    throw ExecutorError.business(
+      'apollo payload must not carry workspacePath; the run uses the task worktree acquired by GitWorktreeManager',
+    );
+  }
   const runtimeId = value.runtimeId;
   const instruction = value.instruction;
-  const workspacePath = value.workspacePath;
   if (typeof runtimeId !== 'string' || !runtimeId) {
     throw ExecutorError.business('apollo payload.runtimeId must be a non-empty string');
   }
   if (typeof instruction !== 'string' || !instruction) {
     throw ExecutorError.business('apollo payload.instruction must be a non-empty string');
   }
-  if (typeof workspacePath !== 'string' || !workspacePath) {
-    throw ExecutorError.business('apollo payload.workspacePath must be a non-empty string');
-  }
   return {
     system: 'apollo',
     runtimeId,
     instruction,
-    workspacePath,
     ...(typeof value.roleId === 'string' ? { roleId: value.roleId } : {}),
     ...(typeof value.teamId === 'string' ? { teamId: value.teamId } : {}),
     ...(typeof value.baseRepo === 'string' ? { baseRepo: value.baseRepo } : {}),
@@ -84,6 +87,16 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
   async run(ctx: ExecutorContext): Promise<ExecutorCompletion> {
     const payload = parsePayload(ctx.task.payload);
 
+    // The only accepted workspace is the one OrgService acquired for this task
+    // through GitWorktreeManager. Without it the run would execute in an
+    // arbitrary directory, so it fails closed instead of running in place.
+    const workspacePath = ctx.task.workspacePath;
+    if (typeof workspacePath !== 'string' || workspacePath.length === 0) {
+      throw ExecutorError.business(
+        'apollo run requires an isolated task worktree (task.workspacePath); create the task with workspace.baseRepo',
+      );
+    }
+
     const adapter = runtimeRegistry.get(payload.runtimeId);
     if (!adapter) {
       throw ExecutorError.business(`apollo executor: unknown runtime "${payload.runtimeId}"`);
@@ -107,7 +120,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
           system: 'apollo',
           runtimeId: payload.runtimeId,
           orgTaskId: ctx.task.id,
-          workspacePath: payload.workspacePath,
+          workspacePath,
           instruction: payload.instruction,
         },
         // Stable across replays: a resume reuses the resolved record by this key
@@ -127,7 +140,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     const plan = (await ctx.tool(apolloRunTool(payload.runtimeId), {
       runtimeId: payload.runtimeId,
       instruction: payload.instruction,
-      workspacePath: payload.workspacePath,
+      workspacePath,
       orgTaskId: ctx.task.id,
       policy: { readOnly: false },
       [GRADE_RAISE_ARG]: authority.grade,
