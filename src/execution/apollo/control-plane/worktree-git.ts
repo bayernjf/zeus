@@ -58,6 +58,16 @@ function listChanged(worktreePath: string): ChangedEntry[] {
   return entries;
 }
 
+/** Refuse to release a worktree that still holds uncommitted work. */
+export function assertWorktreeClean(worktreePath: string): void {
+  const entries = listChanged(worktreePath);
+  if (entries.length > 0) {
+    throw new Error(
+      `worktree has uncommitted changes: ${entries.map(entry => entry.path).join(', ')}`,
+    );
+  }
+}
+
 /** Capture what a reviewer needs to see before accepting or rejecting. */
 export function captureGitEvidence(worktreePath: string, baseCommit: string | null = null): ApolloGitEvidence {
   const entries = listChanged(worktreePath);

@@ -15,7 +15,7 @@ import { migrate, openSqlite } from '../src/core/persistence/index.js';
 import { SqliteApolloRunStore, type ApolloRunRecord } from '../src/execution/apollo/store/run-evidence.js';
 import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
 import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
-import { captureGitEvidence } from '../src/execution/apollo/control-plane/worktree-git.js';
+import { captureGitEvidence, resetWorktree } from '../src/execution/apollo/control-plane/worktree-git.js';
 import { ApolloOrgTaskExecutor } from '../src/execution/apollo/executor.js';
 import { ApolloToolInvoker } from '../src/execution/apollo/invoker.js';
 import { createHttpServer } from '../src/http/server.js';
@@ -263,6 +263,42 @@ describe('apollo review gate', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('provisions, refuses dirty release, releases clean, and deletes without runs', async () => {
+    const { service, organizationId, repo } = setup();
+    const task = await service.createTask({
+      organizationId,
+      title: 'Provision me',
+      runtimeId: 'codex',
+      instruction: 'provision',
+      baseRepo: repo,
+    });
+    const provisioned = service.provisionTask(task.id);
+    const workspacePath = provisioned.workspacePath!;
+    expect(workspacePath).toBeTruthy();
+    expect(existsSync(workspacePath)).toBe(true);
+    expect(service.provisionTask(task.id).workspacePath).toBe(workspacePath);
+
+    writeFileSync(join(workspacePath, 'dirty.txt'), 'dirty\n');
+    expect(() => service.releaseTask(task.id)).toThrow(/uncommitted/i);
+    resetWorktree(workspacePath);
+    const released = service.releaseTask(task.id);
+    expect(released.workspacePath).toBeNull();
+    expect(existsSync(workspacePath)).toBe(false);
+
+    const dirty = await service.createTask({
+      organizationId,
+      title: 'Delete dirty',
+      runtimeId: 'codex',
+      instruction: 'provision then delete',
+      baseRepo: repo,
+    });
+    const dirtyPath = service.provisionTask(dirty.id).workspacePath!;
+    writeFileSync(join(dirtyPath, 'dirty.txt'), 'dirty\n');
+    expect(service.deleteTask(dirty.id)).toBe(true);
+    expect(existsSync(dirtyPath)).toBe(false);
+    expect(service.getTask(dirty.id)).toBeNull();
   });
 
   it('rejects back to pending and discards the worktree changes', async () => {

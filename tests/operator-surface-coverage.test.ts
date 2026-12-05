@@ -181,7 +181,11 @@ const APOLLO_API_REASON =
   'Tier0 apollo→zeus 迁移方案 §11.7（2026-12-05）: API-first 自用切片；控制面写操作经 bearer API，supervisor/TUI 操作台为后续批次';
 for (const key of [
   'POST /api/v1/apollo/tasks',
+  'PATCH /api/v1/apollo/tasks/:id',
+  'DELETE /api/v1/apollo/tasks/:id',
   'POST /api/v1/apollo/tasks/:id/cancel',
+  'POST /api/v1/apollo/tasks/:id/provision',
+  'POST /api/v1/apollo/tasks/:id/release',
   'POST /api/v1/apollo/runs/:runId/accept',
   'POST /api/v1/apollo/runs/:runId/reject',
   'POST /api/v1/apollo/roles',

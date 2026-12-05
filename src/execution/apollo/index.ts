@@ -41,8 +41,10 @@ export type {
   ApolloTaskBudgetStatus,
   ApolloTaskEvidenceExport,
   ApolloTaskPriority,
+  ApolloProjectStatus,
   ApolloTaskRecord,
   CreateApolloTaskInput,
+  UpdateApolloTaskInput,
   TaskLifecycleDeps,
 } from './control-plane/task-lifecycle.js';
 export { RoleStore } from './store/roles-store.js';

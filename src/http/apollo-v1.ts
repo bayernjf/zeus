@@ -8,6 +8,10 @@
  *
  * Routes:
  *   POST/GET /api/v1/apollo/tasks
+ *   PATCH    /api/v1/apollo/tasks/:id
+ *   DELETE   /api/v1/apollo/tasks/:id
+ *   POST     /api/v1/apollo/tasks/:id/provision
+ *   POST     /api/v1/apollo/tasks/:id/release
  *   GET      /api/v1/apollo/tasks/:id
  *   POST     /api/v1/apollo/tasks/:id/cancel
  *   GET      /api/v1/apollo/tasks/:id/runs
@@ -16,7 +20,7 @@
  *   GET      /api/v1/apollo/runs/:id/events
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { CreateApolloTaskInput, TaskLifecycleService } from '../core/index.js';
+import type { CreateApolloTaskInput, TaskLifecycleService, UpdateApolloTaskInput } from '../core/index.js';
 import { sendOrgError } from './org-v1.js';
 
 function sendApolloError(reply: FastifyReply, thrown: unknown): FastifyReply {
@@ -41,6 +45,68 @@ export async function createApolloTaskRoute(
   try {
     const created = await service.createTask((request.body ?? {}) as CreateApolloTaskInput);
     return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function updateApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  try {
+    const updated = await service.updateTask(id, (request.body ?? {}) as UpdateApolloTaskInput);
+    return reply.send(updated);
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function deleteApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  try {
+    service.deleteTask(id);
+    return reply.send({ deleted: true });
+  } catch (thrown) {
+    const status = thrown instanceof Error && thrown.message.includes('has runs') ? 409 : 400;
+    return reply.code(status).send({
+      code: status === 409 ? 'TASK_CONFLICT' : 'APOLLO_TASK_INVALID',
+      message: thrown instanceof Error ? thrown.message : String(thrown),
+    });
+  }
+}
+
+export async function provisionApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  try {
+    return reply.send(service.provisionTask(id));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function releaseApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  try {
+    return reply.send(service.releaseTask(id));
   } catch (thrown) {
     return sendApolloError(reply, thrown);
   }

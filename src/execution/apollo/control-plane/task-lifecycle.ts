@@ -32,9 +32,10 @@ import type {
   KernelAuditEventType,
   SqliteKernelAuditStore,
 } from './audit-store.js';
-import { commitWorktree, pinRunCommit, resetWorktree } from './worktree-git.js';
+import { assertWorktreeClean, commitWorktree, pinRunCommit, resetWorktree } from './worktree-git.js';
 
 export type ApolloTaskPriority = 'low' | 'medium' | 'high';
+export type ApolloProjectStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'blocked' | 'done';
 
 export type ApolloTaskRecord = {
   id: string;
@@ -44,6 +45,7 @@ export type ApolloTaskRecord = {
   objective: string;
   acceptanceCriteria: string[];
   priority: ApolloTaskPriority;
+  projectStatus: ApolloProjectStatus;
   status: OrgTaskStatus;
   roleId: string | null;
   teamId: string | null;
@@ -63,6 +65,7 @@ export type CreateApolloTaskInput = {
   objective?: string;
   acceptanceCriteria?: string[];
   priority?: ApolloTaskPriority;
+  projectStatus?: ApolloProjectStatus;
   roleId?: string;
   teamId?: string;
   /** Base repo for the task worktree; alias of workspace.baseRepo. */
@@ -73,6 +76,11 @@ export type CreateApolloTaskInput = {
   positionId?: string;
   idempotencyKey?: string;
   workspace?: { baseRepo: string; baseRef?: string; policy?: 'archive' | 'discard' };
+};
+
+export type UpdateApolloTaskInput = {
+  roleId?: string | null;
+  projectStatus?: ApolloProjectStatus;
 };
 
 export type ApolloTaskBudgetStatus = {
@@ -121,6 +129,7 @@ type ParsedPayload = {
   objective: string;
   acceptanceCriteria: string[];
   priority: ApolloTaskPriority;
+  projectStatus: ApolloProjectStatus;
   roleId: string | null;
   teamId: string | null;
   baseRepo: string | null;
@@ -144,16 +153,29 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
+function isProjectStatus(value: unknown): value is ApolloProjectStatus {
+  return (
+    value === 'backlog' ||
+    value === 'todo' ||
+    value === 'in_progress' ||
+    value === 'in_review' ||
+    value === 'blocked' ||
+    value === 'done'
+  );
+}
+
 function parsePayload(raw: unknown): ParsedPayload {
   const value = asRecord(raw);
   const priority =
     value.priority === 'low' || value.priority === 'high' ? value.priority : 'medium';
+  const projectStatus = isProjectStatus(value.projectStatus) ? value.projectStatus : 'backlog';
   return {
     runtimeId: stringOrNull(value.runtimeId),
     instruction: stringOrNull(value.instruction),
     objective: typeof value.objective === 'string' ? value.objective : '',
     acceptanceCriteria: stringArray(value.acceptanceCriteria),
     priority,
+    projectStatus,
     roleId: stringOrNull(value.roleId),
     teamId: stringOrNull(value.teamId),
     baseRepo: stringOrNull(value.baseRepo),
@@ -172,6 +194,7 @@ function toTaskRecord(task: OrgTask): ApolloTaskRecord {
     objective: payload.objective,
     acceptanceCriteria: payload.acceptanceCriteria,
     priority: payload.priority,
+    projectStatus: payload.projectStatus,
     status: task.status,
     roleId: payload.roleId,
     teamId: payload.teamId,
@@ -197,6 +220,9 @@ export class TaskLifecycleService {
     const instruction = input.instruction.trim();
     if (!runtimeId) throw new Error('runtimeId is required');
     if (!instruction) throw new Error('instruction is required');
+    if (input.projectStatus !== undefined && !isProjectStatus(input.projectStatus)) {
+      throw new Error(`invalid projectStatus: ${String(input.projectStatus)}`);
+    }
 
     await this.assertRoleTeam(input.roleId, input.teamId);
     const workspace = this.workspaceFor(input);
@@ -208,6 +234,7 @@ export class TaskLifecycleService {
       objective: input.objective ?? '',
       acceptanceCriteria: input.acceptanceCriteria ?? [],
       priority: input.priority ?? 'medium',
+      projectStatus: input.projectStatus ?? 'backlog',
       ...(input.roleId ? { roleId: input.roleId } : {}),
       ...(input.teamId ? { teamId: input.teamId } : {}),
       ...(input.baseRepo ? { baseRepo: input.baseRepo } : {}),
@@ -256,6 +283,95 @@ export class TaskLifecycleService {
       });
     }
     return toTaskRecord(cancelled);
+  }
+
+  /** Apollo task projection update: role binding and/or project status. */
+  async updateTask(id: string, input: UpdateApolloTaskInput): Promise<ApolloTaskRecord> {
+    const task = this.getTask(id);
+    if (!task) throw new Error(`task not found: ${id}`);
+    const patch: Record<string, unknown> = {};
+    const data: Record<string, unknown> = {};
+
+    if (input.roleId !== undefined) {
+      const nextRoleId = input.roleId?.trim() || null;
+      if (nextRoleId !== task.roleId) {
+        if (nextRoleId) {
+          if (this.deps.roles) {
+            const role = await this.deps.roles.getRole(nextRoleId);
+            if (!role) throw new Error(`role not found: ${nextRoleId}`);
+            if (!role.enabled) throw new Error(`role is disabled: ${nextRoleId}`);
+          }
+          if (task.teamId && this.deps.teams) {
+            const team = await this.deps.teams.getTeam(task.teamId);
+            if (team && !team.roleIds.includes(nextRoleId)) {
+              throw new Error(`role ${nextRoleId} is not on team ${task.teamId}`);
+            }
+          }
+        }
+        patch.roleId = nextRoleId;
+        data.roleId = nextRoleId;
+        data.previousRoleId = task.roleId;
+      }
+    }
+
+    if (input.projectStatus !== undefined) {
+      if (!isProjectStatus(input.projectStatus)) {
+        throw new Error(`invalid projectStatus: ${String(input.projectStatus)}`);
+      }
+      if (input.projectStatus !== task.projectStatus) {
+        patch.projectStatus = input.projectStatus;
+        data.projectStatus = input.projectStatus;
+        data.previousProjectStatus = task.projectStatus;
+      }
+    }
+
+    if (Object.keys(patch).length === 0) return task;
+    const updated = this.deps.org.updateTaskPayload(id, patch);
+    this.recordAudit('task.updated', updated, data);
+    return toTaskRecord(updated);
+  }
+
+  /**
+   * Delete a task only when it produced no run evidence. Apollo keeps runs,
+   * audits and worktrees as evidence; a task with runs must be cancelled or
+   * released, never deleted.
+   */
+  deleteTask(id: string): boolean {
+    const task = this.getTask(id);
+    if (!task) return false;
+    if (this.listRuns(id).length > 0) {
+      throw new Error(`task ${id} has runs; only a task without runs can be deleted`);
+    }
+    if (task.status === 'running') {
+      throw new Error(`task ${id} is running and cannot be deleted`);
+    }
+    if (task.workspacePath) this.deps.org.releaseTaskWorkspace(id);
+    const deleted = this.deps.org.deleteTask(id);
+    if (deleted) {
+      this.deps.audit.append({
+        type: 'task.deleted',
+        taskId: id,
+        teamId: task.teamId,
+        data: { title: task.title, status: task.status },
+      });
+    }
+    return deleted;
+  }
+
+  /** Provision the task worktree without starting a run. */
+  provisionTask(id: string): ApolloTaskRecord {
+    const task = this.getTask(id);
+    if (!task) throw new Error(`task not found: ${id}`);
+    return toTaskRecord(this.deps.org.provisionTaskWorkspace(id));
+  }
+
+  /** Release a clean task worktree explicitly. */
+  releaseTask(id: string): ApolloTaskRecord {
+    const task = this.getTask(id);
+    if (!task) throw new Error(`task not found: ${id}`);
+    if (!task.workspacePath) return task;
+    assertWorktreeClean(task.workspacePath);
+    return toTaskRecord(this.deps.org.releaseTaskWorkspace(id));
   }
 
   getRun(runId: string): ApolloRunRecord | null {
@@ -509,6 +625,9 @@ export class TaskLifecycleService {
       const team = await this.deps.teams.getTeam(teamId);
       if (!team) throw new Error(`team not found: ${teamId}`);
       if (!team.enabled) throw new Error(`team is disabled: ${teamId}`);
+      if (roleId && !team.roleIds.includes(roleId)) {
+        throw new Error(`role ${roleId} is not on team ${teamId}`);
+      }
     }
   }
 

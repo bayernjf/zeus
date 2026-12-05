@@ -168,6 +168,63 @@ describe('apollo task lifecycle service', () => {
     db.close();
   });
 
+  it('updates role/project status, rejects a role outside the team, and deletes only runless tasks', async () => {
+    const { org, organizationId } = makeOrg();
+    const dir = tempDir('zeus-apollo-update-');
+    const db = freshDb();
+    const roles = new RoleStore(dir);
+    const teams = new TeamStore(dir, id => roles.getRole(id));
+    await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
+    await roles.createRole({ name: 'Reviewer', baseAgentId: 'codex' });
+    await teams.createTeam({ name: 'Delivery', roleIds: ['builder'], ownerRoleId: 'builder' });
+    const audit = new SqliteKernelAuditStore(db);
+    const service = new TaskLifecycleService({
+      org,
+      runs: new SqliteApolloRunStore(db),
+      audit,
+      roles,
+      teams,
+    });
+
+    const task = await service.createTask({
+      organizationId,
+      title: 'Update me',
+      runtimeId: 'codex',
+      instruction: 'update fields',
+      roleId: 'builder',
+      teamId: 'delivery',
+      projectStatus: 'todo',
+    });
+    expect(task.projectStatus).toBe('todo');
+
+    const updated = await service.updateTask(task.id, { projectStatus: 'in_progress' });
+    expect(updated.projectStatus).toBe('in_progress');
+    expect(updated.roleId).toBe('builder');
+    expect(audit.list({ taskId: task.id, type: 'task.updated' })[0]?.data).toMatchObject({
+      projectStatus: 'in_progress',
+      previousProjectStatus: 'todo',
+    });
+
+    await expect(service.updateTask(task.id, { roleId: 'reviewer' })).rejects.toThrow(/not on team/i);
+    const detached = await service.updateTask(task.id, { roleId: null });
+    expect(detached.roleId).toBeNull();
+
+    expect(service.deleteTask(task.id)).toBe(true);
+    expect(service.getTask(task.id)).toBeNull();
+    expect(audit.list({ taskId: task.id, type: 'task.deleted' })).toHaveLength(1);
+
+    const withRun = await service.createTask({
+      organizationId,
+      title: 'Has a run',
+      runtimeId: 'codex',
+      instruction: 'keep evidence',
+    });
+    const runs = new SqliteApolloRunStore(db);
+    runs.recordRun(run({ id: `${withRun.id}:codex`, orgTaskId: withRun.id }));
+    expect(() => service.deleteTask(withRun.id)).toThrow(/has runs/i);
+    db.close();
+  });
+
   it('computes role/team budget status, blocks with audit, and exports evidence', async () => {
     const { org, organizationId } = makeOrg();
     const dir = tempDir('zeus-apollo-budget-');

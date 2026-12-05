@@ -240,6 +240,7 @@ export class SqliteOrgStore implements OrgStore {
           @depends_on_json, @transitions_json, @created_at, @updated_at
         )
         ON CONFLICT(id) DO UPDATE SET
+          title=@title, payload_json=@payload_json, required_skill=@required_skill,
           position_id=@position_id, assigned_agent_id=@assigned_agent_id, run_id=@run_id, status=@status,
           decision_id=@decision_id, result_json=@result_json, error=@error,
           attempts=@attempts, failed_kind=@failed_kind, progress_json=@progress_json,
@@ -281,6 +282,11 @@ export class SqliteOrgStore implements OrgStore {
         created_at: task.createdAt,
         updated_at: task.updatedAt,
       });
+  }
+
+  deleteTask(id: string): boolean {
+    const result = this.db.prepare('DELETE FROM org_tasks WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
   }
 
   getTask(id: string): OrgTask | undefined {

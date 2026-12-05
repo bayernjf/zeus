@@ -325,6 +325,30 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
+  it('updates task payload/title through putTask and deletes the row', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    migrate(db);
+    const store = new SqliteOrgStore(db);
+    store.putOrganization(sampleOrg());
+    const task = sampleTask();
+    store.putTask(task);
+
+    store.putTask({
+      ...task,
+      title: 'Renamed task',
+      payload: { workflow: 'apollo', projectStatus: 'in_review' },
+    });
+    const reloaded = store.getTask(task.id);
+    expect(reloaded?.title).toBe('Renamed task');
+    expect(reloaded?.payload).toEqual({ workflow: 'apollo', projectStatus: 'in_review' });
+
+    expect(store.deleteTask(task.id)).toBe(true);
+    expect(store.getTask(task.id)).toBeUndefined();
+    expect(store.deleteTask(task.id)).toBe(false);
+    db.close();
+  });
+
   it('durable action store replays committed effects after a restart', async () => {
     const file = await freshFile();
     let db = openSqlite(file);

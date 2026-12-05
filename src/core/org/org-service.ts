@@ -937,6 +937,73 @@ export class OrgService {
   }
 
   /**
+   * Apollo compatibility: merge fields into a task's payload projection without
+   * replacing the task. Used for role/project-status updates; the apollo task
+   * record remains a view over `org_tasks`, not a second task model.
+   */
+  updateTaskPayload(taskId: string, patch: Record<string, unknown>): OrgTask {
+    const task = this.getTask(taskId);
+    const base =
+      task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload)
+        ? (task.payload as Record<string, unknown>)
+        : {};
+    const next: OrgTask = {
+      ...task,
+      payload: { ...base, ...patch } as unknown as OrgTask['payload'],
+      updatedAt: this.clock(),
+    };
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /** Delete a task row; false when it did not exist. Callers own evidence checks. */
+  deleteTask(taskId: string): boolean {
+    return this.store.deleteTask(taskId);
+  }
+
+  /**
+   * Create the task worktree ahead of execution. Apollo's `provision` exposed
+   * this explicitly; normal dispatch still acquires lazily when no path exists.
+   */
+  provisionTaskWorkspace(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.workspacePath) return task;
+    if (!task.workspaceBaseRepo) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `task ${taskId} has no base repo to provision`);
+    }
+    if (!this.workspaces) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace manager is not configured');
+    }
+    const acquired = this.workspaces.acquire({
+      organizationId: task.organizationId,
+      taskId: task.id,
+      baseRepo: task.workspaceBaseRepo,
+      ...(task.workspaceBaseRef ? { baseRef: task.workspaceBaseRef } : {}),
+    });
+    const next: OrgTask = { ...task, workspacePath: acquired.path, updatedAt: this.clock() };
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /**
+   * Release a task worktree and clear `workspacePath`. The caller decides
+   * whether a dirty worktree is allowed (apollo's explicit release refuses it;
+   * task deletion force-removes a probe that never produced a run).
+   */
+  releaseTaskWorkspace(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (!task.workspacePath) return task;
+    if (!this.workspaces) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace manager is not configured');
+    }
+    this.workspaces.release(task.workspacePath);
+    const { workspacePath: _workspacePath, ...rest } = task;
+    const next: OrgTask = { ...rest, updatedAt: this.clock() };
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /**
    * Accept a reviewed task: settle its worktree, write the final outcome and
    * move it to `done`. The caller is responsible for committing the reviewed
    * worktree first; this method only owns the task-state transition.
