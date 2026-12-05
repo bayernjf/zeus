@@ -275,6 +275,7 @@ export {
   planApolloRun,
   isApolloTool,
   SqliteApolloRunStore,
+  SqliteApolloHandoffStore,
   evaluateBudget,
   SqliteKernelAuditStore,
   TaskLifecycleService,

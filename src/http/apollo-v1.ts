@@ -193,3 +193,15 @@ export async function exportApolloTaskRoute(
   if (!evidence) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
   return reply.send(evidence);
 }
+
+export async function listApolloHandoffsRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) {
+    return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  }
+  return reply.send({ handoffs: service.listHandoffs(id) });
+}

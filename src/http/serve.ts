@@ -66,6 +66,7 @@ import {
   ApolloOrgTaskExecutor,
   ApolloToolInvoker,
   SqliteApolloRunStore,
+  SqliteApolloHandoffStore,
   SqliteKernelAuditStore,
   TaskLifecycleService,
   RoleStore,
@@ -748,6 +749,7 @@ async function main(): Promise<void> {
       apolloTaskLifecycle = new TaskLifecycleService({
         org: orgService,
         runs: new SqliteApolloRunStore(db),
+        handoffs: new SqliteApolloHandoffStore(db),
         audit: new SqliteKernelAuditStore(db),
         roles,
         teams,

@@ -107,6 +107,7 @@ import {
   updateApolloTaskRoute,
   exportApolloTaskRoute,
   getApolloTaskRoute,
+  listApolloHandoffsRoute,
   listApolloRunEventsRoute,
   listApolloRunsRoute,
   listApolloTasksRoute,
@@ -3531,6 +3532,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         cancelApolloTaskRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/runs', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listApolloRunsRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks/:id/handoffs', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listApolloHandoffsRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/budget', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloTaskBudgetRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/export', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>

@@ -33,6 +33,7 @@ import type {
   SqliteKernelAuditStore,
 } from './audit-store.js';
 import { assertWorktreeClean, commitWorktree, pinRunCommit, resetWorktree } from './worktree-git.js';
+import type { ApolloHandoffStore, ApolloRunHandoff } from '../store/handoff-store.js';
 
 export type ApolloTaskPriority = 'low' | 'medium' | 'high';
 export type ApolloProjectStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'blocked' | 'done';
@@ -94,9 +95,9 @@ export type ApolloTaskEvidenceExport = {
   exportedAt: string;
   task: ApolloTaskRecord;
   pipeline: null;
-  runs: ApolloRunRecord[];
+  runs: Array<ApolloRunRecord & { handoff: ApolloRunHandoff | null }>;
   events: Array<{ runId: string; events: ApolloRunEventRecord[] }>;
-  handoffs: [];
+  handoffs: ApolloRunHandoff[];
   audit: KernelAuditEvent[];
   totals: {
     runs: number;
@@ -121,6 +122,7 @@ export type TaskLifecycleDeps = {
   audit: SqliteKernelAuditStore;
   roles?: RoleStore;
   teams?: TeamStore;
+  handoffs?: ApolloHandoffStore;
 };
 
 type ParsedPayload = {
@@ -498,6 +500,26 @@ export class TaskLifecycleService {
     return this.deps.runs.listEvents?.(runId) ?? [];
   }
 
+  /** Handoff receipts for a task, newest first. */
+  listHandoffs(taskId: string): ApolloRunHandoff[] {
+    return this.deps.handoffs?.listHandoffs(taskId) ?? [];
+  }
+
+  /** The handoff that delivered work into this run, if any. */
+  getHandoffForRun(runId: string): ApolloRunHandoff | null {
+    return this.deps.handoffs?.getHandoffForRun(runId) ?? null;
+  }
+
+  /**
+   * Record the receipt for an edge that just delivered into a run. The pipeline
+   * producer calls this when B03 lands; the store is already durable so the
+   * receipt cannot be lost between steps.
+   */
+  recordHandoff(input: Parameters<ApolloHandoffStore['recordHandoff']>[0]): ApolloRunHandoff {
+    if (!this.deps.handoffs) throw new Error('apollo handoff store is not configured');
+    return this.deps.handoffs.recordHandoff(input);
+  }
+
   async budgetStatus(taskId: string, roleId?: string): Promise<ApolloTaskBudgetStatus | null> {
     const task = this.getTask(taskId);
     if (!task) return null;
@@ -565,7 +587,11 @@ export class TaskLifecycleService {
   exportTask(id: string): ApolloTaskEvidenceExport | null {
     const task = this.getTask(id);
     if (!task) return null;
-    const runs = this.listRuns(id);
+    const runs = this.listRuns(id).map(run => ({
+      ...run,
+      handoff: this.getHandoffForRun(run.id),
+    }));
+    const handoffs = this.listHandoffs(id);
     const events = runs.map(run => ({ runId: run.id, events: this.listRunEvents(run.id) }));
     const audit = this.deps.audit.list({ taskId: id, limit: 1000 });
 
@@ -583,7 +609,7 @@ export class TaskLifecycleService {
       pipeline: null,
       runs,
       events,
-      handoffs: [],
+      handoffs,
       audit,
       totals: {
         runs: runs.length,

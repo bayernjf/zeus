@@ -27,6 +27,8 @@ export { APOLLO_RUN_OUTPUT_LIMIT, APOLLO_RUN_COMMAND_LIMIT } from './executor.js
 export { requiredGradeForRun } from './authority.js';
 export type { ApolloRunAuthority } from './authority.js';
 export { SqliteApolloRunStore, evaluateBudget } from './store/run-evidence.js';
+export { SqliteApolloHandoffStore } from './store/handoff-store.js';
+export type { ApolloHandoffStore, ApolloRunHandoff } from './store/handoff-store.js';
 export { SqliteKernelAuditStore } from './control-plane/audit-store.js';
 export type {
   AppendKernelAuditInput,

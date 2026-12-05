@@ -24,6 +24,7 @@ import {
   MIGRATION_0013_ORG_TASK_WORKSPACE,
   MIGRATION_0014_BOARD_TASKS,
   MIGRATION_0015_APOLLO_TASK_AUDIT,
+  MIGRATION_0016_APOLLO_RUN_HANDOFFS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -124,6 +125,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0013_ORG_TASK_WORKSPACE,
       MIGRATION_0014_BOARD_TASKS,
   MIGRATION_0015_APOLLO_TASK_AUDIT,
+      MIGRATION_0016_APOLLO_RUN_HANDOFFS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -142,6 +144,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0013_ORG_TASK_WORKSPACE,
       MIGRATION_0014_BOARD_TASKS,
   MIGRATION_0015_APOLLO_TASK_AUDIT,
+      MIGRATION_0016_APOLLO_RUN_HANDOFFS,
     ]);
     db.close();
   });

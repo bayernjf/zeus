@@ -12,6 +12,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
 import { migrate, openSqlite } from '../src/core/persistence/index.js';
 import { SqliteApolloRunStore } from '../src/execution/apollo/store/run-evidence.js';
+import { SqliteApolloHandoffStore } from '../src/execution/apollo/store/handoff-store.js';
 import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
 import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
 import { RoleStore } from '../src/execution/apollo/store/roles-store.js';
@@ -60,6 +61,7 @@ async function assemble(): Promise<{ app: FastifyInstance; organizationId: strin
   const service = new TaskLifecycleService({
     org,
     runs: new SqliteApolloRunStore(db),
+    handoffs: new SqliteApolloHandoffStore(db),
     audit: new SqliteKernelAuditStore(db),
     roles,
     teams,
@@ -230,6 +232,40 @@ describe('apollo task HTTP face', () => {
       });
       expect(instantiated.statusCode).toBe(201);
       expect((instantiated.json() as { role: { baseAgentId: string } }).role.baseAgentId).toBe('codex');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('lists handoff receipts for a task and 404s an unknown task', async () => {
+    const { app, organizationId } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'Handoff route',
+          runtimeId: 'codex',
+          instruction: 'nothing yet',
+          baseRepo: '/tmp/repo',
+        },
+      });
+      const taskId = (created.json() as { id: string }).id;
+      const listed = await app.inject({
+        method: 'GET',
+        url: `/api/v1/apollo/tasks/${taskId}/handoffs`,
+        headers: AUTH,
+      });
+      expect(listed.statusCode).toBe(200);
+      expect((listed.json() as { handoffs: unknown[] }).handoffs).toEqual([]);
+      const missing = await app.inject({
+        method: 'GET',
+        url: '/api/v1/apollo/tasks/task-missing/handoffs',
+        headers: AUTH,
+      });
+      expect(missing.statusCode).toBe(404);
     } finally {
       await app.close();
     }

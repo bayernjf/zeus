@@ -374,6 +374,7 @@ for (const key of [
   'GET /api/v1/apollo/tasks',
   'GET /api/v1/apollo/tasks/:id',
   'GET /api/v1/apollo/tasks/:id/runs',
+  'GET /api/v1/apollo/tasks/:id/handoffs',
   'GET /api/v1/apollo/tasks/:id/budget',
   'GET /api/v1/apollo/tasks/:id/export',
   'GET /api/v1/apollo/runs/:runId',

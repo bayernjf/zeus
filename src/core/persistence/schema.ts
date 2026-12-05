@@ -26,6 +26,7 @@ export const MIGRATION_0012_POSITION_BUDGET = '0012_position_budget';
 export const MIGRATION_0013_ORG_TASK_WORKSPACE = '0013_org_task_workspace';
 export const MIGRATION_0014_BOARD_TASKS = '0014_board_tasks';
 export const MIGRATION_0015_APOLLO_TASK_AUDIT = '0015_apollo_task_audit';
+export const MIGRATION_0016_APOLLO_RUN_HANDOFFS = '0016_apollo_run_handoffs';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -454,6 +455,32 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         ON apollo_audit_events(task_id, seq)`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_audit_events_team_seq
         ON apollo_audit_events(team_id, seq)`);
+    },
+  },
+  {
+    // Apollo pipeline handoff receipts: what one step delivered to the next.
+    // No FK to apollo_runs or org_tasks; a receipt is evidence and must outlive
+    // the rows it describes. The pipeline producer lands with B03.
+    id: MIGRATION_0016_APOLLO_RUN_HANDOFFS,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS apollo_run_handoffs (
+        id TEXT PRIMARY KEY NOT NULL,
+        task_id TEXT NOT NULL,
+        team_id TEXT,
+        from_step_id TEXT NOT NULL,
+        to_step_id TEXT NOT NULL,
+        from_run_id TEXT NOT NULL,
+        to_run_id TEXT NOT NULL,
+        from_role_id TEXT,
+        to_role_id TEXT,
+        from_commit_sha TEXT NOT NULL,
+        artifacts_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      )`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_run_handoffs_task
+        ON apollo_run_handoffs(task_id, created_at)`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_run_handoffs_to_run
+        ON apollo_run_handoffs(to_run_id)`);
     },
   },
 ];
