@@ -110,6 +110,7 @@ import {
   getApolloPipelineRoute,
   executeApolloPipelineRoute,
   executeApolloPipelineDagRoute,
+  executeApolloParallelRoute,
   approveApolloPipelineRoute,
   rejectApolloPipelineRoute,
   listApolloHandoffsRoute,
@@ -3545,6 +3546,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         executeApolloPipelineRoute(apollo, request, reply));
       app.post('/api/v1/apollo/tasks/:id/pipeline/dag', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         executeApolloPipelineDagRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/tasks/:id/parallel/execute', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        executeApolloParallelRoute(apollo, request, reply));
       app.post('/api/v1/apollo/tasks/:id/pipeline/approve', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         approveApolloPipelineRoute(apollo, request, reply));
       app.post('/api/v1/apollo/tasks/:id/pipeline/reject', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>

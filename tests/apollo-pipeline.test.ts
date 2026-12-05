@@ -17,6 +17,8 @@ import { migrate, openSqlite } from '../src/core/persistence/index.js';
 import { SqliteApolloRunStore } from '../src/execution/apollo/store/run-evidence.js';
 import { SqliteApolloHandoffStore } from '../src/execution/apollo/store/handoff-store.js';
 import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
+import { RoleStore } from '../src/execution/apollo/store/roles-store.js';
+import { TeamStore } from '../src/execution/apollo/store/teams-store.js';
 import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
 import { captureGitEvidence } from '../src/execution/apollo/control-plane/worktree-git.js';
 
@@ -95,14 +97,15 @@ function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
   };
 }
 
-function setup(): {
+async function setup(): Promise<{
   service: TaskLifecycleService;
   org: OrgService;
   organizationId: string;
   runs: SqliteApolloRunStore;
   handoffs: SqliteApolloHandoffStore;
   repo: string;
-} {
+  teamId: string;
+}> {
   const repo = makeRepo();
   const db = openSqlite(join(tempDir('zeus-pipeline-db-'), 'zeus.sqlite'));
   migrate(db);
@@ -128,18 +131,28 @@ function setup(): {
   org.assignAgent(position.id, { agentId: 'codex' });
   const runs = new SqliteApolloRunStore(db);
   const handoffs = new SqliteApolloHandoffStore(db);
+  const controlDir = tempDir('zeus-pipeline-control-');
+  const roles = new RoleStore(controlDir);
+  const teams = new TeamStore(controlDir, id => roles.getRole(id));
   const service = new TaskLifecycleService({
     org,
     runs,
     handoffs,
+    roles,
+    teams,
     audit: new SqliteKernelAuditStore(db),
     executor: fakeExecutor(runs),
   });
-  return { service, org, organizationId: organization.id, runs, handoffs, repo };
+  const setupResult = { service, org, organizationId: organization.id, runs, handoffs, repo, teamId: '' };
+  await roles.createRole({ name: 'Planner', baseAgentId: 'codex' });
+  await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
+  const team = await teams.createTeam({ name: 'Delivery Team', roleIds: ['planner', 'builder'] });
+  setupResult.teamId = team.id;
+  return setupResult;
 }
 
 async function createPipeline(
-  setupResult: ReturnType<typeof setup>,
+  setupResult: Awaited<ReturnType<typeof setup>>,
   steps: Array<{ id: string; name: string; prompt?: string; requiresApproval?: boolean; dependsOn?: string[] }>,
   options: { executionMode?: 'serial' | 'dag' } = {},
 ): Promise<string> {
@@ -160,7 +173,7 @@ async function createPipeline(
 
 describe('apollo serial pipeline', () => {
   it('runs two steps on one worktree, expands previous output and settles the task', async () => {
-    const setupResult = setup();
+    const setupResult = await setup();
     const taskId = await createPipeline(setupResult, [
       { id: 'one', name: 'One', prompt: 'first {not-a-template}' },
       { id: 'two', name: 'Two', prompt: 'previous is {{previous.output}}' },
@@ -186,7 +199,7 @@ describe('apollo serial pipeline', () => {
   });
 
   it('parks a step at approval, then continues the same task on approval', async () => {
-    const setupResult = setup();
+    const setupResult = await setup();
     const taskId = await createPipeline(setupResult, [
       { id: 'one', name: 'One', requiresApproval: true },
       { id: 'two', name: 'Two' },
@@ -206,7 +219,7 @@ describe('apollo serial pipeline', () => {
   });
 
   it('runs a diamond DAG with dependency merge commits and leaves the task in review', async () => {
-    const setupResult = setup();
+    const setupResult = await setup();
     const taskId = await createPipeline(setupResult, [
       { id: 'a', name: 'A' },
       { id: 'b', name: 'B', dependsOn: ['a'] },
@@ -242,8 +255,33 @@ describe('apollo serial pipeline', () => {
     expect(setupResult.handoffs.listHandoffs(taskId)).toHaveLength(4);
   });
 
+  it('runs a bounded parallel team fan-out with per-role lanes and file conflicts', async () => {
+    const setupResult = await setup();
+    const task = await setupResult.service.createTask({
+      organizationId: setupResult.organizationId,
+      title: 'Parallel task',
+      runtimeId: 'codex',
+      instruction: 'parallel root',
+      baseRepo: setupResult.repo,
+      baseRef: 'HEAD',
+      teamId: setupResult.teamId,
+    });
+
+    const result = await setupResult.service.executeParallelTeam(task.id, { maxConcurrency: 2 });
+
+    expect(result.maxConcurrency).toBe(2);
+    expect(result.lanes).toHaveLength(2);
+    expect(result.lanes.every(lane => lane.status === 'review')).toBe(true);
+    expect(result.lanes.every(lane => lane.runId && lane.worktreePath)).toBe(true);
+    expect(result.conflicts).toEqual([{ file: 'single.txt', roleIds: ['planner', 'builder'] }]);
+    expect(result.taskStatus).toBe('review');
+    for (const lane of result.lanes) {
+      expect(setupResult.runs.listRuns(lane.laneTaskId!)).toHaveLength(1);
+    }
+  });
+
   it('rejects the awaiting step and fails the task', async () => {
-    const setupResult = setup();
+    const setupResult = await setup();
     const taskId = await createPipeline(setupResult, [
       { id: 'one', name: 'One', requiresApproval: true },
       { id: 'two', name: 'Two' },

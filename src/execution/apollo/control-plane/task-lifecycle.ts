@@ -83,6 +83,32 @@ export type ApolloDagConflict = {
   stepIds: string[];
 };
 
+/** One role's lane in a bounded parallel team run: its own task/worktree/run. */
+export type ApolloParallelLaneResult = {
+  roleId: string;
+  roleName: string;
+  laneTaskId: string | null;
+  runId: string | null;
+  worktreePath: string | null;
+  status: OrgTaskStatus | 'cancelled';
+  changedFiles: string[];
+  error: string | null;
+};
+
+export type ApolloParallelConflict = {
+  file: string;
+  roleIds: string[];
+};
+
+export type ApolloParallelTeamResult = {
+  taskId: string;
+  teamId: string;
+  maxConcurrency: number;
+  lanes: ApolloParallelLaneResult[];
+  conflicts: ApolloParallelConflict[];
+  taskStatus: OrgTaskStatus;
+};
+
 export type ApolloPipelineStatus =
   | 'idle'
   | 'running'
@@ -1095,6 +1121,190 @@ export class TaskLifecycleService {
         },
       };
     }
+  }
+
+  /**
+   * Run every role of the task's team as an independent lane: each lane gets
+   * its own org task/worktree/run, bounded waves of `maxConcurrency`, and no
+   * automatic merge. File-level overlaps are reported, never resolved.
+   *
+   * The parent task stays the fact source for the fan-out request and parks in
+   * `review` when at least one lane succeeds; lane evidence lives on the child
+   * tasks, which is what makes each lane recoverable on its own.
+   */
+  async executeParallelTeam(
+    taskId: string,
+    options: { maxConcurrency?: number } = {},
+  ): Promise<ApolloParallelTeamResult> {
+    if (!this.deps.executor) throw new Error('apollo parallel executor is not configured');
+    if (!this.deps.roles || !this.deps.teams) throw new Error('apollo roles/teams stores are not configured');
+    const task = this.deps.org.getTask(taskId);
+    if (task.status !== 'pending' && task.status !== 'review') {
+      throw new Error(`task ${taskId} is ${task.status}; parallel execution starts from pending or review only`);
+    }
+    const source = parsePayload(task.payload);
+    if (!source.teamId) throw new Error(`task ${taskId} is not assigned to a Team`);
+    const team = await this.deps.teams.getTeam(source.teamId);
+    if (!team) throw new Error(`team for task ${taskId} was not found`);
+    if (!team.enabled) throw new Error(`team ${team.id} is disabled`);
+    const maxConcurrency = Math.min(Math.max(options.maxConcurrency ?? 2, 1), 8);
+    if (!task.workspacePath) this.deps.org.provisionTaskWorkspace(taskId);
+    const baseRepo = source.baseRepo ?? task.workspaceBaseRepo;
+    if (!baseRepo) throw new Error(`task ${taskId} has no base repo for parallel lanes`);
+    const teamId = team.id;
+    const lanes: ApolloParallelLaneResult[] = [];
+    const roles = team.roleIds;
+    const cancelled = () => this.deps.org.getTask(taskId).status === 'cancelled';
+
+    const runLane = async (roleId: string): Promise<ApolloParallelLaneResult> => {
+      const role = await this.deps!.roles!.getRole(roleId);
+      if (!role || !role.enabled) {
+        return {
+          roleId,
+          roleName: role?.name ?? roleId,
+          laneTaskId: null,
+          runId: null,
+          worktreePath: null,
+          status: 'failed',
+          changedFiles: [],
+          error: role ? `Role ${roleId} is disabled.` : `Role ${roleId} was not found.`,
+        };
+      }
+      let runtimeId: string;
+      try {
+        runtimeId = await this.resolveStepRuntime({ id: role.id, name: role.name, roleId: role.id });
+      } catch (error) {
+        return {
+          roleId,
+          roleName: role.name,
+          laneTaskId: null,
+          runId: null,
+          worktreePath: null,
+          status: 'failed',
+          changedFiles: [],
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      if (cancelled()) {
+        return {
+          roleId,
+          roleName: role.name,
+          laneTaskId: null,
+          runId: null,
+          worktreePath: null,
+          status: 'cancelled',
+          changedFiles: [],
+          error: 'Task was cancelled.',
+        };
+      }
+      const laneTask = this.deps.org.createTask({
+        organizationId: task.organizationId,
+        title: `${task.title} · lane ${role.name}`,
+        payload: {
+          ...(task.payload as Record<string, unknown>),
+          system: 'apollo',
+          runtimeId,
+          instruction: source.instruction ?? `Parallel lane: ${role.name}`,
+          roleId: role.id,
+          teamId,
+          parallelOf: taskId,
+        },
+        workspace: { baseRepo, baseRef: source.baseRef ?? 'HEAD' },
+        reviewRequired: true,
+        idempotencyKey: `parallel:${taskId}:${role.id}`,
+      });
+      try {
+        const claimed = this.deps.org.claim(laneTask.id);
+        if (claimed.status !== 'running') {
+          return {
+            roleId,
+            roleName: role.name,
+            laneTaskId: laneTask.id,
+            runId: null,
+            worktreePath: claimed.workspacePath ?? null,
+            status: claimed.status,
+            changedFiles: [],
+            error: claimed.error ?? `lane task is ${claimed.status}`,
+          };
+        }
+        const dispatched = await this.deps.org.runClaimed(laneTask.id, this.deps.executor!);
+        const settled = this.deps.org.getTask(dispatched.task.id);
+        const run = [...this.deps.runs.listRuns(settled.id)].reverse()[0];
+        return {
+          roleId,
+          roleName: role.name,
+          laneTaskId: settled.id,
+          runId: run?.id ?? null,
+          worktreePath: settled.workspacePath ?? null,
+          status: settled.status,
+          changedFiles: run?.artifacts.git?.changedFiles ?? [],
+          error: settled.error ?? null,
+        };
+      } catch (error) {
+        const settled = this.deps.org.getTask(laneTask.id);
+        const run = [...this.deps.runs.listRuns(laneTask.id)].reverse()[0];
+        return {
+          roleId,
+          roleName: role.name,
+          laneTaskId: laneTask.id,
+          runId: run?.id ?? null,
+          worktreePath: settled.workspacePath ?? null,
+          status: cancelled() ? 'cancelled' : 'failed',
+          changedFiles: run?.artifacts.git?.changedFiles ?? [],
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    };
+
+    for (let index = 0; index < roles.length; index += maxConcurrency) {
+      if (cancelled()) {
+        for (const roleId of roles.slice(index)) {
+          lanes.push({
+            roleId,
+            roleName: roleId,
+            laneTaskId: null,
+            runId: null,
+            worktreePath: null,
+            status: 'cancelled',
+            changedFiles: [],
+            error: 'Task was cancelled.',
+          });
+        }
+        break;
+      }
+      const wave = await Promise.all(roles.slice(index, index + maxConcurrency).map(runLane));
+      lanes.push(...wave);
+    }
+
+    const fileOwners = new Map<string, Set<string>>();
+    for (const lane of lanes) {
+      if (lane.status !== 'review' && lane.status !== 'done') continue;
+      for (const file of lane.changedFiles) {
+        const owners = fileOwners.get(file) ?? new Set<string>();
+        owners.add(lane.roleId);
+        fileOwners.set(file, owners);
+      }
+    }
+    const conflicts: ApolloParallelConflict[] = [...fileOwners.entries()]
+      .filter(([, owners]) => owners.size > 1)
+      .map(([file, owners]) => ({ file, roleIds: [...owners] }));
+
+    const latest = this.deps.org.getTask(taskId);
+    const succeeded = lanes.some(lane => lane.status === 'review' || lane.status === 'done');
+    if (latest.status === 'pending') {
+      if (succeeded) this.deps.org.submitTaskReview(taskId, 'parallel team lanes completed');
+      else this.deps.org.failTask(taskId, 'parallel team lanes failed');
+    }
+    const taskStatus = this.deps.org.getTask(taskId).status;
+    this.recordAudit('parallel.executed', this.deps.org.getTask(taskId), {
+      teamId,
+      maxConcurrency,
+      lanes: lanes.length,
+      succeeded: lanes.filter(lane => lane.status === 'review' || lane.status === 'done').length,
+      failed: lanes.filter(lane => lane.status === 'failed').length,
+      conflicts: conflicts.length,
+    });
+    return { taskId, teamId, maxConcurrency, lanes, conflicts, taskStatus };
   }
 
   private pipelineDependencies(pipeline: ApolloTaskPipeline, step: ApolloPipelineStep): string[] {

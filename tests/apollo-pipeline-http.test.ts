@@ -10,6 +10,8 @@ import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
 import { migrate, openSqlite } from '../src/core/persistence/index.js';
 import { SqliteApolloRunStore } from '../src/execution/apollo/store/run-evidence.js';
 import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
+import { RoleStore } from '../src/execution/apollo/store/roles-store.js';
+import { TeamStore } from '../src/execution/apollo/store/teams-store.js';
 import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
 import { captureGitEvidence } from '../src/execution/apollo/control-plane/worktree-git.js';
 import { createHttpServer } from '../src/http/server.js';
@@ -51,10 +53,11 @@ function makeRepo(): string {
 function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
   return {
     async run(ctx) {
-      const payload = ctx.task.payload as { runtimeId: string; instruction: string; pipelineStepId: string; roleId?: string | null };
-      const runId = `${ctx.task.id}:${payload.pipelineStepId}:${payload.runtimeId}`;
+      const payload = ctx.task.payload as { runtimeId: string; instruction: string; pipelineStepId?: string; roleId?: string | null };
+      const stepId = payload.pipelineStepId ?? 'single';
+      const runId = `${ctx.task.id}:${stepId}:${payload.runtimeId}`;
       const workspacePath = ctx.task.workspacePath!;
-      writeFileSync(join(workspacePath, `${payload.pipelineStepId}.txt`), 'x\n');
+      writeFileSync(join(workspacePath, `${stepId}.txt`), 'x\n');
       const at = '2026-12-05T00:00:00.000Z';
       runs.recordRun({
         id: runId,
@@ -85,7 +88,7 @@ function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
   };
 }
 
-async function assemble(): Promise<{ app: FastifyInstance; organizationId: string; repo: string }> {
+async function assemble(): Promise<{ app: FastifyInstance; organizationId: string; repo: string; teamId: string }> {
   const repo = makeRepo();
   const db = openSqlite(join(tempDir('zeus-pipeline-http-db-'), 'zeus.sqlite'));
   migrate(db);
@@ -101,9 +104,17 @@ async function assemble(): Promise<{ app: FastifyInstance; organizationId: strin
   const position = org.createPosition({ organizationId: organization.id, departmentId: department.id, name: 'Builder', allowedTools: [] });
   org.assignAgent(position.id, { agentId: 'codex' });
   const runs = new SqliteApolloRunStore(db);
+  const controlDir = tempDir('zeus-pipeline-http-control-');
+  const roles = new RoleStore(controlDir);
+  const teams = new TeamStore(controlDir, id => roles.getRole(id));
+  await roles.createRole({ name: 'Planner', baseAgentId: 'codex' });
+  await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
+  const team = await teams.createTeam({ name: 'Delivery Team', roleIds: ['planner', 'builder'] });
   const service = new TaskLifecycleService({
     org,
     runs,
+    roles,
+    teams,
     audit: new SqliteKernelAuditStore(db),
     executor: fakeExecutor(runs),
   });
@@ -114,10 +125,46 @@ async function assemble(): Promise<{ app: FastifyInstance; organizationId: strin
     orgService: org,
     apolloTaskLifecycle: service,
   });
-  return { app, organizationId: organization.id, repo };
+  return { app, organizationId: organization.id, repo, teamId: team.id };
 }
 
 describe('apollo pipeline HTTP face', () => {
+  it('runs a parallel team fan-out over HTTP', async () => {
+    const { app, organizationId, repo, teamId } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'Parallel HTTP',
+          runtimeId: 'codex',
+          instruction: 'root',
+          baseRepo: repo,
+          baseRef: 'HEAD',
+          teamId,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const taskId = (created.json() as { id: string }).id;
+
+      const executed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/parallel/execute`,
+        headers: AUTH,
+        payload: { maxConcurrency: 2 },
+      });
+      expect(executed.statusCode).toBe(200);
+      const result = executed.json() as { lanes: Array<{ status: string }>; taskStatus: string };
+      expect(result.lanes).toHaveLength(2);
+      expect(result.lanes.every(lane => lane.status === 'review')).toBe(true);
+      expect(result.taskStatus).toBe('review');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('creates and executes a DAG pipeline', async () => {
     const { app, organizationId, repo } = await assemble();
     try {
