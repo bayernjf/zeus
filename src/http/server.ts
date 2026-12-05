@@ -36,7 +36,7 @@ import { readAuditLog } from '../dispatch/audit.js';
 import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
-import type { OrgService, OrgTaskExecutor, TaskWorker } from '../core/index.js';
+import type { OrgService, OrgTaskExecutor, TaskLifecycleService, TaskWorker } from '../core/index.js';
 import {
   addWebhookRoute,
   approvalRoute,
@@ -97,6 +97,16 @@ import {
   runBoardTaskRoute,
   syncBoardTaskRoute,
 } from './board-v1.js';
+import {
+  apolloTaskBudgetRoute,
+  cancelApolloTaskRoute,
+  createApolloTaskRoute,
+  exportApolloTaskRoute,
+  getApolloTaskRoute,
+  listApolloRunEventsRoute,
+  listApolloRunsRoute,
+  listApolloTasksRoute,
+} from './apollo-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
@@ -277,6 +287,9 @@ export type HttpDeps = {
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
+  /** apollo control-plane API (task projection/audit/export/budget) over the
+   *  org task model. Mounts `/api/v1/apollo/*` only when provided. */
+  apolloTaskLifecycle?: TaskLifecycleService;
   /** H2 (E4.7): JSONL dispatch + governance audit log to expose read-only. */
   auditFile?: string;
   /**
@@ -3485,6 +3498,29 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         runBoardTaskRoute(boardDeps, request, reply));
       app.post('/api/v1/board/tasks/:id/sync', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         syncBoardTaskRoute(boardDeps, request, reply));
+    }
+
+    // Apollo control plane: task/run lifecycle, kernel audit, budget status and
+    // one-task evidence export. Mounted only in durable mode; it reuses the org
+    // service as the task source of truth and apollo_runs as run evidence.
+    if (deps.apolloTaskLifecycle) {
+      const apollo = deps.apolloTaskLifecycle;
+      app.post('/api/v1/apollo/tasks', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createApolloTaskRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listApolloTasksRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getApolloTaskRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/tasks/:id/cancel', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        cancelApolloTaskRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks/:id/runs', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listApolloRunsRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks/:id/budget', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloTaskBudgetRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks/:id/export', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        exportApolloTaskRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/runs/:runId/events', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listApolloRunEventsRoute(apollo, request, reply));
     }
   }
 

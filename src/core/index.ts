@@ -276,6 +276,10 @@ export {
   isApolloTool,
   SqliteApolloRunStore,
   evaluateBudget,
+  SqliteKernelAuditStore,
+  TaskLifecycleService,
+  RoleStore,
+  TeamStore,
 } from '../execution/apollo/index.js';
 export type {
   ApolloTaskPayload,
@@ -291,4 +295,16 @@ export type {
   ApolloRunUsage,
   ApolloBudgetSpend,
   ApolloBudgetStatus,
+  AppendKernelAuditInput,
+  KernelAuditActor,
+  KernelAuditEvent,
+  KernelAuditEventType,
+  ListKernelAuditFilter,
+  ApolloRunEvidenceReader,
+  ApolloTaskBudgetStatus,
+  ApolloTaskEvidenceExport,
+  ApolloTaskPriority,
+  ApolloTaskRecord,
+  CreateApolloTaskInput,
+  TaskLifecycleDeps,
 } from '../execution/apollo/index.js';

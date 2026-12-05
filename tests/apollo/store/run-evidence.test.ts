@@ -68,7 +68,7 @@ describe('apollo run evidence store', () => {
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'apollo_%' ORDER BY name")
       .all() as { name: string }[];
-    expect(tables.map(row => row.name)).toEqual(['apollo_run_events', 'apollo_runs']);
+    expect(tables.map(row => row.name)).toEqual(['apollo_audit_events', 'apollo_run_events', 'apollo_runs']);
     db.close();
   });
 

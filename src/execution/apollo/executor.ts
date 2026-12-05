@@ -32,6 +32,7 @@ import {
   type ApolloRunUsage,
 } from './store/run-evidence.js';
 import type { TaskRunState } from './workflow/index.js';
+import type { AppendKernelAuditInput, KernelAuditEvent } from './control-plane/audit-store.js';
 
 export type ApolloTaskPayload = {
   system: 'apollo';
@@ -108,6 +109,8 @@ export interface ApolloExecutorOptions {
   runs?: ApolloRunStore;
   /** Budget limits. Absent means no budget is configured and nothing is refused. */
   budget?: ApolloBudgetResolver;
+  /** Kernel audit sink. Absent means budget blocks are reported only by throw. */
+  audit?: { append(input: AppendKernelAuditInput): KernelAuditEvent };
 }
 
 /** apollo's persistence caps, kept so evidence cannot grow without bound. */
@@ -158,6 +161,18 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     const priorRuns = this.options.runs ? this.options.runs.listRuns(ctx.task.id) : [];
     const priorBudget = evaluateBudget(priorRuns, budget);
     if (priorBudget.exceeded) {
+      this.options.audit?.append({
+        type: 'budget.blocked',
+        taskId: ctx.task.id,
+        teamId: payload.teamId ?? null,
+        data: {
+          action: 'run',
+          runtimeId: payload.runtimeId,
+          reasons: priorBudget.reasons,
+          spend: priorBudget.spend,
+          limits: priorBudget.limits,
+        },
+      });
       throw ExecutorError.business(
         `apollo budget exceeded for task ${ctx.task.id}: ${priorBudget.reasons.join('; ')}`,
         { detail: { spend: priorBudget.spend, limits: priorBudget.limits } as Record<string, unknown> },

@@ -1,0 +1,129 @@
+/**
+ * Apollo control-plane API v1.
+ *
+ * Pure mapping layer over `TaskLifecycleService`: validation stays in the
+ * service (and, for org tasks, in `OrgService`). Routes are mounted only when
+ * the durable org/task stores are assembled, because run evidence and audit
+ * need SQLite.
+ *
+ * Routes:
+ *   POST/GET /api/v1/apollo/tasks
+ *   GET      /api/v1/apollo/tasks/:id
+ *   POST     /api/v1/apollo/tasks/:id/cancel
+ *   GET      /api/v1/apollo/tasks/:id/runs
+ *   GET      /api/v1/apollo/tasks/:id/budget
+ *   GET      /api/v1/apollo/tasks/:id/export
+ *   GET      /api/v1/apollo/runs/:id/events
+ */
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { CreateApolloTaskInput, TaskLifecycleService } from '../core/index.js';
+import { sendOrgError } from './org-v1.js';
+
+function sendApolloError(reply: FastifyReply, thrown: unknown): FastifyReply {
+  const orgLike = thrown as { code?: unknown };
+  if (typeof orgLike?.code === 'string' && orgLike.code.endsWith('_NOT_FOUND')) {
+    return sendOrgError(reply, thrown);
+  }
+  if (typeof orgLike?.code === 'string' && orgLike.code.endsWith('_CONFLICT')) {
+    return sendOrgError(reply, thrown);
+  }
+  return reply.code(400).send({
+    code: 'APOLLO_TASK_INVALID',
+    message: thrown instanceof Error ? thrown.message : String(thrown),
+  });
+}
+
+export async function createApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const created = await service.createTask((request.body ?? {}) as CreateApolloTaskInput);
+    return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function listApolloTasksRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const organizationId = (request.query as { organizationId?: string }).organizationId;
+  return reply.send({ tasks: service.listTasks(organizationId) });
+}
+
+export async function getApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const task = service.getTask(id);
+  if (!task) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  return reply.send(task);
+}
+
+export async function cancelApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const body = (request.body ?? {}) as { note?: string };
+  try {
+    return reply.send(service.cancelTask(id, body.note));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function listApolloRunsRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) {
+    return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  }
+  return reply.send({ runs: service.listRuns(id) });
+}
+
+export async function listApolloRunEventsRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const runId = (request.params as { runId: string }).runId;
+  return reply.send({ events: service.listRunEvents(runId) });
+}
+
+export async function apolloTaskBudgetRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const roleId = (request.query as { roleId?: string }).roleId;
+  try {
+    const status = await service.budgetStatus(id, roleId);
+    if (!status) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+    return reply.send(status);
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function exportApolloTaskRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const evidence = service.exportTask(id);
+  if (!evidence) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  return reply.send(evidence);
+}

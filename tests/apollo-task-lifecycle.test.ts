@@ -1,0 +1,242 @@
+/**
+ * Apollo control-plane P0 slice: kernel audit + task/run lifecycle.
+ *
+ * The org task is a real `OrgService` task in the in-memory store; run
+ * evidence/audit are real `node:sqlite` tables. This keeps the test honest
+ * about the boundary the service claims: zeus remains the task source of
+ * truth, apollo adds the control-plane projection/audit/export around it.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import {
+  MemoryOrgStore,
+  OrgService,
+} from '../src/core/org/index.js';
+import { appliedMigrations, migrate, openSqlite } from '../src/core/persistence/index.js';
+import { MIGRATION_0015_APOLLO_TASK_AUDIT } from '../src/core/persistence/schema.js';
+import { SqliteApolloRunStore, type ApolloRunRecord } from '../src/execution/apollo/store/run-evidence.js';
+import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
+import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
+import { RoleStore } from '../src/execution/apollo/store/roles-store.js';
+import { TeamStore } from '../src/execution/apollo/store/teams-store.js';
+
+const dirs: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+}
+
+function freshDb(): DatabaseSync {
+  const db = openSqlite(join(tempDir('zeus-apollo-control-plane-'), 'zeus.sqlite'));
+  migrate(db);
+  return db;
+}
+
+afterEach(() => {
+  while (dirs.length > 0) {
+    const dir = dirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeOrg(): { org: OrgService; organizationId: string } {
+  let seq = 0;
+  const org = new OrgService({
+    store: new MemoryOrgStore(),
+    clock: () => '2026-12-05T00:00:00.000Z',
+    newId: prefix => `${prefix}-${++seq}`,
+  });
+  const organization = org.createOrganization({ name: 'Apollo Migration', scaleTier: 'single' });
+  return { org, organizationId: organization.id };
+}
+
+function run(overrides: Partial<ApolloRunRecord> = {}): ApolloRunRecord {
+  return {
+    id: 'task-1:codex',
+    orgTaskId: 'task-1',
+    runtimeId: 'codex',
+    roleId: 'builder',
+    status: 'done',
+    command: 'codex exec --json',
+    runtimeVersion: '1.0.0',
+    usage: { inputTokens: 10, outputTokens: 20, costUsd: 0.5 },
+    artifacts: {
+      output: 'ok',
+      outputTruncated: false,
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      cancelled: false,
+      startedAt: '2026-12-05T00:00:00.000Z',
+      completedAt: '2026-12-05T00:00:02.000Z',
+      durationMs: 2000,
+    },
+    createdAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:02.000Z',
+    ...overrides,
+  };
+}
+
+describe('apollo kernel audit store', () => {
+  it('creates the audit table through the zeus migration list', () => {
+    const db = freshDb();
+    expect(appliedMigrations(db)).toContain(MIGRATION_0015_APOLLO_TASK_AUDIT);
+    const table = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='apollo_audit_events'")
+      .get() as { name?: string } | undefined;
+    expect(table?.name).toBe('apollo_audit_events');
+    db.close();
+  });
+
+  it('appends a store-wide sequence and filters by task/team/type', () => {
+    const store = new SqliteKernelAuditStore(freshDb());
+    const first = store.append({ type: 'task.created', taskId: 'task-1', data: { title: 'A' } });
+    const second = store.append({
+      type: 'run.accepted',
+      taskId: 'task-1',
+      teamId: 'team-1',
+      actor: 'system',
+      data: { runId: 'run-1' },
+    });
+    const third = store.append({ type: 'task.cancelled', taskId: 'task-2' });
+
+    expect([first.seq, second.seq, third.seq]).toEqual([1, 2, 3]);
+    expect(store.list({ taskId: 'task-1' }).map(event => event.type)).toEqual([
+      'task.created',
+      'run.accepted',
+    ]);
+    expect(store.list({ teamId: 'team-1' })[0]?.actor).toBe('system');
+    expect(store.list({ type: 'task.cancelled' })[0]?.taskId).toBe('task-2');
+    expect(store.list({ limit: 1 })[0]?.type).toBe('task.cancelled');
+  });
+});
+
+describe('apollo task lifecycle service', () => {
+  it('creates, projects, cancels and audits a task without duplicating org_tasks', async () => {
+    const { org, organizationId } = makeOrg();
+    const dir = tempDir('zeus-apollo-lifecycle-');
+    const db = freshDb();
+    const roles = new RoleStore(dir);
+    const teams = new TeamStore(dir, id => roles.getRole(id));
+    await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
+    await teams.createTeam({ name: 'Delivery', roleIds: ['builder'], ownerRoleId: 'builder' });
+
+    const service = new TaskLifecycleService({
+      org,
+      runs: new SqliteApolloRunStore(db),
+      audit: new SqliteKernelAuditStore(db),
+      roles,
+      teams,
+    });
+
+    const task = await service.createTask({
+      organizationId,
+      title: 'Migrate apollo kernel',
+      runtimeId: 'codex',
+      instruction: 'port the control plane',
+      objective: 'keep inherited capabilities',
+      acceptanceCriteria: ['audit is append-only'],
+      priority: 'high',
+      roleId: 'builder',
+      teamId: 'delivery',
+      baseRepo: '/tmp/repo',
+      baseRef: 'dev',
+    });
+
+    expect(task.id).toBe('task-1');
+    expect(task.orgTaskId).toBe('task-1');
+    expect(task.status).toBe('pending');
+    expect(task.roleId).toBe('builder');
+    expect(task.teamId).toBe('delivery');
+    expect(task.repo).toBe('/tmp/repo');
+    expect(org.listTasks()).toHaveLength(1);
+
+    const audit = new SqliteKernelAuditStore(db);
+    expect(audit.list({ taskId: 'task-1' }).map(event => event.type)).toEqual(['task.created']);
+
+    const cancelled = service.cancelTask('task-1', 'owner stop');
+    expect(cancelled.status).toBe('cancelled');
+    expect(audit.list({ taskId: 'task-1' }).map(event => event.type)).toEqual([
+      'task.created',
+      'task.cancelled',
+    ]);
+    db.close();
+  });
+
+  it('computes role/team budget status, blocks with audit, and exports evidence', async () => {
+    const { org, organizationId } = makeOrg();
+    const dir = tempDir('zeus-apollo-budget-');
+    const db = freshDb();
+    const runs = new SqliteApolloRunStore(db);
+    const audit = new SqliteKernelAuditStore(db);
+    const roles = new RoleStore(dir);
+    const teams = new TeamStore(dir, id => roles.getRole(id));
+    await roles.createRole({
+      name: 'Builder',
+      baseAgentId: 'codex',
+      budget: { maxInputTokens: 10 },
+    });
+    await teams.createTeam({
+      name: 'Delivery',
+      roleIds: ['builder'],
+      ownerRoleId: 'builder',
+      budget: { maxOutputTokens: 10 },
+    });
+
+    const service = new TaskLifecycleService({ org, runs, audit, roles, teams });
+    await service.createTask({
+      organizationId,
+      title: 'Budgeted task',
+      runtimeId: 'codex',
+      instruction: 'run once',
+      roleId: 'builder',
+      teamId: 'delivery',
+      baseRepo: '/tmp/repo',
+    });
+
+    runs.recordRun(run());
+    runs.appendEvent({
+      id: 'task-1:codex:started',
+      runId: 'task-1:codex',
+      seq: 1,
+      type: 'started',
+      data: null,
+      at: '2026-12-05T00:00:00.000Z',
+    });
+
+    const status = await service.budgetStatus('task-1');
+    expect(status?.role?.scope).toBe('role');
+    expect(status?.role?.exceeded).toBe(true);
+    expect(status?.team?.scope).toBe('team');
+    expect(status?.team?.exceeded).toBe(true);
+
+    await expect(service.assertBudget('task-1', 'builder', 'run')).rejects.toThrow(/Budget exceeded/i);
+    expect(audit.list({ taskId: 'task-1', type: 'budget.blocked' })).toHaveLength(1);
+
+    const exported = service.exportTask('task-1');
+    expect(exported?.version).toBe(1);
+    expect(exported?.task.id).toBe('task-1');
+    expect(exported?.pipeline).toBeNull();
+    expect(exported?.handoffs).toEqual([]);
+    expect(exported?.runs).toHaveLength(1);
+    expect(exported?.events[0]?.events[0]?.type).toBe('started');
+    expect(exported?.audit.map(event => event.type)).toContain('budget.blocked');
+    expect(exported?.totals).toMatchObject({
+      runs: 1,
+      acceptedRuns: 1,
+      failedRuns: 0,
+      cancelledRuns: 0,
+      inputTokens: 10,
+      outputTokens: 20,
+      costUsd: 0.5,
+      reportingRuns: 1,
+      durationMs: 2000,
+    });
+    db.close();
+  });
+});

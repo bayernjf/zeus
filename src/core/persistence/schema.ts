@@ -25,6 +25,7 @@ export const MIGRATION_0011_APOLLO_RUN_EVIDENCE = '0011_apollo_run_evidence';
 export const MIGRATION_0012_POSITION_BUDGET = '0012_position_budget';
 export const MIGRATION_0013_ORG_TASK_WORKSPACE = '0013_org_task_workspace';
 export const MIGRATION_0014_BOARD_TASKS = '0014_board_tasks';
+export const MIGRATION_0015_APOLLO_TASK_AUDIT = '0015_apollo_task_audit';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -171,6 +172,22 @@ CREATE TABLE IF NOT EXISTS board_tasks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_board_tasks_status ON board_tasks(status);
+
+CREATE TABLE IF NOT EXISTS apollo_audit_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  seq INTEGER NOT NULL,
+  task_id TEXT NOT NULL DEFAULT '',
+  team_id TEXT NOT NULL DEFAULT '',
+  actor TEXT NOT NULL DEFAULT 'operator',
+  type TEXT NOT NULL,
+  data_json TEXT NOT NULL DEFAULT '{}',
+  at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_apollo_audit_events_task_seq
+  ON apollo_audit_events(task_id, seq);
+CREATE INDEX IF NOT EXISTS idx_apollo_audit_events_team_seq
+  ON apollo_audit_events(team_id, seq);
 
 CREATE TABLE IF NOT EXISTS decision_webhooks (
   id TEXT PRIMARY KEY,
@@ -415,6 +432,28 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         updated_at TEXT NOT NULL
       )`);
       db.exec('CREATE INDEX IF NOT EXISTS idx_board_tasks_status ON board_tasks(status)');
+    },
+  },
+  {
+    // apollo kernel audit log: append-only, store-wide sequence. Kept separate
+    // from zeus's signed decision audit chain because it records control-plane
+    // lifecycle (task/run/role/team/budget), not policy approvals.
+    id: MIGRATION_0015_APOLLO_TASK_AUDIT,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS apollo_audit_events (
+        id TEXT PRIMARY KEY NOT NULL,
+        seq INTEGER NOT NULL,
+        task_id TEXT NOT NULL DEFAULT '',
+        team_id TEXT NOT NULL DEFAULT '',
+        actor TEXT NOT NULL DEFAULT 'operator',
+        type TEXT NOT NULL,
+        data_json TEXT NOT NULL DEFAULT '{}',
+        at TEXT NOT NULL
+      )`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_audit_events_task_seq
+        ON apollo_audit_events(task_id, seq)`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_audit_events_team_seq
+        ON apollo_audit_events(team_id, seq)`);
     },
   },
 ];

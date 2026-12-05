@@ -23,7 +23,7 @@
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import {
   bootRuntime,
   concurrencyBootOptions,
@@ -66,6 +66,10 @@ import {
   ApolloOrgTaskExecutor,
   ApolloToolInvoker,
   SqliteApolloRunStore,
+  SqliteKernelAuditStore,
+  TaskLifecycleService,
+  RoleStore,
+  TeamStore,
   hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
@@ -398,6 +402,7 @@ async function main(): Promise<void> {
   // apollo delivery board: durable SQLite cards when a DB is open, in-memory
   // otherwise. Mounted with the org face so a card always has a run arm.
   let boardService: BoardService | undefined;
+  let apolloTaskLifecycle: TaskLifecycleService | undefined;
   // Service/durable-mode assembly. Decoupled from the operator credential
   // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
   // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
@@ -572,6 +577,7 @@ async function main(): Promise<void> {
       // the pre-check refuses nothing.
       armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
         ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
+        ...(db ? { audit: new SqliteKernelAuditStore(db) } : {}),
         budget: ({ orgTaskId }) => {
           try {
             return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;
@@ -726,6 +732,28 @@ async function main(): Promise<void> {
       store: db ? 'sqlite' : 'memory',
       page: '/board',
     });
+
+    // Apollo control plane: task projection/audit/export/budget over the same
+    // org task model. Roles/teams live beside the SQLite file as user-level
+    // JSON stores; without a DB there is no durable run evidence, so the API
+    // is not mounted in pure in-memory mode.
+    if (db && dbFile && orgService) {
+      const dataDirectory = dirname(dbFile);
+      const roles = new RoleStore(dataDirectory);
+      const teams = new TeamStore(dataDirectory, (id: string) => roles.getRole(id));
+      apolloTaskLifecycle = new TaskLifecycleService({
+        org: orgService,
+        runs: new SqliteApolloRunStore(db),
+        audit: new SqliteKernelAuditStore(db),
+        roles,
+        teams,
+      });
+      log.info('apollo-control-plane', 'assembled', {
+        store: 'sqlite',
+        audit: 'apollo_audit_events',
+        tasks: 'org_tasks',
+      });
+    }
   }
 
   // The start primitive owns the bind defaults (loopback:8787, design-http-transport
@@ -885,6 +913,7 @@ async function main(): Promise<void> {
     ...(orgExecutor ? { orgExecutor } : {}),
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
     ...(boardService ? { boardService } : {}),
+    ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
   }, {
     ...(process.env.ZEUS_HOST ? { host: process.env.ZEUS_HOST } : {}),
     ...(process.env.ZEUS_PORT ? { port: Number(process.env.ZEUS_PORT) } : {}),
