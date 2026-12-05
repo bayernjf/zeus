@@ -27,6 +27,12 @@ export { APOLLO_RUN_OUTPUT_LIMIT, APOLLO_RUN_COMMAND_LIMIT } from './executor.js
 export { requiredGradeForRun } from './authority.js';
 export type { ApolloRunAuthority } from './authority.js';
 export { SqliteApolloRunStore, evaluateBudget } from './store/run-evidence.js';
+export { RoleStore } from './store/roles-store.js';
+export type { CreateRoleInput, UpdateRoleInput, RoleStoreChange } from './store/roles-store.js';
+export { TeamStore } from './store/teams-store.js';
+export type { CreateTeamInput, UpdateTeamInput, TeamRoleLookup, TeamStoreChange } from './store/teams-store.js';
+export { ProfileStore } from './store/profiles-store.js';
+export type { CreateProfileInput, UpdateProfileInput, ProfileValidationResult } from './store/profiles-store.js';
 export type {
   ApolloRunStore,
   ApolloRunRecord,

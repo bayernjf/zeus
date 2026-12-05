@@ -9,8 +9,9 @@
  *
  * Deliberately not migrated: apollo's `tasks` table (zeus's `org_tasks` is the
  * task source of truth), `run_handoffs` (needs the team/step edges zeus does not
- * have yet), `audit_events` (zeus already has a signed audit chain), and the
- * roles/teams/profiles stores (their consumers are not migrating).
+ * have yet), and `audit_events` (zeus already has a signed audit chain). The
+ * roles/teams/profiles stores were ported separately in the follow-up P0 slice;
+ * they live beside this file and are exported from the apollo module.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import type { TaskRunState } from '../workflow/index.js';
