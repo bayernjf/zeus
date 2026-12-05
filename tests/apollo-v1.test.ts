@@ -174,6 +174,21 @@ describe('apollo task HTTP face', () => {
       expect(resolved.statusCode).toBe(200);
       expect((resolved.json() as { resolution: { executable: boolean } }).resolution.executable).toBe(true);
 
+      const tested = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/roles/${role.role.id}/test`,
+        headers: AUTH,
+        payload: { objective: 'Show the plan without writing anything' },
+      });
+      expect(tested.statusCode).toBe(200);
+      const testPlan = (tested.json() as {
+        plan: { executable: boolean; command: string[] | null; warnings: string[]; objective: string };
+      }).plan;
+      expect(testPlan.executable).toBe(true);
+      expect(testPlan.objective).toBe('Show the plan without writing anything');
+      expect(testPlan.command?.length).toBeGreaterThan(0);
+      expect(testPlan.warnings).toEqual([]);
+
       const teamRes = await app.inject({
         method: 'POST',
         url: '/api/v1/apollo/teams',

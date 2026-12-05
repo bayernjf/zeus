@@ -3543,6 +3543,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         apolloControl.deleteApolloRoleRoute(stores, request, reply));
       app.get('/api/v1/apollo/roles/:id/resolve', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.resolveApolloRoleRoute(stores, request, reply));
+      app.post('/api/v1/apollo/roles/:id/test', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.testApolloRoleRoute(stores, request, reply));
 
       app.get('/api/v1/apollo/teams', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.listApolloTeamsRoute(stores, request, reply));

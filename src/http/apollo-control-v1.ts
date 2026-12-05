@@ -9,6 +9,7 @@
  *   GET/POST      /api/v1/apollo/roles
  *   GET/PUT/DELETE /api/v1/apollo/roles/:id
  *   GET           /api/v1/apollo/roles/:id/resolve
+ *   POST          /api/v1/apollo/roles/:id/test
  *   GET/POST      /api/v1/apollo/teams
  *   GET/PUT/DELETE /api/v1/apollo/teams/:id
  *   GET           /api/v1/apollo/teams/:id/tasks
@@ -17,8 +18,7 @@
  *   GET           /api/v1/apollo/role-templates
  *   POST          /api/v1/apollo/role-templates/:templateId
  *
- * Not ported here: `/roles/:id/test` (needs a role test planner) and
- * `run_handoffs` (needs the team/step execution model).
+ * Not ported here: `run_handoffs` (needs the team/step execution model).
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
@@ -38,6 +38,8 @@ import {
   type UpdateRoleInput,
   type UpdateTeamInput,
 } from '../core/index.js';
+import { buildAgentExecutionPlan } from '../execution/apollo/agent-runtime/index.js';
+import type { AgentAdapterStatus, ResolvedToolPolicy } from '../execution/apollo/agent-runtime/index.js';
 import { sendOrgError } from './org-v1.js';
 
 export type ApolloControlPlaneStores = {
@@ -184,6 +186,91 @@ export async function resolveApolloRoleRoute(
     getProfile: profileId => stores.profiles.getProfile(profileId),
   });
   return reply.send({ resolution });
+}
+
+/**
+ * The execution plan a Role would use, built without a Task and without
+ * spawning a process. This is apollo's `/roles/:id/test` contract: it answers
+ * "would this Role run, on what runtime, with which prompt and tool policy"
+ * so a misconfiguration surfaces before a real task is created.
+ */
+export type ApolloRoleTestPlan = {
+  roleId: string;
+  name: string;
+  enabled: boolean;
+  executable: boolean;
+  baseAgentId: string | null;
+  adapterStatus: AgentAdapterStatus;
+  profileId: string | null;
+  reason: string | null;
+  objective: string;
+  command: string[] | null;
+  toolPolicy: ResolvedToolPolicy | null;
+  warnings: string[];
+};
+
+export async function testApolloRoleRoute(
+  stores: ApolloControlPlaneStores,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const role = await stores.roles.getRole(id);
+  if (!role) return reply.code(404).send({ code: 'ROLE_NOT_FOUND', message: `role not found: ${id}` });
+
+  const body = (request.body ?? {}) as { objective?: unknown };
+  if (body.objective !== undefined && typeof body.objective !== 'string') {
+    return reply.code(400).send({ code: 'APOLLO_INVALID', message: 'objective must be a string' });
+  }
+  const objective = body.objective?.trim() || `Test the role ${role.name} without changing anything.`;
+  const resolution = await resolveRoleRuntime(role, {
+    getProfile: profileId => stores.profiles.getProfile(profileId),
+  });
+  const warnings: string[] = [];
+  if (!role.enabled) warnings.push('The Role is disabled, so no task can use it.');
+  if (!resolution.executable) warnings.push(`The Role is not executable: ${resolution.reason ?? 'unknown reason'}.`);
+
+  let command: string[] | null = null;
+  let toolPolicy: ResolvedToolPolicy | null = null;
+  try {
+    const plan = buildAgentExecutionPlan(
+      {
+        id: `role-test:${role.id}`,
+        title: `Role test: ${role.name}`,
+        objective,
+        acceptanceCriteria:
+          role.acceptanceCriteria.length > 0 ? role.acceptanceCriteria : ['Report what you would do.'],
+      },
+      '<role-test-workspace>',
+      resolution.baseAgentId ?? role.baseAgentId ?? '',
+      {
+        execute: false,
+        ...(resolution.profile ? { profile: resolution.profile } : {}),
+        role,
+        roleId: role.id,
+      },
+    );
+    command = plan.command;
+    toolPolicy = plan.toolPolicy ?? null;
+  } catch (error) {
+    warnings.push(`The plan could not be built: ${error instanceof Error ? error.message : String(error)}.`);
+  }
+
+  const plan: ApolloRoleTestPlan = {
+    roleId: role.id,
+    name: role.name,
+    enabled: role.enabled,
+    executable: resolution.executable,
+    baseAgentId: resolution.baseAgentId ?? null,
+    adapterStatus: resolution.adapterStatus,
+    profileId: resolution.profile?.id ?? null,
+    reason: resolution.reason ?? null,
+    objective,
+    command,
+    toolPolicy,
+    warnings,
+  };
+  return reply.send({ plan });
 }
 
 // ── Teams ─────────────────────────────────────────────────────────────────
