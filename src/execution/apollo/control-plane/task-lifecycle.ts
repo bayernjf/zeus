@@ -36,6 +36,7 @@ import type {
 } from './audit-store.js';
 import { assertWorktreeClean, commitWorktree, mergeWorktreeCommits, pinRunCommit, readGitHead, resetWorktree } from './worktree-git.js';
 import type { ApolloHandoffStore, ApolloRunHandoff } from '../store/handoff-store.js';
+import { orderTeamRoles } from '../agent-runtime/teams.js';
 import { expandPipelineTemplate, validatePipelineTemplates, PIPELINE_STEP_OUTPUT_LIMIT, type PipelineTemplateSnapshot } from './pipeline-template.js';
 
 export type ApolloTaskPriority = 'low' | 'medium' | 'high';
@@ -108,6 +109,40 @@ export type ApolloParallelTeamResult = {
   lanes: ApolloParallelLaneResult[];
   conflicts: ApolloParallelConflict[];
   taskStatus: OrgTaskStatus;
+};
+
+/** A coordinator plan derived from a Team's roster and handoff edges. Nothing runs until applied. */
+export type ApolloTeamPipelinePlan = {
+  taskId: string;
+  teamId: string;
+  ownerRoleId: string | null;
+  order: string[];
+  steps: ApolloPipelineStep[];
+  warnings: string[];
+};
+
+export type ApolloCoordinatorStepSummary = {
+  stepId: string;
+  name: string;
+  roleId: string | null;
+  status: string;
+  commitSha: string | null;
+  changedFiles: number;
+};
+
+/** Deterministic half of a coordinator report: what happened per step and what blocks it. */
+export type ApolloCoordinatorSummary = {
+  taskId: string;
+  teamId: string | null;
+  pipelineStatus: string;
+  steps: ApolloCoordinatorStepSummary[];
+  completed: number;
+  failed: number;
+  awaiting: number;
+  handoffs: number;
+  blockers: Array<{ stepId: string; status: string }>;
+  owner: { stepId: string | null; status: string | null; changedFiles: number | null };
+  warnings: string[];
 };
 
 export type ApolloPipelineStatus =
@@ -1238,6 +1273,141 @@ export class TaskLifecycleService {
         },
       };
     }
+  }
+
+  /**
+   * Derive a serial pipeline from the task's Team: roster order, topological
+   * over handoff edges, owner forced last and told to perform the final write.
+   * This is a plan only; `applyTeamPipeline` is the human gate.
+   */
+  async planTeamPipeline(taskId: string): Promise<ApolloTeamPipelinePlan | null> {
+    if (!this.deps.roles || !this.deps.teams) throw new Error('apollo roles/teams stores are not configured');
+    const task = this.getTask(taskId);
+    if (!task) return null;
+    if (!task.teamId) throw new Error(`task ${taskId} is not assigned to a Team`);
+    const team = await this.deps.teams.getTeam(task.teamId);
+    if (!team) throw new Error(`team ${task.teamId} was not found`);
+    if (!team.enabled) throw new Error(`team ${team.id} is disabled`);
+    const warnings: string[] = [];
+    const steps: ApolloPipelineStep[] = [];
+    for (const roleId of orderTeamRoles(team.roleIds, team.handoffs)) {
+      const role = await this.deps.roles.getRole(roleId);
+      if (!role) {
+        warnings.push(`Role ${roleId} was not found and was left out of the plan.`);
+        continue;
+      }
+      if (!role.enabled) warnings.push(`Role ${roleId} is disabled.`);
+      steps.push({
+        id: roleId,
+        name: role.name,
+        roleId,
+        ...(role.description ? { prompt: role.description } : {}),
+      });
+    }
+    if (steps.length === 0) throw new Error(`team ${team.id} produced an empty plan`);
+    let ownerRoleId: string | null = null;
+    if (team.ownerRoleId) {
+      const ownerStep = steps.find(step => step.roleId === team.ownerRoleId);
+      if (!ownerStep) {
+        warnings.push(`Owner role ${team.ownerRoleId} was not found on the Team's roster; the plan has no owner step.`);
+      } else {
+        ownerRoleId = team.ownerRoleId;
+        ownerStep.ownsDeliverable = true;
+        ownerStep.prompt = [
+          ownerStep.prompt,
+          'You own the final deliverable: perform the write the upstream steps only planned. Do not finish without the change on disk, and state exactly what you wrote.',
+        ].filter(Boolean).join('\n\n');
+        steps.splice(steps.indexOf(ownerStep), 1);
+        steps.push(ownerStep);
+      }
+    } else {
+      warnings.push('Team has no owner role; no step is responsible for the final write.');
+    }
+    return { taskId, teamId: team.id, ownerRoleId, order: steps.map(step => step.id), steps, warnings };
+  }
+
+  /** Write a team plan onto the task as its serial pipeline. Applying is the human gate. */
+  async applyTeamPipeline(taskId: string): Promise<ApolloTaskPipeline | null> {
+    const task = this.getTask(taskId);
+    if (!task) return null;
+    if (task.status !== 'pending') throw new Error(`task ${taskId} is ${task.status}; a team plan can only be applied to a pending task`);
+    if (task.pipeline && task.pipeline.status !== 'idle') {
+      throw new Error(`task ${taskId} pipeline is ${task.pipeline.status}; a team plan cannot replace it`);
+    }
+    const plan = await this.planTeamPipeline(taskId);
+    if (!plan) return null;
+    const normalized = await this.normalizePipeline({
+      steps: plan.steps.map(step => ({
+        id: step.id,
+        name: step.name,
+        roleId: step.roleId!,
+        ...(step.prompt ? { prompt: step.prompt } : {}),
+        ...(step.ownsDeliverable ? { ownsDeliverable: true } : {}),
+      })),
+      executionMode: 'serial',
+    });
+    if (!normalized) throw new Error(`team ${plan.teamId} produced no pipeline`);
+    this.savePipeline(taskId, normalized);
+    this.recordAudit('pipeline.planned', this.deps.org.getTask(taskId)!, {
+      teamId: plan.teamId,
+      steps: normalized.steps.length,
+      order: plan.order,
+      warnings: plan.warnings.length,
+    });
+    return this.getTask(taskId)?.pipeline ?? normalized;
+  }
+
+  /** Summarize what the pipeline actually did, without a model: per-step outcome and blockers. */
+  coordinatorSummary(taskId: string): ApolloCoordinatorSummary | null {
+    const task = this.getTask(taskId);
+    if (!task) return null;
+    const pipeline = task.pipeline;
+    const runs = this.deps.runs.listRuns(taskId);
+    const handoffs = this.deps.handoffs?.listHandoffs(taskId) ?? [];
+    const steps: ApolloCoordinatorStepSummary[] = (pipeline?.steps ?? []).map(step => {
+      const result = pipeline?.results.find(candidate => candidate.stepId === step.id);
+      const run = result?.runId ? runs.find(candidate => candidate.id === result.runId) : undefined;
+      return {
+        stepId: step.id,
+        name: step.name,
+        roleId: step.roleId ?? null,
+        status: result?.status ?? 'pending',
+        commitSha: result?.commitSha ?? null,
+        changedFiles: result?.changedFiles?.length ?? run?.artifacts.git?.changedFiles.length ?? 0,
+      };
+    });
+    const blockers = steps
+      .filter(step => step.status === 'failed' || step.status === 'awaiting_approval')
+      .map(step => ({ stepId: step.stepId, status: step.status }));
+    const ownerStep = pipeline?.steps.find(step => step.ownsDeliverable);
+    const ownerSummaryStep = ownerStep ? steps.find(step => step.stepId === ownerStep.id) : undefined;
+    const warnings: string[] = [];
+    if (!ownerStep) {
+      warnings.push('No step owns the final write; nothing verifies a landed deliverable.');
+    } else if (!ownerSummaryStep || ownerSummaryStep.status === 'pending') {
+      warnings.push(`Owner step ${ownerStep.id} has not run yet.`);
+    } else if (ownerSummaryStep.status === 'completed' && ownerSummaryStep.changedFiles === 0) {
+      warnings.push(`Owner step ${ownerStep.id} completed without changing any file; the final write may be missing.`);
+    } else if (ownerSummaryStep.status !== 'completed') {
+      warnings.push(`Owner step ${ownerStep.id} ended ${ownerSummaryStep.status}.`);
+    }
+    return {
+      taskId,
+      teamId: task.teamId,
+      pipelineStatus: pipeline?.status ?? 'none',
+      steps,
+      completed: steps.filter(step => step.status === 'completed').length,
+      failed: steps.filter(step => step.status === 'failed').length,
+      awaiting: steps.filter(step => step.status === 'awaiting_approval').length,
+      handoffs: handoffs.length,
+      blockers,
+      owner: {
+        stepId: ownerStep?.id ?? null,
+        status: ownerStep ? (ownerSummaryStep?.status ?? 'pending') : null,
+        changedFiles: ownerSummaryStep?.changedFiles ?? null,
+      },
+      warnings,
+    };
   }
 
   /**

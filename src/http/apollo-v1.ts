@@ -324,3 +324,44 @@ export async function rerunApolloPipelineRoute(
     return sendApolloError(reply, thrown);
   }
 }
+
+export async function getApolloCoordinatorRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const summary = service.coordinatorSummary(id);
+  if (!summary) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  return reply.send({ summary });
+}
+
+export async function planApolloCoordinatorRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    const plan = await service.planTeamPipeline(id);
+    if (!plan) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+    return reply.send({ plan });
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function applyApolloCoordinatorRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    const pipeline = await service.applyTeamPipeline(id);
+    if (!pipeline) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+    return reply.send({ pipeline });
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}

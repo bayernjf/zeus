@@ -109,7 +109,12 @@ async function assemble(): Promise<{ app: FastifyInstance; organizationId: strin
   const teams = new TeamStore(controlDir, id => roles.getRole(id));
   await roles.createRole({ name: 'Planner', baseAgentId: 'codex' });
   await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
-  const team = await teams.createTeam({ name: 'Delivery Team', roleIds: ['planner', 'builder'] });
+  const team = await teams.createTeam({
+    name: 'Delivery Team',
+    roleIds: ['planner', 'builder'],
+    ownerRoleId: 'builder',
+    handoffs: [{ fromRoleId: 'planner', toRoleId: 'builder' }],
+  });
   const service = new TaskLifecycleService({
     org,
     runs,
@@ -202,6 +207,60 @@ describe('apollo pipeline HTTP face', () => {
 
       const fetched = await app.inject({ method: 'GET', url: `/api/v1/apollo/tasks/${taskId}`, headers: AUTH });
       expect((fetched.json() as { status: string }).status).toBe('review');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('plans, applies and reads a coordinator report over HTTP', async () => {
+    const { app, organizationId, repo, teamId } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'Coordinator HTTP',
+          runtimeId: 'codex',
+          instruction: 'root',
+          baseRepo: repo,
+          baseRef: 'HEAD',
+          teamId,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const taskId = (created.json() as { id: string }).id;
+
+      const planned = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/coordinator/plan`,
+        headers: AUTH,
+      });
+      expect(planned.statusCode).toBe(200);
+      const plan = (planned.json() as { plan: { order: string[]; warnings: string[] } }).plan;
+      expect(plan.order).toEqual(['planner', 'builder']);
+      expect(plan.warnings).toEqual([]);
+
+      const applied = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/coordinator/apply`,
+        headers: AUTH,
+      });
+      expect(applied.statusCode).toBe(200);
+      const pipeline = (applied.json() as { pipeline: { steps: unknown[]; status: string } }).pipeline;
+      expect(pipeline.steps).toHaveLength(2);
+      expect(pipeline.status).toBe('idle');
+
+      const summary = await app.inject({
+        method: 'GET',
+        url: `/api/v1/apollo/tasks/${taskId}/coordinator`,
+        headers: AUTH,
+      });
+      expect(summary.statusCode).toBe(200);
+      const body = (summary.json() as { summary: { completed: number; owner: { status: string } } }).summary;
+      expect(body.completed).toBe(0);
+      expect(body.owner.status).toBe('pending');
     } finally {
       await app.close();
     }

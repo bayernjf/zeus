@@ -147,7 +147,12 @@ async function setup(options: { failSteps?: Set<string> } = {}): Promise<{
   const setupResult = { service, org, organizationId: organization.id, runs, handoffs, repo, teamId: '' };
   await roles.createRole({ name: 'Planner', baseAgentId: 'codex' });
   await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
-  const team = await teams.createTeam({ name: 'Delivery Team', roleIds: ['planner', 'builder'] });
+  const team = await teams.createTeam({
+    name: 'Delivery Team',
+    roleIds: ['planner', 'builder'],
+    ownerRoleId: 'builder',
+    handoffs: [{ fromRoleId: 'planner', toRoleId: 'builder' }],
+  });
   setupResult.teamId = team.id;
   return setupResult;
 }
@@ -300,6 +305,37 @@ describe('apollo serial pipeline', () => {
     expect(retried.results.map(result => result.status)).toEqual(['completed', 'completed']);
     expect(retried.results[0]?.commitSha).toBe(failed.results[0]?.commitSha);
     expect(setupResult.service.getTask(taskId)?.status).toBe('done');
+  });
+
+  it('plans a team pipeline, applies it as the human gate and summarizes the owner outcome', async () => {
+    const setupResult = await setup();
+    const task = await setupResult.service.createTask({
+      organizationId: setupResult.organizationId,
+      title: 'Coordinated task',
+      runtimeId: 'codex',
+      instruction: 'coordinator root',
+      baseRepo: setupResult.repo,
+      baseRef: 'HEAD',
+      teamId: setupResult.teamId,
+    });
+
+    const plan = await setupResult.service.planTeamPipeline(task.id);
+    expect(plan?.order).toEqual(['planner', 'builder']);
+    expect(plan?.ownerRoleId).toBe('builder');
+    expect(plan?.steps.at(-1)?.ownsDeliverable).toBe(true);
+    expect(plan?.warnings).toEqual([]);
+
+    const applied = await setupResult.service.applyTeamPipeline(task.id);
+    expect(applied?.steps.map(step => step.id)).toEqual(['planner', 'builder']);
+    expect(applied?.status).toBe('idle');
+
+    const executed = await setupResult.service.executeTaskPipeline(task.id);
+    expect(executed.status).toBe('completed');
+    const summary = setupResult.service.coordinatorSummary(task.id);
+    expect(summary?.completed).toBe(2);
+    expect(summary?.handoffs).toBe(1);
+    expect(summary?.owner).toEqual({ stepId: 'builder', status: 'completed', changedFiles: 1 });
+    expect(summary?.warnings).toEqual([]);
   });
 
   it('reruns a completed serial pipeline from step 0 and keeps the previous snapshot', async () => {
