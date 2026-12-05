@@ -16,7 +16,7 @@
  * Pipeline/DAG execution and run handoffs remain out of scope; they need the
  * orchestration slice tracked in the migration ledger.
  */
-import type { OrgService } from '../../../core/org/org-service.js';
+import type { OrgService, OrgTaskExecutor } from '../../../core/org/org-service.js';
 import type { OrgTask, OrgTaskStatus } from '../../../core/org/types.js';
 import type {
   ApolloBudgetStatus,
@@ -26,6 +26,7 @@ import type {
 } from '../store/run-evidence.js';
 import { evaluateBudget } from '../store/run-evidence.js';
 import type { RoleStore } from '../store/roles-store.js';
+import type { ProfileStore } from '../store/profiles-store.js';
 import type { TeamStore } from '../store/teams-store.js';
 import type {
   KernelAuditEvent,
@@ -34,9 +35,75 @@ import type {
 } from './audit-store.js';
 import { assertWorktreeClean, commitWorktree, pinRunCommit, resetWorktree } from './worktree-git.js';
 import type { ApolloHandoffStore, ApolloRunHandoff } from '../store/handoff-store.js';
+import { expandPipelineTemplate, validatePipelineTemplates, PIPELINE_STEP_OUTPUT_LIMIT, type PipelineTemplateSnapshot } from './pipeline-template.js';
 
 export type ApolloTaskPriority = 'low' | 'medium' | 'high';
 export type ApolloProjectStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'blocked' | 'done';
+
+export type ApolloPipelineStepInput = {
+  id?: string;
+  name: string;
+  roleId?: string;
+  profileId?: string;
+  agentId?: string;
+  prompt?: string;
+  requiresApproval?: boolean;
+  dependsOn?: string[];
+  ownsDeliverable?: boolean;
+};
+
+export type ApolloPipelineStep = {
+  id: string;
+  name: string;
+  roleId?: string;
+  profileId?: string;
+  agentId?: string;
+  prompt?: string;
+  requiresApproval?: boolean;
+  dependsOn?: string[];
+  ownsDeliverable?: boolean;
+};
+
+export type ApolloPipelineStepResult = {
+  stepId: string;
+  status: 'pending' | 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled';
+  runId?: string;
+  commitSha?: string;
+  changedFiles?: string[];
+  output?: string;
+  outputTruncated?: boolean;
+  error?: string;
+  startedAt?: string;
+  completedAt?: string;
+};
+
+export type ApolloPipelineStatus =
+  | 'idle'
+  | 'running'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export type ApolloPipelineSnapshot = {
+  results: ApolloPipelineStepResult[];
+  status: ApolloPipelineStatus;
+  startedAt?: string;
+  completedAt?: string;
+  rerunAt: string;
+};
+
+export type ApolloTaskPipeline = {
+  steps: ApolloPipelineStep[];
+  results: ApolloPipelineStepResult[];
+  status: ApolloPipelineStatus;
+  executionMode?: 'serial';
+  startedAt?: string;
+  completedAt?: string;
+  previousRun?: ApolloPipelineSnapshot;
+};
+
+export type ApolloTemplateIssue = ReturnType<typeof validatePipelineTemplates>[number];
 
 export type ApolloTaskRecord = {
   id: string;
@@ -48,6 +115,7 @@ export type ApolloTaskRecord = {
   priority: ApolloTaskPriority;
   projectStatus: ApolloProjectStatus;
   status: OrgTaskStatus;
+  pipeline: ApolloTaskPipeline | null;
   roleId: string | null;
   teamId: string | null;
   repo: string | null;
@@ -69,6 +137,7 @@ export type CreateApolloTaskInput = {
   projectStatus?: ApolloProjectStatus;
   roleId?: string;
   teamId?: string;
+  pipeline?: { steps: ApolloPipelineStepInput[] };
   /** Base repo for the task worktree; alias of workspace.baseRepo. */
   baseRepo?: string;
   baseRef?: string;
@@ -94,7 +163,7 @@ export type ApolloTaskEvidenceExport = {
   version: 1;
   exportedAt: string;
   task: ApolloTaskRecord;
-  pipeline: null;
+  pipeline: ApolloTaskPipeline | null;
   runs: Array<ApolloRunRecord & { handoff: ApolloRunHandoff | null }>;
   events: Array<{ runId: string; events: ApolloRunEventRecord[] }>;
   handoffs: ApolloRunHandoff[];
@@ -123,6 +192,9 @@ export type TaskLifecycleDeps = {
   roles?: RoleStore;
   teams?: TeamStore;
   handoffs?: ApolloHandoffStore;
+  profiles?: ProfileStore;
+  /** Executor used by pipeline runs; absent means pipeline execution is unavailable. */
+  executor?: OrgTaskExecutor;
 };
 
 type ParsedPayload = {
@@ -137,6 +209,7 @@ type ParsedPayload = {
   baseRepo: string | null;
   baseRef: string | null;
   baseCommit: string | null;
+  pipeline: ApolloTaskPipeline | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -166,6 +239,98 @@ function isProjectStatus(value: unknown): value is ApolloProjectStatus {
   );
 }
 
+function parsePipelineResult(raw: unknown): ApolloPipelineStepResult | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  const status = value.status;
+  if (
+    status !== 'pending' &&
+    status !== 'running' &&
+    status !== 'awaiting_approval' &&
+    status !== 'completed' &&
+    status !== 'failed' &&
+    status !== 'cancelled'
+  ) return null;
+  return {
+    stepId: typeof value.stepId === 'string' ? value.stepId : '',
+    status,
+    ...(typeof value.runId === 'string' ? { runId: value.runId } : {}),
+    ...(typeof value.commitSha === 'string' ? { commitSha: value.commitSha } : {}),
+    ...(Array.isArray(value.changedFiles)
+      ? { changedFiles: value.changedFiles.filter((file): file is string => typeof file === 'string') }
+      : {}),
+    ...(typeof value.output === 'string' ? { output: value.output } : {}),
+    ...(value.outputTruncated === true ? { outputTruncated: true } : {}),
+    ...(typeof value.error === 'string' ? { error: value.error } : {}),
+    ...(typeof value.startedAt === 'string' ? { startedAt: value.startedAt } : {}),
+    ...(typeof value.completedAt === 'string' ? { completedAt: value.completedAt } : {}),
+  };
+}
+
+function parsePipelineStep(raw: unknown): ApolloPipelineStep | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.id !== 'string' || typeof value.name !== 'string') return null;
+  return {
+    id: value.id,
+    name: value.name,
+    ...(typeof value.roleId === 'string' ? { roleId: value.roleId } : {}),
+    ...(typeof value.profileId === 'string' ? { profileId: value.profileId } : {}),
+    ...(typeof value.agentId === 'string' ? { agentId: value.agentId } : {}),
+    ...(typeof value.prompt === 'string' ? { prompt: value.prompt } : {}),
+    ...(value.requiresApproval === true ? { requiresApproval: true } : {}),
+    ...(Array.isArray(value.dependsOn)
+      ? { dependsOn: value.dependsOn.filter((id): id is string => typeof id === 'string') }
+      : {}),
+    ...(value.ownsDeliverable === true ? { ownsDeliverable: true } : {}),
+  };
+}
+
+function parsePipeline(raw: unknown): ApolloTaskPipeline | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  const steps = Array.isArray(value.steps)
+    ? value.steps.map(parsePipelineStep).filter((step): step is ApolloPipelineStep => Boolean(step))
+    : [];
+  if (steps.length === 0) return null;
+  const status = value.status;
+  const pipelineStatus: ApolloPipelineStatus =
+    status === 'running' ||
+    status === 'awaiting_approval' ||
+    status === 'completed' ||
+    status === 'failed' ||
+    status === 'cancelled'
+      ? status
+      : 'idle';
+  const results = Array.isArray(value.results)
+    ? value.results.map(parsePipelineResult).filter((result): result is ApolloPipelineStepResult => Boolean(result))
+    : [];
+  const previousRun = value.previousRun && typeof value.previousRun === 'object' && !Array.isArray(value.previousRun)
+    ? (value.previousRun as Record<string, unknown>)
+    : null;
+  return {
+    steps,
+    results,
+    status: pipelineStatus,
+    ...(value.executionMode === 'serial' ? { executionMode: 'serial' as const } : {}),
+    ...(typeof value.startedAt === 'string' ? { startedAt: value.startedAt } : {}),
+    ...(typeof value.completedAt === 'string' ? { completedAt: value.completedAt } : {}),
+    ...(previousRun && Array.isArray(previousRun.results)
+      ? {
+          previousRun: {
+            results: previousRun.results
+              .map(parsePipelineResult)
+              .filter((result): result is ApolloPipelineStepResult => Boolean(result)),
+            status: (typeof previousRun.status === 'string' ? previousRun.status : 'completed') as ApolloPipelineStatus,
+            ...(typeof previousRun.startedAt === 'string' ? { startedAt: previousRun.startedAt } : {}),
+            ...(typeof previousRun.completedAt === 'string' ? { completedAt: previousRun.completedAt } : {}),
+            rerunAt: typeof previousRun.rerunAt === 'string' ? previousRun.rerunAt : new Date().toISOString(),
+          },
+        }
+      : {}),
+  };
+}
+
 function parsePayload(raw: unknown): ParsedPayload {
   const value = asRecord(raw);
   const priority =
@@ -183,6 +348,7 @@ function parsePayload(raw: unknown): ParsedPayload {
     baseRepo: stringOrNull(value.baseRepo),
     baseRef: stringOrNull(value.baseRef),
     baseCommit: stringOrNull(value.baseCommit),
+    pipeline: parsePipeline(value.pipeline),
   };
 }
 
@@ -198,6 +364,7 @@ function toTaskRecord(task: OrgTask): ApolloTaskRecord {
     priority: payload.priority,
     projectStatus: payload.projectStatus,
     status: task.status,
+    pipeline: payload.pipeline,
     roleId: payload.roleId,
     teamId: payload.teamId,
     repo: payload.baseRepo ?? task.workspaceBaseRepo ?? null,
@@ -207,6 +374,12 @@ function toTaskRecord(task: OrgTask): ApolloTaskRecord {
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
+}
+
+function capturePipelineOutput(output: string): { output: string; outputTruncated?: true } {
+  return output.length <= PIPELINE_STEP_OUTPUT_LIMIT
+    ? { output }
+    : { output: output.slice(0, PIPELINE_STEP_OUTPUT_LIMIT), outputTruncated: true };
 }
 
 function sumReported(values: Array<number | null>): number | null {
@@ -227,6 +400,7 @@ export class TaskLifecycleService {
     }
 
     await this.assertRoleTeam(input.roleId, input.teamId);
+    const pipeline = await this.normalizePipeline(input.pipeline);
     const workspace = this.workspaceFor(input);
 
     const payload = {
@@ -242,6 +416,7 @@ export class TaskLifecycleService {
       ...(input.baseRepo ? { baseRepo: input.baseRepo } : {}),
       ...(input.baseRef ? { baseRef: input.baseRef } : {}),
       ...(input.baseCommit ? { baseCommit: input.baseCommit } : {}),
+      ...(pipeline ? { pipeline } : {}),
     };
 
     const task = this.deps.org.createTask({
@@ -374,6 +549,339 @@ export class TaskLifecycleService {
     if (!task.workspacePath) return task;
     assertWorktreeClean(task.workspacePath);
     return toTaskRecord(this.deps.org.releaseTaskWorkspace(id));
+  }
+
+  getPipeline(taskId: string): ApolloTaskPipeline | null {
+    return this.getTask(taskId)?.pipeline ?? null;
+  }
+
+  /**
+   * Execute a serial pipeline on the task's own worktree. Each step is a real
+   * org claim → run → review cycle: the executor writes evidence under a
+   * step-scoped run id, the service commits the step (accept), and the same
+   * task continues from the new HEAD. The final step settles the task.
+   */
+  async executeTaskPipeline(taskId: string): Promise<ApolloTaskPipeline> {
+    if (!this.deps.executor) throw new Error('apollo pipeline executor is not configured');
+    const task = this.getTask(taskId);
+    if (!task) throw new Error(`task not found: ${taskId}`);
+    if (!task.pipeline || task.pipeline.steps.length === 0) {
+      throw new Error(`task ${taskId} has no pipeline configured`);
+    }
+    if (task.pipeline.status !== 'idle') {
+      throw new Error(`task ${taskId} pipeline is ${task.pipeline.status}; only an idle pipeline can start`);
+    }
+    if (task.status !== 'pending') {
+      throw new Error(`task ${taskId} is ${task.status}; a pipeline starts from pending only`);
+    }
+    if (!task.workspacePath) this.provisionTask(taskId);
+    const startedAt = new Date().toISOString();
+    const pipeline: ApolloTaskPipeline = {
+      ...task.pipeline,
+      results: [],
+      status: 'running',
+      executionMode: 'serial',
+      startedAt,
+    };
+    this.savePipeline(taskId, pipeline);
+    return this.runSerialPipeline(taskId, 0);
+  }
+
+  /**
+   * Approve the step parked at `awaiting_approval`: commit it, continue the
+   * same task, and resume the remaining steps. The final step settles the task.
+   */
+  async approvePipelineStep(taskId: string): Promise<ApolloTaskPipeline> {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error(`task not found: ${taskId}`);
+    const pipeline = task.pipeline;
+    if (!pipeline) throw new Error(`task ${taskId} has no pipeline configured`);
+    if (pipeline.status !== 'awaiting_approval') {
+      throw new Error(`task ${taskId} pipeline is ${pipeline.status}; nothing is awaiting approval`);
+    }
+    const awaiting = [...pipeline.results].reverse().find(result => result.status === 'awaiting_approval');
+    if (!awaiting?.runId) throw new Error(`task ${taskId} has no step awaiting approval`);
+    const index = pipeline.steps.findIndex(step => step.id === awaiting.stepId);
+    if (index < 0) throw new Error(`pipeline step ${awaiting.stepId} was not found`);
+    const step = pipeline.steps[index]!;
+    const final = index === pipeline.steps.length - 1;
+    const accepted = this.acceptPipelineStep(taskId, awaiting.runId, final);
+    const completed = this.withStepResult(pipeline, {
+      stepId: step.id,
+      status: 'completed',
+      runId: awaiting.runId,
+      commitSha: accepted.commitSha,
+      changedFiles: accepted.changedFiles,
+      ...(awaiting.output !== undefined ? { output: awaiting.output } : {}),
+      ...(awaiting.outputTruncated ? { outputTruncated: true as const } : {}),
+      ...(awaiting.startedAt ? { startedAt: awaiting.startedAt } : {}),
+      completedAt: new Date().toISOString(),
+    });
+    const resumed: ApolloTaskPipeline = { ...completed, status: final ? 'completed' : 'running', ...(final ? { completedAt: new Date().toISOString() } : {}) };
+    this.savePipeline(taskId, resumed);
+    this.deps.audit.append({
+      type: 'pipeline.step.approved',
+      taskId,
+      teamId: task.teamId,
+      data: { stepId: step.id, runId: awaiting.runId, commitSha: accepted.commitSha },
+    });
+    if (final) return resumed;
+    return this.runSerialPipeline(taskId, index + 1);
+  }
+
+  /** Reject the awaiting step, reset its worktree and fail the task/pipeline. */
+  async rejectPipelineStep(taskId: string): Promise<ApolloTaskPipeline> {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error(`task not found: ${taskId}`);
+    const pipeline = task.pipeline;
+    if (!pipeline) throw new Error(`task ${taskId} has no pipeline configured`);
+    if (pipeline.status !== 'awaiting_approval') {
+      throw new Error(`task ${taskId} pipeline is ${pipeline.status}; nothing is awaiting approval`);
+    }
+    const awaiting = [...pipeline.results].reverse().find(result => result.status === 'awaiting_approval');
+    if (!awaiting?.runId) throw new Error(`task ${taskId} has no step awaiting approval`);
+    this.rejectRun(awaiting.runId, { note: 'pipeline step rejected' });
+    const failedAt = new Date().toISOString();
+    const failed = this.withStepResult(pipeline, {
+      stepId: awaiting.stepId,
+      status: 'failed',
+      runId: awaiting.runId,
+      error: 'Rejected by operator.',
+      ...(awaiting.startedAt ? { startedAt: awaiting.startedAt } : {}),
+      completedAt: failedAt,
+    });
+    const results = failed.results.map(result => (
+      result.status === 'completed' ? result : { ...result, status: 'failed' as const, error: `Pipeline stopped after step ${awaiting.stepId} was rejected.`, completedAt: failedAt }
+    ));
+    const stopped: ApolloTaskPipeline = { ...failed, results, status: 'failed', completedAt: failedAt };
+    this.savePipeline(taskId, stopped);
+    this.deps.org.failTask(taskId, `pipeline step ${awaiting.stepId} rejected`);
+    this.deps.audit.append({
+      type: 'pipeline.step.rejected',
+      taskId,
+      teamId: task.teamId,
+      data: { stepId: awaiting.stepId, runId: awaiting.runId },
+    });
+    return stopped;
+  }
+
+  private async runSerialPipeline(taskId: string, startIndex: number): Promise<ApolloTaskPipeline> {
+    if (!this.deps.executor) throw new Error('apollo pipeline executor is not configured');
+    let task = this.getTask(taskId);
+    if (!task?.pipeline) throw new Error(`task ${taskId} has no pipeline configured`);
+    let pipeline = task.pipeline;
+    for (let index = startIndex; index < pipeline.steps.length; index += 1) {
+      if (task.status === 'cancelled') {
+        pipeline = { ...pipeline, status: 'cancelled', completedAt: new Date().toISOString() };
+        this.savePipeline(taskId, pipeline);
+        return pipeline;
+      }
+      const step = pipeline.steps[index]!;
+      const startedAt = new Date().toISOString();
+      pipeline = this.withStepResult(pipeline, { stepId: step.id, status: 'running', startedAt });
+      this.savePipeline(taskId, pipeline);
+      let runId: string | undefined;
+      try {
+        const runtimeId = await this.resolveStepRuntime(step);
+        const instruction = this.pipelineStepInstruction(pipeline, index, step);
+        this.deps.org.updateTaskPayload(taskId, {
+          runtimeId,
+          instruction,
+          roleId: step.roleId ?? null,
+          pipelineStepId: step.id,
+        });
+        const claimed = this.deps.org.claim(taskId);
+        if (claimed.status !== 'running') {
+          throw new Error(`pipeline step ${step.id} could not claim the task (status=${claimed.status})`);
+        }
+        await this.deps.org.runClaimed(taskId, this.deps.executor);
+        task = this.getTask(taskId)!;
+        if (task.status !== 'review') {
+          throw new Error(`pipeline step ${step.id} ended ${task.status}, expected review`);
+        }
+        const run = this.findStepRun(taskId, step.id);
+        if (!run) throw new Error(`pipeline step ${step.id} produced no run evidence`);
+        runId = run.id;
+        const captured = capturePipelineOutput(run.artifacts.output);
+        if (index > 0 && this.deps.handoffs) {
+          const previous = pipeline.results.find(result => result.stepId === pipeline.steps[index - 1]?.id);
+          if (previous?.runId && previous.commitSha) {
+            this.deps.handoffs.recordHandoff({
+              taskId,
+              teamId: task.teamId,
+              fromStepId: previous.stepId,
+              toStepId: step.id,
+              fromRunId: previous.runId,
+              toRunId: run.id,
+              fromRoleId: pipeline.steps[index - 1]?.roleId ?? null,
+              toRoleId: step.roleId ?? null,
+              fromCommitSha: previous.commitSha,
+              artifacts: captured.output ? [captured.output] : [],
+            });
+          }
+        }
+        if (step.requiresApproval) {
+          pipeline = this.withStepResult(
+            { ...pipeline, status: 'awaiting_approval' },
+            {
+              stepId: step.id,
+              status: 'awaiting_approval',
+              runId,
+              ...captured,
+              startedAt,
+              completedAt: new Date().toISOString(),
+            },
+          );
+          this.savePipeline(taskId, pipeline);
+          return pipeline;
+        }
+        const final = index === pipeline.steps.length - 1;
+        const accepted = this.acceptPipelineStep(taskId, run.id, final);
+        pipeline = this.withStepResult(
+          { ...pipeline, ...(final ? { status: 'completed' as const, completedAt: new Date().toISOString() } : {}) },
+          {
+            stepId: step.id,
+            status: 'completed',
+            runId,
+            commitSha: accepted.commitSha,
+            changedFiles: accepted.changedFiles,
+            ...captured,
+            startedAt,
+            completedAt: new Date().toISOString(),
+          },
+        );
+        this.savePipeline(taskId, pipeline);
+        if (final) return pipeline;
+        task = this.getTask(taskId)!;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        pipeline = this.withStepResult(
+          { ...pipeline, status: 'failed', completedAt: new Date().toISOString() },
+          {
+            stepId: step.id,
+            status: 'failed',
+            ...(runId ? { runId } : {}),
+            error: message,
+            startedAt,
+            completedAt: new Date().toISOString(),
+          },
+        );
+        this.savePipeline(taskId, pipeline);
+        if (task.status === 'review' || task.status === 'pending') {
+          this.deps.org.failTask(taskId, `pipeline step ${step.id} failed: ${message}`);
+        }
+        return pipeline;
+      }
+    }
+    pipeline = { ...pipeline, status: 'completed', completedAt: new Date().toISOString() };
+    this.savePipeline(taskId, pipeline);
+    return pipeline;
+  }
+
+  private acceptPipelineStep(taskId: string, runId: string, final: boolean): { commitSha: string; changedFiles: string[] } {
+    const run = this.deps.runs.getRun(runId);
+    if (!run) throw new Error(`run not found: ${runId}`);
+    if (run.status !== 'review') throw new Error(`run ${runId} cannot be accepted from status ${run.status}`);
+    const task = this.deps.org.getTask(taskId);
+    if (task.status !== 'review') throw new Error(`task ${taskId} is not in review (status=${task.status})`);
+    if (!task.workspacePath) throw new Error(`task ${taskId} has no worktree to accept`);
+    const commit = commitWorktree(task.workspacePath, `task: pipeline step ${run.id}`);
+    if (task.workspaceBaseRepo) pinRunCommit(task.workspaceBaseRepo, run.id, commit.commitSha);
+    const now = new Date().toISOString();
+    const accepted: ApolloRunRecord = {
+      ...run,
+      status: 'done',
+      updatedAt: now,
+      artifacts: {
+        ...run.artifacts,
+        git: {
+          ...(run.artifacts.git ?? { baseCommit: null, commitSha: null, diffStat: null, changedFiles: [], dirty: false }),
+          commitSha: commit.commitSha,
+          changedFiles: commit.changedFiles,
+          dirty: false,
+        },
+      },
+    };
+    this.deps.runs.recordRun(accepted);
+    this.deps.runs.appendEvent({
+      id: `${run.id}:accepted`,
+      runId: run.id,
+      seq: this.nextRunSeq(run.id),
+      type: 'accepted',
+      data: JSON.stringify({ commitSha: commit.commitSha, pipeline: true }),
+      at: now,
+    });
+    this.recordAudit('run.accepted', final ? task : task, {
+      runId: run.id,
+      commitSha: commit.commitSha,
+      roleId: run.roleId,
+      pipeline: true,
+    });
+    if (final) {
+      this.deps.org.acceptTaskReview(taskId);
+    } else {
+      this.deps.org.continuePipelineTask(taskId);
+    }
+    return { commitSha: commit.commitSha, changedFiles: commit.changedFiles };
+  }
+
+  private async resolveStepRuntime(step: ApolloPipelineStep): Promise<string> {
+    if (step.agentId) return step.agentId;
+    if (step.profileId) {
+      const profile = this.deps.profiles ? await this.deps.profiles.getProfile(step.profileId) : null;
+      if (!profile) throw new Error(`profile ${step.profileId} was not found`);
+      return profile.baseAgentId;
+    }
+    if (step.roleId) {
+      const role = this.deps.roles ? await this.deps.roles.getRole(step.roleId) : null;
+      if (!role) throw new Error(`role ${step.roleId} was not found`);
+      if (!role.enabled) throw new Error(`role ${step.roleId} is disabled`);
+      if (role.profileId) {
+        const profile = this.deps.profiles ? await this.deps.profiles.getProfile(role.profileId) : null;
+        if (!profile) throw new Error(`role ${step.roleId} references missing profile ${role.profileId}`);
+        return profile.baseAgentId;
+      }
+      if (role.baseAgentId) return role.baseAgentId;
+    }
+    throw new Error(`pipeline step ${step.id} has no resolvable runtime`);
+  }
+
+  private pipelineStepInstruction(pipeline: ApolloTaskPipeline, index: number, step: ApolloPipelineStep): string {
+    const snapshots = new Map<string, PipelineTemplateSnapshot>();
+    for (const result of pipeline.results) {
+      if (result.status === 'completed') {
+        snapshots.set(result.stepId, {
+          ...(result.output !== undefined ? { output: result.output } : {}),
+          ...(result.outputTruncated ? { outputTruncated: true } : {}),
+          ...(result.commitSha !== undefined ? { commitSha: result.commitSha } : {}),
+        });
+      }
+    }
+    const previousId = index > 0 ? pipeline.steps[index - 1]?.id : undefined;
+    const prompt = step.prompt
+      ? expandPipelineTemplate(step.prompt, {
+          ...(previousId && snapshots.has(previousId) ? { previous: snapshots.get(previousId)! } : {}),
+          steps: snapshots,
+        })
+      : '';
+    return `Pipeline step ${index + 1}/${pipeline.steps.length}: ${step.name}${prompt ? `
+
+${prompt}` : ''}`;
+  }
+
+  private findStepRun(taskId: string, stepId: string): ApolloRunRecord | null {
+    return [...this.listRuns(taskId)].reverse().find(run => run.id.startsWith(`${taskId}:${stepId}:`)) ?? null;
+  }
+
+  private withStepResult(pipeline: ApolloTaskPipeline, result: ApolloPipelineStepResult): ApolloTaskPipeline {
+    return {
+      ...pipeline,
+      results: [...pipeline.results.filter(existing => existing.stepId !== result.stepId), result],
+    };
+  }
+
+  private savePipeline(taskId: string, pipeline: ApolloTaskPipeline): void {
+    this.deps.org.updateTaskPayload(taskId, { pipeline });
   }
 
   getRun(runId: string): ApolloRunRecord | null {
@@ -639,6 +1147,90 @@ export class TaskLifecycleService {
       baseRepo: input.baseRepo,
       ...(input.baseRef ? { baseRef: input.baseRef } : {}),
     };
+  }
+
+  /**
+   * Validate a pipeline definition before it reaches the task. The normalized
+   * shape is what the executor and the HTTP projection read back; an invalid
+   * step must fail at create time, not halfway through a run.
+   */
+  private async normalizePipeline(
+    input: { steps: ApolloPipelineStepInput[] } | undefined,
+  ): Promise<ApolloTaskPipeline | null> {
+    if (!input) return null;
+    if (!Array.isArray(input.steps) || input.steps.length === 0) {
+      throw new Error('pipeline.steps must contain at least one step');
+    }
+    if (input.steps.length > 20) throw new Error('pipeline.steps cannot exceed 20 steps');
+
+    const ids = new Set<string>();
+    const steps: ApolloPipelineStep[] = [];
+    let owners = 0;
+    for (const [index, raw] of input.steps.entries()) {
+      if (!raw || typeof raw.name !== 'string' || raw.name.trim().length === 0) {
+        throw new Error(`pipeline step ${index + 1} requires a name`);
+      }
+      const id = (raw.id?.trim() || `step-${index + 1}`).replace(/[^A-Za-z0-9_-]/g, '-');
+      if (ids.has(id)) throw new Error(`pipeline step id ${id} is duplicated`);
+      ids.add(id);
+      const bindings = [raw.roleId, raw.profileId, raw.agentId].filter(
+        (binding): binding is string => typeof binding === 'string' && binding.length > 0,
+      );
+      if (bindings.length === 0) {
+        throw new Error(`pipeline step ${id} must name a roleId, profileId, or agentId`);
+      }
+      if (raw.roleId && this.deps.roles) {
+        const role = await this.deps.roles.getRole(raw.roleId);
+        if (!role) throw new Error(`pipeline step ${id} references unknown role ${raw.roleId}`);
+        if (!role.enabled) throw new Error(`pipeline step ${id} uses disabled role ${raw.roleId}`);
+        if (raw.profileId && role.profileId && raw.profileId !== role.profileId) {
+          throw new Error(`pipeline step ${id} binds role ${raw.roleId} to a different profile ${raw.profileId}`);
+        }
+      }
+      if (raw.profileId && this.deps.profiles) {
+        const profile = await this.deps.profiles.getProfile(raw.profileId);
+        if (!profile) throw new Error(`pipeline step ${id} references unknown profile ${raw.profileId}`);
+      }
+      if (raw.ownsDeliverable) owners += 1;
+      steps.push({
+        id,
+        name: raw.name.trim(),
+        ...(raw.roleId ? { roleId: raw.roleId } : {}),
+        ...(raw.profileId ? { profileId: raw.profileId } : {}),
+        ...(raw.agentId ? { agentId: raw.agentId } : {}),
+        ...(raw.prompt !== undefined ? { prompt: raw.prompt } : {}),
+        ...(raw.requiresApproval ? { requiresApproval: true } : {}),
+        ...(raw.dependsOn ? { dependsOn: [...raw.dependsOn] } : {}),
+        ...(raw.ownsDeliverable ? { ownsDeliverable: true } : {}),
+      });
+    }
+    if (owners > 1) throw new Error('only one pipeline step can own the deliverable');
+
+    for (const step of steps) {
+      for (const dependency of step.dependsOn ?? []) {
+        if (!ids.has(dependency)) {
+          throw new Error(`pipeline step ${step.id} depends on unknown step ${dependency}`);
+        }
+        if (dependency === step.id) throw new Error(`pipeline step ${step.id} cannot depend on itself`);
+      }
+    }
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    const byId = new Map(steps.map(step => [step.id, step]));
+    const visit = (id: string): void => {
+      if (visited.has(id)) return;
+      if (visiting.has(id)) throw new Error(`pipeline dependency cycle detected at step ${id}`);
+      visiting.add(id);
+      const step = byId.get(id);
+      for (const dependency of step?.dependsOn ?? []) visit(dependency);
+      visiting.delete(id);
+      visited.add(id);
+    };
+    for (const step of steps) visit(step.id);
+
+    const issues = validatePipelineTemplates(steps);
+    if (issues.length > 0) throw new Error(issues[0]!.message);
+    return { steps, results: [], status: 'idle' };
   }
 
   private async assertRoleTeam(roleId?: string, teamId?: string): Promise<void> {

@@ -1,0 +1,221 @@
+/**
+ * Apollo serial pipeline migration. Each step is a real org claim → fake
+ * executor → review → commit cycle on one git worktree; the final step settles
+ * the task. The executor is faked only at the process boundary: it writes a
+ * file and records real run evidence, so the service's step/commit/continue
+ * logic is what is under test.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
+import type { OrgTaskExecutorV2 } from '../src/core/org/execution/contract.js';
+import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
+import { migrate, openSqlite } from '../src/core/persistence/index.js';
+import { SqliteApolloRunStore } from '../src/execution/apollo/store/run-evidence.js';
+import { SqliteApolloHandoffStore } from '../src/execution/apollo/store/handoff-store.js';
+import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
+import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
+import { captureGitEvidence } from '../src/execution/apollo/control-plane/worktree-git.js';
+
+const dirs: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (dirs.length > 0) {
+    const dir = dirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function makeRepo(): string {
+  const repo = tempDir('zeus-pipeline-repo-');
+  git(repo, ['init']);
+  git(repo, ['config', 'user.name', 'test']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  writeFileSync(join(repo, 'README.md'), 'base\n');
+  git(repo, ['add', 'README.md']);
+  git(repo, ['commit', '-m', 'base']);
+  return repo;
+}
+
+function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
+  return {
+    async run(ctx) {
+      const payload = ctx.task.payload as {
+        runtimeId: string;
+        instruction: string;
+        pipelineStepId?: string;
+        roleId?: string | null;
+      };
+      const stepId = payload.pipelineStepId ?? 'single';
+      const runId = stepId === 'single'
+        ? `${ctx.task.id}:${payload.runtimeId}`
+        : `${ctx.task.id}:${stepId}:${payload.runtimeId}`;
+      const workspacePath = ctx.task.workspacePath!;
+      writeFileSync(join(workspacePath, `${stepId}.txt`), `${stepId}\n`);
+      const at = '2026-12-05T00:00:00.000Z';
+      runs.recordRun({
+        id: runId,
+        orgTaskId: ctx.task.id,
+        runtimeId: payload.runtimeId,
+        roleId: payload.roleId ?? null,
+        status: 'review',
+        command: 'fake executor',
+        runtimeVersion: 'test',
+        usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+        artifacts: {
+          output: payload.instruction,
+          outputTruncated: false,
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+          cancelled: false,
+          startedAt: at,
+          completedAt: at,
+          durationMs: 0,
+          git: captureGitEvidence(workspacePath),
+        },
+        createdAt: at,
+        updatedAt: at,
+      });
+      return { outcome: 'complete', result: { runId } };
+    },
+  };
+}
+
+function setup(): {
+  service: TaskLifecycleService;
+  org: OrgService;
+  organizationId: string;
+  runs: SqliteApolloRunStore;
+  handoffs: SqliteApolloHandoffStore;
+  repo: string;
+} {
+  const repo = makeRepo();
+  const db = openSqlite(join(tempDir('zeus-pipeline-db-'), 'zeus.sqlite'));
+  migrate(db);
+  let seq = 0;
+  const org = new OrgService({
+    store: new MemoryOrgStore(),
+    workspaces: new GitWorktreeManager({ root: tempDir('zeus-pipeline-worktrees-'), allowedRepos: [repo] }),
+    clock: () => '2026-12-05T00:00:00.000Z',
+    newId: prefix => `${prefix}-${++seq}`,
+  });
+  const organization = org.createOrganization({ name: 'Pipeline', scaleTier: 'single' });
+  const department = org.createDepartment({
+    organizationId: organization.id,
+    name: 'Delivery',
+    mission: 'run pipelines',
+  });
+  const position = org.createPosition({
+    organizationId: organization.id,
+    departmentId: department.id,
+    name: 'Builder',
+    allowedTools: [],
+  });
+  org.assignAgent(position.id, { agentId: 'codex' });
+  const runs = new SqliteApolloRunStore(db);
+  const handoffs = new SqliteApolloHandoffStore(db);
+  const service = new TaskLifecycleService({
+    org,
+    runs,
+    handoffs,
+    audit: new SqliteKernelAuditStore(db),
+    executor: fakeExecutor(runs),
+  });
+  return { service, org, organizationId: organization.id, runs, handoffs, repo };
+}
+
+async function createPipeline(
+  setupResult: ReturnType<typeof setup>,
+  steps: Array<{ id: string; name: string; prompt?: string; requiresApproval?: boolean }>,
+): Promise<string> {
+  const task = await setupResult.service.createTask({
+    organizationId: setupResult.organizationId,
+    title: 'Pipeline task',
+    runtimeId: 'codex',
+    instruction: 'root instruction',
+    baseRepo: setupResult.repo,
+    baseRef: 'HEAD',
+    pipeline: {
+      steps: steps.map(step => ({ ...step, agentId: 'codex' })),
+    },
+  });
+  return task.id;
+}
+
+describe('apollo serial pipeline', () => {
+  it('runs two steps on one worktree, expands previous output and settles the task', async () => {
+    const setupResult = setup();
+    const taskId = await createPipeline(setupResult, [
+      { id: 'one', name: 'One', prompt: 'first {not-a-template}' },
+      { id: 'two', name: 'Two', prompt: 'previous is {{previous.output}}' },
+    ]);
+
+    const pipeline = await setupResult.service.executeTaskPipeline(taskId);
+
+    expect(pipeline.status).toBe('completed');
+    expect(pipeline.executionMode).toBe('serial');
+    expect(pipeline.results.map(result => result.status)).toEqual(['completed', 'completed']);
+    expect(pipeline.results.every(result => result.commitSha)).toBe(true);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('done');
+
+    const runs = setupResult.runs.listRuns(taskId);
+    expect(runs.map(run => run.status)).toEqual(['done', 'done']);
+    expect(runs[1]?.artifacts.output).toContain('Pipeline step 1/2: One');
+    expect(runs[1]?.artifacts.output).toContain('previous is Pipeline step 1/2: One');
+    expect(runs[1]?.artifacts.git?.baseCommit).toBe(runs[0]?.artifacts.git?.commitSha);
+    const handoffs = setupResult.handoffs.listHandoffs(taskId);
+    expect(handoffs).toHaveLength(1);
+    expect(handoffs[0]).toMatchObject({ fromStepId: 'one', toStepId: 'two' });
+    expect(handoffs[0]?.fromCommitSha).toBe(runs[0]?.artifacts.git?.commitSha);
+  });
+
+  it('parks a step at approval, then continues the same task on approval', async () => {
+    const setupResult = setup();
+    const taskId = await createPipeline(setupResult, [
+      { id: 'one', name: 'One', requiresApproval: true },
+      { id: 'two', name: 'Two' },
+    ]);
+
+    const awaiting = await setupResult.service.executeTaskPipeline(taskId);
+    expect(awaiting.status).toBe('awaiting_approval');
+    expect(awaiting.results[0]?.status).toBe('awaiting_approval');
+    expect(setupResult.service.getTask(taskId)?.status).toBe('review');
+    expect(setupResult.runs.listRuns(taskId)[0]?.status).toBe('review');
+
+    const completed = await setupResult.service.approvePipelineStep(taskId);
+    expect(completed.status).toBe('completed');
+    expect(completed.results.map(result => result.status)).toEqual(['completed', 'completed']);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('done');
+    expect(setupResult.runs.listRuns(taskId).map(run => run.status)).toEqual(['done', 'done']);
+  });
+
+  it('rejects the awaiting step and fails the task', async () => {
+    const setupResult = setup();
+    const taskId = await createPipeline(setupResult, [
+      { id: 'one', name: 'One', requiresApproval: true },
+      { id: 'two', name: 'Two' },
+    ]);
+
+    await setupResult.service.executeTaskPipeline(taskId);
+    const failed = await setupResult.service.rejectPipelineStep(taskId);
+
+    expect(failed.status).toBe('failed');
+    expect(failed.results.every(result => result.status === 'failed')).toBe(true);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('failed');
+    expect(setupResult.service.getTask(taskId)?.workspacePath).toBeNull();
+  });
+});

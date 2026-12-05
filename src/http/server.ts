@@ -107,6 +107,10 @@ import {
   updateApolloTaskRoute,
   exportApolloTaskRoute,
   getApolloTaskRoute,
+  getApolloPipelineRoute,
+  executeApolloPipelineRoute,
+  approveApolloPipelineRoute,
+  rejectApolloPipelineRoute,
   listApolloHandoffsRoute,
   listApolloRunEventsRoute,
   listApolloRunsRoute,
@@ -3534,6 +3538,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listApolloRunsRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/handoffs', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listApolloHandoffsRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/tasks/:id/pipeline', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getApolloPipelineRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/tasks/:id/pipeline/execute', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        executeApolloPipelineRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/tasks/:id/pipeline/approve', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        approveApolloPipelineRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/tasks/:id/pipeline/reject', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        rejectApolloPipelineRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/budget', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloTaskBudgetRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/export', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>

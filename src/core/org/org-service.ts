@@ -16,6 +16,7 @@
  * synchronously inside dispatch/resume; durable async scheduling is a later
  * slice.
  */
+import { existsSync } from 'node:fs';
 import type { DecisionService } from '../decision-service/service.js';
 import type { DecisionRecord, ApprovalRequest } from '../decision-service/types.js';
 import type { DecisionPolicy } from '../grading/policy.js';
@@ -823,18 +824,25 @@ export class OrgService {
     // disallowed repo fails the task instead of running it in place.
     let workspacePath: string | undefined;
     if (existing.workspaceBaseRepo) {
-      if (!this.workspaces) {
-        return this.failWorkspace(existing, 'no workspace manager configured');
-      }
-      try {
-        workspacePath = this.workspaces.acquire({
-          organizationId: existing.organizationId,
-          taskId: existing.id,
-          baseRepo: existing.workspaceBaseRepo,
-          ...(existing.workspaceBaseRef ? { baseRef: existing.workspaceBaseRef } : {}),
-        }).path;
-      } catch (error) {
-        return this.failWorkspace(existing, error instanceof Error ? error.message : String(error));
+      if (existing.workspacePath && existsSync(existing.workspacePath)) {
+        // A pipeline step continues on the same worktree: the previous step was
+        // committed in place and the task was put back to pending without
+        // releasing it. Re-acquiring would collide with the live worktree.
+        workspacePath = existing.workspacePath;
+      } else {
+        if (!this.workspaces) {
+          return this.failWorkspace(existing, 'no workspace manager configured');
+        }
+        try {
+          workspacePath = this.workspaces.acquire({
+            organizationId: existing.organizationId,
+            taskId: existing.id,
+            baseRepo: existing.workspaceBaseRepo,
+            ...(existing.workspaceBaseRef ? { baseRef: existing.workspaceBaseRef } : {}),
+          }).path;
+        } catch (error) {
+          return this.failWorkspace(existing, error instanceof Error ? error.message : String(error));
+        }
       }
     }
     const now = this.clock();
@@ -1058,6 +1066,49 @@ export class OrgService {
     } = task;
     const pending = this.transition(rest, 'pending', note?.trim() || 'review rejected');
     return this.store.getTask(pending.id)!;
+  }
+
+  /**
+   * Continue a reviewed task as the next pipeline step: keep its worktree and
+   * evidence, clear the previous settlement, and put it back in pending so the
+   * same executor can claim it again. Unlike `rejectTaskReview`, this does not
+   * discard the worktree; the caller has already committed the step.
+   */
+  continuePipelineTask(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'review') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
+    }
+    const {
+      decisionId: _decisionId,
+      outcome: _outcome,
+      result: _result,
+      error: _error,
+      failedKind: _failedKind,
+      runId: _runId,
+      ...rest
+    } = task;
+    return this.transition(rest, 'pending', 'pipeline step accepted');
+  }
+
+  /** Terminal failure for a pipeline step rejection or orchestration error. */
+  failTask(taskId: string, message: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status === 'done' || task.status === 'cancelled') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is already ${task.status}`);
+    }
+    this.settleWorkspace(task);
+    const outcome = this.buildOutcome(task, 'failed', task.attempts ?? 0, this.clock(), {
+      failedKind: 'business',
+      error: message,
+    });
+    const failed = this.transition(
+      { ...task, error: message, failedKind: 'business', outcome },
+      'failed',
+      message,
+    );
+    this.recordExperience(task, outcome);
+    return this.store.getTask(failed.id)!;
   }
 
   /**

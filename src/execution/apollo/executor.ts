@@ -46,6 +46,8 @@ export type ApolloTaskPayload = {
   baseRepo?: string | undefined;
   baseRef?: string | undefined;
   baseCommit?: string | undefined;
+  /** Set when this run is one step of a task pipeline. */
+  pipelineStepId?: string | undefined;
 };
 
 function parsePayload(raw: unknown): ApolloTaskPayload {
@@ -79,6 +81,9 @@ function parsePayload(raw: unknown): ApolloTaskPayload {
     ...(typeof value.baseRepo === 'string' ? { baseRepo: value.baseRepo } : {}),
     ...(typeof value.baseRef === 'string' ? { baseRef: value.baseRef } : {}),
     ...(typeof value.baseCommit === 'string' ? { baseCommit: value.baseCommit } : {}),
+    ...(typeof value.pipelineStepId === 'string' && value.pipelineStepId
+      ? { pipelineStepId: value.pipelineStepId }
+      : {}),
   };
 }
 
@@ -204,7 +209,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
         },
         // Stable across replays: a resume reuses the resolved record by this key
         // instead of creating a second checkpoint.
-        idempotencyKey: `${ctx.task.id}:apollo-run:${payload.runtimeId}`,
+        idempotencyKey: `${ctx.task.id}${payload.pipelineStepId ? `:${payload.pipelineStepId}` : ''}:apollo-run:${payload.runtimeId}`,
       });
       if (decision.result?.outcome === 'rejected') {
         throw ExecutorError.business(`apollo runtime ${payload.runtimeId} run was rejected by the reviewer`);
@@ -238,7 +243,8 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     // rejected run or a cached replay leaves no side effect behind.
     ctx.reportProgress({ stage: 'apollo:execute', data: { runtimeId: plan.runtime.id } });
     const baseCommit = readGitHead(plan.workspace.path);
-    const result = await ctx.action(`apollo:run:${ctx.task.id}:${plan.runtime.id}`, () => {
+    const stepKey = payload.pipelineStepId ? `:${payload.pipelineStepId}` : '';
+    const result = await ctx.action(`apollo:run:${ctx.task.id}${stepKey}:${plan.runtime.id}`, () => {
       adapter.materialize?.(payload.instruction, plan.workspace.path, plan.policy);
       return this.spawn(plan.command, {
         cwd: plan.workspace.path,
@@ -250,9 +256,9 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     // Evidence is written before the exit-code check so a failed run is recorded
     // too, and under its own action key so a replay never appends a second run
     // row or a second pair of events.
-    const evidence = (await ctx.action(`apollo:evidence:${ctx.task.id}:${plan.runtime.id}`, async () => {
+    const evidence = (await ctx.action(`apollo:evidence:${ctx.task.id}${stepKey}:${plan.runtime.id}`, async () => {
       const git = captureGitEvidence(plan.workspace.path, baseCommit);
-      const run = this.buildRunRecord(ctx.task.id, payload.roleId ?? null, plan, result, ctx.task.reviewRequired === true, git);
+      const run = this.buildRunRecord(ctx.task.id, payload.roleId ?? null, plan, result, ctx.task.reviewRequired === true, git, payload.pipelineStepId);
       const terminal: ApolloRunEventType =
         run.status === 'done'
           ? 'completed'
@@ -320,6 +326,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     result: ApolloSpawnResult,
     reviewRequired: boolean,
     git: ApolloGitEvidence,
+    pipelineStepId?: string,
   ): ApolloRunRecord {
     const now = new Date().toISOString();
     const output = boundText(result.output, APOLLO_RUN_OUTPUT_LIMIT);
@@ -333,7 +340,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
             : 'done'
           : 'failed';
     return {
-      id: `${orgTaskId}:${plan.runtime.id}`,
+      id: `${orgTaskId}${pipelineStepId ? `:${pipelineStepId}` : ''}:${plan.runtime.id}`,
       orgTaskId,
       runtimeId: plan.runtime.id,
       roleId,

@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
+import type { OrgTaskExecutorV2 } from '../src/core/org/execution/contract.js';
+import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
+import { migrate, openSqlite } from '../src/core/persistence/index.js';
+import { SqliteApolloRunStore } from '../src/execution/apollo/store/run-evidence.js';
+import { SqliteKernelAuditStore } from '../src/execution/apollo/control-plane/audit-store.js';
+import { TaskLifecycleService } from '../src/execution/apollo/control-plane/task-lifecycle.js';
+import { captureGitEvidence } from '../src/execution/apollo/control-plane/worktree-git.js';
+import { createHttpServer } from '../src/http/server.js';
+import { ExecutorRegistry } from '../src/registry/registry.js';
+import { Ed25519MemorySigner } from '../src/registry/signing.js';
+
+const TOKEN = 'operator-secret';
+const AUTH = { authorization: `Bearer ${TOKEN}` };
+const dirs: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (dirs.length > 0) {
+    const dir = dirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function makeRepo(): string {
+  const repo = tempDir('zeus-pipeline-http-repo-');
+  git(repo, ['init']);
+  git(repo, ['config', 'user.name', 'test']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  writeFileSync(join(repo, 'README.md'), 'base\n');
+  git(repo, ['add', 'README.md']);
+  git(repo, ['commit', '-m', 'base']);
+  return repo;
+}
+
+function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
+  return {
+    async run(ctx) {
+      const payload = ctx.task.payload as { runtimeId: string; instruction: string; pipelineStepId: string; roleId?: string | null };
+      const runId = `${ctx.task.id}:${payload.pipelineStepId}:${payload.runtimeId}`;
+      const workspacePath = ctx.task.workspacePath!;
+      writeFileSync(join(workspacePath, `${payload.pipelineStepId}.txt`), 'x\n');
+      const at = '2026-12-05T00:00:00.000Z';
+      runs.recordRun({
+        id: runId,
+        orgTaskId: ctx.task.id,
+        runtimeId: payload.runtimeId,
+        roleId: payload.roleId ?? null,
+        status: 'review',
+        command: 'fake executor',
+        runtimeVersion: 'test',
+        usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+        artifacts: {
+          output: payload.instruction,
+          outputTruncated: false,
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+          cancelled: false,
+          startedAt: at,
+          completedAt: at,
+          durationMs: 0,
+          git: captureGitEvidence(workspacePath),
+        },
+        createdAt: at,
+        updatedAt: at,
+      });
+      return { outcome: 'complete', result: { runId } };
+    },
+  };
+}
+
+async function assemble(): Promise<{ app: FastifyInstance; organizationId: string; repo: string }> {
+  const repo = makeRepo();
+  const db = openSqlite(join(tempDir('zeus-pipeline-http-db-'), 'zeus.sqlite'));
+  migrate(db);
+  let seq = 0;
+  const org = new OrgService({
+    store: new MemoryOrgStore(),
+    workspaces: new GitWorktreeManager({ root: tempDir('zeus-pipeline-http-worktrees-'), allowedRepos: [repo] }),
+    clock: () => '2026-12-05T00:00:00.000Z',
+    newId: prefix => `${prefix}-${++seq}`,
+  });
+  const organization = org.createOrganization({ name: 'Pipeline HTTP', scaleTier: 'single' });
+  const department = org.createDepartment({ organizationId: organization.id, name: 'Delivery', mission: 'ship' });
+  const position = org.createPosition({ organizationId: organization.id, departmentId: department.id, name: 'Builder', allowedTools: [] });
+  org.assignAgent(position.id, { agentId: 'codex' });
+  const runs = new SqliteApolloRunStore(db);
+  const service = new TaskLifecycleService({
+    org,
+    runs,
+    audit: new SqliteKernelAuditStore(db),
+    executor: fakeExecutor(runs),
+  });
+  const app = await createHttpServer({
+    registry: new ExecutorRegistry(),
+    signer: new Ed25519MemorySigner('zeus-rsk-test'),
+    internalToken: TOKEN,
+    orgService: org,
+    apolloTaskLifecycle: service,
+  });
+  return { app, organizationId: organization.id, repo };
+}
+
+describe('apollo pipeline HTTP face', () => {
+  it('creates, reads and executes a serial pipeline', async () => {
+    const { app, organizationId, repo } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'Pipeline over HTTP',
+          runtimeId: 'codex',
+          instruction: 'root',
+          baseRepo: repo,
+          baseRef: 'HEAD',
+          pipeline: { steps: [
+            { id: 'one', name: 'One', agentId: 'codex' },
+            { id: 'two', name: 'Two', agentId: 'codex' },
+          ] },
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const taskId = (created.json() as { id: string }).id;
+
+      const idle = await app.inject({ method: 'GET', url: `/api/v1/apollo/tasks/${taskId}/pipeline`, headers: AUTH });
+      expect(idle.statusCode).toBe(200);
+      expect((idle.json() as { status: string }).status).toBe('idle');
+
+      const executed = await app.inject({ method: 'POST', url: `/api/v1/apollo/tasks/${taskId}/pipeline/execute`, headers: AUTH });
+      expect(executed.statusCode).toBe(200);
+      expect((executed.json() as { status: string }).status).toBe('completed');
+
+      const missing = await app.inject({ method: 'GET', url: '/api/v1/apollo/tasks/nope/pipeline', headers: AUTH });
+      expect(missing.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+});

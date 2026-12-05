@@ -753,6 +753,8 @@ async function main(): Promise<void> {
         audit: new SqliteKernelAuditStore(db),
         roles,
         teams,
+        profiles,
+        ...(armExecutors.apollo ? { executor: armExecutors.apollo } : {}),
       });
       log.info('apollo-control-plane', 'assembled', {
         store: 'sqlite',

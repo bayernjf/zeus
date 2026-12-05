@@ -205,3 +205,54 @@ export async function listApolloHandoffsRoute(
   }
   return reply.send({ handoffs: service.listHandoffs(id) });
 }
+
+export async function getApolloPipelineRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  const pipeline = service.getPipeline(id);
+  if (!pipeline) return reply.code(404).send({ code: 'PIPELINE_NOT_FOUND', message: `task ${id} has no pipeline` });
+  return reply.send(pipeline);
+}
+
+export async function executeApolloPipelineRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    return reply.send(await service.executeTaskPipeline(id));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function approveApolloPipelineRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    return reply.send(await service.approvePipelineStep(id));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function rejectApolloPipelineRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    return reply.send(await service.rejectPipelineStep(id));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
