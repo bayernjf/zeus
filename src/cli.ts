@@ -10,12 +10,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runDoctor, formatDoctorSummary, type DoctorReport } from './execution/apollo/agent-runtime/doctor.js';
 import { guardedFetch } from './util/outbound-dns.js';
+import { runMcpServer } from './mcp-server.js';
 import {
   runConnectorPreflight,
   type ConnectorPreflightReport,
 } from './execution/apollo/policy/connectors.js';
 
-export const USAGE = 'usage: zeus <doctor|serve|export|mcp> [options]';
+export const USAGE = 'usage: zeus <doctor|serve|export|mcp> [options]\n\n  doctor [--summary]        environment + connector preflight (JSON by default)\n  serve                     start the built HTTP server\n  export <taskId> [--summary] [--out <file>]\n  mcp [--base-url <url>]     stdio MCP bridge for migrated apollo tools';
 
 export type CliTotals = {
   runs?: number;
@@ -32,6 +33,7 @@ export type CliDeps = {
   runDoctor?: () => Promise<DoctorReport>;
   runConnectorPreflight?: () => Promise<ConnectorPreflightReport>;
   runServe?: () => Promise<number>;
+  runMcp?: (argv: string[], env: NodeJS.ProcessEnv) => Promise<number>;
   fetchImpl?: typeof fetch;
   writeFileImpl?: typeof writeFile;
   stdout?: (message: string) => void;
@@ -140,11 +142,27 @@ async function runExportCommand(
   return 0;
 }
 
+async function runMcpCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  const index = argv.indexOf('--base-url');
+  const baseUrl = index >= 0 ? argv[index + 1] : undefined;
+  if (index >= 0 && !baseUrl) {
+    console.error('Usage: zeus mcp [--base-url <url>]');
+    return 1;
+  }
+  await runMcpServer({
+    input: process.stdin,
+    output: process.stdout,
+    env: baseUrl ? { ...env, ZEUS_MCP_BASE_URL: baseUrl } : env,
+  });
+  return 0;
+}
+
 export async function runZeusCli(argv: string[], overrides: CliDeps = {}): Promise<number> {
   const deps = {
     runDoctor: overrides.runDoctor ?? runDoctor,
     runConnectorPreflight: overrides.runConnectorPreflight ?? runConnectorPreflight,
     runServe: overrides.runServe ?? runServe,
+    runMcp: overrides.runMcp ?? runMcpCommand,
     fetchImpl: overrides.fetchImpl ?? guardedFetch,
     writeFileImpl: overrides.writeFileImpl ?? writeFile,
     stdout: overrides.stdout ?? ((message: string) => console.log(message)),
@@ -159,10 +177,7 @@ export async function runZeusCli(argv: string[], overrides: CliDeps = {}): Promi
   if (command === 'doctor') return runDoctorCommand(deps, rest);
   if (command === 'serve') return deps.runServe();
   if (command === 'export') return runExportCommand(deps, rest);
-  if (command === 'mcp') {
-    deps.stderr('zeus mcp is not migrated yet: C02 MCP bridge is tracked in Tier0-apollo继承能力迁移账.');
-    return 2;
-  }
+  if (command === 'mcp') return deps.runMcp(rest, deps.env);
   deps.stderr(`unknown command: ${command}\n${USAGE}`);
   return 1;
 }

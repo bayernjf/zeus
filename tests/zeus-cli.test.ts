@@ -112,10 +112,17 @@ describe('zeus CLI', () => {
     expect(out.errors).toEqual(['not found']);
   });
 
-  it('refuses the unmigrated mcp command instead of pretending to serve', async () => {
+  it('dispatches mcp to the stdio bridge', async () => {
     const out = capture();
-    expect(await runZeusCli(['mcp'], out)).toBe(2);
-    expect(out.errors[0]).toContain('C02 MCP bridge');
+    const calls: Array<{ argv: string[]; env: NodeJS.ProcessEnv }> = [];
+    expect(await runZeusCli(['mcp', '--base-url', 'http://zeus.test'], {
+      ...out,
+      runMcp: async (argv, env) => {
+        calls.push({ argv, env });
+        return 0;
+      },
+    })).toBe(0);
+    expect(calls).toEqual([{ argv: ['--base-url', 'http://zeus.test'], env: expect.any(Object) }]);
   });
 
   it('formats durations without rounding into 5m 60.0s', () => {
