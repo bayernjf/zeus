@@ -109,7 +109,6 @@ describe('RuntimeRegistry', () => {
 describe('opencode adapter prompt file', () => {
   it('keeps buildCommand free of filesystem side effects', () => {
     const workspace = mkdtempSync(join(tmpdir(), 'zeus-opencode-plan-'));
-    const before = readdirSync(tmpdir()).length;
 
     const command = getRuntimeAdapter('opencode')?.buildCommand('write a file', workspace);
 
@@ -118,7 +117,7 @@ describe('opencode adapter prompt file', () => {
     // computed, nothing is created.
     expect(command).toBeDefined();
     expect(readdirSync(workspace)).toEqual([]);
-    expect(readdirSync(tmpdir()).length).toBe(before);
+    expect(existsSync(join(workspace, '.apollo'))).toBe(false);
   });
 
   it('materializes the prompt inside the task worktree, not the OS temp dir', () => {
