@@ -134,7 +134,7 @@ Zeus 不是又一个 AI 助手，而是一次**部署形态与信任关系的翻
 
 ## 7. 矩阵产品生态：协议级接入，不合并代码库
 
-现有矩阵——**agent-world、job-agent、agent-dev、pr-helper、atlas、loom**，以及展示站 **bayjf**——各自保持独立仓库、独立部署与独立定位，通过统一的**执行 Agent 协议（Executor Protocol）**向 Zeus 负责：
+现有矩阵（2026-09 基线；`agent-dev` 已于 2026-11-19 退役、`apollo` 已于 2026-12-05 并入 zeus；当前 Tier 0 成员以 `../bayjf/docs/tier0/Tier0-产品定位和关系表-2026-12-05.md` 为准）——**agent-world、job-agent、pr-helper、atlas、loom**，以及展示站 **bayjf**——各自保持独立仓库、独立部署与独立定位，通过统一的**执行 Agent 协议（Executor Protocol）**向 Zeus 负责：
 
 1. **注册**：产品暴露 Agent Card，登记能力域与端点。
 2. **受理**：Zeus 通过 A2A / MCP 向其派发任务，产品成为无头（headless）能力。
