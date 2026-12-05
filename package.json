@@ -77,5 +77,8 @@
     "fastify": "^5.12.7",
     "undici": "^6.29.0",
     "zod": "^4.6.7"
+  },
+  "bin": {
+    "zeus": "./bin/zeus.mjs"
   }
 }
