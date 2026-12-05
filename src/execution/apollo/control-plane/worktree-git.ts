@@ -159,6 +159,25 @@ export function pinRunCommit(repoPath: string, runId: string, commitSha: string)
 }
 
 /** Reject: reset tracked changes and remove untracked files. */
+/**
+ * Merge earlier dependency commits into a lane that is already checked out at
+ * the last dependency commit. The resulting merge commit is the run's base, so
+ * its diff excludes inherited dependency changes. Returns the current HEAD.
+ */
+export function mergeWorktreeCommits(worktreePath: string, commits: readonly string[]): string {
+  for (const commit of commits) {
+    git(worktreePath, ['rev-parse', '--verify', `${commit}^{commit}`]);
+    git(worktreePath, [
+      '-c', 'user.name=zeus',
+      '-c', 'user.email=zeus@localhost',
+      'merge', '--no-ff', '--no-edit',
+      '-m', `merge dependency ${commit.slice(0, 12)}`,
+      commit,
+    ]);
+  }
+  return readGitHead(worktreePath) ?? '';
+}
+
 export function resetWorktree(worktreePath: string, commit?: string | null): void {
   const target = commit?.trim() || readGitHead(worktreePath) || 'HEAD';
   git(worktreePath, ['rev-parse', '--verify', `${target}^{commit}`]);

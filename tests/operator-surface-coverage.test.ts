@@ -187,6 +187,7 @@ for (const key of [
   'POST /api/v1/apollo/tasks/:id/provision',
   'POST /api/v1/apollo/tasks/:id/release',
   'POST /api/v1/apollo/tasks/:id/pipeline/execute',
+  'POST /api/v1/apollo/tasks/:id/pipeline/dag',
   'POST /api/v1/apollo/tasks/:id/pipeline/approve',
   'POST /api/v1/apollo/tasks/:id/pipeline/reject',
   'POST /api/v1/apollo/runs/:runId/accept',

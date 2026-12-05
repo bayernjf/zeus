@@ -256,3 +256,24 @@ export async function rejectApolloPipelineRoute(
     return sendApolloError(reply, thrown);
   }
 }
+
+export async function executeApolloPipelineDagRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+    ? request.body as { maxConcurrency?: unknown }
+    : {};
+  if (body.maxConcurrency !== undefined && typeof body.maxConcurrency !== 'number') {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'maxConcurrency must be a number' });
+  }
+  try {
+    return reply.send(await service.executeTaskPipelineDag(id, {
+      ...(typeof body.maxConcurrency === 'number' ? { maxConcurrency: body.maxConcurrency } : {}),
+    }));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}

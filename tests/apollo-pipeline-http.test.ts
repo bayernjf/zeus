@@ -118,6 +118,48 @@ async function assemble(): Promise<{ app: FastifyInstance; organizationId: strin
 }
 
 describe('apollo pipeline HTTP face', () => {
+  it('creates and executes a DAG pipeline', async () => {
+    const { app, organizationId, repo } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'DAG over HTTP',
+          runtimeId: 'codex',
+          instruction: 'root',
+          baseRepo: repo,
+          baseRef: 'HEAD',
+          pipeline: {
+            executionMode: 'dag',
+            steps: [
+              { id: 'a', name: 'A', agentId: 'codex' },
+              { id: 'b', name: 'B', agentId: 'codex', dependsOn: ['a'] },
+            ],
+          },
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const taskId = (created.json() as { id: string }).id;
+
+      const executed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/pipeline/dag`,
+        headers: AUTH,
+        payload: { maxConcurrency: 1 },
+      });
+      expect(executed.statusCode).toBe(200);
+      expect((executed.json() as { status: string }).status).toBe('completed');
+
+      const fetched = await app.inject({ method: 'GET', url: `/api/v1/apollo/tasks/${taskId}`, headers: AUTH });
+      expect((fetched.json() as { status: string }).status).toBe('review');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('creates, reads and executes a serial pipeline', async () => {
     const { app, organizationId, repo } = await assemble();
     try {

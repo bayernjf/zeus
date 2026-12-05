@@ -140,7 +140,8 @@ function setup(): {
 
 async function createPipeline(
   setupResult: ReturnType<typeof setup>,
-  steps: Array<{ id: string; name: string; prompt?: string; requiresApproval?: boolean }>,
+  steps: Array<{ id: string; name: string; prompt?: string; requiresApproval?: boolean; dependsOn?: string[] }>,
+  options: { executionMode?: 'serial' | 'dag' } = {},
 ): Promise<string> {
   const task = await setupResult.service.createTask({
     organizationId: setupResult.organizationId,
@@ -151,6 +152,7 @@ async function createPipeline(
     baseRef: 'HEAD',
     pipeline: {
       steps: steps.map(step => ({ ...step, agentId: 'codex' })),
+      ...(options.executionMode ? { executionMode: options.executionMode } : {}),
     },
   });
   return task.id;
@@ -201,6 +203,43 @@ describe('apollo serial pipeline', () => {
     expect(completed.results.map(result => result.status)).toEqual(['completed', 'completed']);
     expect(setupResult.service.getTask(taskId)?.status).toBe('done');
     expect(setupResult.runs.listRuns(taskId).map(run => run.status)).toEqual(['done', 'done']);
+  });
+
+  it('runs a diamond DAG with dependency merge commits and leaves the task in review', async () => {
+    const setupResult = setup();
+    const taskId = await createPipeline(setupResult, [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B', dependsOn: ['a'] },
+      { id: 'c', name: 'C', dependsOn: ['a'] },
+      { id: 'd', name: 'D', dependsOn: ['b', 'c'] },
+    ], { executionMode: 'dag' });
+
+    const pipeline = await setupResult.service.executeTaskPipelineDag(taskId);
+
+    expect(pipeline.status).toBe('completed');
+    expect(pipeline.executionMode).toBe('dag');
+    expect(pipeline.maxConcurrency).toBe(1);
+    expect(pipeline.results.map(result => result.status)).toEqual([
+      'completed', 'completed', 'completed', 'completed',
+    ]);
+    const task = setupResult.service.getTask(taskId);
+    expect(task?.status).toBe('review');
+    expect(task?.workspacePath).toBeTruthy();
+    expect(setupResult.runs.listRuns(taskId).map(run => run.status)).toEqual([
+      'done', 'done', 'done', 'done',
+    ]);
+
+    const byId = new Map(pipeline.results.map(result => [result.stepId, result]));
+    const b = byId.get('b')!;
+    const c = byId.get('c')!;
+    const d = byId.get('d')!;
+    expect(b.commitSha).toBeTruthy();
+    expect(c.commitSha).toBeTruthy();
+    expect(b.commitSha).not.toBe(c.commitSha);
+    expect(d.mergeCommitSha).toBeTruthy();
+    const dRun = setupResult.runs.listRuns(taskId).find(run => run.id.startsWith(`${taskId}:d:`));
+    expect(dRun?.artifacts.git?.baseCommit).toBe(d.mergeCommitSha);
+    expect(setupResult.handoffs.listHandoffs(taskId)).toHaveLength(4);
   });
 
   it('rejects the awaiting step and fails the task', async () => {

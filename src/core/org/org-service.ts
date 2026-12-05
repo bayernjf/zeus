@@ -1091,6 +1091,19 @@ export class OrgService {
     return this.transition(rest, 'pending', 'pipeline step accepted');
   }
 
+  /**
+   * Mark a pending pipeline task as review after its final DAG step. The DAG
+   * leaves the worktree at the last executed step; no extra run is created.
+   */
+  submitTaskReview(taskId: string, note = 'pipeline completed'): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'pending') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not pending (status=${task.status})`);
+    }
+    const reviewing = this.transition(task, 'review', note);
+    return this.store.getTask(reviewing.id)!;
+  }
+
   /** Terminal failure for a pipeline step rejection or orchestration error. */
   failTask(taskId: string, message: string): OrgTask {
     const task = this.getTask(taskId);
