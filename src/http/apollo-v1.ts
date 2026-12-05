@@ -167,6 +167,32 @@ export async function listApolloRunEventsRoute(
   return reply.send({ events: service.listRunEvents(runId) });
 }
 
+export async function apolloMetricsRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const query = request.query as { since?: string; until?: string; teamId?: string };
+  const since = query.since?.trim() || undefined;
+  const until = query.until?.trim() || undefined;
+  const teamId = query.teamId?.trim() || undefined;
+  if (since && Number.isNaN(Date.parse(since))) {
+    return reply.code(400).send({ code: 'APOLLO_METRICS_INVALID', message: 'since must be a valid date' });
+  }
+  if (until && Number.isNaN(Date.parse(until))) {
+    return reply.code(400).send({ code: 'APOLLO_METRICS_INVALID', message: 'until must be a valid date' });
+  }
+  try {
+    return reply.send(service.getMetrics({
+      ...(since ? { since } : {}),
+      ...(until ? { until } : {}),
+      ...(teamId ? { teamId } : {}),
+    }));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
 export async function apolloTaskBudgetRoute(
   service: TaskLifecycleService,
   request: FastifyRequest,

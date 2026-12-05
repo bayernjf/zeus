@@ -98,6 +98,7 @@ import {
   syncBoardTaskRoute,
 } from './board-v1.js';
 import {
+  apolloMetricsRoute,
   apolloTaskBudgetRoute,
   cancelApolloTaskRoute,
   createApolloTaskRoute,
@@ -3526,6 +3527,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // service as the task source of truth and apollo_runs as run evidence.
     if (deps.apolloTaskLifecycle) {
       const apollo = deps.apolloTaskLifecycle;
+      app.get('/api/v1/apollo/metrics', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloMetricsRoute(apollo, request, reply));
       app.post('/api/v1/apollo/tasks', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createApolloTaskRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>

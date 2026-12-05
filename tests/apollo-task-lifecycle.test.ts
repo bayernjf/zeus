@@ -296,4 +296,117 @@ describe('apollo task lifecycle service', () => {
     });
     db.close();
   });
+  it('aggregates kernel metrics over tasks, runs, usage, rework and team scope', async () => {
+    const { org, organizationId } = makeOrg();
+    const dir = tempDir('zeus-apollo-metrics-');
+    const db = freshDb();
+    const runs = new SqliteApolloRunStore(db);
+    const audit = new SqliteKernelAuditStore(db);
+    const roles = new RoleStore(dir);
+    const teams = new TeamStore(dir, id => roles.getRole(id));
+    await roles.createRole({ name: 'Builder', baseAgentId: 'codex' });
+    await teams.createTeam({ name: 'Delivery', roleIds: ['builder'], ownerRoleId: 'builder' });
+
+    const service = new TaskLifecycleService({ org, runs, audit, roles, teams });
+    const first = await service.createTask({
+      organizationId,
+      title: 'Measured task',
+      runtimeId: 'codex',
+      instruction: 'run once',
+      roleId: 'builder',
+      teamId: 'delivery',
+    });
+    const second = await service.createTask({
+      organizationId,
+      title: 'Cancelled task',
+      runtimeId: 'codex',
+      instruction: 'never run',
+    });
+    service.cancelTask(second.id, 'owner stop');
+
+    runs.recordRun(run({
+      id: `${first.id}:done`,
+      orgTaskId: first.id,
+      status: 'done',
+      createdAt: '2026-12-05T00:00:00.000Z',
+    }));
+    runs.recordRun(run({
+      id: `${first.id}:failed`,
+      orgTaskId: first.id,
+      status: 'failed',
+      usage: { inputTokens: null, outputTokens: null, costUsd: null },
+      createdAt: '2026-12-05T00:00:01.000Z',
+      artifacts: {
+        output: 'boom',
+        outputTruncated: false,
+        exitCode: 1,
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        startedAt: '2026-12-05T00:00:01.000Z',
+        completedAt: '2026-12-05T00:00:02.000Z',
+        durationMs: 1000,
+      },
+    }));
+    runs.recordRun(run({
+      id: `${second.id}:review`,
+      orgTaskId: second.id,
+      runtimeId: 'claude',
+      roleId: null,
+      status: 'review',
+      usage: { inputTokens: 5, outputTokens: 0, costUsd: 0.1 },
+      createdAt: '2026-12-05T00:00:02.000Z',
+      artifacts: {
+        output: 'review me',
+        outputTruncated: false,
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        startedAt: '2026-12-05T00:00:02.000Z',
+        completedAt: '2026-12-05T00:00:05.000Z',
+        durationMs: 3000,
+      },
+    }));
+    audit.append({ type: 'pipeline.retried', taskId: first.id, teamId: 'delivery' });
+    audit.append({ type: 'run.rejected', taskId: first.id });
+
+    const metrics = service.getMetrics();
+    expect(metrics.tasks).toEqual({ total: 2, done: 0, failed: 0, cancelled: 1, open: 1 });
+    expect(metrics.runs).toEqual({
+      total: 3,
+      executed: 3,
+      succeeded: 2,
+      failed: 1,
+      cancelled: 0,
+      inFlight: 0,
+      successRate: 2 / 3,
+    });
+    expect(metrics.rework).toEqual({ retries: 1, rejections: 1, reworkRate: 2 / 3 });
+    expect(metrics.usage).toEqual({
+      reportingRuns: 2,
+      inputTokens: 15,
+      outputTokens: 20,
+      costUsd: 0.6,
+    });
+    expect(metrics.timing).toEqual({ totalDurationMs: 6000, averageDurationMs: 2000 });
+    expect(metrics.byRuntime).toEqual([
+      expect.objectContaining({ runtimeId: 'codex', runs: 2, succeeded: 1, failed: 1, costUsd: 0.5 }),
+      expect.objectContaining({ runtimeId: 'claude', runs: 1, succeeded: 1, failed: 0, costUsd: 0.1 }),
+    ]);
+    expect(metrics.byRole).toEqual([
+      expect.objectContaining({ roleId: 'builder', runs: 2, succeeded: 1, failed: 1 }),
+      expect.objectContaining({ roleId: 'unassigned', runs: 1, succeeded: 1, failed: 0 }),
+    ]);
+
+    const scoped = service.getMetrics({ teamId: 'delivery' });
+    expect(scoped.tasks).toEqual({ total: 1, done: 0, failed: 0, cancelled: 0, open: 1 });
+    expect(scoped.runs.total).toBe(2);
+    expect(scoped.rework).toEqual({ retries: 1, rejections: 0, reworkRate: 0.5 });
+
+    expect(service.getMetrics({ since: '2026-12-06T00:00:00.000Z' }).tasks.total).toBe(0);
+    expect(() => service.getMetrics({ since: 'not-a-date' })).toThrow(/valid date/i);
+    db.close();
+  });
+
 });

@@ -330,4 +330,45 @@ describe('apollo task HTTP face', () => {
       await app.close();
     }
   });
+  it('serves kernel metrics with date validation on the apollo face', async () => {
+    const { app, organizationId } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'Metrics task',
+          runtimeId: 'codex',
+          instruction: 'measure me',
+        },
+      });
+      expect(created.statusCode).toBe(201);
+
+      const metrics = await app.inject({
+        method: 'GET',
+        url: '/api/v1/apollo/metrics',
+        headers: AUTH,
+      });
+      expect(metrics.statusCode).toBe(200);
+      expect(metrics.json()).toMatchObject({
+        teamId: null,
+        tasks: { total: 1, done: 0, failed: 0, cancelled: 0, open: 1 },
+        runs: { total: 0, executed: 0, inFlight: 0, successRate: null },
+        usage: { reportingRuns: 0, inputTokens: null, outputTokens: null, costUsd: null },
+      });
+
+      const invalid = await app.inject({
+        method: 'GET',
+        url: '/api/v1/apollo/metrics?since=not-a-date',
+        headers: AUTH,
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json()).toMatchObject({ code: 'APOLLO_METRICS_INVALID' });
+    } finally {
+      await app.close();
+    }
+  });
+
 });

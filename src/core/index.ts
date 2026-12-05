@@ -308,6 +308,7 @@ export type {
   ListKernelAuditFilter,
   ApolloRunEvidenceStore,
   ApolloTaskBudgetStatus,
+  ApolloKernelMetrics,
   ApolloTaskEvidenceExport,
   ApolloTaskPriority,
   ApolloProjectStatus,

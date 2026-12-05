@@ -41,6 +41,7 @@ export { TaskLifecycleService } from './control-plane/task-lifecycle.js';
 export type {
   ApolloRunEvidenceStore,
   ApolloTaskBudgetStatus,
+  ApolloKernelMetrics,
   ApolloTaskEvidenceExport,
   ApolloTaskPriority,
   ApolloProjectStatus,

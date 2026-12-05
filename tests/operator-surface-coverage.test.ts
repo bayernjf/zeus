@@ -381,6 +381,7 @@ const READ_API_ONLY: Record<string, string> = {
 const APOLLO_READ_REASON =
   'tracked: PRD Tier0 apollo→zeus 迁移方案 §11.7（2026-12-05）: 控制面只读面先经 bearer API，supervisor/TUI 读数台为后续批次';
 for (const key of [
+  'GET /api/v1/apollo/metrics',
   'GET /api/v1/apollo/tasks',
   'GET /api/v1/apollo/tasks/:id',
   'GET /api/v1/apollo/tasks/:id/runs',

@@ -235,6 +235,48 @@ export type ApolloTaskBudgetStatus = {
   team: (ApolloBudgetStatus & { scope: 'team'; scopeId: string }) | null;
 };
 
+/** Aggregated task/run success, rework, usage and timing, ported from apollo's KernelMetrics. */
+export type ApolloKernelMetrics = {
+  generatedAt: string;
+  window: { since: string | null; until: string | null };
+  teamId: string | null;
+  tasks: { total: number; done: number; failed: number; cancelled: number; open: number };
+  runs: {
+    total: number;
+    executed: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    inFlight: number;
+    successRate: number | null;
+  };
+  rework: { retries: number; rejections: number; reworkRate: number | null };
+  usage: {
+    reportingRuns: number;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    costUsd: number | null;
+  };
+  timing: { totalDurationMs: number; averageDurationMs: number | null };
+  byRuntime: Array<{
+    runtimeId: string;
+    runs: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    durationMs: number;
+    costUsd: number | null;
+  }>;
+  byRole: Array<{
+    roleId: string;
+    runs: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    durationMs: number;
+  }>;
+};
+
 export type ApolloTaskEvidenceExport = {
   version: 1;
   exportedAt: string;
@@ -555,6 +597,181 @@ export class TaskLifecycleService {
 
   listTasks(organizationId?: string): ApolloTaskRecord[] {
     return this.deps.org.listTasks(organizationId).map(toTaskRecord);
+  }
+
+  /**
+   * Aggregate task/run metrics over an optional time window and team scope.
+   * This ports apollo's `KernelMetrics`/`KernelStore.getMetrics`; zeus's org
+   * tasks remain the task source and `apollo_runs` remains the run slice.
+   */
+  getMetrics(filter: { since?: string; until?: string; teamId?: string } = {}): ApolloKernelMetrics {
+    const parseBound = (value: string | undefined, name: string): number | null => {
+      if (!value) return null;
+      const parsed = Date.parse(value);
+      if (Number.isNaN(parsed)) throw new Error(`${name} must be a valid date`);
+      return parsed;
+    };
+    const since = parseBound(filter.since, 'since');
+    const until = parseBound(filter.until, 'until');
+    const inWindow = (iso: string): boolean => {
+      const at = Date.parse(iso);
+      if (Number.isNaN(at)) return false;
+      if (since !== null && at < since) return false;
+      if (until !== null && at > until) return false;
+      return true;
+    };
+
+    const tasks = this.listTasks().filter(task => !filter.teamId || task.teamId === filter.teamId);
+    const taskTotals = { total: 0, done: 0, failed: 0, cancelled: 0, open: 0 };
+    for (const task of tasks) {
+      if (!inWindow(task.createdAt)) continue;
+      taskTotals.total++;
+      if (task.status === 'done') taskTotals.done++;
+      else if (task.status === 'failed') taskTotals.failed++;
+      else if (task.status === 'cancelled') taskTotals.cancelled++;
+      else taskTotals.open++;
+    }
+
+    type RuntimeBucket = {
+      runs: number;
+      succeeded: number;
+      failed: number;
+      cancelled: number;
+      durationMs: number;
+      costUsd: number;
+      reporting: number;
+    };
+    type RoleBucket = { runs: number; succeeded: number; failed: number; cancelled: number; durationMs: number };
+    const runtimeBuckets = new Map<string, RuntimeBucket>();
+    const roleBuckets = new Map<string, RoleBucket>();
+    const bucketFor = <T>(map: Map<string, T>, key: string, init: () => T): T => {
+      const existing = map.get(key);
+      if (existing) return existing;
+      const created = init();
+      map.set(key, created);
+      return created;
+    };
+
+    const runsTotals = { total: 0, executed: 0, succeeded: 0, failed: 0, cancelled: 0, inFlight: 0 };
+    let durationMs = 0;
+    let reportingRuns = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let costUsd = 0;
+
+    for (const task of tasks) {
+      for (const run of this.listRuns(task.id)) {
+        if (!inWindow(run.createdAt)) continue;
+        runsTotals.total++;
+        const runDuration = run.artifacts.durationMs || 0;
+        durationMs += runDuration;
+        const reported = run.usage.inputTokens !== null || run.usage.outputTokens !== null || run.usage.costUsd !== null;
+        if (reported) {
+          reportingRuns++;
+          inputTokens += run.usage.inputTokens ?? 0;
+          outputTokens += run.usage.outputTokens ?? 0;
+          costUsd += run.usage.costUsd ?? 0;
+        }
+
+        const runtime = bucketFor(runtimeBuckets, run.runtimeId || 'unresolved', () => ({
+          runs: 0,
+          succeeded: 0,
+          failed: 0,
+          cancelled: 0,
+          durationMs: 0,
+          costUsd: 0,
+          reporting: 0,
+        }));
+        runtime.runs++;
+        runtime.durationMs += runDuration;
+        if (reported) {
+          runtime.reporting++;
+          runtime.costUsd += run.usage.costUsd ?? 0;
+        }
+
+        const role = bucketFor(roleBuckets, run.roleId ?? 'unassigned', () => ({
+          runs: 0,
+          succeeded: 0,
+          failed: 0,
+          cancelled: 0,
+          durationMs: 0,
+        }));
+        role.runs++;
+        role.durationMs += runDuration;
+
+        if (run.status === 'review' || run.status === 'done') {
+          runsTotals.succeeded++;
+          runsTotals.executed++;
+          runtime.succeeded++;
+          role.succeeded++;
+        } else if (run.status === 'failed') {
+          runsTotals.failed++;
+          runsTotals.executed++;
+          runtime.failed++;
+          role.failed++;
+        } else if (run.status === 'cancelled') {
+          runsTotals.cancelled++;
+          runsTotals.executed++;
+          runtime.cancelled++;
+          role.cancelled++;
+        } else {
+          runsTotals.inFlight++;
+        }
+      }
+    }
+
+    const audit = this.deps.audit
+      .list({ limit: 1000 })
+      .filter(event => inWindow(event.at) && (!filter.teamId || event.teamId === filter.teamId));
+    const retries = audit.filter(event => event.type === 'pipeline.retried').length;
+    const rejections = audit.filter(event => event.type === 'run.rejected').length;
+
+    return {
+      generatedAt: new Date().toISOString(),
+      window: { since: filter.since ?? null, until: filter.until ?? null },
+      teamId: filter.teamId ?? null,
+      tasks: taskTotals,
+      runs: {
+        ...runsTotals,
+        successRate: runsTotals.executed > 0 ? runsTotals.succeeded / runsTotals.executed : null,
+      },
+      rework: {
+        retries,
+        rejections,
+        reworkRate: runsTotals.executed > 0 ? (retries + rejections) / runsTotals.executed : null,
+      },
+      usage: {
+        reportingRuns,
+        inputTokens: reportingRuns > 0 ? inputTokens : null,
+        outputTokens: reportingRuns > 0 ? outputTokens : null,
+        costUsd: reportingRuns > 0 ? costUsd : null,
+      },
+      timing: {
+        totalDurationMs: durationMs,
+        averageDurationMs: runsTotals.executed > 0 ? Math.round(durationMs / runsTotals.executed) : null,
+      },
+      byRuntime: [...runtimeBuckets.entries()]
+        .map(([runtimeId, bucket]) => ({
+          runtimeId,
+          runs: bucket.runs,
+          succeeded: bucket.succeeded,
+          failed: bucket.failed,
+          cancelled: bucket.cancelled,
+          durationMs: bucket.durationMs,
+          costUsd: bucket.reporting > 0 ? bucket.costUsd : null,
+        }))
+        .sort((a, b) => b.runs - a.runs),
+      byRole: [...roleBuckets.entries()]
+        .map(([roleId, bucket]) => ({
+          roleId,
+          runs: bucket.runs,
+          succeeded: bucket.succeeded,
+          failed: bucket.failed,
+          cancelled: bucket.cancelled,
+          durationMs: bucket.durationMs,
+        }))
+        .sort((a, b) => b.runs - a.runs),
+    };
   }
 
   cancelTask(id: string, note?: string): ApolloTaskRecord {
