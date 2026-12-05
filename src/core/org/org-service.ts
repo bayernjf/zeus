@@ -1104,6 +1104,54 @@ export class OrgService {
     return this.store.getTask(reviewing.id)!;
   }
 
+  /**
+   * Reopen a failed pipeline task for retry: clear the failure settlement but
+   * keep a still-present worktree so the caller can reset it to the last
+   * completed prefix commit.
+   */
+  retryTask(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'failed') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not failed (status=${task.status})`);
+    }
+    return this.reopenForPipeline(task, 'pipeline retry');
+  }
+
+  /**
+   * Reopen a completed pipeline task for a full rerun. The old worktree was
+   * settled on acceptance, so a missing directory is cleared and re-provisioned
+   * from the task's base repo/ref by the caller.
+   */
+  reopenTask(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'done') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not done (status=${task.status})`);
+    }
+    return this.reopenForPipeline(task, 'pipeline rerun');
+  }
+
+  private reopenForPipeline(task: OrgTask, note: string): OrgTask {
+    const {
+      error: _error,
+      failedKind: _failedKind,
+      outcome: _outcome,
+      result: _result,
+      runId: _runId,
+      decisionId: _decisionId,
+      workspacePath,
+      ...rest
+    } = task;
+    const next: OrgTask = {
+      ...rest,
+      ...(workspacePath && existsSync(workspacePath) ? { workspacePath } : {}),
+      status: 'pending',
+      updatedAt: this.clock(),
+      transitions: [...task.transitions, { status: 'pending', at: this.clock(), note }],
+    };
+    this.store.putTask(next);
+    return this.store.getTask(task.id)!;
+  }
+
   /** Terminal failure for a pipeline step rejection or orchestration error. */
   failTask(taskId: string, message: string): OrgTask {
     const task = this.getTask(taskId);

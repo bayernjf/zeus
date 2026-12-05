@@ -52,7 +52,7 @@ function makeRepo(): string {
   return repo;
 }
 
-function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
+function fakeExecutor(runs: SqliteApolloRunStore, failSteps?: Set<string>): OrgTaskExecutorV2 {
   return {
     async run(ctx) {
       const payload = ctx.task.payload as {
@@ -62,6 +62,7 @@ function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
         roleId?: string | null;
       };
       const stepId = payload.pipelineStepId ?? 'single';
+      if (failSteps?.has(stepId)) throw new Error(`fake failure on ${stepId}`);
       const runId = stepId === 'single'
         ? `${ctx.task.id}:${payload.runtimeId}`
         : `${ctx.task.id}:${stepId}:${payload.runtimeId}`;
@@ -97,7 +98,7 @@ function fakeExecutor(runs: SqliteApolloRunStore): OrgTaskExecutorV2 {
   };
 }
 
-async function setup(): Promise<{
+async function setup(options: { failSteps?: Set<string> } = {}): Promise<{
   service: TaskLifecycleService;
   org: OrgService;
   organizationId: string;
@@ -141,7 +142,7 @@ async function setup(): Promise<{
     roles,
     teams,
     audit: new SqliteKernelAuditStore(db),
-    executor: fakeExecutor(runs),
+    executor: fakeExecutor(runs, options.failSteps),
   });
   const setupResult = { service, org, organizationId: organization.id, runs, handoffs, repo, teamId: '' };
   await roles.createRole({ name: 'Planner', baseAgentId: 'codex' });
@@ -278,6 +279,42 @@ describe('apollo serial pipeline', () => {
     for (const lane of result.lanes) {
       expect(setupResult.runs.listRuns(lane.laneTaskId!)).toHaveLength(1);
     }
+  });
+
+  it('retries a failed serial pipeline from the first failed step and preserves the committed prefix', async () => {
+    const failSteps = new Set(['b']);
+    const setupResult = await setup({ failSteps });
+    const taskId = await createPipeline(setupResult, [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ]);
+
+    const failed = await setupResult.service.executeTaskPipeline(taskId);
+    failSteps.delete('b');
+    expect(failed.status).toBe('failed');
+    expect(failed.results.map(result => result.status)).toEqual(['completed', 'failed']);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('failed');
+
+    const retried = await setupResult.service.retryTaskPipeline(taskId);
+    expect(retried.status).toBe('completed');
+    expect(retried.results.map(result => result.status)).toEqual(['completed', 'completed']);
+    expect(retried.results[0]?.commitSha).toBe(failed.results[0]?.commitSha);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('done');
+  });
+
+  it('reruns a completed serial pipeline from step 0 and keeps the previous snapshot', async () => {
+    const setupResult = await setup();
+    const taskId = await createPipeline(setupResult, [{ id: 'a', name: 'A' }]);
+
+    const first = await setupResult.service.executeTaskPipeline(taskId);
+    expect(first.status).toBe('completed');
+    const rerun = await setupResult.service.rerunTaskPipeline(taskId);
+
+    expect(rerun.status).toBe('completed');
+    expect(rerun.results).toHaveLength(1);
+    expect(rerun.previousRun?.results).toHaveLength(1);
+    expect(rerun.previousRun?.status).toBe('completed');
+    expect(setupResult.service.getTask(taskId)?.status).toBe('done');
   });
 
   it('rejects the awaiting step and fails the task', async () => {

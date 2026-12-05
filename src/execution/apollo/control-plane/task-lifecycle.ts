@@ -13,9 +13,10 @@
  *
  * The review gate (`acceptRun` / `rejectRun`) commits or resets the task
  * worktree and then moves the org task between `review`, `done` and `pending`.
- * Pipeline/DAG execution and run handoffs remain out of scope; they need the
- * orchestration slice tracked in the migration ledger.
+ * Serial pipeline, DAG, parallel lanes and run handoffs are in scope; the
+ * remaining orchestration gaps are tracked in the migration ledger.
  */
+import { existsSync } from 'node:fs';
 import type { OrgService, OrgTaskExecutor } from '../../../core/org/org-service.js';
 import type { OrgTask, OrgTaskStatus } from '../../../core/org/types.js';
 import type {
@@ -640,6 +641,122 @@ export class TaskLifecycleService {
       startedAt,
     };
     this.savePipeline(taskId, pipeline);
+    return this.runSerialPipeline(taskId, 0);
+  }
+
+  /**
+   * Retry a failed serial pipeline from its first failed step. Completed
+   * prefix results are preserved, their commits are pinned, and the worktree is
+   * reset to the last prefix commit (or the task base when the first step
+   * failed). Only serial retry is migrated; DAG retry is still open.
+   */
+  async retryTaskPipeline(taskId: string): Promise<ApolloTaskPipeline> {
+    if (!this.deps.executor) throw new Error('apollo pipeline executor is not configured');
+    const task = this.getTask(taskId);
+    if (!task) throw new Error(`task not found: ${taskId}`);
+    const pipeline = task.pipeline;
+    if (!pipeline || pipeline.steps.length === 0) throw new Error(`task ${taskId} has no pipeline configured`);
+    if (task.status === 'cancelled') throw new Error(`task ${taskId} is cancelled and cannot retry its pipeline`);
+    if (pipeline.executionMode === 'dag') throw new Error(`task ${taskId} DAG retry is not migrated yet; only serial retry is supported`);
+    if (pipeline.status !== 'failed') {
+      throw new Error(`task ${taskId} pipeline is ${pipeline.status} and cannot be retried; only a failed pipeline can be retried`);
+    }
+    const index = pipeline.steps.findIndex(step => (
+      pipeline.results.find(result => result.stepId === step.id)?.status === 'failed'
+    ));
+    if (index < 0) throw new Error(`task ${taskId} pipeline cannot be retried because it has no failed step`);
+    const prefix: ApolloPipelineStepResult[] = [];
+    for (const step of pipeline.steps.slice(0, index)) {
+      const result = pipeline.results.find(candidate => candidate.stepId === step.id);
+      if (result?.status !== 'completed' || !result.commitSha) {
+        throw new Error(`pipeline step ${step.id} has no committed result to preserve before retry`);
+      }
+      prefix.push(result);
+    }
+    const orgTask = this.deps.org.getTask(taskId);
+    const repo = task.repo ?? orgTask.workspaceBaseRepo;
+    if (!repo) throw new Error(`task ${taskId} has no base repo for retry`);
+    for (const result of prefix) {
+      pinRunCommit(repo, result.runId ?? result.stepId, result.commitSha!);
+    }
+    const baseCommit = prefix.at(-1)?.commitSha ?? pipeline.baseCommit ?? task.baseCommit ?? task.baseRef ?? 'HEAD';
+    this.deps.org.retryTask(taskId);
+    if (!task.workspacePath || !existsSync(task.workspacePath)) this.provisionTask(taskId);
+    const live = this.getTask(taskId)!;
+    if (!live.workspacePath) throw new Error(`task ${taskId} has no worktree after retry reopen`);
+    resetWorktree(live.workspacePath, baseCommit);
+    const { completedAt: _completedAt, ...pipelineRest } = pipeline;
+    const retried: ApolloTaskPipeline = {
+      ...pipelineRest,
+      results: prefix,
+      status: 'running',
+      executionMode: 'serial',
+      maxConcurrency: 1,
+    };
+    this.savePipeline(taskId, retried);
+    this.recordAudit('pipeline.retried', this.deps.org.getTask(taskId)!, {
+      stepId: pipeline.steps[index]?.id ?? null,
+      preserved: prefix.length,
+    });
+    return this.runSerialPipeline(taskId, index);
+  }
+
+  /**
+   * Rerun a completed pipeline from step 0. Previous step commits are pinned
+   * before the worktree/base reset, and the old results are kept under
+   * `previousRun` for audit. A serial pipeline reruns serially; a DAG reruns
+   * as a DAG from a fresh base commit.
+   */
+  async rerunTaskPipeline(taskId: string): Promise<ApolloTaskPipeline> {
+    if (!this.deps.executor) throw new Error('apollo pipeline executor is not configured');
+    const task = this.getTask(taskId);
+    if (!task) throw new Error(`task not found: ${taskId}`);
+    const pipeline = task.pipeline;
+    if (!pipeline || pipeline.steps.length === 0) throw new Error(`task ${taskId} has no pipeline configured`);
+    if (task.status === 'cancelled') throw new Error(`task ${taskId} is cancelled and cannot rerun its pipeline`);
+    if (pipeline.status !== 'completed') {
+      throw new Error(`task ${taskId} pipeline is ${pipeline.status} and cannot be rerun; only a completed pipeline can be rerun`);
+    }
+    const orgTask = this.deps.org.getTask(taskId);
+    const repo = task.repo ?? orgTask.workspaceBaseRepo;
+    if (!repo) throw new Error(`task ${taskId} has no base repo for rerun`);
+    for (const result of pipeline.results) {
+      if (result.commitSha) pinRunCommit(repo, result.runId ?? result.stepId, result.commitSha);
+    }
+    const base = pipeline.baseCommit ?? task.baseCommit ?? task.baseRef ?? 'HEAD';
+    this.deps.org.reopenTask(taskId);
+    if (!task.workspacePath || !existsSync(task.workspacePath)) this.provisionTask(taskId);
+    const live = this.getTask(taskId)!;
+    if (!live.workspacePath) throw new Error(`task ${taskId} has no worktree after rerun reopen`);
+    resetWorktree(live.workspacePath, base);
+    const rerunAt = new Date().toISOString();
+    const { completedAt: _previousCompletedAt, ...pipelineRest } = pipeline;
+    const restarted: ApolloTaskPipeline = {
+      ...pipelineRest,
+      results: [],
+      status: 'running',
+      startedAt: rerunAt,
+      executionMode: pipeline.executionMode ?? 'serial',
+      maxConcurrency: pipeline.maxConcurrency ?? 1,
+      previousRun: {
+        results: pipeline.results,
+        status: pipeline.status,
+        ...(pipeline.startedAt ? { startedAt: pipeline.startedAt } : {}),
+        ...(pipeline.completedAt ? { completedAt: pipeline.completedAt } : {}),
+        rerunAt,
+      },
+    };
+    this.savePipeline(taskId, restarted);
+    this.recordAudit('pipeline.rerun', this.deps.org.getTask(taskId)!, {
+      steps: pipeline.steps.length,
+      previousResults: pipeline.results.length,
+    });
+    if (restarted.executionMode === 'dag') {
+      const head = readGitHead(live.workspacePath);
+      if (!head) throw new Error(`task ${taskId} has no worktree HEAD to rerun the DAG from`);
+      this.savePipeline(taskId, { ...restarted, baseCommit: head });
+      return this.runDagPipeline(taskId);
+    }
     return this.runSerialPipeline(taskId, 0);
   }
 

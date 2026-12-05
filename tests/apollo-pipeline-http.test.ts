@@ -207,6 +207,51 @@ describe('apollo pipeline HTTP face', () => {
     }
   });
 
+  it('reruns a completed pipeline over HTTP', async () => {
+    const { app, organizationId, repo } = await assemble();
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/apollo/tasks',
+        headers: AUTH,
+        payload: {
+          organizationId,
+          title: 'Rerun HTTP',
+          runtimeId: 'codex',
+          instruction: 'root',
+          baseRepo: repo,
+          baseRef: 'HEAD',
+          pipeline: { steps: [{ id: 'a', name: 'A', agentId: 'codex' }] },
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const taskId = (created.json() as { id: string }).id;
+
+      const first = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/pipeline/execute`,
+        headers: AUTH,
+      });
+      expect(first.statusCode).toBe(200);
+      expect((first.json() as { status: string }).status).toBe('completed');
+
+      const rerun = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/pipeline/rerun`,
+        headers: AUTH,
+      });
+      expect(rerun.statusCode).toBe(200);
+      const rerunBody = rerun.json() as { status: string; previousRun?: { results: unknown[] } };
+      expect(rerunBody.status).toBe('completed');
+      expect(rerunBody.previousRun?.results).toHaveLength(1);
+
+      const fetched = await app.inject({ method: 'GET', url: `/api/v1/apollo/tasks/${taskId}`, headers: AUTH });
+      expect((fetched.json() as { status: string }).status).toBe('done');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('creates, reads and executes a serial pipeline', async () => {
     const { app, organizationId, repo } = await assemble();
     try {

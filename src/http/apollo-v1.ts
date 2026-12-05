@@ -298,3 +298,29 @@ export async function executeApolloParallelRoute(
     return sendApolloError(reply, thrown);
   }
 }
+
+export async function retryApolloPipelineRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    return reply.send(await service.retryTaskPipeline(id));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
+export async function rerunApolloPipelineRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  try {
+    return reply.send(await service.rerunTaskPipeline(id));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
