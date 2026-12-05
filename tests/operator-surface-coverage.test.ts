@@ -174,6 +174,29 @@ const HTTP_ONLY: Record<string, string> = {
     'G6 (design-observability §5): read-only runtime tool face over MCP JSON-RPC; the calling MCP client is the operator, memory.recall is token-namespace-bound and traces.query is operator-token only, no write tool exists on this face',
 };
 
+// Apollo is migrated as an API-first self-use slice (Tier0 apollo→zeus 迁移方案
+// §11.7, 2026-12-05). The supervisor/TUI deck for the control plane is a later
+// operator-surface slice; until then the bearer API is its documented face.
+const APOLLO_API_REASON =
+  'Tier0 apollo→zeus 迁移方案 §11.7（2026-12-05）: API-first 自用切片；控制面写操作经 bearer API，supervisor/TUI 操作台为后续批次';
+for (const key of [
+  'POST /api/v1/apollo/tasks',
+  'POST /api/v1/apollo/tasks/:id/cancel',
+  'POST /api/v1/apollo/runs/:runId/accept',
+  'POST /api/v1/apollo/runs/:runId/reject',
+  'POST /api/v1/apollo/roles',
+  'PUT /api/v1/apollo/roles/:id',
+  'DELETE /api/v1/apollo/roles/:id',
+  'POST /api/v1/apollo/roles/:id/test',
+  'POST /api/v1/apollo/teams',
+  'PUT /api/v1/apollo/teams/:id',
+  'DELETE /api/v1/apollo/teams/:id',
+  'POST /api/v1/apollo/profiles',
+  'PUT /api/v1/apollo/profiles/:id',
+  'DELETE /api/v1/apollo/profiles/:id',
+  'POST /api/v1/apollo/role-templates/:templateId',
+]) HTTP_ONLY[key] = APOLLO_API_REASON;
+
 describe('operator surface coverage (every write route is drivable or explicitly API-only)', () => {
   it('collects the write set from real registration sites (positive control)', () => {
     expect(writeRoutes.length, 'the scan found no write routes - it is broken').toBeGreaterThanOrEqual(45);
@@ -339,6 +362,29 @@ const READ_API_ONLY: Record<string, string> = {
   'GET /api/v1/eval-runs': 'tracked: PRD F5 / FR5-2 (eval runs query face; eval UI is an explicit MVP non-goal)',
 };
 
+// Apollo control-plane reads: the API is the operator face in the self-use
+// slice; the supervisor deck is tracked as a later slice, not silently lost.
+const APOLLO_READ_REASON =
+  'tracked: PRD Tier0 apollo→zeus 迁移方案 §11.7（2026-12-05）: 控制面只读面先经 bearer API，supervisor/TUI 读数台为后续批次';
+for (const key of [
+  'GET /api/v1/apollo/tasks',
+  'GET /api/v1/apollo/tasks/:id',
+  'GET /api/v1/apollo/tasks/:id/runs',
+  'GET /api/v1/apollo/tasks/:id/budget',
+  'GET /api/v1/apollo/tasks/:id/export',
+  'GET /api/v1/apollo/runs/:runId',
+  'GET /api/v1/apollo/runs/:runId/events',
+  'GET /api/v1/apollo/roles',
+  'GET /api/v1/apollo/roles/:id',
+  'GET /api/v1/apollo/roles/:id/resolve',
+  'GET /api/v1/apollo/teams',
+  'GET /api/v1/apollo/teams/:id',
+  'GET /api/v1/apollo/teams/:id/tasks',
+  'GET /api/v1/apollo/profiles',
+  'GET /api/v1/apollo/profiles/:id',
+  'GET /api/v1/apollo/role-templates',
+]) READ_API_ONLY[key] = APOLLO_READ_REASON;
+
 describe('operator surface coverage - read routes', () => {
   it('collects the read set from real registration sites (positive control)', () => {
     expect(readRoutes.length, 'the scan found no GET routes - it is broken').toBeGreaterThanOrEqual(30);
@@ -407,7 +453,7 @@ describe('operator surface coverage - read routes', () => {
     // the memory six closed by v1.21 (second batch) - the table is empty.
     // Raising this number is the moment a new unread capability is being
     // shipped, and an entry without a tracked destination is a buried one.
-    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(10);
+    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(25);
   });
 
   it('leaves no read route without a reader, a protocol face, or a documented API-only registration', () => {
