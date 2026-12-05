@@ -299,6 +299,26 @@ export async function executeApolloParallelRoute(
   }
 }
 
+export async function selectApolloFinalLaneRoute(
+  service: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  if (!service.getTask(id)) return reply.code(404).send({ code: 'TASK_NOT_FOUND', message: `task not found: ${id}` });
+  const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+    ? request.body as { runId?: unknown }
+    : {};
+  if (typeof body.runId !== 'string' || body.runId.trim().length === 0) {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'runId is required' });
+  }
+  try {
+    return reply.send(service.selectFinalLane(id, body.runId.trim()));
+  } catch (thrown) {
+    return sendApolloError(reply, thrown);
+  }
+}
+
 export async function retryApolloPipelineRoute(
   service: TaskLifecycleService,
   request: FastifyRequest,

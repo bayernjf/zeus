@@ -189,6 +189,11 @@ export type ApolloTaskRecord = {
   pipeline: ApolloTaskPipeline | null;
   roleId: string | null;
   teamId: string | null;
+  /** Selected final deliverable among accepted parallel lanes; a pointer, not a merge. */
+  finalRunId: string | null;
+  finalCommitSha: string | null;
+  finalLaneTaskId: string | null;
+  finalRoleId: string | null;
   repo: string | null;
   baseRef: string | null;
   baseCommit: string | null;
@@ -281,6 +286,10 @@ type ParsedPayload = {
   baseRef: string | null;
   baseCommit: string | null;
   pipeline: ApolloTaskPipeline | null;
+  finalRunId: string | null;
+  finalCommitSha: string | null;
+  finalLaneTaskId: string | null;
+  finalRoleId: string | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -440,6 +449,10 @@ function parsePayload(raw: unknown): ParsedPayload {
     baseRef: stringOrNull(value.baseRef),
     baseCommit: stringOrNull(value.baseCommit),
     pipeline: parsePipeline(value.pipeline),
+    finalRunId: stringOrNull(value.finalRunId),
+    finalCommitSha: stringOrNull(value.finalCommitSha),
+    finalLaneTaskId: stringOrNull(value.finalLaneTaskId),
+    finalRoleId: stringOrNull(value.finalRoleId),
   };
 }
 
@@ -458,6 +471,10 @@ function toTaskRecord(task: OrgTask): ApolloTaskRecord {
     pipeline: payload.pipeline,
     roleId: payload.roleId,
     teamId: payload.teamId,
+    finalRunId: payload.finalRunId,
+    finalCommitSha: payload.finalCommitSha,
+    finalLaneTaskId: payload.finalLaneTaskId,
+    finalRoleId: payload.finalRoleId,
     repo: payload.baseRepo ?? task.workspaceBaseRepo ?? null,
     baseRef: payload.baseRef ?? task.workspaceBaseRef ?? null,
     baseCommit: payload.baseCommit,
@@ -1594,6 +1611,84 @@ export class TaskLifecycleService {
     return { taskId, teamId, maxConcurrency, lanes, conflicts, taskStatus };
   }
 
+  /**
+   * Select one accepted parallel lane as the task's final deliverable. This is
+   * a pointer, not a merge: the lane commit stays in its own worktree/ref and
+   * the parent task worktree is untouched. The lane must belong to this task,
+   * be accepted with a commit, and the parent must already be in review or done.
+   */
+  selectFinalLane(taskId: string, runId: string): ApolloTaskRecord {
+    const task = this.deps.org.getTask(taskId);
+    if (!task) throw new Error(`task not found: ${taskId}`);
+    if (task.status !== 'review' && task.status !== 'done') {
+      throw new Error(`task ${taskId} is ${task.status}; final lane selection requires review or done`);
+    }
+    const run = this.deps.runs.getRun(runId);
+    if (!run) throw new Error(`run not found: ${runId}`);
+    if (run.status !== 'done') throw new Error(`run ${runId} cannot be selected as final from status ${run.status}`);
+    const laneTask = this.deps.org.getTask(run.orgTaskId);
+    if (!laneTask) throw new Error(`lane task not found: ${run.orgTaskId}`);
+    const lanePayload = asRecord(laneTask.payload);
+    if (stringOrNull(lanePayload.parallelOf) !== taskId) {
+      throw new Error(`run ${runId} is not a lane of task ${taskId}`);
+    }
+    const commitSha = stringOrNull(run.artifacts.git?.commitSha);
+    if (!commitSha) throw new Error(`run ${runId} has no accepted commit`);
+    const updated = this.deps.org.updateTaskPayload(taskId, {
+      finalRunId: run.id,
+      finalCommitSha: commitSha,
+      finalLaneTaskId: laneTask.id,
+      finalRoleId: run.roleId,
+    });
+    this.recordAudit('task.final_lane.selected', updated, {
+      runId: run.id,
+      laneTaskId: laneTask.id,
+      roleId: run.roleId,
+      commitSha,
+    });
+    return toTaskRecord(updated);
+  }
+
+  /**
+   * Keep a selected lane pointer in sync if the lane is accepted again. The
+   * parent task is looked up through the lane task payload's `parallelOf`.
+   */
+  private syncFinalLaneCommit(runId: string, commitSha: string): void {
+    const run = this.deps.runs.getRun(runId);
+    if (!run) return;
+    const laneTask = this.deps.org.getTask(run.orgTaskId);
+    if (!laneTask) return;
+    const lanePayload = asRecord(laneTask.payload);
+    const parentId = stringOrNull(lanePayload.parallelOf);
+    if (!parentId) return;
+    const parent = this.deps.org.getTask(parentId);
+    if (!parent) return;
+    const parentPayload = asRecord(parent.payload);
+    if (stringOrNull(parentPayload.finalRunId) !== run.id) return;
+    this.deps.org.updateTaskPayload(parentId, { finalCommitSha: commitSha });
+  }
+
+  /** Rejecting the selected lane invalidates the pointer; the commit stays reachable via its ref. */
+  private invalidateFinalLane(runId: string): void {
+    const run = this.deps.runs.getRun(runId);
+    if (!run) return;
+    const laneTask = this.deps.org.getTask(run.orgTaskId);
+    if (!laneTask) return;
+    const lanePayload = asRecord(laneTask.payload);
+    const parentId = stringOrNull(lanePayload.parallelOf);
+    if (!parentId) return;
+    const parent = this.deps.org.getTask(parentId);
+    if (!parent) return;
+    const parentPayload = asRecord(parent.payload);
+    if (stringOrNull(parentPayload.finalRunId) !== run.id) return;
+    this.deps.org.updateTaskPayload(parentId, {
+      finalRunId: null,
+      finalCommitSha: null,
+      finalLaneTaskId: null,
+      finalRoleId: null,
+    });
+  }
+
   private pipelineDependencies(pipeline: ApolloTaskPipeline, step: ApolloPipelineStep): string[] {
     if (step.dependsOn !== undefined) return step.dependsOn;
     const position = pipeline.steps.findIndex(candidate => candidate.id === step.id);
@@ -1784,6 +1879,7 @@ export class TaskLifecycleService {
       at: now,
     });
     const done = this.deps.org.acceptTaskReview(task.id);
+    this.syncFinalLaneCommit(run.id, commit.commitSha);
     this.recordAudit('run.accepted', done, {
       runId: run.id,
       commitSha: commit.commitSha,
@@ -1840,6 +1936,7 @@ export class TaskLifecycleService {
       at: now,
     });
     const pending = this.deps.org.rejectTaskReview(task.id, options.note);
+    this.invalidateFinalLane(run.id);
     this.recordAudit('run.rejected', pending, {
       runId: run.id,
       roleId: run.roleId,

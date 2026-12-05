@@ -286,6 +286,35 @@ describe('apollo serial pipeline', () => {
     }
   });
 
+  it('selects an accepted parallel lane as the final deliverable', async () => {
+    const setupResult = await setup();
+    const task = await setupResult.service.createTask({
+      organizationId: setupResult.organizationId,
+      title: 'Final lane task',
+      runtimeId: 'codex',
+      instruction: 'parallel root',
+      baseRepo: setupResult.repo,
+      baseRef: 'HEAD',
+      teamId: setupResult.teamId,
+    });
+
+    const result = await setupResult.service.executeParallelTeam(task.id, { maxConcurrency: 2 });
+    const lane = result.lanes[0]!;
+    expect(lane.runId).toBeTruthy();
+
+    const accepted = setupResult.service.acceptRun(lane.runId!);
+    expect(accepted.run.status).toBe('done');
+    const selected = setupResult.service.selectFinalLane(task.id, lane.runId!);
+
+    expect(selected.finalRunId).toBe(lane.runId);
+    expect(selected.finalCommitSha).toBe(accepted.run.artifacts.git?.commitSha);
+    expect(selected.finalLaneTaskId).toBe(lane.laneTaskId);
+    expect(selected.finalRoleId).toBe(lane.roleId);
+    expect(selected.status).toBe('review');
+
+    expect(() => setupResult.service.selectFinalLane(task.id, 'missing-run')).toThrow('run not found');
+  });
+
   it('retries a failed serial pipeline from the first failed step and preserves the committed prefix', async () => {
     const failSteps = new Set(['b']);
     const setupResult = await setup({ failSteps });

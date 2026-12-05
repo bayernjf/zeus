@@ -189,6 +189,7 @@ for (const key of [
   'POST /api/v1/apollo/tasks/:id/pipeline/execute',
   'POST /api/v1/apollo/tasks/:id/pipeline/dag',
   'POST /api/v1/apollo/tasks/:id/parallel/execute',
+  'POST /api/v1/apollo/tasks/:id/final-lane',
   'POST /api/v1/apollo/tasks/:id/pipeline/retry',
   'POST /api/v1/apollo/tasks/:id/pipeline/rerun',
   'POST /api/v1/apollo/tasks/:id/coordinator/plan',

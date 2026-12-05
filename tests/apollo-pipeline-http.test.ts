@@ -161,10 +161,35 @@ describe('apollo pipeline HTTP face', () => {
         payload: { maxConcurrency: 2 },
       });
       expect(executed.statusCode).toBe(200);
-      const result = executed.json() as { lanes: Array<{ status: string }>; taskStatus: string };
+      const result = executed.json() as {
+        lanes: Array<{ status: string; runId: string | null; laneTaskId: string | null; roleId: string }>;
+        taskStatus: string;
+      };
       expect(result.lanes).toHaveLength(2);
       expect(result.lanes.every(lane => lane.status === 'review')).toBe(true);
       expect(result.taskStatus).toBe('review');
+
+      const lane = result.lanes[0]!;
+      expect(lane.runId).toBeTruthy();
+      const accepted = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/runs/${lane.runId}/accept`,
+        headers: AUTH,
+        payload: {},
+      });
+      expect(accepted.statusCode).toBe(200);
+
+      const selected = await app.inject({
+        method: 'POST',
+        url: `/api/v1/apollo/tasks/${taskId}/final-lane`,
+        headers: AUTH,
+        payload: { runId: lane.runId },
+      });
+      expect(selected.statusCode).toBe(200);
+      const selectedTask = selected.json() as { finalRunId: string; finalCommitSha: string; finalLaneTaskId: string };
+      expect(selectedTask.finalRunId).toBe(lane.runId);
+      expect(selectedTask.finalCommitSha).toBeTruthy();
+      expect(selectedTask.finalLaneTaskId).toBe(lane.laneTaskId);
     } finally {
       await app.close();
     }
