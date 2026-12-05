@@ -261,6 +261,69 @@ describe('apollo serial pipeline', () => {
     expect(setupResult.handoffs.listHandoffs(taskId)).toHaveLength(4);
   });
 
+  it('runs a diamond DAG through bounded parallel child lanes and merges dependency commits', async () => {
+    const setupResult = await setup();
+    const taskId = await createPipeline(setupResult, [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B', dependsOn: ['a'] },
+      { id: 'c', name: 'C', dependsOn: ['a'] },
+      { id: 'd', name: 'D', dependsOn: ['b', 'c'] },
+    ], { executionMode: 'dag' });
+
+    const pipeline = await setupResult.service.executeTaskPipelineDag(taskId, { maxConcurrency: 2 });
+
+    expect(pipeline.status).toBe('completed');
+    expect(pipeline.maxConcurrency).toBe(2);
+    expect(pipeline.results.map(result => result.status)).toEqual([
+      'completed', 'completed', 'completed', 'completed',
+    ]);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('review');
+    const byId = new Map(pipeline.results.map(result => [result.stepId, result]));
+    expect(byId.get('b')?.runId).not.toBe(byId.get('c')?.runId);
+    expect(byId.get('d')?.mergeCommitSha).toBeTruthy();
+
+    const lanes = setupResult.org.listTasks(setupResult.organizationId)
+      .filter(task => (task.payload as Record<string, unknown>).dagOf === taskId);
+    expect(lanes).toHaveLength(4);
+    expect(lanes.every(lane => lane.status === 'done')).toBe(true);
+    expect(lanes.every(lane => lane.workspacePath)).toBe(true);
+    expect(setupResult.runs.listRuns(taskId)).toHaveLength(0);
+    for (const lane of lanes) {
+      expect(setupResult.runs.listRuns(lane.id).map(run => run.status)).toEqual(['done']);
+    }
+    const dLane = lanes.find(lane => (lane.payload as Record<string, unknown>).dagStepId === 'd')!;
+    const dRun = setupResult.runs.listRuns(dLane.id)[0]!;
+    expect(dRun.artifacts.git?.baseCommit).toBe(byId.get('d')?.mergeCommitSha);
+    expect(setupResult.handoffs.listHandoffs(taskId)).toHaveLength(4);
+  });
+
+  it('pauses a parallel DAG at an approval step and resumes it on approval', async () => {
+    const setupResult = await setup();
+    const taskId = await createPipeline(setupResult, [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B', dependsOn: ['a'] },
+      { id: 'c', name: 'C', dependsOn: ['a'] },
+      { id: 'd', name: 'D', dependsOn: ['b', 'c'], requiresApproval: true },
+    ], { executionMode: 'dag' });
+
+    const awaiting = await setupResult.service.executeTaskPipelineDag(taskId, { maxConcurrency: 2 });
+    expect(awaiting.status).toBe('awaiting_approval');
+    expect(awaiting.results.map(result => result.status)).toEqual([
+      'completed', 'completed', 'completed', 'awaiting_approval',
+    ]);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('review');
+    const parentRuns = setupResult.runs.listRuns(taskId);
+    expect(parentRuns.map(run => run.status)).toEqual(['review']);
+
+    const completed = await setupResult.service.approvePipelineStep(taskId);
+    expect(completed.status).toBe('completed');
+    expect(completed.results.map(result => result.status)).toEqual([
+      'completed', 'completed', 'completed', 'completed',
+    ]);
+    expect(setupResult.service.getTask(taskId)?.status).toBe('review');
+    expect(setupResult.runs.listRuns(taskId).map(run => run.status)).toEqual(['done']);
+  });
+
   it('runs a bounded parallel team fan-out with per-role lanes and file conflicts', async () => {
     const setupResult = await setup();
     const task = await setupResult.service.createTask({

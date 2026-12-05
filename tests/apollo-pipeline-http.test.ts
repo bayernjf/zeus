@@ -225,7 +225,7 @@ describe('apollo pipeline HTTP face', () => {
         method: 'POST',
         url: `/api/v1/apollo/tasks/${taskId}/pipeline/dag`,
         headers: AUTH,
-        payload: { maxConcurrency: 1 },
+        payload: { maxConcurrency: 2 },
       });
       expect(executed.statusCode).toBe(200);
       expect((executed.json() as { status: string }).status).toBe('completed');
