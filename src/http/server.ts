@@ -107,6 +107,8 @@ import {
   listApolloRunsRoute,
   listApolloTasksRoute,
 } from './apollo-v1.js';
+import * as apolloControl from './apollo-control-v1.js';
+import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
@@ -290,6 +292,8 @@ export type HttpDeps = {
   /** apollo control-plane API (task projection/audit/export/budget) over the
    *  org task model. Mounts `/api/v1/apollo/*` only when provided. */
   apolloTaskLifecycle?: TaskLifecycleService;
+  /** apollo Roles / Teams / Profiles stores. Mounts the control CRUD API. */
+  apolloControlPlane?: ApolloControlPlaneStores;
   /** H2 (E4.7): JSONL dispatch + governance audit log to expose read-only. */
   auditFile?: string;
   /**
@@ -3521,6 +3525,56 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         exportApolloTaskRoute(apollo, request, reply));
       app.get('/api/v1/apollo/runs/:runId/events', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listApolloRunEventsRoute(apollo, request, reply));
+    }
+
+    // Apollo Roles / Teams / Profiles CRUD. These are the HTTP consumers of the
+    // stores migrated from apollo's storage-core; the stores stay authoritative.
+    if (deps.apolloControlPlane) {
+      const stores = deps.apolloControlPlane;
+      app.get('/api/v1/apollo/roles', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloRolesRoute(stores, request, reply));
+      app.get('/api/v1/apollo/roles/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.getApolloRoleRoute(stores, request, reply));
+      app.post('/api/v1/apollo/roles', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.createApolloRoleRoute(stores, request, reply));
+      app.put('/api/v1/apollo/roles/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.updateApolloRoleRoute(stores, request, reply));
+      app.delete('/api/v1/apollo/roles/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.deleteApolloRoleRoute(stores, request, reply));
+      app.get('/api/v1/apollo/roles/:id/resolve', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.resolveApolloRoleRoute(stores, request, reply));
+
+      app.get('/api/v1/apollo/teams', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloTeamsRoute(stores, request, reply));
+      app.get('/api/v1/apollo/teams/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.getApolloTeamRoute(stores, request, reply));
+      app.post('/api/v1/apollo/teams', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.createApolloTeamRoute(stores, request, reply));
+      app.put('/api/v1/apollo/teams/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.updateApolloTeamRoute(stores, request, reply));
+      app.delete('/api/v1/apollo/teams/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.deleteApolloTeamRoute(stores, request, reply));
+      if (deps.apolloTaskLifecycle) {
+        const tasks = deps.apolloTaskLifecycle;
+        app.get('/api/v1/apollo/teams/:id/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+          apolloControl.listApolloTeamTasksRoute(stores, tasks, request, reply));
+      }
+
+      app.get('/api/v1/apollo/profiles', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloProfilesRoute(stores, request, reply));
+      app.get('/api/v1/apollo/profiles/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.getApolloProfileRoute(stores, request, reply));
+      app.post('/api/v1/apollo/profiles', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.createApolloProfileRoute(stores, request, reply));
+      app.put('/api/v1/apollo/profiles/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.updateApolloProfileRoute(stores, request, reply));
+      app.delete('/api/v1/apollo/profiles/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.deleteApolloProfileRoute(stores, request, reply));
+
+      app.get('/api/v1/apollo/role-templates', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloRoleTemplatesRoute(stores, request, reply));
+      app.post('/api/v1/apollo/role-templates/:templateId', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.instantiateApolloRoleTemplateRoute(stores, request, reply));
     }
   }
 

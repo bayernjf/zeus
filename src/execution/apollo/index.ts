@@ -51,6 +51,13 @@ export { TeamStore } from './store/teams-store.js';
 export type { CreateTeamInput, UpdateTeamInput, TeamRoleLookup, TeamStoreChange } from './store/teams-store.js';
 export { ProfileStore } from './store/profiles-store.js';
 export type { CreateProfileInput, UpdateProfileInput, ProfileValidationResult } from './store/profiles-store.js';
+export {
+  roleTemplates,
+  getRoleTemplate,
+  isAgentExecutable,
+  resolveRoleRuntime,
+} from './agent-runtime/index.js';
+export type { RoleTemplate, RoleRuntimeResolution } from './agent-runtime/index.js';
 export type {
   ApolloRunStore,
   ApolloRunRecord,

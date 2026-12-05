@@ -70,6 +70,7 @@ import {
   TaskLifecycleService,
   RoleStore,
   TeamStore,
+  ProfileStore,
   hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
@@ -403,6 +404,7 @@ async function main(): Promise<void> {
   // otherwise. Mounted with the org face so a card always has a run arm.
   let boardService: BoardService | undefined;
   let apolloTaskLifecycle: TaskLifecycleService | undefined;
+  let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
   // Service/durable-mode assembly. Decoupled from the operator credential
   // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
   // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
@@ -741,6 +743,8 @@ async function main(): Promise<void> {
       const dataDirectory = dirname(dbFile);
       const roles = new RoleStore(dataDirectory);
       const teams = new TeamStore(dataDirectory, (id: string) => roles.getRole(id));
+      const profiles = new ProfileStore(dataDirectory);
+      apolloControlPlane = { roles, teams, profiles };
       apolloTaskLifecycle = new TaskLifecycleService({
         org: orgService,
         runs: new SqliteApolloRunStore(db),
@@ -914,6 +918,7 @@ async function main(): Promise<void> {
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
     ...(boardService ? { boardService } : {}),
     ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
+    ...(apolloControlPlane ? { apolloControlPlane } : {}),
   }, {
     ...(process.env.ZEUS_HOST ? { host: process.env.ZEUS_HOST } : {}),
     ...(process.env.ZEUS_PORT ? { port: Number(process.env.ZEUS_PORT) } : {}),

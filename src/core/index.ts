@@ -280,6 +280,11 @@ export {
   TaskLifecycleService,
   RoleStore,
   TeamStore,
+  ProfileStore,
+  roleTemplates,
+  getRoleTemplate,
+  isAgentExecutable,
+  resolveRoleRuntime,
 } from '../execution/apollo/index.js';
 export type {
   ApolloTaskPayload,
@@ -307,4 +312,13 @@ export type {
   ApolloTaskRecord,
   CreateApolloTaskInput,
   TaskLifecycleDeps,
+  CreateProfileInput,
+  UpdateProfileInput,
+  ProfileValidationResult,
+  CreateRoleInput,
+  UpdateRoleInput,
+  CreateTeamInput,
+  UpdateTeamInput,
+  RoleTemplate,
+  RoleRuntimeResolution,
 } from '../execution/apollo/index.js';
