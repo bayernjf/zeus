@@ -94,6 +94,27 @@ describe('apollo run evidence store', () => {
     db.close();
   });
 
+  it('round-trips git evidence and exposes it through getRun', () => {
+    const db = freshDb();
+    const store = new SqliteApolloRunStore(db);
+    const withGit = run({
+      artifacts: {
+        ...run().artifacts,
+        git: {
+          baseCommit: 'a'.repeat(40),
+          commitSha: 'b'.repeat(40),
+          diffStat: ' README.md | 1 +',
+          changedFiles: ['README.md'],
+          dirty: false,
+        },
+      },
+    });
+    store.recordRun(withGit);
+    expect(store.getRun('task-1:codex')).toEqual(withGit);
+    expect(store.listRuns('task-1')[0]?.artifacts.git?.changedFiles).toEqual(['README.md']);
+    db.close();
+  });
+
   it('updates a re-recorded run in place instead of duplicating it', () => {
     const db = freshDb();
     const store = new SqliteApolloRunStore(db);
