@@ -305,7 +305,7 @@ export type {
   KernelAuditEvent,
   KernelAuditEventType,
   ListKernelAuditFilter,
-  ApolloRunEvidenceReader,
+  ApolloRunEvidenceStore,
   ApolloTaskBudgetStatus,
   ApolloTaskEvidenceExport,
   ApolloTaskPriority,

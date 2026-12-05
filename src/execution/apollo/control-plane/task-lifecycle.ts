@@ -11,10 +11,10 @@
  *   - task budget status over Role/Team budgets
  *   - one-task evidence export (`TaskEvidenceExport` equivalent)
  *
- * What is intentionally not here yet: git diff acceptance/rejection (`acceptRun`
- * / `rejectRun`), pipeline/DAG execution and run handoffs. Those need the
- * orchestration slice and are tracked separately in the migration ledger; this
- * module must not claim them by exposing a half-working review gate.
+ * The review gate (`acceptRun` / `rejectRun`) commits or resets the task
+ * worktree and then moves the org task between `review`, `done` and `pending`.
+ * Pipeline/DAG execution and run handoffs remain out of scope; they need the
+ * orchestration slice tracked in the migration ledger.
  */
 import type { OrgService } from '../../../core/org/org-service.js';
 import type { OrgTask, OrgTaskStatus } from '../../../core/org/types.js';
@@ -22,6 +22,7 @@ import type {
   ApolloBudgetStatus,
   ApolloRunEventRecord,
   ApolloRunRecord,
+  ApolloRunStore,
 } from '../store/run-evidence.js';
 import { evaluateBudget } from '../store/run-evidence.js';
 import type { RoleStore } from '../store/roles-store.js';
@@ -31,6 +32,7 @@ import type {
   KernelAuditEventType,
   SqliteKernelAuditStore,
 } from './audit-store.js';
+import { commitWorktree, pinRunCommit, resetWorktree } from './worktree-git.js';
 
 export type ApolloTaskPriority = 'low' | 'medium' | 'high';
 
@@ -101,14 +103,13 @@ export type ApolloTaskEvidenceExport = {
   };
 };
 
-export interface ApolloRunEvidenceReader {
-  listRuns(orgTaskId: string): ApolloRunRecord[];
+export interface ApolloRunEvidenceStore extends ApolloRunStore {
   listEvents?(runId: string): ApolloRunEventRecord[];
 }
 
 export type TaskLifecycleDeps = {
   org: OrgService;
-  runs: ApolloRunEvidenceReader;
+  runs: ApolloRunEvidenceStore;
   audit: SqliteKernelAuditStore;
   roles?: RoleStore;
   teams?: TeamStore;
@@ -222,6 +223,7 @@ export class TaskLifecycleService {
       ...(input.positionId ? { positionId: input.positionId } : {}),
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       ...(workspace ? { workspace } : {}),
+      reviewRequired: true,
     });
 
     this.recordAudit('task.created', task, {
@@ -256,8 +258,124 @@ export class TaskLifecycleService {
     return toTaskRecord(cancelled);
   }
 
+  getRun(runId: string): ApolloRunRecord | null {
+    return this.deps.runs.getRun(runId);
+  }
+
   listRuns(taskId: string): ApolloRunRecord[] {
     return this.deps.runs.listRuns(taskId);
+  }
+
+  /**
+   * Accept a reviewed run: commit the worktree, pin the commit, mark the run
+   * done and settle the org task. The task stays in `review` if any step throws,
+   * so a transient git failure cannot silently accept partial work.
+   */
+  acceptRun(runId: string, files?: readonly string[]): { run: ApolloRunRecord; task: ApolloTaskRecord } {
+    const run = this.deps.runs.getRun(runId);
+    if (!run) throw new Error(`run not found: ${runId}`);
+    if (run.status !== 'review') throw new Error(`run ${runId} cannot be accepted from status ${run.status}`);
+    const task = this.deps.org.getTask(run.orgTaskId);
+    if (task.status !== 'review') throw new Error(`task ${task.id} is not in review (status=${task.status})`);
+    const workspacePath = task.workspacePath;
+    if (!workspacePath) throw new Error(`task ${task.id} has no worktree to accept`);
+
+    const commit = commitWorktree(workspacePath, `task: accept ${task.title}`, files);
+    if (task.workspaceBaseRepo) pinRunCommit(task.workspaceBaseRepo, run.id, commit.commitSha);
+
+    const now = new Date().toISOString();
+    const accepted: ApolloRunRecord = {
+      ...run,
+      status: 'done',
+      updatedAt: now,
+      artifacts: {
+        ...run.artifacts,
+        git: {
+          ...(run.artifacts.git ?? {
+            baseCommit: null,
+            commitSha: null,
+            diffStat: null,
+            changedFiles: [],
+            dirty: false,
+          }),
+          commitSha: commit.commitSha,
+          changedFiles: commit.changedFiles,
+          dirty: false,
+        },
+      },
+    };
+    this.deps.runs.recordRun(accepted);
+    this.deps.runs.appendEvent({
+      id: `${run.id}:accepted`,
+      runId: run.id,
+      seq: this.nextRunSeq(run.id),
+      type: 'accepted',
+      data: JSON.stringify({ commitSha: commit.commitSha, files: files ?? null }),
+      at: now,
+    });
+    const done = this.deps.org.acceptTaskReview(task.id);
+    this.recordAudit('run.accepted', done, {
+      runId: run.id,
+      commitSha: commit.commitSha,
+      roleId: run.roleId,
+      files: files ?? null,
+    });
+    return { run: accepted, task: toTaskRecord(done) };
+  }
+
+  /**
+   * Reject a reviewed run: reset the worktree to the captured base commit,
+   * queue the run again and return the org task to `pending`.
+   */
+  rejectRun(
+    runId: string,
+    options: { resetTo?: string; note?: string } = {},
+  ): { run: ApolloRunRecord; task: ApolloTaskRecord } {
+    const run = this.deps.runs.getRun(runId);
+    if (!run) throw new Error(`run not found: ${runId}`);
+    if (run.status !== 'review') throw new Error(`run ${runId} cannot be rejected from status ${run.status}`);
+    const task = this.deps.org.getTask(run.orgTaskId);
+    if (task.status !== 'review') throw new Error(`task ${task.id} is not in review (status=${task.status})`);
+    const workspacePath = task.workspacePath;
+    if (workspacePath) resetWorktree(workspacePath, options.resetTo ?? run.artifacts.git?.baseCommit ?? null);
+
+    const now = new Date().toISOString();
+    const rejected: ApolloRunRecord = {
+      ...run,
+      status: 'queued',
+      updatedAt: now,
+      artifacts: {
+        ...run.artifacts,
+        git: {
+          ...(run.artifacts.git ?? {
+            baseCommit: null,
+            commitSha: null,
+            diffStat: null,
+            changedFiles: [],
+            dirty: false,
+          }),
+          commitSha: null,
+          changedFiles: [],
+          dirty: false,
+        },
+      },
+    };
+    this.deps.runs.recordRun(rejected);
+    this.deps.runs.appendEvent({
+      id: `${run.id}:rejected`,
+      runId: run.id,
+      seq: this.nextRunSeq(run.id),
+      type: 'rejected',
+      data: JSON.stringify({ resetTo: options.resetTo ?? run.artifacts.git?.baseCommit ?? null }),
+      at: now,
+    });
+    const pending = this.deps.org.rejectTaskReview(task.id, options.note);
+    this.recordAudit('run.rejected', pending, {
+      runId: run.id,
+      roleId: run.roleId,
+      resetTo: options.resetTo ?? run.artifacts.git?.baseCommit ?? null,
+    });
+    return { run: rejected, task: toTaskRecord(pending) };
   }
 
   listRunEvents(runId: string): ApolloRunEventRecord[] {
@@ -392,6 +510,11 @@ export class TaskLifecycleService {
       if (!team) throw new Error(`team not found: ${teamId}`);
       if (!team.enabled) throw new Error(`team is disabled: ${teamId}`);
     }
+  }
+
+  private nextRunSeq(runId: string): number {
+    const events = this.deps.runs.listEvents?.(runId) ?? [];
+    return events.reduce((max, event) => Math.max(max, event.seq), 0) + 1;
   }
 
   private recordAudit(

@@ -430,6 +430,7 @@ export class OrgService {
       ...(input.positionId ? { positionId: input.positionId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(dependsOn.length ? { dependsOn } : {}),
+      ...(input.reviewRequired ? { reviewRequired: true } : {}),
       ...(input.workspace
         ? {
             workspaceBaseRepo: input.workspace.baseRepo,
@@ -936,6 +937,63 @@ export class OrgService {
   }
 
   /**
+   * Accept a reviewed task: settle its worktree, write the final outcome and
+   * move it to `done`. The caller is responsible for committing the reviewed
+   * worktree first; this method only owns the task-state transition.
+   */
+  acceptTaskReview(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'review') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
+    }
+    const workspaceArtifact = this.settleWorkspace(task);
+    const result = workspaceArtifact
+      ? typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)
+        ? { ...(task.result as Record<string, Json>), workspaceArtifact }
+        : { workspaceArtifact }
+      : task.result;
+    const outcome = this.buildOutcome(task, 'done', task.attempts ?? 0, this.clock(), {
+      ...(result !== undefined ? { result } : {}),
+      ...(workspaceArtifact ? { workspaceArtifact } : {}),
+    });
+    const done = this.transition(
+      {
+        ...task,
+        ...(result !== undefined ? { result } : {}),
+        outcome,
+      },
+      'done',
+      'review accepted',
+    );
+    this.recordExperience(task, outcome);
+    return this.store.getTask(done.id)!;
+  }
+
+  /**
+   * Reject a reviewed task: discard its changes, release the worktree and put
+   * it back in `pending` for another claim. This mirrors apollo's
+   * `rejectRun` → `queued` path without introducing a second task model.
+   */
+  rejectTaskReview(taskId: string, note?: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'review') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
+    }
+    this.settleWorkspace(task);
+    const {
+      workspacePath: _workspacePath,
+      decisionId: _decisionId,
+      outcome: _outcome,
+      result: _result,
+      error: _error,
+      failedKind: _failedKind,
+      ...rest
+    } = task;
+    const pending = this.transition(rest, 'pending', note?.trim() || 'review rejected');
+    return this.store.getTask(pending.id)!;
+  }
+
+  /**
    * Run the hardened runner for a task already in running (freshly claimed or
    * recovered after a restart) and map the settlement onto the task state.
    * Resume is inferred from a carried, already-decided decision.
@@ -1000,6 +1058,22 @@ export class OrgService {
     const progressPatch = progress.length ? { progress } : {};
 
     if (settlement.outcome === 'complete') {
+      // Apollo's human gate: a successful run parks in `review` before the
+      // worktree is settled, so a reviewer can inspect the diff and either
+      // accept it into `done` or reject it back to `pending`.
+      if (task.reviewRequired) {
+        const reviewing = this.transition(
+          {
+            ...task,
+            ...progressPatch,
+            attempts: settlement.attempts,
+            ...(settlement.result !== undefined ? { result: settlement.result } : {}),
+          },
+          'review',
+          'awaiting review',
+        );
+        return { task: this.store.getTask(reviewing.id)! };
+      }
       const workspaceArtifact = this.settleWorkspace(task);
       const result = workspaceArtifact
         ? typeof settlement.result === 'object' && settlement.result !== null && !Array.isArray(settlement.result)

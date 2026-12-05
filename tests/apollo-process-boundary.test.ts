@@ -9,8 +9,9 @@ import { describe, expect, it } from 'vitest';
  * the boundary to an explicit allow-list, so widening it is a visible, reviewable edit instead of a
  * silent one.
  *
- * `host-spawn.ts` is the only place allowed to start an agent run. The other four run read-only
- * probes — `--version`, `--help`, account discovery — and cannot carry an instruction or a worktree.
+ * `host-spawn.ts` is the only place allowed to start an agent run. The others run
+ * read-only probes — `--version`, `--help`, account discovery — or git metadata
+ * for the review gate, and cannot carry an instruction or a worktree run.
  */
 const ALLOWED: Record<string, string> = {
   'host-spawn.ts': 'the single execution boundary: starts the runtime for a dispatched run',
@@ -18,6 +19,7 @@ const ALLOWED: Record<string, string> = {
   'agent-runtime/catalog.ts': 'execFile/spawn probes for `--version` and `--help` discovery',
   'agent-runtime/doctor.ts': 'execFile probes behind the doctor report',
   'policy/connectors.ts': 'read-only account discovery / connector preflight commands',
+  'control-plane/worktree-git.ts': 'git metadata only: diff/commit/reset for the human review gate, never a runtime command',
 };
 
 const ROOT = fileURLToPath(new URL('../src/execution/apollo', import.meta.url));

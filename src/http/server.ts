@@ -3523,8 +3523,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         apolloTaskBudgetRoute(apollo, request, reply));
       app.get('/api/v1/apollo/tasks/:id/export', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         exportApolloTaskRoute(apollo, request, reply));
+      app.get('/api/v1/apollo/runs/:runId', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.getApolloRunRoute(apollo, request, reply));
       app.get('/api/v1/apollo/runs/:runId/events', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listApolloRunEventsRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/runs/:runId/accept', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.acceptApolloRunRoute(apollo, request, reply));
+      app.post('/api/v1/apollo/runs/:runId/reject', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.rejectApolloRunRoute(apollo, request, reply));
     }
 
     // Apollo Roles / Teams / Profiles CRUD. These are the HTTP consumers of the

@@ -37,7 +37,7 @@ export type {
 } from './control-plane/audit-store.js';
 export { TaskLifecycleService } from './control-plane/task-lifecycle.js';
 export type {
-  ApolloRunEvidenceReader,
+  ApolloRunEvidenceStore,
   ApolloTaskBudgetStatus,
   ApolloTaskEvidenceExport,
   ApolloTaskPriority,

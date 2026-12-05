@@ -25,10 +25,18 @@ export type ApolloRunUsage = {
 };
 
 /**
- * What the arm observed. Bounded by the executor before it gets here: output is
- * capped, and the git-derived fields apollo also stored (diff, changedFiles,
- * commitSha) are absent because the zeus host spawn does not collect them.
+ * Git evidence captured from the task worktree. `commitSha` is null until a
+ * reviewer accepts the run; `baseCommit` is the commit the worktree started
+ * from, so reject can reset to it.
  */
+export type ApolloGitEvidence = {
+  baseCommit: string | null;
+  commitSha: string | null;
+  diffStat: string | null;
+  changedFiles: string[];
+  dirty: boolean;
+};
+
 export type ApolloRunArtifacts = {
   output: string;
   outputTruncated: boolean;
@@ -39,6 +47,7 @@ export type ApolloRunArtifacts = {
   startedAt: string;
   completedAt: string;
   durationMs: number;
+  git?: ApolloGitEvidence | undefined;
 };
 
 export type ApolloRunRecord = {
@@ -55,7 +64,16 @@ export type ApolloRunRecord = {
   updatedAt: string;
 };
 
-export type ApolloRunEventType = 'started' | 'stdout' | 'stderr' | 'completed' | 'failed' | 'cancelled';
+export type ApolloRunEventType =
+  | 'started'
+  | 'stdout'
+  | 'stderr'
+  | 'review'
+  | 'completed'
+  | 'accepted'
+  | 'rejected'
+  | 'failed'
+  | 'cancelled';
 
 export type ApolloRunEventRecord = {
   id: string;
@@ -71,6 +89,7 @@ export type ApolloRunEventRecord = {
 export interface ApolloRunStore {
   recordRun(run: ApolloRunRecord): void;
   appendEvent(event: ApolloRunEventRecord): void;
+  getRun(runId: string): ApolloRunRecord | null;
   listRuns(orgTaskId: string): ApolloRunRecord[];
 }
 
@@ -168,6 +187,20 @@ const EMPTY_ARTIFACTS: ApolloRunArtifacts = {
   durationMs: 0,
 };
 
+function parseGitEvidence(raw: unknown): ApolloGitEvidence | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const value = raw as Partial<ApolloGitEvidence>;
+  return {
+    baseCommit: typeof value.baseCommit === 'string' ? value.baseCommit : null,
+    commitSha: typeof value.commitSha === 'string' ? value.commitSha : null,
+    diffStat: typeof value.diffStat === 'string' ? value.diffStat : null,
+    changedFiles: Array.isArray(value.changedFiles)
+      ? value.changedFiles.filter((file): file is string => typeof file === 'string')
+      : [],
+    dirty: value.dirty === true,
+  };
+}
+
 function parseArtifacts(raw: string): ApolloRunArtifacts {
   if (!raw) return { ...EMPTY_ARTIFACTS };
   let parsed: unknown;
@@ -178,6 +211,7 @@ function parseArtifacts(raw: string): ApolloRunArtifacts {
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...EMPTY_ARTIFACTS };
   const value = parsed as Partial<ApolloRunArtifacts>;
+  const git = parseGitEvidence(value.git);
   return {
     output: typeof value.output === 'string' ? value.output : '',
     outputTruncated: value.outputTruncated === true,
@@ -188,6 +222,7 @@ function parseArtifacts(raw: string): ApolloRunArtifacts {
     startedAt: typeof value.startedAt === 'string' ? value.startedAt : '',
     completedAt: typeof value.completedAt === 'string' ? value.completedAt : '',
     durationMs: typeof value.durationMs === 'number' ? value.durationMs : 0,
+    ...(git ? { git } : {}),
   };
 }
 
@@ -258,6 +293,13 @@ export class SqliteApolloRunStore implements ApolloRunStore {
          ON CONFLICT(id) DO NOTHING`,
       )
       .run(event.id, event.runId, event.seq, event.type, event.data, event.at);
+  }
+
+  getRun(runId: string): ApolloRunRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM apollo_runs WHERE id = ?')
+      .get(runId) as unknown as RunRow | undefined;
+    return row ? rowToRun(row) : null;
   }
 
   listRuns(orgTaskId: string): ApolloRunRecord[] {

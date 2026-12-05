@@ -468,3 +468,75 @@ export async function instantiateApolloRoleTemplateRoute(
     return sendControlError(reply, thrown);
   }
 }
+
+// ── Run review gate ───────────────────────────────────────────────────────
+
+type RunReviewBody = { files?: unknown; resetTo?: unknown; note?: unknown };
+
+function runReviewBody(request: FastifyRequest): RunReviewBody {
+  return (request.body ?? {}) as RunReviewBody;
+}
+
+function sendReviewError(reply: FastifyReply, thrown: unknown): FastifyReply {
+  const message = thrown instanceof Error ? thrown.message : String(thrown);
+  if (/not found/.test(message)) return reply.code(404).send({ code: 'APOLLO_RUN_NOT_FOUND', message });
+  if (/cannot be (accepted|rejected)|not in review/.test(message)) {
+    return reply.code(409).send({ code: 'APOLLO_REVIEW_CONFLICT', message });
+  }
+  return reply.code(400).send({ code: 'APOLLO_REVIEW_ERROR', message });
+}
+
+export async function getApolloRunRoute(
+  tasks: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const runId = (request.params as { runId: string }).runId;
+  const run = tasks.getRun(runId);
+  if (!run) return reply.code(404).send({ code: 'APOLLO_RUN_NOT_FOUND', message: `run not found: ${runId}` });
+  return reply.send({ run });
+}
+
+export async function acceptApolloRunRoute(
+  tasks: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const runId = (request.params as { runId: string }).runId;
+  const body = runReviewBody(request);
+  let files: string[] | undefined;
+  if (body.files !== undefined) {
+    if (!Array.isArray(body.files) || body.files.some(file => typeof file !== 'string')) {
+      return reply.code(400).send({ code: 'APOLLO_INVALID', message: 'files must be an array of strings' });
+    }
+    files = body.files as string[];
+  }
+  try {
+    return reply.send(tasks.acceptRun(runId, files));
+  } catch (error) {
+    return sendReviewError(reply, error);
+  }
+}
+
+export async function rejectApolloRunRoute(
+  tasks: TaskLifecycleService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const runId = (request.params as { runId: string }).runId;
+  const body = runReviewBody(request);
+  if (body.resetTo !== undefined && typeof body.resetTo !== 'string') {
+    return reply.code(400).send({ code: 'APOLLO_INVALID', message: 'resetTo must be a string' });
+  }
+  if (body.note !== undefined && typeof body.note !== 'string') {
+    return reply.code(400).send({ code: 'APOLLO_INVALID', message: 'note must be a string' });
+  }
+  try {
+    return reply.send(tasks.rejectRun(runId, {
+      ...(body.resetTo ? { resetTo: body.resetTo } : {}),
+      ...(body.note ? { note: body.note } : {}),
+    }));
+  } catch (error) {
+    return sendReviewError(reply, error);
+  }
+}

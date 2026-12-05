@@ -164,6 +164,7 @@ export type OrgTaskStatus =
   | 'pending'
   | 'dispatched'
   | 'running'
+  | 'review'
   | 'awaiting_decision'
   | 'done'
   | 'failed'
@@ -226,6 +227,8 @@ export interface OrgTask {
   status: OrgTaskStatus;
   /** Decision id while the task is awaiting_decision. */
   decisionId?: string;
+  /** When true, a successful run parks in `review` until a human accepts it. */
+  reviewRequired?: boolean;
   result?: Json;
   error?: string;
   /** T-M7-01: attempts consumed by the hardened runner. */
@@ -307,6 +310,8 @@ export interface CreateOrgTaskInput {
   idempotencyKey?: string;
   /** F5.3: task ids that must settle `done` before this task can be claimed. */
   dependsOn?: string[];
+  /** Park a successful run in `review` until a human accepts/rejects it. */
+  reviewRequired?: boolean;
   /** F1.2: run inside a git worktree of baseRepo (allow-listed, fail-closed). */
   workspace?: {
     baseRepo: string;

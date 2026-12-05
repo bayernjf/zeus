@@ -86,9 +86,9 @@ export function assertBoardTransition(from: BoardStatus, to: BoardStatus): void 
 /**
  * Map an org task state onto a board column.
  *
- * `awaiting_decision` lands in `in_review`: the run is waiting on a human
- * decision, which is exactly what the review column means to an operator.
- * `cancelled` returns to `todo` so the card can be re-planned.
+ * `review` and `awaiting_decision` land in `in_review`: the run is waiting on
+ * a human review or decision, which is exactly what the review column means to
+ * an operator. `cancelled` returns to `todo` so the card can be re-planned.
  */
 export function mapOrgTaskStatus(status: string): BoardStatus {
   switch (status) {
@@ -97,6 +97,7 @@ export function mapOrgTaskStatus(status: string): BoardStatus {
       return 'todo';
     case 'running':
       return 'in_progress';
+    case 'review':
     case 'awaiting_decision':
       return 'in_review';
     case 'done':

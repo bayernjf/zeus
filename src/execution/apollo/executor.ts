@@ -27,12 +27,14 @@ import {
   evaluateBudget,
   type ApolloBudgetStatus,
   type ApolloRunEventType,
+  type ApolloGitEvidence,
   type ApolloRunRecord,
   type ApolloRunStore,
   type ApolloRunUsage,
 } from './store/run-evidence.js';
 import type { TaskRunState } from './workflow/index.js';
 import type { AppendKernelAuditInput, KernelAuditEvent } from './control-plane/audit-store.js';
+import { captureGitEvidence, readGitHead } from './control-plane/worktree-git.js';
 
 export type ApolloTaskPayload = {
   system: 'apollo';
@@ -235,6 +237,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     // disk (opencode's prompt) create it here, not during planning, so a
     // rejected run or a cached replay leaves no side effect behind.
     ctx.reportProgress({ stage: 'apollo:execute', data: { runtimeId: plan.runtime.id } });
+    const baseCommit = readGitHead(plan.workspace.path);
     const result = await ctx.action(`apollo:run:${ctx.task.id}:${plan.runtime.id}`, () => {
       adapter.materialize?.(payload.instruction, plan.workspace.path, plan.policy);
       return this.spawn(plan.command, {
@@ -248,9 +251,16 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     // too, and under its own action key so a replay never appends a second run
     // row or a second pair of events.
     const evidence = (await ctx.action(`apollo:evidence:${ctx.task.id}:${plan.runtime.id}`, async () => {
-      const run = this.buildRunRecord(ctx.task.id, payload.roleId ?? null, plan, result);
+      const git = captureGitEvidence(plan.workspace.path, baseCommit);
+      const run = this.buildRunRecord(ctx.task.id, payload.roleId ?? null, plan, result, ctx.task.reviewRequired === true, git);
       const terminal: ApolloRunEventType =
-        run.status === 'done' ? 'completed' : run.status === 'cancelled' ? 'cancelled' : 'failed';
+        run.status === 'done'
+          ? 'completed'
+          : run.status === 'review'
+            ? 'review'
+            : run.status === 'cancelled'
+              ? 'cancelled'
+              : 'failed';
       this.options.runs?.recordRun(run);
       this.options.runs?.appendEvent({
         id: `${run.id}:started`,
@@ -308,11 +318,20 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     roleId: string | null,
     plan: ApolloPlan,
     result: ApolloSpawnResult,
+    reviewRequired: boolean,
+    git: ApolloGitEvidence,
   ): ApolloRunRecord {
     const now = new Date().toISOString();
     const output = boundText(result.output, APOLLO_RUN_OUTPUT_LIMIT);
     const command = boundText(plan.command.join(' '), APOLLO_RUN_COMMAND_LIMIT);
-    const status: TaskRunState = result.cancelled === true ? 'cancelled' : result.exitCode === 0 ? 'done' : 'failed';
+    const status: TaskRunState =
+      result.cancelled === true
+        ? 'cancelled'
+        : result.exitCode === 0
+          ? reviewRequired
+            ? 'review'
+            : 'done'
+          : 'failed';
     return {
       id: `${orgTaskId}:${plan.runtime.id}`,
       orgTaskId,
@@ -336,6 +355,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
         startedAt: result.startedAt,
         completedAt: result.completedAt,
         durationMs: durationMs(result.startedAt, result.completedAt),
+        git,
       },
       createdAt: result.startedAt || now,
       updatedAt: result.completedAt || now,
