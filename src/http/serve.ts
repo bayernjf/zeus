@@ -958,6 +958,16 @@ async function main(): Promise<void> {
     }
     orgScheduler?.stop();
     await app.close();
+    // Usage reports are fire-and-forget and the exit below is immediate: a
+    // SIGTERM that arrives with a report still in flight would drop that row.
+    // The drain is best-effort — a hub that cannot be reached must not hold
+    // shutdown hostage.
+    try {
+      const { flushUsageReports } = await import('@model-hub/model-kit');
+      await flushUsageReports();
+    } catch {
+      // Nothing to do: the process is already on its way out.
+    }
     process.exit(exitCode);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));
