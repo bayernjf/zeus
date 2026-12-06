@@ -11,7 +11,7 @@ import {
 import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
-import type { CatalogResponse, ProjectedModel } from '@model-hub/model-kit';
+import type { CatalogResponse, ProjectedModel } from '@bayjf/model-kit';
 
 let dir: string;
 beforeEach(() => {

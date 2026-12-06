@@ -963,7 +963,7 @@ async function main(): Promise<void> {
     // The drain is best-effort — a hub that cannot be reached must not hold
     // shutdown hostage.
     try {
-      const { flushUsageReports } = await import('@model-hub/model-kit');
+      const { flushUsageReports } = await import('@bayjf/model-kit');
       await flushUsageReports();
     } catch {
       // Nothing to do: the process is already on its way out.

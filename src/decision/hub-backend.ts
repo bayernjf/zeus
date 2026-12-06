@@ -5,7 +5,7 @@ import {
   type PingResult,
   type ResolvedModel,
   type TestResult,
-} from '@model-hub/model-kit';
+} from '@bayjf/model-kit';
 import { createLlmBackend, type LlmUsageReport } from './llm.js';
 import {
   DecisionBackendFailure,
