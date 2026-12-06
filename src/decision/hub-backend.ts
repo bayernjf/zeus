@@ -113,6 +113,11 @@ export async function createHubDecisionBackend(
     usage: LlmUsageReport,
     dimensions?: UsageDimensions
   ): void {
+    // A key the hub does not hold is a key the hub cannot price, and product-
+    // side BYOK usage is explicitly out of the metering contract. `byok` is not
+    // an accepted wire value either — the buckets are builtin and org_own — so
+    // reporting one only produced a rejected request.
+    if (resolved.source === 'byok') return;
     // M3 F3.2: camelCase decision-side dims → the hub's snake_case payload.
     // Absent dims stay absent (not null) so old callers report byte-identically.
     const usageDimensions = dimensions
@@ -126,7 +131,7 @@ export async function createHubDecisionBackend(
       project: HUB_PROJECT_SLUG,
       // D-7: the feature field distinguishes the primitive behind the call.
       feature: `decision:${usage.kind}`,
-      billingSource: resolved.source === 'byok' ? 'byok' : 'builtin',
+      billingSource: 'builtin',
       model: resolved,
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
