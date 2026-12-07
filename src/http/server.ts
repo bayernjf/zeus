@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { CardFetchError, ExecutorConflictError, ExecutorRegistry, ExecutorRevokedError } from '../registry/registry.js';
 import { projectInternalRoster, projectPublicRoster } from '../registry/roster.js';
@@ -128,6 +128,7 @@ import {
 import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
+import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HUB_STATE_TTL_SECONDS, HubAuthError } from './hub-auth.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
 import type { IntentArchiveLookup, RetentionMode } from '../state/archive.js';
@@ -231,6 +232,14 @@ export type HttpDeps = {
   rosterKey?: { keyId: string; source: 'configured' | 'ephemeral' };
   /** Bearer token for the whole internal/operator face. When unset, H2 routes and GET /api/roster are not mounted. */
   internalToken?: string;
+  /**
+   * Operator sign-in through model-hub. When provided, the process mounts
+   * `/auth/model-hub/{login,callback,logout}` and `/api/auth/me`, and the
+   * operator face additionally accepts the sealed session cookie those routes
+   * issue. The bearer token above keeps working unchanged — machines cannot
+   * follow a browser redirect.
+   */
+  hubAuth?: HubAuth;
   /** Symmetric HS256 key for verifying service-identity JWTs minted by
    * model-hub. When set, H2 routes additionally accept a service credential
    * scoped to that route. */
@@ -608,7 +617,35 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
 
   if (deps.internalToken) {
     const expected = deps.internalToken;
+    /**
+     * The hub session cookie, evaluated before any bearer checks.
+     *
+     * Returns 'ok' when the request may proceed, 'csrf' when the cookie is
+     * valid but a write arrived without the seal's CSRF half, and null when
+     * there is no session at all (the caller then falls through to bearer).
+     * A human behind the hub holds the operator's own authority, so this is
+     * not a scope: every operator route accepts it.
+     */
+    const hubSessionGate = (request: FastifyRequest): 'ok' | 'csrf' | null => {
+      if (!deps.hubAuth) return null;
+      const session = deps.hubAuth.open(readCookie(request, HUB_SESSION_COOKIE));
+      if (!session) return null;
+      if (isSafeMethod(request.method)) return 'ok';
+      const csrf = request.headers['x-zeus-csrf'];
+      const presentedCsrf = Array.isArray(csrf) ? csrf[0] : csrf;
+      return typeof presentedCsrf === 'string' && constantTimeEqual(presentedCsrf, session.csrf)
+        ? 'ok'
+        : 'csrf';
+    };
     const requireBearer = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+      const session = hubSessionGate(request);
+      if (session === 'ok') return;
+      if (session === 'csrf') {
+        await reply
+          .code(403)
+          .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
+        return;
+      }
       const header = request.headers.authorization ?? '';
       const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
       if (!presented) {
@@ -635,6 +672,18 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     const requireServiceScope =
       (requiredScope: string) =>
       async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+        // A human behind the hub session cookie holds the operator's own
+        // authority, so the cookie satisfies every scope rather than one
+        // minted scope. Reads need nothing more; writes must echo the seal's
+        // CSRF half, which a cross-site form cannot read out of the cookie.
+        const session = hubSessionGate(request);
+        if (session === 'ok') return;
+        if (session === 'csrf') {
+          await reply
+            .code(403)
+            .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
+          return;
+        }
         const header = request.headers.authorization ?? '';
         const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
         if (!presented) {
@@ -3502,8 +3551,15 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         ...(deps.orgExecutor ? { executor: deps.orgExecutor } : {}),
         ...(deps.orgTaskWorker ? { worker: deps.orgTaskWorker } : {}),
       };
+      // With hub auth configured the page boots in session mode: it asks
+      // /api/auth/me first and never prompts for the operator token. The flag
+      // is injected rather than baked into BOARD_PAGE_HTML so a build without
+      // hub auth keeps the token-paste behaviour it documents.
+      const boardHtml = deps.hubAuth
+        ? BOARD_PAGE_HTML.replace('</head>', '<script>window.__ZEUS_HUB_AUTH__=true;</script></head>')
+        : BOARD_PAGE_HTML;
       app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) =>
-        reply.type('text/html; charset=utf-8').send(BOARD_PAGE_HTML));
+        reply.type('text/html; charset=utf-8').send(boardHtml));
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardParticipantsRoute(board, request, reply));
       app.get('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -3637,6 +3693,98 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         apolloControl.listApolloRoleTemplatesRoute(stores, request, reply));
       app.post('/api/v1/apollo/role-templates/:templateId', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.instantiateApolloRoleTemplateRoute(stores, request, reply));
+    }
+
+    // Operator sign-in through model-hub. Mounted inside this block because a
+    // hub session is an alternate credential for the operator routes above: on
+    // a build without an operator face there is nothing for it to authorize.
+    if (deps.hubAuth) {
+      const hub = deps.hubAuth;
+      // The browser's own origin, never a configured one: the redirect_uri the
+      // hub will validate is the address the person actually typed, and a
+      // proxy that rewrites Host is what tells us that.
+      const originOf = (request: FastifyRequest): string => {
+        const first = (value: string | string[] | undefined): string | undefined => {
+          const raw = Array.isArray(value) ? value[0] : value;
+          return raw?.split(',')[0]?.trim() || undefined;
+        };
+        const proto = first(request.headers['x-forwarded-proto']) ?? request.protocol;
+        const host = first(request.headers['x-forwarded-host']) ?? request.headers.host;
+        return `${proto}://${host}`;
+      };
+      const callbackUrl = (request: FastifyRequest): string => `${originOf(request)}/auth/model-hub/callback`;
+
+      app.get('/auth/model-hub/login', async (request: FastifyRequest, reply: FastifyReply) => {
+        const state = randomBytes(18).toString('base64url');
+        const redirectUri = callbackUrl(request);
+        const query = request.query as Record<string, unknown>;
+        // Only a same-origin absolute path is a legal return target. Anything
+        // else (protocol-relative "//evil", an absolute URL, a backslash
+        // variant) would turn the callback into an open redirect.
+        const asked = typeof query.return_to === 'string' ? query.return_to : '';
+        const returnTo = asked.startsWith('/') && !asked.startsWith('//') && !asked.includes('\\') ? asked : '/board';
+        reply.header(
+          'set-cookie',
+          `${HUB_STATE_COOKIE}=${hub.sealState(state, redirectUri, returnTo)}; Path=/auth/model-hub; HttpOnly; SameSite=Lax; Max-Age=${HUB_STATE_TTL_SECONDS}`,
+        );
+        return reply.redirect(hub.authorizeUrl(state, redirectUri));
+      });
+
+      app.get('/auth/model-hub/callback', async (request: FastifyRequest, reply: FastifyReply) => {
+        const query = request.query as Record<string, unknown>;
+        const pending = hub.openState(readCookie(request, HUB_STATE_COOKIE));
+        const state = typeof query.state === 'string' ? query.state : '';
+        // The state check is what makes the callback belong to a login this
+        // process started; without it a stranger could feed us their own code.
+        if (!pending || !constantTimeEqual(state, pending.state)) {
+          return reply.code(400).send({ error: 'invalid_state', detail: 'login state missing, expired or not ours' });
+        }
+        const code = typeof query.code === 'string' ? query.code : '';
+        if (!code) {
+          return reply.code(400).send({ error: 'missing_code', detail: 'the hub returned no authorization code' });
+        }
+        let session: ReturnType<HubAuth['newSession']>;
+        try {
+          session = hub.newSession(await hub.exchangeCode(code, pending.redirectUri));
+        } catch (thrown) {
+          const detail = thrown instanceof HubAuthError ? thrown.message : String(thrown);
+          reply.log.error({ err: thrown }, 'model-hub code exchange failed');
+          return reply.code(502).send({ error: 'hub_exchange_failed', detail });
+        }
+        reply.header('set-cookie', [
+          `${HUB_SESSION_COOKIE}=${hub.seal(session)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, session.exp - Math.floor(Date.now() / 1000))}`,
+          // The pending login is spent either way; leaving it would let a
+          // replayed callback re-exchange a code the hub has already burned.
+          `${HUB_STATE_COOKIE}=; Path=/auth/model-hub; HttpOnly; SameSite=Lax; Max-Age=0`,
+        ]);
+        return reply.redirect(pending.returnTo);
+      });
+
+      app.post('/auth/model-hub/logout', async (_request: FastifyRequest, reply: FastifyReply) => {
+        reply.header('set-cookie', `${HUB_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+        return reply.code(204).send();
+      });
+
+      // What the board page asks before it renders: who am I, and what do I
+      // echo on writes. A bearer caller gets the identity too but no CSRF half,
+      // because its credential is not a cookie.
+      app.get('/api/auth/me', async (request: FastifyRequest, reply: FastifyReply) => {
+        const session = hub.open(readCookie(request, HUB_SESSION_COOKIE));
+        if (session) {
+          return reply.send({
+            user: { id: session.sub, email: session.email, ...(session.name ? { name: session.name } : {}) },
+            csrf: session.csrf,
+            expiresAt: new Date(session.exp * 1000).toISOString(),
+            kind: 'session',
+          });
+        }
+        const header = request.headers.authorization ?? '';
+        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
+        if (presented && constantTimeEqual(presented, deps.internalToken as string)) {
+          return reply.send({ user: null, kind: 'operator-token' });
+        }
+        return reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
+      });
     }
   }
 
@@ -4072,6 +4220,40 @@ export function mapDiaryError(reply: FastifyReply, thrown: unknown): FastifyRepl
   }
   reply.log.error({ err: thrown }, 'unhandled diary error');
   return problemDetails(reply, INTERNAL_ERROR_DETAIL);
+}
+
+/**
+ * Read one cookie without pulling in @fastify/cookie: the operator face needs
+ * exactly one name, and a parser dependency for that would be a new runtime
+ * surface on the auth path. The first occurrence wins, per RFC 6265 §5.4.
+ */
+export function readCookie(
+  request: { headers: Record<string, string | string[] | undefined> },
+  name: string,
+): string | undefined {
+  const raw = request.headers.cookie;
+  const header = Array.isArray(raw) ? raw.join('; ') : raw;
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    const value = part.slice(eq + 1).trim();
+    // A quoted cookie value is legal; the quotes are not part of it.
+    return value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+  }
+  return undefined;
+}
+
+/**
+ * Safe methods are replayable and only read, so a cookie alone authorizes them
+ * (SameSite=Lax already keeps them off cross-site subresource requests). A
+ * write additionally needs the CSRF half of the seal: a cookie rides along on
+ * any request the browser is tricked into making, a bearer header never does.
+ */
+export function isSafeMethod(method: string): boolean {
+  const upper = method.toUpperCase();
+  return upper === 'GET' || upper === 'HEAD' || upper === 'OPTIONS';
 }
 
 /**

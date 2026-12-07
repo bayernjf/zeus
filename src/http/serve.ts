@@ -21,6 +21,7 @@
  * — restarts invalidate every signature, and with it the published key).
  */
 import { createRequire } from 'node:module';
+import { createHmac } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -45,6 +46,7 @@ import { parseRetentionMode } from '../state/archive.js';
 import { loadRskSigner, RskConfigError } from './rsk.js';
 import { DataDomainError } from '../dataDomain/types.js';
 import { startServer } from './server.js';
+import { HubAuth } from './hub-auth.js';
 import { createLogger, redactText } from '../util/logger.js';
 import {
   DecisionAuditChain,
@@ -764,6 +766,33 @@ async function main(): Promise<void> {
     }
   }
 
+  // Operator sign-in through model-hub. Assembled only when the hub has issued
+  // this product a project token AND the operator face exists at all: a session
+  // authorizes the operator routes, so without ZEUS_INTERNAL_TOKEN it would
+  // authorize nothing and the endpoints would be dead weight.
+  //
+  // The session key falls back to a derivation of the operator token rather
+  // than a random per-boot value: a random one would sign every browser out on
+  // each restart, which reads as a broken login. Deriving it means rotating the
+  // operator token also signs people out - which is what rotating it is for.
+  const hubProjectToken = process.env.MODEL_HUB_TOKEN?.trim();
+  const hubAuth =
+    hubProjectToken && process.env.ZEUS_INTERNAL_TOKEN
+      ? new HubAuth({
+          hubUrl: process.env.MODEL_HUB_URL?.trim() || 'http://127.0.0.1:8791',
+          ...(process.env.MODEL_HUB_PUBLIC_URL?.trim()
+            ? { hubPublicUrl: process.env.MODEL_HUB_PUBLIC_URL.trim() }
+            : {}),
+          clientId: process.env.MODEL_HUB_SSO_CLIENT_ID?.trim() || 'zeus',
+          projectToken: hubProjectToken,
+          sessionSecret:
+            process.env.ZEUS_HUB_SESSION_SECRET?.trim() ||
+            createHmac('sha256', process.env.ZEUS_INTERNAL_TOKEN)
+              .update('zeus-hub-session')
+              .digest('hex'),
+        })
+      : undefined;
+
   // The start primitive owns the bind defaults (loopback:8787, design-http-transport
   // §2.1); ZEUS_HOST / ZEUS_PORT only override them, so the process entry and the
   // published `zeus/http` API cannot drift into two different answers.
@@ -775,6 +804,7 @@ async function main(): Promise<void> {
     // down and reported by the two faces that answer "which key is this?".
     rosterKey: { keyId: signer.keyId, source: ephemeral ? 'ephemeral' : 'configured' },
     ...(process.env.ZEUS_INTERNAL_TOKEN !== undefined ? { internalToken: process.env.ZEUS_INTERNAL_TOKEN } : {}),
+    ...(hubAuth ? { hubAuth } : {}),
     ...(process.env.SERVICE_IDENTITY_VERIFY_KEY
       ? { serviceIdentityVerifyKey: process.env.SERVICE_IDENTITY_VERIFY_KEY }
       : {}),

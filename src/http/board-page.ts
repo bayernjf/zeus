@@ -2,9 +2,14 @@
  * The board page: apollo's six-column delivery board, served by zeus at
  * `/board`. Single file, no build step, same-origin fetch to `/api/v1/board`.
  *
- * Auth: the page asks for the operator bearer token once and keeps it in
- * localStorage; every request sends it. Service credentials are not usable from
- * a browser, so this page is for the local operator.
+ * Auth: two modes, decided by the server.
+ *   - hub mode: the server injects `window.__ZEUS_HUB_AUTH__` when it has a
+ *     model-hub client. The page asks /api/auth/me, keeps the CSRF half of the
+ *     sealed session cookie, and never prompts; an unauthenticated visitor is
+ *     sent to /auth/model-hub/login.
+ *   - token mode: no hub client, so the page asks for the operator bearer token
+ *     once and keeps it in localStorage. Service credentials are not usable
+ *     from a browser, so this page is for the local operator.
  */
 
 export const BOARD_PAGE_HTML = `<!doctype html>
@@ -272,8 +277,16 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   var state = { tasks: [], participants: [], search: '', assignee: '', detailId: null };
   var boardEl = document.getElementById('board');
   var toastTimer = null;
+  // Hub mode: the cookie is the credential and /api/auth/me hands over the
+  // CSRF half. Token mode stays exactly as it was.
+  var hubAuth = !!window.__ZEUS_HUB_AUTH__;
+  var hubCsrf = '';
 
   function token() { return localStorage.getItem('zeus_board_token') || ''; }
+  function authed() { return hubAuth ? !!hubCsrf : !!token(); }
+  function loginUrl() {
+    return '/auth/model-hub/login?return_to=' + encodeURIComponent('/board');
+  }
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -294,17 +307,25 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 
   function api(path, options) {
     options = options || {};
+    var headers = { 'content-type': 'application/json' };
+    if (hubAuth) {
+      // A cookie rides along by itself; the CSRF header is what proves the
+      // request came from this page rather than another tab's form post.
+      if (hubCsrf) headers['x-zeus-csrf'] = hubCsrf;
+    } else {
+      headers.authorization = 'Bearer ' + token();
+    }
     return fetch(path, {
       method: options.method || 'GET',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + token()
-      },
+      headers: headers,
       body: (options.method && options.method !== 'GET')
         ? JSON.stringify(options.body || {})
         : undefined
     }).then(function (res) {
-      if (res.status === 401) { showAuth(); throw new Error('unauthorized'); }
+      if (res.status === 401) {
+        if (hubAuth) { window.location.href = loginUrl(); throw new Error('unauthorized'); }
+        showAuth(); throw new Error('unauthorized');
+      }
       return res.json().catch(function () { return {}; }).then(function (body) {
         if (!res.ok) throw new Error(body.message || ('HTTP ' + res.status));
         return body;
@@ -565,11 +586,26 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   });
 
   setInterval(function () {
-    if (!token() || state.detailId || document.hidden) return;
+    if (!authed() || state.detailId || document.hidden) return;
     loadAll().catch(function () {});
   }, 8000);
 
-  if (!token()) showAuth();
+  if (hubAuth) {
+    // Hide the token controls: pasting a bearer into localStorage while a
+    // session is active would only make the two credentials disagree.
+    document.getElementById('token-btn').style.display = 'none';
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (body) {
+        if (!body || !body.csrf) { window.location.href = loginUrl(); return; }
+        hubCsrf = body.csrf;
+        hideAuth();
+        loadAll().catch(function (error) {
+          if (error.message !== 'unauthorized') toast(error.message, true);
+        });
+      })
+      .catch(function () { showAuth(); });
+  } else if (!token()) showAuth();
   else loadAll().catch(function (error) {
     if (error.message !== 'unauthorized') toast(error.message, true);
   });
