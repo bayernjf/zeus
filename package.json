@@ -73,7 +73,7 @@
     "vitest": "^3.0.0"
   },
   "dependencies": {
-    "@bayjf/model-kit": "^0.5.0",
+    "@bayjf/model-kit": "^0.5.1",
     "fastify": "^5.12.7",
     "undici": "^6.29.0",
     "zod": "^4.6.7"

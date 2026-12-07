@@ -4,6 +4,7 @@ import { createHttpServer } from '../src/http/server.js';
 import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HubAuthError } from '../src/http/hub-auth.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
+import type { RuntimeStats } from '../src/state/stats.js';
 
 const SECRET = 'test-session-secret';
 const OPERATOR = 'operator-token';
@@ -88,7 +89,7 @@ describe('HubAuth against the hub token endpoint', () => {
   it('exchanges a code for the hub identity', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
+      calls.push(init ? { url, init } : { url });
       return new Response(JSON.stringify({ user: { id: 'usr_9', email: 'm@local.test', display_name: 'Michael' } }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -122,10 +123,10 @@ describe('operator face accepts the hub session', () => {
   async function mount(hubAuth?: HubAuth): Promise<FastifyInstance> {
     app = await createHttpServer({
       registry: new ExecutorRegistry(),
-      signer: new Ed25519MemorySigner(),
+      signer: new Ed25519MemorySigner('hub-auth-test'),
       internalToken: OPERATOR,
       // Mounts /api/state, the smallest read route behind an operator gate.
-      runtimeStats: () => ({}),
+      runtimeStats: () => ({}) as unknown as RuntimeStats,
       ...(hubAuth ? { hubAuth } : {}),
     });
     return app;
