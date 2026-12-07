@@ -7,8 +7,8 @@
 #
 #   docker compose run --rm zeus-keygen
 #
-# 8787 is already taken on this machine (commerce-os), so the runtime is published
-# on 18787.
+# 8787 is reserved for zeus dev; the container is published
+# on 8783.
 services:
   zeus:
     build:
@@ -34,6 +34,11 @@ services:
       # http://localhost:8791 value kept in .env resolves to nothing and the
       # failure surfaces only as a silent "fetch failed".
       MODEL_HUB_URL: http://model-hub:8791
+      # The comment above applies to the browser hop too: authorize must point
+      # at the host-published hub, not the service name. Without this the first
+      # redirect sends the browser to http://model-hub:8791 and nothing resolves.
+      MODEL_HUB_PUBLIC_URL: ${MODEL_HUB_PUBLIC_URL:-http://127.0.0.1:8791}
+      MODEL_HUB_SSO_CLIENT_ID: ${MODEL_HUB_SSO_CLIENT_ID:-zeus}
       MODEL_HUB_TOKEN: ${MODEL_HUB_TOKEN:-}
       # Write the model catalogue cache to the data volume: the default
       # ./data/model-cache.json resolves under /app, which is root-owned and
@@ -76,7 +81,7 @@ services:
       # code keeps 30s for every other deployment.
       ZEUS_DISPATCH_TIMEOUT_MS: ${ZEUS_DISPATCH_TIMEOUT_MS:-90000}
     ports:
-      - "127.0.0.1:18787:8787"
+      - "127.0.0.1:8783:8787"
     networks:
       - default
       - tier0-net
