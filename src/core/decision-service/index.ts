@@ -46,3 +46,10 @@ export type {
   DecisionWebhookSubscription,
   DecisionWebhookDispatcherDeps,
 } from './webhook.js';
+export {
+  buildReviewQueue,
+  describeReviewQueue,
+  REVIEW_QUEUE_DEFAULT_LIMIT,
+  REVIEW_QUEUE_MAX_LIMIT,
+} from './review-queue.js';
+export type { ReviewQueueRow, ReviewQueuePage, ReviewQueueOptions } from './review-queue.js';

@@ -83,6 +83,10 @@ export {
   actionResumesRun,
   parseDecisionBatch,
   MAX_DECISIONS_PER_CALL,
+  buildReviewQueue,
+  describeReviewQueue,
+  REVIEW_QUEUE_DEFAULT_LIMIT,
+  REVIEW_QUEUE_MAX_LIMIT,
 } from './decision-service/index.js';
 export type {
   DecisionServiceDeps,
@@ -102,6 +106,9 @@ export type {
   HaltInfo,
   HaltRaiseRequest,
   HaltResolution,
+  ReviewQueueRow,
+  ReviewQueuePage,
+  ReviewQueueOptions,
 } from './decision-service/index.js';
 
 // --- handshake 签名链 v1（纯函数，Ed25519 + JCS 子集，仅依赖 node:crypto） ---
