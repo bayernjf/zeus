@@ -568,3 +568,32 @@ export type {
   WatchTickOptions,
   WatchTickReport,
 } from './watch/watch.js';
+
+export {
+  costReport,
+  costForMonth,
+  evalReport,
+  dayKey,
+  monthKey,
+  weekKey,
+  fingerprint,
+  NO_MODEL,
+} from './ops/cost-report.js';
+export type {
+  OpsRun,
+  ReportFilter,
+  CostReport,
+  CostTotals,
+  CostByGraph,
+  CostByNode,
+  CostByAttempt,
+  CostByModel,
+  CostByDay,
+  CostByWeek,
+  CostByMonth,
+  EvalReport,
+  EvalTotals,
+  EvalByGraph,
+  EvalByDay,
+  EvalByPrompt,
+} from './ops/cost-report.js';
