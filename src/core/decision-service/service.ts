@@ -18,6 +18,15 @@ import type {
 } from '../audit/audit-chain.js';
 import type { DecisionAuditEntry } from '../audit/types.js';
 import { decisionEventFromRecord, type DecisionEvent, type DecisionEventSink } from './events.js';
+import {
+  classifyHalt,
+  previewContent,
+  validateHaltRaiseRequest,
+  validateHaltResolution,
+  verdictForAction,
+  type HaltRaiseRequest,
+  type HaltResolution,
+} from './halt.js';
 import type { DecisionRecordStore } from './store.js';
 import type {
   ApprovalRequest,
@@ -25,6 +34,7 @@ import type {
   DecisionMode,
   DecisionRecord,
   DecisionStatus,
+  HaltInfo,
 } from './types.js';
 
 /** Thrown when an operation references a decision id that does not exist. */
@@ -315,6 +325,178 @@ export class DecisionService {
     const record = await this.deps.recordStore.get(decisionId);
     if (record) await this.applyTimeout(record, this.clock());
     return record;
+  }
+
+  /**
+   * Park a halted run in the queue.
+   *
+   * Deliberately not routed through `createDecision`: that path grades the
+   * request against a policy to decide how much human attention it deserves.
+   * A halt is not a size question — the run already stopped, and a policy
+   * verdict would be fabricated. The record is marked `kind: 'halt'`, carries
+   * no SLA (an unattended halt must not auto-reject the run after 72h), and
+   * lands in the same store, so listing, audit, webhook and approve all keep
+   * working unchanged.
+   */
+  async createHalt(req: HaltRaiseRequest): Promise<DecisionRecord> {
+    const issues = validateHaltRaiseRequest(req);
+    if (issues.length > 0) throw new ValidationError('halt request invalid', issues);
+
+    if (req.idempotencyKey !== undefined) {
+      const existing = await this.deps.recordStore.findByIdempotencyKey(req.idempotencyKey);
+      if (existing) return existing;
+    }
+
+    const now = this.clock();
+    const id = this.idGen();
+    const kind = req.kind ?? classifyHalt(req.reason);
+    const { preview, truncated } = previewContent(req.content ?? null);
+    const halt: HaltInfo = {
+      kind,
+      runId: req.runId,
+      dagId: req.dagId,
+      nodeId: req.nodeId ?? null,
+      ...(req.attempt !== undefined ? { attempt: req.attempt } : {}),
+      reason: req.reason ?? null,
+      ...(preview !== null ? { preview } : {}),
+      ...(truncated ? { previewTruncated: true } : {}),
+    };
+
+    const record: DecisionRecord = {
+      id,
+      intent: req.intent ?? `${kind} halt on ${req.nodeId ?? req.dagId}`,
+      domain: req.domain ?? 'halt',
+      impact: 'self',
+      reversibility: 'hard',
+      // No policy grade applies. D0 here means "not graded", and `kind` is the
+      // field reporting must filter on; counting halts into the D bands would
+      // make every halt look like an uncontroversial auto-decision.
+      grade: 'D0',
+      mode: 'human-led',
+      // Same waiting state a human-led graded decision gets, so the existing
+      // approve/reject guards accept it.
+      status: 'blocked',
+      ruleId: 'halt',
+      gradeReason: 'run halted; no policy grade applies',
+      policyVersion: 0,
+      kind: 'halt',
+      halt,
+      createdAt: now,
+      updatedAt: now,
+      auditSeq: 0,
+      ...(req.idempotencyKey !== undefined ? { idempotencyKey: req.idempotencyKey } : {}),
+      approvals: [],
+    };
+
+    const entry = await this.deps.audit.append({
+      kind: 'decision.halt.raised',
+      decisionId: id,
+      ...(req.requester !== undefined ? { actor: req.requester } : {}),
+      data: {
+        haltKind: kind,
+        runId: req.runId,
+        dagId: req.dagId,
+        nodeId: halt.nodeId,
+        attempt: halt.attempt ?? null,
+        reason: halt.reason,
+        previewTruncated: halt.previewTruncated === true,
+      },
+    });
+    record.auditSeq = entry.seq;
+    await this.deps.recordStore.put(record);
+    await this.emitEvent('created', record, now);
+    return record;
+  }
+
+  /**
+   * Settle a halt review with one of four actions.
+   *
+   * `verdict` on the approval stays the coarse approve/reject axis (edit
+   * approves, scrap rejects) so existing readers and webhooks keep working;
+   * `haltAction` carries the distinction the operator actually chose.
+   */
+  async resolveHalt(decisionId: string, resolution: HaltResolution): Promise<DecisionRecord> {
+    const issues = validateHaltResolution(resolution);
+    if (issues.length > 0) throw new ValidationError('halt resolution invalid', issues);
+
+    const record = await this.deps.recordStore.get(decisionId);
+    if (!record) throw new DecisionRecordNotFoundError(decisionId);
+    if (record.kind !== 'halt') {
+      throw new DecisionError(
+        DECISION_ERROR_CODES.VALIDATION_FAILED,
+        `decision ${decisionId} is a graded decision; use approve() for it`,
+        { retryable: false },
+      );
+    }
+    if (record.status !== 'awaiting_approval' && record.status !== 'blocked') {
+      throw new DecisionError(
+        DECISION_ERROR_CODES.GRADE_REQUIRES_APPROVAL,
+        `halt ${decisionId} is ${record.status} and cannot be resolved again`,
+        { retryable: false },
+      );
+    }
+
+    const at = this.clock();
+    const verdict = verdictForAction(resolution.action);
+    const approval: DecisionApprovalRecord = {
+      approver: resolution.approver,
+      verdict,
+      ...(resolution.comment !== undefined ? { comment: resolution.comment } : {}),
+      haltAction: resolution.action,
+      ...(resolution.action === 'edit' && resolution.editedContent !== undefined
+        ? { editedContent: resolution.editedContent }
+        : {}),
+      at,
+    };
+    record.approvals.push(approval);
+    record.updatedAt = at;
+
+    if (verdict === 'approve') {
+      record.status = 'decided';
+      record.decidedAt = at;
+      record.result = {
+        outcome: 'approved',
+        at,
+        approver: resolution.approver,
+        ...(resolution.comment !== undefined ? { comment: resolution.comment } : {}),
+      };
+    } else {
+      record.status = 'rejected';
+      record.result = {
+        outcome: 'rejected',
+        at,
+        approver: resolution.approver,
+        ...(resolution.comment !== undefined ? { comment: resolution.comment } : {}),
+      };
+    }
+
+    // Seal the audit entry before persisting, same ordering as approve(): a
+    // state change never lands with no audit trail behind it.
+    const entry = await this.deps.audit.append({
+      kind: 'decision.halt.resolved',
+      decisionId,
+      actor: resolution.approver,
+      data: {
+        haltKind: record.halt?.kind ?? null,
+        action: resolution.action,
+        verdict,
+        runId: record.halt?.runId ?? null,
+        nodeId: record.halt?.nodeId ?? null,
+        edited: resolution.action === 'edit',
+        comment: resolution.comment ?? null,
+      },
+    });
+    record.auditSeq = entry.seq;
+    await this.deps.recordStore.put(record);
+    await this.emitEvent(verdict === 'approve' ? 'approved' : 'rejected', record, at);
+    return record;
+  }
+
+  /** Halts still waiting, oldest first. Filtering on `kind` keeps graded
+   *  decisions out, since they share the `blocked` status. */
+  async listHalts(): Promise<DecisionRecord[]> {
+    const waiting = await this.list({ status: 'blocked' });
+    return waiting.filter(record => record.kind === 'halt');
   }
 
   /** List records, applying SLA timeouts lazily. */

@@ -17,7 +17,21 @@ export type {
   DecisionRecord,
   ApprovalRequest,
   DecisionListFilter,
+  DecisionKind,
+  HaltKind,
+  HaltAction,
+  HaltInfo,
 } from './types.js';
+export {
+  PREVIEW_CHARS,
+  classifyHalt,
+  previewContent,
+  validateHaltRaiseRequest,
+  validateHaltResolution,
+  verdictForAction,
+  actionResumesRun,
+} from './halt.js';
+export type { HaltRaiseRequest, HaltResolution } from './halt.js';
 export type { DecisionEvent, DecisionEventType, DecisionEventSink } from './events.js';
 export {
   DecisionWebhookDispatcher,

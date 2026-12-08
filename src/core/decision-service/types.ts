@@ -4,6 +4,39 @@ import type { Amount } from '../grading/policy.js';
 /** Lifecycle status of a decision record (design §4.2). */
 export type DecisionStatus = 'decided' | 'awaiting_approval' | 'blocked' | 'rejected';
 
+/**
+ * Where the record came from. `graded` (the default, and what older rows mean)
+ * came through the policy grading path; `halt` was raised because a DAG run
+ * stopped and needs an operator. A halt record carries no meaningful grade —
+ * `kind` is the only honest discriminator, so reporting must filter on it
+ * rather than counting halts into the D1-D3 bands.
+ */
+export type DecisionKind = 'graded' | 'halt';
+
+/** Why a run is waiting, derived from the halt reason prefix or stated outright. */
+export type HaltKind = 'human' | 'tool' | 'gate' | 'degraded';
+
+/**
+ * What an operator did about a halt. Deliberately wider than
+ * `ApprovalVerdict`: `edit` and `scrap` both settle a review, but they settle
+ * it differently from a plain approve/reject, and collapsing them would lose
+ * that.
+ */
+export type HaltAction = 'approve' | 'edit' | 'reject' | 'scrap';
+
+export type HaltInfo = {
+  kind: HaltKind;
+  runId: string;
+  dagId: string;
+  /** Node the run is parked on; null when the halt is not node-scoped. */
+  nodeId: string | null;
+  attempt?: number;
+  reason: string | null;
+  /** Text awaiting the decision, truncated to keep the queue listable. */
+  preview?: string;
+  previewTruncated?: boolean;
+};
+
 /** Processing mode derived from the grade (design §4.1). */
 export type DecisionMode = 'auto' | 'approve-async' | 'approve-sync' | 'human-led';
 
@@ -18,6 +51,14 @@ export interface DecisionApprovalRecord {
   verdict: ApprovalVerdict;
   comment?: string;
   at: string;
+  /**
+   * Halt reviews only: the fine-grained action. `verdict` stays the coarse
+   * approve/reject axis so old readers keep working; this records whether the
+   * operator accepted as-is, accepted after editing, rejected, or scrapped.
+   */
+  haltAction?: HaltAction;
+  /** Content the operator substituted when the action was `edit`. */
+  editedContent?: string;
 }
 
 /** Final settlement attached once a decision leaves the waiting states. */
@@ -44,6 +85,11 @@ export interface DecisionRecord {
   /** Opaque candidate proposal the agent already formed (D1+). */
   proposal?: unknown;
   idempotencyKey?: string;
+
+  /** `graded` when absent (rows written before halts existed). */
+  kind?: DecisionKind;
+  /** Present exactly when `kind === 'halt'`. */
+  halt?: HaltInfo;
 
   grade: Grade;
   mode: DecisionMode;
