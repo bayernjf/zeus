@@ -40,8 +40,15 @@ export type ReworkDriverOptions = {
   runner?: Omit<DagRunnerOptions, 'resolveParams'>;
   /** Share the runtime's orchestrator so node intents persist with the run. */
   orchestrator?: Orchestrator;
-  /** Params for one node: this attempt's upstream values plus carried ones. */
-  buildParams?: (node: DagNode, upstream: Map<string, FanOutResult>) => Record<string, unknown>;
+  /**
+   * Params for one node: this attempt's upstream values plus carried ones,
+   * and the 1-based attempt number (a gate needs it to vary its rejection).
+   */
+  buildParams?: (
+    node: DagNode,
+    upstream: Map<string, FanOutResult>,
+    context: { attempt: number },
+  ) => Record<string, unknown>;
   /** Must return a distinct id per attempt; the runner refuses a reused one. */
   newDagId: (attempt: number) => string;
   /** Whether the gate accepted, given the attempt's result and its 1-based number. */
@@ -75,7 +82,7 @@ export async function runReworkDags(options: ReworkDriverOptions): Promise<Rewor
             resolveParams: (node: DagNode, upstream: Map<string, FanOutResult>) =>
               // Carried first, this attempt's values last: a node that re-ran
               // in the body must present its new output, not the previous one.
-              buildParams(node, new Map([...carried, ...upstream])),
+              buildParams(node, new Map([...carried, ...upstream]), { attempt }),
           }
         : {}),
     },

@@ -175,6 +175,10 @@ export type { DagNode, DagSpec, DagNodeState, DagState } from './orchestrator/da
 export { DagRunner, DagIdInUseError } from './orchestrator/dag-runner.js';
 export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit, DagNodeEvent } from './orchestrator/dag-runner.js';
 export { runReworkDags, firstArtifactData } from './orchestrator/rework-driver.js';
+export { enclosingClause, hitsWithContext, detectedTerms } from './orchestrator/prohibited.js';
+export type { ProhibitedHit } from './orchestrator/prohibited.js';
+export { ruleGate, collectUpstreamTerms } from './orchestrator/rule-gate.js';
+export type { RuleGateOptions, RuleGateResult, RuleGateRule, RuleGateLocale } from './orchestrator/rule-gate.js';
 export type { ReworkDriverOptions, ReworkDriverOutcome } from './orchestrator/rework-driver.js';
 export {
   compileRework,
