@@ -292,6 +292,19 @@ export type ReworkLoopOutcome = {
   dagIds: string[];
 };
 
+/**
+ * What the loop did, in a layer-neutral form.
+ *
+ * Deliberately not `ApolloNodeEvent`: `core/` must not import from
+ * `execution/`. The caller adapts these into its own event schema; the
+ * `attempt` numbering is already the one node events use, so an adapter is a
+ * straight mapping.
+ */
+export type ReworkObservation =
+  | { kind: 'attempt-started'; attempt: number; dagId: string; body: string[] }
+  | { kind: 'gate-verdict'; attempt: number; passed: boolean; evidence?: string | undefined }
+  | { kind: 'exhausted'; totalAttempts: number; policy: ReworkExhaustedPolicy };
+
 export type ReworkLoopOptions<R> = {
   overlay: ReworkOverlay;
   /** Flow-only spec produced by `compileRework`. */
@@ -301,6 +314,8 @@ export type ReworkLoopOptions<R> = {
   /** Must return a distinct id per attempt (invariant 2). */
   newDagId: (attempt: number) => string;
   audit?: (entry: ReworkAudit) => void;
+  /** Optional observer; the loop stays silent when it is absent. */
+  observe?: (observation: ReworkObservation) => void;
   now?: () => Date;
 };
 
@@ -317,13 +332,17 @@ export async function runReworkLoop<R>(options: ReworkLoopOptions<R>): Promise<R
 
   const firstDagId = spec.dagId ?? newDagId(0);
   dagIds.push(firstDagId);
+  options.observe?.({ kind: 'attempt-started', attempt: 1, dagId: firstDagId, body: overlay.body });
   let result = await runDag({ ...spec, dagId: firstDagId });
 
   for (;;) {
-    if (gatePassed(result)) return { attempts, outcome: 'passed', dagIds };
+    const passed = gatePassed(result);
+    options.observe?.({ kind: 'gate-verdict', attempt: attempts + 1, passed });
+    if (passed) return { attempts, outcome: 'passed', dagIds };
 
     const step = planReworkStep(overlay, attempts);
     if (step.action === 'exhausted') {
+      options.observe?.({ kind: 'exhausted', totalAttempts: attempts + 1, policy: step.policy });
       const outcome = step.policy === 'pass' ? 'passed-on-exhaust' : step.policy === 'scrap' ? 'scrapped' : 'halted';
       return { attempts, outcome, dagIds };
     }
@@ -332,6 +351,7 @@ export async function runReworkLoop<R>(options: ReworkLoopOptions<R>): Promise<R
     const dagId = newDagId(attempts);
     dagIds.push(dagId);
     options.audit?.({ attempt: attempts, dagId, body: step.body, at: now().toISOString() });
+    options.observe?.({ kind: 'attempt-started', attempt: attempts + 1, dagId, body: step.body });
     result = await runDag(reworkSubgraph(overlay, spec, dagId));
   }
 }
