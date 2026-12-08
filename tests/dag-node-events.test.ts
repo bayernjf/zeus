@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DagRunner } from '../src/core/orchestrator/dag-runner.js';
 import type { DagSpec } from '../src/core/orchestrator/dag.js';
-import type { DispatchPort, FanOutResult } from '../src/core/orchestrator/types.js';
-import type { DispatchRequest, DispatchResult } from '../src/core/dispatch/dispatcher.js';
-import type { A2AEvent, Task } from '../src/core/a2a/types.js';
+import type { DispatchPort } from '../src/core/orchestrator/types.js';
+import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
+import type { A2AEvent, Task } from '../src/a2a/types.js';
 import type { ApolloStoredEvent } from '../src/execution/apollo/store/run-reducer.js';
 import { projectRun } from '../src/execution/apollo/store/run-reducer.js';
 import { createDagNodeEventSink, dagNodeEventToApollo } from '../src/execution/apollo/store/dag-node-events.js';
