@@ -74,6 +74,13 @@ export {
   validateDecisionRequest,
   filterAuditByDecision,
   MemoryDecisionStore,
+  PREVIEW_CHARS,
+  classifyHalt,
+  previewContent,
+  validateHaltRaiseRequest,
+  validateHaltResolution,
+  verdictForAction,
+  actionResumesRun,
 } from './decision-service/index.js';
 export type {
   DecisionServiceDeps,
@@ -87,6 +94,12 @@ export type {
   DecisionRecord,
   ApprovalRequest,
   DecisionListFilter,
+  DecisionKind,
+  HaltKind,
+  HaltAction,
+  HaltInfo,
+  HaltRaiseRequest,
+  HaltResolution,
 } from './decision-service/index.js';
 
 // --- handshake 签名链 v1（纯函数，Ed25519 + JCS 子集，仅依赖 node:crypto） ---
@@ -161,6 +174,36 @@ export {
 export type { DagNode, DagSpec, DagNodeState, DagState } from './orchestrator/dag.js';
 export { DagRunner, DagIdInUseError } from './orchestrator/dag-runner.js';
 export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit } from './orchestrator/dag-runner.js';
+export {
+  compileRework,
+  reworkSubgraph,
+  planReworkStep,
+  runReworkLoop,
+  ReworkCompileError,
+  DEFAULT_REWORK_MAX_ATTEMPTS,
+  DEFAULT_EXHAUSTED_POLICY,
+} from './orchestrator/rework.js';
+export type {
+  ReworkEdge,
+  ReworkOverlay,
+  ReworkExhaustedPolicy,
+  ReworkCompileIssue,
+  ReworkCompileIssueCode,
+  ReworkCompileResult,
+  ReworkAudit,
+  ReworkLoopOutcome,
+  ReworkLoopOptions,
+  ReworkObservation,
+  ReworkStep,
+} from './orchestrator/rework.js';
+export { buildFailureInfo, buildDiagnosisPrompt, diagnoseRun } from './orchestrator/diagnose.js';
+export type {
+  FailureInfo,
+  NodeFailure,
+  DiagnosticEvent,
+  DiagnosticNode,
+  TextGenPort,
+} from './orchestrator/diagnose.js';
 export { selectCandidates, recoverChain, planRecovery, buildChainPlan } from './orchestrator/discovery.js';
 export type { DispatchCandidate, DispatchMode, SelectionContext, ChainFailure, RecoveryAction, ChainStep, ChainPlan, RecoveryInstruction } from './orchestrator/discovery.js';
 export type {
