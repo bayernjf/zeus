@@ -32,6 +32,8 @@ export {
   actionResumesRun,
 } from './halt.js';
 export type { HaltRaiseRequest, HaltResolution } from './halt.js';
+export { parseDecisionBatch, MAX_DECISIONS_PER_CALL } from './batch-decide.js';
+export type { BatchDecision, BatchDecideParse } from './batch-decide.js';
 export type { DecisionEvent, DecisionEventType, DecisionEventSink } from './events.js';
 export {
   DecisionWebhookDispatcher,

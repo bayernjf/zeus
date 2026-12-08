@@ -81,6 +81,8 @@ export {
   validateHaltResolution,
   verdictForAction,
   actionResumesRun,
+  parseDecisionBatch,
+  MAX_DECISIONS_PER_CALL,
 } from './decision-service/index.js';
 export type {
   DecisionServiceDeps,
