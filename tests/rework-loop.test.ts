@@ -27,6 +27,9 @@ import {
 import type { DagNode, DagSpec } from '../src/core/orchestrator/dag.js';
 import type { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
 import type { DispatchPort, FanOutResult } from '../src/core/orchestrator/types.js';
+import { encodeNodeEvent, type ApolloNodeEvent } from '../src/execution/apollo/store/node-events.js';
+import { createReworkObserver } from '../src/execution/apollo/store/rework-events.js';
+import { projectRun, type ApolloStoredEvent } from '../src/execution/apollo/store/run-reducer.js';
 
 const lookup = { findBySkill: () => [] };
 const noopPort: DispatchPort = {
@@ -202,5 +205,74 @@ describe('runReworkLoop against DagRunner', () => {
     // Chain recovery never engaged: every node completed, so there was no
     // failed branch for retry/switch/degrade to resolve.
     expect(audits).toEqual([]);
+  });
+});
+
+/** Turn observed node events into stored rows, so the projection is fed real data. */
+function toStoredRows(events: ApolloNodeEvent[]): ApolloStoredEvent[] {
+  return events.map((event, index) => ({
+    id: `e${String(index)}`,
+    runId: 'run-1',
+    seq: index + 1,
+    type: event.type,
+    data: encodeNodeEvent(event),
+    at: `2026-12-08T00:00:0${String(index)}.000Z`,
+  }));
+}
+
+describe('rework loop -> node event stream (G1 x G2 seam)', () => {
+  it('replays a reworked run as one gate node with two attempts', async () => {
+    const compiled = compileRework(spec, [{ gateId: 'gate', entryId: 'textGen', maxAttempts: 2 }]);
+    const runner = new DagRunner(lookup, noopPort, { newRunId: () => 'r1' }, scriptedOrchestrator(['reject', 'go']));
+    const observed: ApolloNodeEvent[] = [];
+
+    await runReworkLoop({
+      overlay: compiled.overlays[0]!,
+      spec: compiled.spec,
+      runDag: dagSpec => runner.run(dagSpec),
+      gatePassed: result => gateVerdict(result) === 'go',
+      newDagId: attempt => `dag-flow-r${attempt}`,
+      observe: createReworkObserver('gate', event => observed.push(event)),
+    });
+
+    expect(observed.map(event => event.type)).toEqual([
+      'node.started',
+      'gate.verdict',
+      'node.started',
+      'gate.verdict',
+    ]);
+
+    const projection = projectRun(toStoredRows(observed));
+    const gate = projection.nodes[0];
+    expect(gate?.nodeId).toBe('gate');
+    // Two attempts under one node, not two unrelated nodes.
+    expect(gate?.attempts.map(a => a.attempt)).toEqual([1, 2]);
+    expect(gate?.attempts.map(a => a.gate?.passed)).toEqual([false, true]);
+    // No lifecycle row was written, so the run has no terminal state of its own.
+    expect(projection.unreadableEvents).toBe(0);
+  });
+
+  it('emits a halt on an exhausted loop, which the projection surfaces', async () => {
+    const compiled = compileRework(spec, [
+      { gateId: 'gate', entryId: 'textGen', maxAttempts: 1, exhaustedPolicy: 'halt' },
+    ]);
+    const runner = new DagRunner(lookup, noopPort, { newRunId: () => 'r1' }, scriptedOrchestrator(['reject']));
+    const observed: ApolloNodeEvent[] = [];
+
+    const outcome = await runReworkLoop({
+      overlay: compiled.overlays[0]!,
+      spec: compiled.spec,
+      runDag: dagSpec => runner.run(dagSpec),
+      gatePassed: result => gateVerdict(result) === 'go',
+      newDagId: attempt => `dag-flow-r${attempt}`,
+      observe: createReworkObserver('gate', event => observed.push(event)),
+    });
+
+    expect(outcome.outcome).toBe('halted');
+    expect(observed.at(-1)).toEqual({ type: 'gate.exhausted', nodeId: 'gate', attempts: 2, policy: 'halt' });
+
+    const projection = projectRun(toStoredRows(observed));
+    expect(projection.status).toBe('halted');
+    expect(projection.haltedNodeId).toBe('gate');
   });
 });
