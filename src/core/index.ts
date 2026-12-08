@@ -173,7 +173,9 @@ export {
 } from './orchestrator/dag.js';
 export type { DagNode, DagSpec, DagNodeState, DagState } from './orchestrator/dag.js';
 export { DagRunner, DagIdInUseError } from './orchestrator/dag-runner.js';
-export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit } from './orchestrator/dag-runner.js';
+export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit, DagNodeEvent } from './orchestrator/dag-runner.js';
+export { runReworkDags, firstArtifactData } from './orchestrator/rework-driver.js';
+export type { ReworkDriverOptions, ReworkDriverOutcome } from './orchestrator/rework-driver.js';
 export {
   compileRework,
   reworkSubgraph,
