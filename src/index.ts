@@ -182,6 +182,8 @@ export {
 export type { DagNode, DagSpec, DagNodeState, DagState } from './core/orchestrator/dag.js';
 export { DagRunner, DagIdInUseError } from './core/orchestrator/dag-runner.js';
 export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit } from './core/orchestrator/dag-runner.js';
+export { interpolate, interpolateDeep, lookupPath, parsePath } from './core/orchestrator/interpolate.js';
+export type { InterpolationScope } from './core/orchestrator/interpolate.js';
 export { selectCandidates, recoverChain, planRecovery, buildChainPlan } from './core/orchestrator/discovery.js';
 export type { DispatchCandidate, DispatchMode, SelectionContext, ChainFailure, RecoveryAction, ChainStep, ChainPlan, RecoveryInstruction } from './core/orchestrator/discovery.js';
 export {

@@ -174,6 +174,8 @@ export {
 export type { DagNode, DagSpec, DagNodeState, DagState } from './orchestrator/dag.js';
 export { DagRunner, DagIdInUseError } from './orchestrator/dag-runner.js';
 export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit, DagNodeEvent } from './orchestrator/dag-runner.js';
+export { interpolate, interpolateDeep, lookupPath, parsePath } from './orchestrator/interpolate.js';
+export type { InterpolationScope } from './orchestrator/interpolate.js';
 export { runReworkDags, firstArtifactData } from './orchestrator/rework-driver.js';
 export { enclosingClause, hitsWithContext, detectedTerms } from './orchestrator/prohibited.js';
 export type { ProhibitedHit } from './orchestrator/prohibited.js';
