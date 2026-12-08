@@ -220,4 +220,22 @@ describe('planReworkStep — bounded attempts, explicit exit', () => {
       policy: 'scrap',
     });
   });
+
+  it('allows a self-loop rework edge, the source "re-run myself" pattern', () => {
+    // agent-world permits from === to for output-contract skills; the body is
+    // then just the gate, and it must not be rejected for having no body.
+    const single = compileRework(
+      { dataDomain: 'personal', nodes: [{ id: 'g', skill: 'gate' }] },
+      [{ gateId: 'g', entryId: 'g' }],
+    );
+    expect(single.overlays[0]!.body).toEqual(['g']);
+
+    // With an upstream flow node the body stays just the gate: the upstream
+    // is neither reachable downstream from it nor part of the re-run.
+    const withUpstream = compileRework(
+      { dataDomain: 'personal', nodes: [{ id: 'a', skill: 's' }, { id: 'g', skill: 'gate', dependsOn: ['a'] }] },
+      [{ gateId: 'g', entryId: 'g' }],
+    );
+    expect(withUpstream.overlays[0]!.body).toEqual(['g']);
+  });
 });

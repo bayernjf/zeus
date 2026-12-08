@@ -176,7 +176,10 @@ export function compileRework(spec: DagSpec, edges: readonly ReworkEdge[]): Rewo
       continue;
     }
     const upstream = gate.dependsOn ?? [];
-    if (upstream.length === 0) {
+    // A self-loop rework edge (gate === entry) is agent-world's legal "re-run
+    // myself" pattern, used by output-contract skills, so a gate with no
+    // upstream is only a problem when the edge actually points back.
+    if (upstream.length === 0 && edge.gateId !== edge.entryId) {
       issues.push({ code: 'gate-has-no-upstream', detail: `gate '${edge.gateId}' declares no dependency, so it has no body to rework` });
       continue;
     }
