@@ -184,6 +184,26 @@ export { DagRunner, DagIdInUseError } from './core/orchestrator/dag-runner.js';
 export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit } from './core/orchestrator/dag-runner.js';
 export { interpolate, interpolateDeep, lookupPath, parsePath } from './core/orchestrator/interpolate.js';
 export type { InterpolationScope } from './core/orchestrator/interpolate.js';
+export { nextRunAfter } from './core/orchestrator/cron.js';
+export {
+  TriggerService,
+  TriggerError,
+  secretEqual,
+  validateTriggerConfig,
+  parseCsv,
+  WEBHOOK_TIMESTAMP_WINDOW_MS,
+  TRIGGER_TYPES,
+} from './core/orchestrator/triggers.js';
+export type {
+  TriggerConfig,
+  TriggerType,
+  TriggerEventSource,
+  TriggerBatch,
+  TriggerDagDocument,
+  TriggerDagStore,
+  StartRunFn,
+  TriggerServiceDeps,
+} from './core/orchestrator/triggers.js';
 export { selectCandidates, recoverChain, planRecovery, buildChainPlan } from './core/orchestrator/discovery.js';
 export type { DispatchCandidate, DispatchMode, SelectionContext, ChainFailure, RecoveryAction, ChainStep, ChainPlan, RecoveryInstruction } from './core/orchestrator/discovery.js';
 export {

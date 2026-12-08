@@ -179,6 +179,26 @@ export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, 
 export { interpolate, interpolateDeep, lookupPath, parsePath } from './orchestrator/interpolate.js';
 export type { InterpolationScope } from './orchestrator/interpolate.js';
 export { runReworkDags, firstArtifactData } from './orchestrator/rework-driver.js';
+export { nextRunAfter } from './orchestrator/cron.js';
+export {
+  TriggerService,
+  TriggerError,
+  secretEqual,
+  validateTriggerConfig,
+  parseCsv,
+  WEBHOOK_TIMESTAMP_WINDOW_MS,
+  TRIGGER_TYPES,
+} from './orchestrator/triggers.js';
+export type {
+  TriggerConfig,
+  TriggerType,
+  TriggerEventSource,
+  TriggerBatch,
+  TriggerDagDocument,
+  TriggerDagStore,
+  StartRunFn,
+  TriggerServiceDeps,
+} from './orchestrator/triggers.js';
 export { enclosingClause, hitsWithContext, detectedTerms } from './orchestrator/prohibited.js';
 export type { ProhibitedHit } from './orchestrator/prohibited.js';
 export { ruleGate, collectUpstreamTerms } from './orchestrator/rule-gate.js';
