@@ -114,3 +114,62 @@ describe('node event codec', () => {
     expect(isNodeEventType('stdout')).toBe(false);
   });
 });
+
+/**
+ * Shape compatibility with the source product's stored payloads.
+ *
+ * A replay of `agent-world`'s own history decoded 0/834 `artifact.produced`
+ * rows and lost every token count, because the source wrote `uri`/`content`/
+ * `mimeType` and `tokensIn`/`tokensOut` while zeus named the same things
+ * `ref`/`mediaType` and `inputTokens`/`outputTokens`. These cases pin the
+ * acceptance of both spellings; the source payloads are used verbatim.
+ */
+describe('source-product payload compatibility', () => {
+  it('reads a locator artifact that spells it `uri` and `mimeType`', () => {
+    // Verbatim shape from agent-world's events table.
+    const encoded = JSON.stringify({
+      v: 1,
+      nodeId: 'intake',
+      attempt: 1,
+      artifact: { id: 'img0', kind: 'image', uri: '/api/artifacts/up-30f278418b0d', mimeType: 'image/png' },
+    });
+    const decoded = decodeNodeEvent('artifact.produced', encoded);
+    expect(decoded).toMatchObject({
+      type: 'artifact.produced',
+      artifact: { id: 'img0', kind: 'image', ref: '/api/artifacts/up-30f278418b0d', mediaType: 'image/png' },
+    });
+  });
+
+  it('keeps an inline-text artifact instead of dropping it', () => {
+    const encoded = JSON.stringify({
+      v: 1,
+      nodeId: 'intake',
+      attempt: 1,
+      artifact: { id: 'text0', kind: 'text', content: '一款便携蓝牙音箱', mimeType: 'text/markdown' },
+    });
+    const decoded = decodeNodeEvent('artifact.produced', encoded);
+    expect(decoded).toMatchObject({
+      artifact: { id: 'text0', kind: 'text', content: '一款便携蓝牙音箱', mediaType: 'text/markdown' },
+    });
+    // A content-only artifact carries no locator, so `ref` must stay absent.
+    const artifact = (decoded as { artifact: Record<string, unknown> }).artifact;
+    expect(artifact['ref']).toBeUndefined();
+  });
+
+  it('still rejects an artifact with neither a locator nor content', () => {
+    const encoded = JSON.stringify({ v: 1, nodeId: 'n', attempt: 1, artifact: { id: 'a', kind: 'image' } });
+    expect(decodeNodeEvent('artifact.produced', encoded)).toBeNull();
+  });
+
+  it('reads usage that spells token counts `tokensIn`/`tokensOut`', () => {
+    const encoded = JSON.stringify({
+      v: 1,
+      nodeId: 'copy',
+      attempt: 1,
+      output: 'note',
+      usage: { tokensIn: 1350, tokensOut: 538, costUsd: 0.0005061 },
+    });
+    const decoded = decodeNodeEvent('node.finished', encoded);
+    expect(decoded).toMatchObject({ usage: { inputTokens: 1350, outputTokens: 538, costUsd: 0.0005061 } });
+  });
+});
