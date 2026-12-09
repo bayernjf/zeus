@@ -11,7 +11,7 @@ import {
 import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
-import type { CatalogResponse, ProjectedModel } from '@model-hub/model-kit';
+import type { CatalogResponse, ProjectedModel } from '@bayjf/model-kit';
 
 let dir: string;
 beforeEach(() => {
@@ -31,6 +31,7 @@ function projected(
     alias,
     role: 'primary',
     modalities: ['text'],
+    provider: 'ark-plan',
     model,
     litellm_id: null,
     display_name: model,
@@ -178,7 +179,7 @@ describe('createHubDecisionBackend', () => {
       // TracePort v1 §6 D-7: the feature names the primitive behind the call.
       feature: 'decision:noul',
       billing_source: 'builtin',
-      provider: 'model-noul',
+      provider: 'ark-plan',
       model: 'model-noul',
       assignment_id: 'asn_noul',
       input_tokens: 5,

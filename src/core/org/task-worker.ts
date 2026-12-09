@@ -196,6 +196,10 @@ export class TaskWorker {
 
   private async execute(taskId: string, bucket: string): Promise<void> {
     try {
+      // A task cancelled (or otherwise settled) while it sat in the queue must
+      // never be run: skip it silently instead of surfacing a status conflict
+      // through onError. runClaimed still guards the running case.
+      if (this.org.getTask(taskId).status !== 'running') return;
       await this.org.runClaimed(taskId, this.executor);
     } catch (error) {
       this.onError?.(taskId, error);

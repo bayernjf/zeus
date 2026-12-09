@@ -18,6 +18,8 @@ export type DecisionAuditKind =
   | 'decision.failed'
   | 'decision.timed-out'
   | 'decision.late'
+  | 'decision.halt.raised'
+  | 'decision.halt.resolved'
   | 'policy.updated';
 
 export const DECISION_AUDIT_KINDS: readonly DecisionAuditKind[] = [
@@ -28,6 +30,8 @@ export const DECISION_AUDIT_KINDS: readonly DecisionAuditKind[] = [
   'decision.failed',
   'decision.timed-out',
   'decision.late',
+  'decision.halt.raised',
+  'decision.halt.resolved',
   'policy.updated',
 ];
 

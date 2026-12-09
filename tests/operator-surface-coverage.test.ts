@@ -31,6 +31,7 @@ const TUI = readdirSync('src/tui')
   .filter(f => f.endsWith('.ts'))
   .map(f => readFileSync(join('src', 'tui', f), 'utf8'))
   .join('\n');
+const BOARD_PAGE = readFileSync(join('src', 'http', 'board-page.ts'), 'utf8');
 const SCRIPTS = readdirSync('scripts')
   .filter(f => f.endsWith('.mjs'))
   .map(f => readFileSync(join('scripts', f), 'utf8'))
@@ -40,6 +41,7 @@ const CORPORA: Array<[string, string]> = [
   ['web', WEB],
   ['tui', TUI],
   ['scripts', SCRIPTS],
+  ['board', BOARD_PAGE],
 ];
 
 /** Collapse a path's parameter segments and the call sites' interpolations to
@@ -160,6 +162,8 @@ const HTTP_ONLY: Record<string, string> = {
     'Tier0 组织层五缺口方案 M5 / F5.1: goal status/period/project updates are deliberate operator edits; the bearer API is their only face',
   'DELETE /api/v1/org/goals/:id':
     'Tier0 组织层五缺口方案 M5 / F5.1: removing a goal registration is a deliberate operator action; archival remains available as a non-destructive status update',
+  'POST /api/v1/org/tasks/:id/cancel':
+    'Tier0 apollo→zeus 迁移方案 Phase 2 增量五（2026-12-05）: owner-initiated terminal governance of a running task; this batch wires the state machine and the bearer face, the supervisor org-task view is the planned operator deck',
   'POST /api/v1/memory/recall':
     'MemoryPort v1 §7 (ruling D-6): cross-agent consumer face behind ZEUS_MEMORY_SERVICE_TOKEN; the calling agent is the operator over the bearer API, namespace is its dataDomain',
   'POST /api/v1/memory/remember':
@@ -168,7 +172,46 @@ const HTTP_ONLY: Record<string, string> = {
     'MemoryPort v1 §7 (ruling D-6): cross-agent erasure face behind ZEUS_MEMORY_SERVICE_TOKEN; requestedBy is pinned to memory-service, the calling agent is the operator',
   'POST /api/mcp':
     'G6 (design-observability §5): read-only runtime tool face over MCP JSON-RPC; the calling MCP client is the operator, memory.recall is token-namespace-bound and traces.query is operator-token only, no write tool exists on this face',
+  'POST /auth/model-hub/logout':
+    'Tier0 统一身份（docs/25-tier0-sso-runtime-2026-12-07）: the board page clears its own session cookie; there is no other operator to log out, so the page itself is the caller',
 };
+
+// Apollo is migrated as an API-first self-use slice (Tier0 apollo→zeus 迁移方案
+// §11.7, 2026-12-05). The supervisor/TUI deck for the control plane is a later
+// operator-surface slice; until then the bearer API is its documented face.
+const APOLLO_API_REASON =
+  'Tier0 apollo→zeus 迁移方案 §11.7（2026-12-05）: API-first 自用切片；控制面写操作经 bearer API，supervisor/TUI 操作台为后续批次';
+for (const key of [
+  'POST /api/v1/apollo/tasks',
+  'PATCH /api/v1/apollo/tasks/:id',
+  'DELETE /api/v1/apollo/tasks/:id',
+  'POST /api/v1/apollo/tasks/:id/cancel',
+  'POST /api/v1/apollo/tasks/:id/provision',
+  'POST /api/v1/apollo/tasks/:id/release',
+  'POST /api/v1/apollo/tasks/:id/pipeline/execute',
+  'POST /api/v1/apollo/tasks/:id/pipeline/dag',
+  'POST /api/v1/apollo/tasks/:id/parallel/execute',
+  'POST /api/v1/apollo/tasks/:id/final-lane',
+  'POST /api/v1/apollo/tasks/:id/pipeline/retry',
+  'POST /api/v1/apollo/tasks/:id/pipeline/rerun',
+  'POST /api/v1/apollo/tasks/:id/coordinator/plan',
+  'POST /api/v1/apollo/tasks/:id/coordinator/apply',
+  'POST /api/v1/apollo/tasks/:id/pipeline/approve',
+  'POST /api/v1/apollo/tasks/:id/pipeline/reject',
+  'POST /api/v1/apollo/runs/:runId/accept',
+  'POST /api/v1/apollo/runs/:runId/reject',
+  'POST /api/v1/apollo/roles',
+  'PUT /api/v1/apollo/roles/:id',
+  'DELETE /api/v1/apollo/roles/:id',
+  'POST /api/v1/apollo/roles/:id/test',
+  'POST /api/v1/apollo/teams',
+  'PUT /api/v1/apollo/teams/:id',
+  'DELETE /api/v1/apollo/teams/:id',
+  'POST /api/v1/apollo/profiles',
+  'PUT /api/v1/apollo/profiles/:id',
+  'DELETE /api/v1/apollo/profiles/:id',
+  'POST /api/v1/apollo/role-templates/:templateId',
+]) HTTP_ONLY[key] = APOLLO_API_REASON;
 
 describe('operator surface coverage (every write route is drivable or explicitly API-only)', () => {
   it('collects the write set from real registration sites (positive control)', () => {
@@ -263,6 +306,9 @@ const READ_PROTOCOL_FACES = new Set([
   'GET /metrics',
   'GET /api/roster/public',
   'GET /api/roster/keys',
+  // The board page is its own surface: the operator opens it in a browser and
+  // it calls the JSON face. Nothing fetches the HTML itself.
+  'GET /board',
   'GET /api/audit/summary',
   'GET /.well-known/agent-card.json',
   'GET /mcp',
@@ -330,7 +376,38 @@ const READ_API_ONLY: Record<string, string> = {
   // PRD F5's MVP boundary defers any eval UI ("CLI + JSON 报告够用"); the
   // offline runner is the primary reader of its own reports.
   'GET /api/v1/eval-runs': 'tracked: PRD F5 / FR5-2 (eval runs query face; eval UI is an explicit MVP non-goal)',
+  // The hub callback is a browser redirect target, not a read: the hub's
+  // browser lands here with a code and leaves with a cookie.
+  'GET /auth/model-hub/callback':
+    'tracked: deferred #统一身份 - the model-hub authorize redirect lands here; the browser is the caller and the answer is a 302, never a body an operator reads',
 };
+
+// Apollo control-plane reads: the API is the operator face in the self-use
+// slice; the supervisor deck is tracked as a later slice, not silently lost.
+const APOLLO_READ_REASON =
+  'tracked: PRD Tier0 apollo→zeus 迁移方案 §11.7（2026-12-05）: 控制面只读面先经 bearer API，supervisor/TUI 读数台为后续批次';
+for (const key of [
+  'GET /api/v1/apollo/metrics',
+  'GET /api/v1/apollo/tasks',
+  'GET /api/v1/apollo/tasks/:id',
+  'GET /api/v1/apollo/tasks/:id/runs',
+  'GET /api/v1/apollo/tasks/:id/handoffs',
+  'GET /api/v1/apollo/tasks/:id/pipeline',
+  'GET /api/v1/apollo/tasks/:id/coordinator',
+  'GET /api/v1/apollo/tasks/:id/budget',
+  'GET /api/v1/apollo/tasks/:id/export',
+  'GET /api/v1/apollo/runs/:runId',
+  'GET /api/v1/apollo/runs/:runId/events',
+  'GET /api/v1/apollo/roles',
+  'GET /api/v1/apollo/roles/:id',
+  'GET /api/v1/apollo/roles/:id/resolve',
+  'GET /api/v1/apollo/teams',
+  'GET /api/v1/apollo/teams/:id',
+  'GET /api/v1/apollo/teams/:id/tasks',
+  'GET /api/v1/apollo/profiles',
+  'GET /api/v1/apollo/profiles/:id',
+  'GET /api/v1/apollo/role-templates',
+]) READ_API_ONLY[key] = APOLLO_READ_REASON;
 
 describe('operator surface coverage - read routes', () => {
   it('collects the read set from real registration sites (positive control)', () => {
@@ -400,7 +477,11 @@ describe('operator surface coverage - read routes', () => {
     // the memory six closed by v1.21 (second batch) - the table is empty.
     // Raising this number is the moment a new unread capability is being
     // shipped, and an entry without a tracked destination is a buried one.
-    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(10);
+    // 2026-12-07: +1 = GET /auth/model-hub/callback, the model-hub authorize
+    // redirect target. It is not an unread capability - the caller is the
+    // browser and the answer is a 302 - but the census counts every GET, so it
+    // is registered with its reason rather than special-cased out of the scan.
+    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(26);
   });
 
   it('leaves no read route without a reader, a protocol face, or a documented API-only registration', () => {

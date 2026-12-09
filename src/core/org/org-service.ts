@@ -16,6 +16,7 @@
  * synchronously inside dispatch/resume; durable async scheduling is a later
  * slice.
  */
+import { existsSync } from 'node:fs';
 import type { DecisionService } from '../decision-service/service.js';
 import type { DecisionRecord, ApprovalRequest } from '../decision-service/types.js';
 import type { DecisionPolicy } from '../grading/policy.js';
@@ -32,6 +33,7 @@ import {
   type ActionResultStore,
   type OrgTaskExecutorV2,
   type RetryPolicy,
+  type TaskSettlement,
   type ToolInvoker,
 } from './execution/index.js';
 import {
@@ -56,6 +58,7 @@ import {
   type OrgTaskOutcome,
   type OrgTaskProgress,
   type Position,
+  type PositionBudget,
   type ScaleTier,
   type UpdateOrgGoalInput,
 } from './types.js';
@@ -73,6 +76,43 @@ const VALID_GOAL_STATUSES: OrgGoalStatus[] = ['active', 'paused', 'done', 'archi
 const VALID_GRADES: Grade[] = ['D0', 'D1', 'D2', 'D3'];
 /** Default cap on distinct decision points a task may traverse. */
 const DEFAULT_MAX_DECISION_HOPS = 10;
+
+/**
+ * Validate a position budget. Limits mirror apollo's `CostBudget` zod schema:
+ * at least one limit, positive numbers, integer token counts, hard upper
+ * bounds. Unknown keys are ignored (forward-compatible HTTP input).
+ */
+export function normalizePositionBudget(input: unknown): PositionBudget | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget must be an object');
+  }
+  const src = input as Record<string, unknown>;
+  const maxByKey = {
+    maxCostUsd: 100_000,
+    maxInputTokens: 1_000_000_000,
+    maxOutputTokens: 1_000_000_000,
+  } as const;
+  const out: PositionBudget = {};
+  for (const key of Object.keys(maxByKey) as (keyof typeof maxByKey)[]) {
+    const value = src[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > maxByKey[key]) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `budget.${key} must be a positive number no greater than ${maxByKey[key]}`,
+      );
+    }
+    if (key !== 'maxCostUsd' && !Number.isInteger(value)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `budget.${key} must be an integer`);
+    }
+    out[key] = value;
+  }
+  if (Object.keys(out).length === 0) {
+    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget needs at least one limit');
+  }
+  return out;
+}
 
 export interface OrgServiceDeps {
   store?: OrgStore;
@@ -160,6 +200,13 @@ export class OrgService {
   private readonly experience: ExperienceStore;
   /** Per-task idempotent action results for the default in-memory wiring. */
   private readonly actionStores = new Map<string, ActionResultStore>();
+  /**
+   * Abort controllers for tasks currently awaited by `runClaimed`. A cancel
+   * request for a running task fires the signal the runner already honours
+   * (same path as the deadline race), and the settlement is then discarded
+   * because the task row is already `cancelled`.
+   */
+  private readonly activeRuns = new Map<string, AbortController>();
   private counter = 0;
 
   constructor(deps: OrgServiceDeps = {}) {
@@ -297,6 +344,7 @@ export class OrgService {
     if (!VALID_GRADES.includes(decisionScope)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid decisionScope: ${decisionScope}`);
     }
+    const budget = normalizePositionBudget(input.budget);
     const now = this.clock();
     const id = input.id?.trim() || idFromName('pos', dept.organizationId, name, now);
     if (this.store.getPosition(id)) {
@@ -316,6 +364,7 @@ export class OrgService {
         ? { credentialRefs: [...new Set(input.credentialRefs.filter((r) => typeof r === 'string' && r.trim() !== ''))] }
         : {}),
       decisionScope,
+      ...(budget ? { budget } : {}),
       createdAt: now,
     };
     this.store.putPosition(pos);
@@ -330,6 +379,17 @@ export class OrgService {
 
   listPositions(organizationId?: string): Position[] {
     return this.store.listPositions(organizationId);
+  }
+
+  /**
+   * Budget of the position the task is matched to (apollo arm's budget source).
+   * Null when the task is unknown/unmatched or the position has no budget —
+   * either way "no budget configured", so nothing is refused.
+   */
+  positionBudgetForTask(taskId: string): PositionBudget | null {
+    const task = this.store.getTask(taskId);
+    if (!task?.positionId) return null;
+    return this.store.getPosition(task.positionId)?.budget ?? null;
   }
 
   assignAgent(positionId: string, input: AssignAgentInput): Position {
@@ -371,6 +431,7 @@ export class OrgService {
       ...(input.positionId ? { positionId: input.positionId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(dependsOn.length ? { dependsOn } : {}),
+      ...(input.reviewRequired ? { reviewRequired: true } : {}),
       ...(input.workspace
         ? {
             workspaceBaseRepo: input.workspace.baseRepo,
@@ -763,18 +824,25 @@ export class OrgService {
     // disallowed repo fails the task instead of running it in place.
     let workspacePath: string | undefined;
     if (existing.workspaceBaseRepo) {
-      if (!this.workspaces) {
-        return this.failWorkspace(existing, 'no workspace manager configured');
-      }
-      try {
-        workspacePath = this.workspaces.acquire({
-          organizationId: existing.organizationId,
-          taskId: existing.id,
-          baseRepo: existing.workspaceBaseRepo,
-          ...(existing.workspaceBaseRef ? { baseRef: existing.workspaceBaseRef } : {}),
-        }).path;
-      } catch (error) {
-        return this.failWorkspace(existing, error instanceof Error ? error.message : String(error));
+      if (existing.workspacePath && existsSync(existing.workspacePath)) {
+        // A pipeline step continues on the same worktree: the previous step was
+        // committed in place and the task was put back to pending without
+        // releasing it. Re-acquiring would collide with the live worktree.
+        workspacePath = existing.workspacePath;
+      } else {
+        if (!this.workspaces) {
+          return this.failWorkspace(existing, 'no workspace manager configured');
+        }
+        try {
+          workspacePath = this.workspaces.acquire({
+            organizationId: existing.organizationId,
+            taskId: existing.id,
+            baseRepo: existing.workspaceBaseRepo,
+            ...(existing.workspaceBaseRef ? { baseRef: existing.workspaceBaseRef } : {}),
+          }).path;
+        } catch (error) {
+          return this.failWorkspace(existing, error instanceof Error ? error.message : String(error));
+        }
       }
     }
     const now = this.clock();
@@ -849,6 +917,262 @@ export class OrgService {
   }
 
   /**
+   * Owner-initiated cancellation (apollo's `cancelled` state, mapped in per
+   * Phase 1). Pending / dispatched / awaiting_decision tasks are marked
+   * cancelled directly. A running task is marked cancelled *before* its runner
+   * is aborted, so the settlement cannot overwrite the terminal state; the
+   * abort uses the same signal path the deadline already honours.
+   *
+   * Cancelling an already-cancelled task is idempotent. Cancelling a task that
+   * already settled (done / failed) is a conflict — that outcome is
+   * authoritative and must not be rewritten.
+   */
+  cancel(taskId: string, note?: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status === 'cancelled') return task;
+    if (task.status === 'done' || task.status === 'failed') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is already ${task.status}`);
+    }
+    const controller = this.activeRuns.get(taskId);
+    const cancelled = this.transition(task, 'cancelled', note?.trim() || 'cancelled');
+    this.activeRuns.delete(taskId);
+    controller?.abort();
+    // A running task's workspace is released by runClaimed right after the
+    // abort settles. Only settle it here when no runner owns the task
+    // (e.g. a `running` row recovered after a restart with no live controller).
+    if (!controller) this.settleWorkspace(task);
+    return cancelled;
+  }
+
+  /**
+   * Apollo compatibility: merge fields into a task's payload projection without
+   * replacing the task. Used for role/project-status updates; the apollo task
+   * record remains a view over `org_tasks`, not a second task model.
+   */
+  updateTaskPayload(taskId: string, patch: Record<string, unknown>): OrgTask {
+    const task = this.getTask(taskId);
+    const base =
+      task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload)
+        ? (task.payload as Record<string, unknown>)
+        : {};
+    const next: OrgTask = {
+      ...task,
+      payload: { ...base, ...patch } as unknown as OrgTask['payload'],
+      updatedAt: this.clock(),
+    };
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /** Delete a task row; false when it did not exist. Callers own evidence checks. */
+  deleteTask(taskId: string): boolean {
+    return this.store.deleteTask(taskId);
+  }
+
+  /**
+   * Create the task worktree ahead of execution. Apollo's `provision` exposed
+   * this explicitly; normal dispatch still acquires lazily when no path exists.
+   */
+  provisionTaskWorkspace(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.workspacePath) return task;
+    if (!task.workspaceBaseRepo) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `task ${taskId} has no base repo to provision`);
+    }
+    if (!this.workspaces) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace manager is not configured');
+    }
+    const acquired = this.workspaces.acquire({
+      organizationId: task.organizationId,
+      taskId: task.id,
+      baseRepo: task.workspaceBaseRepo,
+      ...(task.workspaceBaseRef ? { baseRef: task.workspaceBaseRef } : {}),
+    });
+    const next: OrgTask = { ...task, workspacePath: acquired.path, updatedAt: this.clock() };
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /**
+   * Release a task worktree and clear `workspacePath`. The caller decides
+   * whether a dirty worktree is allowed (apollo's explicit release refuses it;
+   * task deletion force-removes a probe that never produced a run).
+   */
+  releaseTaskWorkspace(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (!task.workspacePath) return task;
+    if (!this.workspaces) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace manager is not configured');
+    }
+    this.workspaces.release(task.workspacePath);
+    const { workspacePath: _workspacePath, ...rest } = task;
+    const next: OrgTask = { ...rest, updatedAt: this.clock() };
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /**
+   * Accept a reviewed task: settle its worktree, write the final outcome and
+   * move it to `done`. The caller is responsible for committing the reviewed
+   * worktree first; this method only owns the task-state transition.
+   */
+  acceptTaskReview(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'review') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
+    }
+    const workspaceArtifact = this.settleWorkspace(task);
+    const result = workspaceArtifact
+      ? typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)
+        ? { ...(task.result as Record<string, Json>), workspaceArtifact }
+        : { workspaceArtifact }
+      : task.result;
+    const outcome = this.buildOutcome(task, 'done', task.attempts ?? 0, this.clock(), {
+      ...(result !== undefined ? { result } : {}),
+      ...(workspaceArtifact ? { workspaceArtifact } : {}),
+    });
+    const done = this.transition(
+      {
+        ...task,
+        ...(result !== undefined ? { result } : {}),
+        outcome,
+      },
+      'done',
+      'review accepted',
+    );
+    this.recordExperience(task, outcome);
+    return this.store.getTask(done.id)!;
+  }
+
+  /**
+   * Reject a reviewed task: discard its changes, release the worktree and put
+   * it back in `pending` for another claim. This mirrors apollo's
+   * `rejectRun` → `queued` path without introducing a second task model.
+   */
+  rejectTaskReview(taskId: string, note?: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'review') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
+    }
+    this.settleWorkspace(task);
+    const {
+      workspacePath: _workspacePath,
+      decisionId: _decisionId,
+      outcome: _outcome,
+      result: _result,
+      error: _error,
+      failedKind: _failedKind,
+      ...rest
+    } = task;
+    const pending = this.transition(rest, 'pending', note?.trim() || 'review rejected');
+    return this.store.getTask(pending.id)!;
+  }
+
+  /**
+   * Continue a reviewed task as the next pipeline step: keep its worktree and
+   * evidence, clear the previous settlement, and put it back in pending so the
+   * same executor can claim it again. Unlike `rejectTaskReview`, this does not
+   * discard the worktree; the caller has already committed the step.
+   */
+  continuePipelineTask(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'review') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
+    }
+    const {
+      decisionId: _decisionId,
+      outcome: _outcome,
+      result: _result,
+      error: _error,
+      failedKind: _failedKind,
+      runId: _runId,
+      ...rest
+    } = task;
+    return this.transition(rest, 'pending', 'pipeline step accepted');
+  }
+
+  /**
+   * Mark a pending pipeline task as review after its final DAG step. The DAG
+   * leaves the worktree at the last executed step; no extra run is created.
+   */
+  submitTaskReview(taskId: string, note = 'pipeline completed'): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'pending') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not pending (status=${task.status})`);
+    }
+    const reviewing = this.transition(task, 'review', note);
+    return this.store.getTask(reviewing.id)!;
+  }
+
+  /**
+   * Reopen a failed pipeline task for retry: clear the failure settlement but
+   * keep a still-present worktree so the caller can reset it to the last
+   * completed prefix commit.
+   */
+  retryTask(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'failed') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not failed (status=${task.status})`);
+    }
+    return this.reopenForPipeline(task, 'pipeline retry');
+  }
+
+  /**
+   * Reopen a completed pipeline task for a full rerun. The old worktree was
+   * settled on acceptance, so a missing directory is cleared and re-provisioned
+   * from the task's base repo/ref by the caller.
+   */
+  reopenTask(taskId: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status !== 'done') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not done (status=${task.status})`);
+    }
+    return this.reopenForPipeline(task, 'pipeline rerun');
+  }
+
+  private reopenForPipeline(task: OrgTask, note: string): OrgTask {
+    const {
+      error: _error,
+      failedKind: _failedKind,
+      outcome: _outcome,
+      result: _result,
+      runId: _runId,
+      decisionId: _decisionId,
+      workspacePath,
+      ...rest
+    } = task;
+    const next: OrgTask = {
+      ...rest,
+      ...(workspacePath && existsSync(workspacePath) ? { workspacePath } : {}),
+      status: 'pending',
+      updatedAt: this.clock(),
+      transitions: [...task.transitions, { status: 'pending', at: this.clock(), note }],
+    };
+    this.store.putTask(next);
+    return this.store.getTask(task.id)!;
+  }
+
+  /** Terminal failure for a pipeline step rejection or orchestration error. */
+  failTask(taskId: string, message: string): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.status === 'done' || task.status === 'cancelled') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is already ${task.status}`);
+    }
+    this.settleWorkspace(task);
+    const outcome = this.buildOutcome(task, 'failed', task.attempts ?? 0, this.clock(), {
+      failedKind: 'business',
+      error: message,
+    });
+    const failed = this.transition(
+      { ...task, error: message, failedKind: 'business', outcome },
+      'failed',
+      message,
+    );
+    this.recordExperience(task, outcome);
+    return this.store.getTask(failed.id)!;
+  }
+
+  /**
    * Run the hardened runner for a task already in running (freshly claimed or
    * recovered after a restart) and map the settlement onto the task state.
    * Resume is inferred from a carried, already-decided decision.
@@ -873,29 +1197,62 @@ export class OrgService {
     const actionStore = this.actionStoreFor(task.id);
     const progress: OrgTaskProgress[] = [...(task.progress ?? [])];
 
-    const settlement = await runTask({
-      task,
-      position,
-      agentId: position.agentId!,
-      executor,
-      ...(this.decisions ? { decisions: this.decisions } : {}),
-      ...(resumed ? { resumed: true } : {}),
-      ...(lastDecision ? { lastDecision } : {}),
-      actionStore,
-      retryPolicy: this.retryPolicy,
-      deadlineMs: this.taskDeadlineMs,
-      maxDecisionHops: this.maxDecisionHops,
-      ...(position.credentialRefs && position.credentialRefs.length
-        ? { credentialRefs: position.credentialRefs }
-        : {}),
-      ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
-      iso: this.clock,
-      onProgress: p => progress.push(p),
-    });
+    const controller = new AbortController();
+    this.activeRuns.set(task.id, controller);
+    let settlement: TaskSettlement;
+    try {
+      settlement = await runTask({
+        task,
+        position,
+        agentId: position.agentId!,
+        executor,
+        abort: controller.signal,
+        ...(this.decisions ? { decisions: this.decisions } : {}),
+        ...(resumed ? { resumed: true } : {}),
+        ...(lastDecision ? { lastDecision } : {}),
+        actionStore,
+        retryPolicy: this.retryPolicy,
+        deadlineMs: this.taskDeadlineMs,
+        maxDecisionHops: this.maxDecisionHops,
+        ...(position.credentialRefs && position.credentialRefs.length
+          ? { credentialRefs: position.credentialRefs }
+          : {}),
+        ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
+        iso: this.clock,
+        onProgress: p => progress.push(p),
+      });
+    } finally {
+      this.activeRuns.delete(task.id);
+    }
+
+    // A cancel that landed while the runner was awaiting is authoritative: its
+    // settlement (usually a timeout failure from the abort) must not rewrite
+    // the terminal `cancelled` row.
+    const live = this.store.getTask(task.id);
+    if (live?.status === 'cancelled') {
+      this.settleWorkspace(task);
+      return { task: live };
+    }
 
     const progressPatch = progress.length ? { progress } : {};
 
     if (settlement.outcome === 'complete') {
+      // Apollo's human gate: a successful run parks in `review` before the
+      // worktree is settled, so a reviewer can inspect the diff and either
+      // accept it into `done` or reject it back to `pending`.
+      if (task.reviewRequired) {
+        const reviewing = this.transition(
+          {
+            ...task,
+            ...progressPatch,
+            attempts: settlement.attempts,
+            ...(settlement.result !== undefined ? { result: settlement.result } : {}),
+          },
+          'review',
+          'awaiting review',
+        );
+        return { task: this.store.getTask(reviewing.id)! };
+      }
       const workspaceArtifact = this.settleWorkspace(task);
       const result = workspaceArtifact
         ? typeof settlement.result === 'object' && settlement.result !== null && !Array.isArray(settlement.result)

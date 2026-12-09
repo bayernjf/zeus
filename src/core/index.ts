@@ -74,6 +74,19 @@ export {
   validateDecisionRequest,
   filterAuditByDecision,
   MemoryDecisionStore,
+  PREVIEW_CHARS,
+  classifyHalt,
+  previewContent,
+  validateHaltRaiseRequest,
+  validateHaltResolution,
+  verdictForAction,
+  actionResumesRun,
+  parseDecisionBatch,
+  MAX_DECISIONS_PER_CALL,
+  buildReviewQueue,
+  describeReviewQueue,
+  REVIEW_QUEUE_DEFAULT_LIMIT,
+  REVIEW_QUEUE_MAX_LIMIT,
 } from './decision-service/index.js';
 export type {
   DecisionServiceDeps,
@@ -87,6 +100,15 @@ export type {
   DecisionRecord,
   ApprovalRequest,
   DecisionListFilter,
+  DecisionKind,
+  HaltKind,
+  HaltAction,
+  HaltInfo,
+  HaltRaiseRequest,
+  HaltResolution,
+  ReviewQueueRow,
+  ReviewQueuePage,
+  ReviewQueueOptions,
 } from './decision-service/index.js';
 
 // --- handshake 签名链 v1（纯函数，Ed25519 + JCS 子集，仅依赖 node:crypto） ---
@@ -160,7 +182,65 @@ export {
 } from './orchestrator/dag.js';
 export type { DagNode, DagSpec, DagNodeState, DagState } from './orchestrator/dag.js';
 export { DagRunner, DagIdInUseError } from './orchestrator/dag-runner.js';
-export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit } from './orchestrator/dag-runner.js';
+export type { DagResult, DagNodeResult, DagRunnerOptions, ChainRecoveryOptions, ChainRecoveryAudit, DagNodeEvent } from './orchestrator/dag-runner.js';
+export { interpolate, interpolateDeep, lookupPath, parsePath } from './orchestrator/interpolate.js';
+export type { InterpolationScope } from './orchestrator/interpolate.js';
+export { runReworkDags, firstArtifactData } from './orchestrator/rework-driver.js';
+export { nextRunAfter } from './orchestrator/cron.js';
+export {
+  TriggerService,
+  TriggerError,
+  secretEqual,
+  validateTriggerConfig,
+  parseCsv,
+  WEBHOOK_TIMESTAMP_WINDOW_MS,
+  TRIGGER_TYPES,
+} from './orchestrator/triggers.js';
+export type {
+  TriggerConfig,
+  TriggerType,
+  TriggerEventSource,
+  TriggerBatch,
+  TriggerDagDocument,
+  TriggerDagStore,
+  StartRunFn,
+  TriggerServiceDeps,
+} from './orchestrator/triggers.js';
+export { enclosingClause, hitsWithContext, detectedTerms } from './orchestrator/prohibited.js';
+export type { ProhibitedHit } from './orchestrator/prohibited.js';
+export { ruleGate, collectUpstreamTerms } from './orchestrator/rule-gate.js';
+export type { RuleGateOptions, RuleGateResult, RuleGateRule, RuleGateLocale } from './orchestrator/rule-gate.js';
+export type { ReworkDriverOptions, ReworkDriverOutcome } from './orchestrator/rework-driver.js';
+export {
+  compileRework,
+  reworkSubgraph,
+  planReworkStep,
+  runReworkLoop,
+  ReworkCompileError,
+  DEFAULT_REWORK_MAX_ATTEMPTS,
+  DEFAULT_EXHAUSTED_POLICY,
+} from './orchestrator/rework.js';
+export type {
+  ReworkEdge,
+  ReworkOverlay,
+  ReworkExhaustedPolicy,
+  ReworkCompileIssue,
+  ReworkCompileIssueCode,
+  ReworkCompileResult,
+  ReworkAudit,
+  ReworkLoopOutcome,
+  ReworkLoopOptions,
+  ReworkObservation,
+  ReworkStep,
+} from './orchestrator/rework.js';
+export { buildFailureInfo, buildDiagnosisPrompt, diagnoseRun } from './orchestrator/diagnose.js';
+export type {
+  FailureInfo,
+  NodeFailure,
+  DiagnosticEvent,
+  DiagnosticNode,
+  TextGenPort,
+} from './orchestrator/diagnose.js';
 export { selectCandidates, recoverChain, planRecovery, buildChainPlan } from './orchestrator/discovery.js';
 export type { DispatchCandidate, DispatchMode, SelectionContext, ChainFailure, RecoveryAction, ChainStep, ChainPlan, RecoveryInstruction } from './orchestrator/discovery.js';
 export type {
@@ -259,3 +339,77 @@ export type {
   RoutingOrgTaskExecutorOptions,
   RoutingToolInvokerOptions,
 } from './org/index.js';
+
+// Apollo execution module (local runtime arm). The RuntimeRegistry stays
+// internal; consumers reach it only through the ToolInvoker / executor
+// boundary so tool-guard and grade-guard remain the single auth path.
+export {
+  ApolloToolInvoker,
+  ApolloOrgTaskExecutor,
+  hostSpawn,
+  APOLLO_TOOL_PREFIX,
+  APOLLO_PLAN_TOOL,
+  APOLLO_PROBE_TOOL,
+  apolloRunTool,
+  runtimeIdFromTool,
+  planApolloRun,
+  isApolloTool,
+  SqliteApolloRunStore,
+  SqliteApolloHandoffStore,
+  evaluateBudget,
+  SqliteKernelAuditStore,
+  TaskLifecycleService,
+  RoleStore,
+  TeamStore,
+  ProfileStore,
+  roleTemplates,
+  getRoleTemplate,
+  isAgentExecutable,
+  resolveRoleRuntime,
+} from '../execution/apollo/index.js';
+export type {
+  ApolloTaskPayload,
+  ApolloSpawn,
+  ApolloSpawnResult,
+  ApolloBudgetResolver,
+  ApolloExecutorOptions,
+  ApolloRunStore,
+  ApolloRunRecord,
+  ApolloRunEventRecord,
+  ApolloRunEventType,
+  ApolloRunArtifacts,
+  ApolloRunUsage,
+  ApolloBudgetSpend,
+  ApolloBudgetStatus,
+  AppendKernelAuditInput,
+  KernelAuditActor,
+  KernelAuditEvent,
+  KernelAuditEventType,
+  ListKernelAuditFilter,
+  ApolloRunEvidenceStore,
+  ApolloTaskBudgetStatus,
+  ApolloKernelMetrics,
+  ApolloTaskEvidenceExport,
+  ApolloTaskPriority,
+  ApolloProjectStatus,
+  ApolloPipelineStepInput,
+  ApolloPipelineStep,
+  ApolloPipelineStepResult,
+  ApolloPipelineStatus,
+  ApolloPipelineSnapshot,
+  ApolloTaskPipeline,
+  ApolloTemplateIssue,
+  ApolloTaskRecord,
+  CreateApolloTaskInput,
+  UpdateApolloTaskInput,
+  TaskLifecycleDeps,
+  CreateProfileInput,
+  UpdateProfileInput,
+  ProfileValidationResult,
+  CreateRoleInput,
+  UpdateRoleInput,
+  CreateTeamInput,
+  UpdateTeamInput,
+  RoleTemplate,
+  RoleRuntimeResolution,
+} from '../execution/apollo/index.js';

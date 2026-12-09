@@ -61,7 +61,48 @@ export type DagRunnerOptions = Omit<OrchestratorOptions, 'newIntentId' | 'newRun
    * failed semantics. Absent = recovery off, zero behaviour change.
    */
   chainRecovery?: ChainRecoveryOptions;
+  /**
+   * Node-level progress, emitted as each node starts, is skipped, and settles.
+   *
+   * An observation port rather than a store dependency: `core/` knows nothing
+   * about persistence, so the caller maps these onto whatever event stream it
+   * keeps (see `execution/apollo/store/dag-node-events.ts`). The source
+   * product emitted all of this from its single runtime loop; without this
+   * port a node event stream has no producer and can only be replayed from
+   * storage that nothing writes.
+   *
+   * A throwing observer never aborts the run — progress reporting must not
+   * become a failure mode of the work it reports on.
+   */
+  onNodeEvent?: (event: DagNodeEvent & { dagId: string; runId: string }) => void;
 };
+
+/** One node's progress transition, as the runner observes it. */
+export type DagNodeEvent =
+  | { type: 'node.started'; nodeId: string }
+  | { type: 'node.skipped'; nodeId: string; reason: string }
+  | { type: 'node.finished'; nodeId: string }
+  | { type: 'node.failed'; nodeId: string; state: 'failed' | 'needs-operator'; error?: string | undefined }
+  | { type: 'node.degraded'; nodeId: string; reason?: string | undefined };
+
+/** The event a settled node reports: completed is a finish, degraded is a
+ *  degrade, everything else failed (with the state kept so a caller can tell
+ *  "gave up" from "needs an operator"). */
+function settledNodeEvent(
+  nodeId: string,
+  outcome: { state: DagNodeState; error?: string | undefined; skippedReason?: string | undefined },
+): DagNodeEvent {
+  if (outcome.state === 'completed') return { type: 'node.finished', nodeId };
+  if (outcome.state === 'degraded') {
+    return { type: 'node.degraded', nodeId, reason: outcome.skippedReason ?? outcome.error ?? 'degraded' };
+  }
+  return {
+    type: 'node.failed',
+    nodeId,
+    state: outcome.state === 'needs-operator' ? 'needs-operator' : 'failed',
+    ...(outcome.error !== undefined ? { error: outcome.error } : {}),
+  };
+}
 
 /** S11 V3 slice 2: the executable chain-recovery configuration for a DAG run. */
 export type ChainRecoveryOptions = {
@@ -147,6 +188,17 @@ export class DagRunner {
     }
   }
 
+  /** Report one transition; an observer failure is swallowed on purpose. */
+  private emitNodeEvent(dagId: string, runId: string, event: DagNodeEvent): void {
+    const observer = this.options.onNodeEvent;
+    if (observer === undefined) return;
+    try {
+      observer({ ...event, dagId, runId });
+    } catch {
+      // Progress reporting is a side channel; it must not fail the DAG.
+    }
+  }
+
   private async runNew(spec: DagSpec): Promise<DagResult> {
     const ordered = validateDag(spec.nodes);
     const byId = new Map(ordered.map(node => [node.id, node]));
@@ -174,12 +226,15 @@ export class DagRunner {
           const node = byId.get(id)!;
           const blockedBy = firstUnsatisfiedDependency(node, dep => nodeStates.get(dep));
           if (blockedBy) {
+            const skippedReason = `dependency ${blockedBy} did not complete`;
             nodeStates.set(id, 'skipped');
-            nodeResults.set(id, { nodeId: id, state: 'skipped', skippedReason: `dependency ${blockedBy} did not complete` });
+            nodeResults.set(id, { nodeId: id, state: 'skipped', skippedReason });
+            this.emitNodeEvent(dagId, runId, { type: 'node.skipped', nodeId: id, reason: skippedReason });
             return;
           }
 
           nodeStates.set(id, 'running');
+          this.emitNodeEvent(dagId, runId, { type: 'node.started', nodeId: id });
           const stepIndex = spec.nodes.findIndex(n => n.id === id);
           const outcome = await this.runNodeWithRecovery(node, spec, dagId, stepIndex, chainPlan, intentIds, upstream);
           if (outcome.fanOut !== undefined) upstream.set(id, outcome.fanOut);
@@ -191,6 +246,7 @@ export class DagRunner {
             ...(outcome.skippedReason !== undefined ? { skippedReason: outcome.skippedReason } : {}),
             ...(outcome.error !== undefined ? { error: outcome.error } : {}),
           });
+          this.emitNodeEvent(dagId, runId, settledNodeEvent(id, outcome));
         })
       );
     }

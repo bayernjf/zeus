@@ -116,6 +116,17 @@ export interface Department {
   createdAt: string;
 }
 
+/**
+ * Per-run cost limits inherited from apollo's `CostBudget` (Role ↔ Position
+ * mapping). At least one limit must be set; an absent budget means "no budget
+ * is configured" and the apollo arm refuses nothing.
+ */
+export interface PositionBudget {
+  maxCostUsd?: number;
+  maxInputTokens?: number;
+  maxOutputTokens?: number;
+}
+
 export interface Position {
   format: 'zeus-position';
   version: 1;
@@ -134,18 +145,30 @@ export interface Position {
   credentialRefs?: string[];
   /** Highest grade the bound agent may decide autonomously. */
   decisionScope: Grade;
+  /**
+   * Per-run cost limits enforced by the apollo execution arm before a run is
+   * planned or spawned. Absent means no budget is configured (nothing refused).
+   */
+  budget?: PositionBudget;
   /** Agent bound to this position; unbound positions are never dispatched. */
   agentId?: string;
   createdAt: string;
 }
 
+/**
+ * `cancelled` is the owner-initiated terminal state (apollo's xstate `cancelled`
+ * mapped in). It is terminal like done/failed but is not a business settlement:
+ * no outcome row and no experience candidate are written for it.
+ */
 export type OrgTaskStatus =
   | 'pending'
   | 'dispatched'
   | 'running'
+  | 'review'
   | 'awaiting_decision'
   | 'done'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 /**
  * Failure classification for a failed task (T-M7-01 hardened runner). Kept as a
@@ -204,6 +227,8 @@ export interface OrgTask {
   status: OrgTaskStatus;
   /** Decision id while the task is awaiting_decision. */
   decisionId?: string;
+  /** When true, a successful run parks in `review` until a human accepts it. */
+  reviewRequired?: boolean;
   result?: Json;
   error?: string;
   /** T-M7-01: attempts consumed by the hardened runner. */
@@ -267,6 +292,7 @@ export interface CreatePositionInput {
   allowedTools?: string[];
   credentialRefs?: string[];
   decisionScope?: Grade;
+  budget?: PositionBudget;
 }
 
 export interface AssignAgentInput {
@@ -284,6 +310,8 @@ export interface CreateOrgTaskInput {
   idempotencyKey?: string;
   /** F5.3: task ids that must settle `done` before this task can be claimed. */
   dependsOn?: string[];
+  /** Park a successful run in `review` until a human accepts/rejects it. */
+  reviewRequired?: boolean;
   /** F1.2: run inside a git worktree of baseRepo (allow-listed, fail-closed). */
   workspace?: {
     baseRepo: string;

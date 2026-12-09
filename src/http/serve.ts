@@ -21,9 +21,10 @@
  * — restarts invalidate every signature, and with it the published key).
  */
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import {
   bootRuntime,
   concurrencyBootOptions,
@@ -45,6 +46,7 @@ import { parseRetentionMode } from '../state/archive.js';
 import { loadRskSigner, RskConfigError } from './rsk.js';
 import { DataDomainError } from '../dataDomain/types.js';
 import { startServer } from './server.js';
+import { HubAuth } from './hub-auth.js';
 import { createLogger, redactText } from '../util/logger.js';
 import {
   DecisionAuditChain,
@@ -63,6 +65,16 @@ import {
   TemplateOrgTaskExecutor,
   RoutingOrgTaskExecutor,
   RoutingToolInvoker,
+  ApolloOrgTaskExecutor,
+  ApolloToolInvoker,
+  SqliteApolloRunStore,
+  SqliteApolloHandoffStore,
+  SqliteKernelAuditStore,
+  TaskLifecycleService,
+  RoleStore,
+  TeamStore,
+  ProfileStore,
+  hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
   type OrgTaskExecutor,
@@ -80,9 +92,13 @@ import {
   SqliteExperienceStore,
   SqliteActionStore,
   SqliteDecisionWebhookStore,
+  SqliteBoardStore,
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
+import { BoardService } from '../board/service.js';
+import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
+import { GitWorktreeManager } from '../core/org/index.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
 import {
@@ -387,6 +403,11 @@ async function main(): Promise<void> {
   let orgExecutor: OrgTaskExecutor | undefined;
   let orgTaskWorker: TaskWorker | undefined;
   let orgScheduler: CronOrgScheduler | undefined;
+  // apollo delivery board: durable SQLite cards when a DB is open, in-memory
+  // otherwise. Mounted with the org face so a card always has a run arm.
+  let boardService: BoardService | undefined;
+  let apolloTaskLifecycle: TaskLifecycleService | undefined;
+  let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
   // Service/durable-mode assembly. Decoupled from the operator credential
   // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
   // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
@@ -492,6 +513,35 @@ async function main(): Promise<void> {
       ...(db ? { experience: new SqliteExperienceStore(db) } : {}),
     };
 
+    // F1.2 workspace isolation. The apollo arm runs a CLI that writes, so it may
+    // only run inside a worktree this manager acquired from an allow-listed base
+    // repo. Without the configuration the manager is not assembled, and every
+    // task that requests a worktree fails closed at claim instead of running in
+    // place.
+    const workspaceRoot = process.env.ZEUS_WORKSPACE_ROOT?.trim();
+    const workspaceAllowedRepos = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
+      .split(',')
+      .map(repo => repo.trim())
+      .filter(repo => repo.length > 0);
+    if (workspaceRoot && workspaceAllowedRepos.length > 0) {
+      try {
+        mkdirSync(workspaceRoot, { recursive: true });
+        orgDeps.workspaces = new GitWorktreeManager({
+          root: workspaceRoot,
+          allowedRepos: workspaceAllowedRepos,
+        });
+      } catch (error) {
+        log.warn('org-service', 'workspace manager not assembled', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      log.warn('org-service', 'workspace manager not configured; tasks that request a worktree fail closed', {
+        workspaceRoot: workspaceRoot ?? null,
+        allowedRepos: workspaceAllowedRepos.length,
+      });
+    }
+
     // T-M7-02 / F1.3 / P0: execution arms are opt-in by base URL. A single
     // process can now assemble more than one arm; RoutingOrgTaskExecutor
     // chooses by task payload (templateRef / system=agent-dev / workflow).
@@ -504,14 +554,48 @@ async function main(): Promise<void> {
     const useAgentWorld = requestedExecutor !== 'agent-dev' && Boolean(agentWorldBaseUrl);
     const useAgentDev = requestedExecutor !== 'agent-world' && Boolean(agentDevBaseUrl);
 
+    // OrgService is assembled after the arms (it needs the routed invoker), so
+    // the template executor and the apollo budget resolver both reach it through
+    // this deferred reference.
+    const orgRef: { current?: OrgService } = {};
+
     const armExecutors: {
       agentWorld?: OrgTaskExecutor;
       agentDev?: OrgTaskExecutor;
+      apollo?: OrgTaskExecutor;
     } = {};
     const armInvokers: {
       agentWorld?: ToolInvoker;
       agentDev?: ToolInvoker;
+      apollo?: ToolInvoker;
     } = {};
+
+    // Apollo is a LOCAL execution arm: no base URL, no remote daemon. It is
+    // assembled by default; opt out with ZEUS_APOLLO_ARM=0. The host supplies
+    // the only spawn adapter, so executor/invoker stay free of child_process.
+    const useApollo = process.env.ZEUS_APOLLO_ARM?.trim() !== '0';
+    if (useApollo) {
+      // Durable run evidence needs the SQLite handle; in-memory mode keeps the
+      // evidence in the task result only. The budget source is the matched
+      // position's optional `budget` (Role ↔ Position mapping); a position
+      // without one, or a task that has no position yet, means no budget and
+      // the pre-check refuses nothing.
+      armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
+        ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
+        ...(db ? { audit: new SqliteKernelAuditStore(db) } : {}),
+        budget: ({ orgTaskId }) => {
+          try {
+            return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;
+          } catch {
+            return null;
+          }
+        },
+      });
+      armInvokers.apollo = new ApolloToolInvoker();
+      if (!db) {
+        log.warn('org-service', 'apollo run evidence is not durable without ZEUS_DB_FILE');
+      }
+    }
 
     if (useAgentWorld && agentWorldBaseUrl) {
       const secrets = createLocalSecretBackend();
@@ -541,9 +625,9 @@ async function main(): Promise<void> {
       }
     }
 
-    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev);
+    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev || armExecutors.apollo);
     let templateExecutor: TemplateOrgTaskExecutor | undefined;
-    const templateOrgRef: { current?: OrgService } = {};
+    const templateOrgRef = orgRef;
     if (hasExternalArm) {
       templateExecutor = new TemplateOrgTaskExecutor({
         listTasks: organizationId => {
@@ -563,9 +647,9 @@ async function main(): Promise<void> {
     }
 
     const routedToolInvoker: ToolInvoker | undefined =
-      armInvokers.agentWorld && armInvokers.agentDev
-        ? new RoutingToolInvoker({ agentWorld: armInvokers.agentWorld, agentDev: armInvokers.agentDev })
-        : armInvokers.agentDev ?? armInvokers.agentWorld;
+      armInvokers.agentWorld || armInvokers.agentDev || armInvokers.apollo
+        ? new RoutingToolInvoker({ ...armInvokers })
+        : undefined;
     if (routedToolInvoker) orgDeps.toolInvoker = routedToolInvoker;
 
     orgService = new OrgService(orgDeps);
@@ -597,6 +681,7 @@ async function main(): Promise<void> {
         arms: [
           ...(armExecutors.agentWorld ? ['agent-world'] : []),
           ...(armExecutors.agentDev ? ['agent-dev'] : []),
+          ...(armExecutors.apollo ? ['apollo'] : []),
           'template',
         ],
         agentWorldBaseUrl: agentWorldBaseUrl ?? null,
@@ -643,7 +728,70 @@ async function main(): Promise<void> {
       timezone: 'UTC',
       execution: orgTaskWorker ? 'worker' : 'pending-only',
     });
+
+    boardService = new BoardService({
+      store: db ? new SqliteBoardStore(db) : new MemoryBoardStore(),
+      org: orgService,
+    });
+    log.info('board-service', 'assembled', {
+      store: db ? 'sqlite' : 'memory',
+      page: '/board',
+    });
+
+    // Apollo control plane: task projection/audit/export/budget over the same
+    // org task model. Roles/teams live beside the SQLite file as user-level
+    // JSON stores; without a DB there is no durable run evidence, so the API
+    // is not mounted in pure in-memory mode.
+    if (db && dbFile && orgService) {
+      const dataDirectory = dirname(dbFile);
+      const roles = new RoleStore(dataDirectory);
+      const teams = new TeamStore(dataDirectory, (id: string) => roles.getRole(id));
+      const profiles = new ProfileStore(dataDirectory);
+      apolloControlPlane = { roles, teams, profiles };
+      apolloTaskLifecycle = new TaskLifecycleService({
+        org: orgService,
+        runs: new SqliteApolloRunStore(db),
+        handoffs: new SqliteApolloHandoffStore(db),
+        audit: new SqliteKernelAuditStore(db),
+        roles,
+        teams,
+        profiles,
+        ...(armExecutors.apollo ? { executor: armExecutors.apollo } : {}),
+      });
+      log.info('apollo-control-plane', 'assembled', {
+        store: 'sqlite',
+        audit: 'apollo_audit_events',
+        tasks: 'org_tasks',
+      });
+    }
   }
+
+  // Operator sign-in through model-hub. Assembled only when the hub has issued
+  // this product a project token AND the operator face exists at all: a session
+  // authorizes the operator routes, so without ZEUS_INTERNAL_TOKEN it would
+  // authorize nothing and the endpoints would be dead weight.
+  //
+  // The session key falls back to a derivation of the operator token rather
+  // than a random per-boot value: a random one would sign every browser out on
+  // each restart, which reads as a broken login. Deriving it means rotating the
+  // operator token also signs people out - which is what rotating it is for.
+  const hubProjectToken = process.env.MODEL_HUB_TOKEN?.trim();
+  const hubAuth =
+    hubProjectToken && process.env.ZEUS_INTERNAL_TOKEN
+      ? new HubAuth({
+          hubUrl: process.env.MODEL_HUB_URL?.trim() || 'http://127.0.0.1:8791',
+          ...(process.env.MODEL_HUB_PUBLIC_URL?.trim()
+            ? { hubPublicUrl: process.env.MODEL_HUB_PUBLIC_URL.trim() }
+            : {}),
+          clientId: process.env.MODEL_HUB_SSO_CLIENT_ID?.trim() || 'zeus',
+          projectToken: hubProjectToken,
+          sessionSecret:
+            process.env.ZEUS_HUB_SESSION_SECRET?.trim() ||
+            createHmac('sha256', process.env.ZEUS_INTERNAL_TOKEN)
+              .update('zeus-hub-session')
+              .digest('hex'),
+        })
+      : undefined;
 
   // The start primitive owns the bind defaults (loopback:8787, design-http-transport
   // §2.1); ZEUS_HOST / ZEUS_PORT only override them, so the process entry and the
@@ -656,6 +804,7 @@ async function main(): Promise<void> {
     // down and reported by the two faces that answer "which key is this?".
     rosterKey: { keyId: signer.keyId, source: ephemeral ? 'ephemeral' : 'configured' },
     ...(process.env.ZEUS_INTERNAL_TOKEN !== undefined ? { internalToken: process.env.ZEUS_INTERNAL_TOKEN } : {}),
+    ...(hubAuth ? { hubAuth } : {}),
     ...(process.env.SERVICE_IDENTITY_VERIFY_KEY
       ? { serviceIdentityVerifyKey: process.env.SERVICE_IDENTITY_VERIFY_KEY }
       : {}),
@@ -801,6 +950,9 @@ async function main(): Promise<void> {
     ...(orgService ? { orgService } : {}),
     ...(orgExecutor ? { orgExecutor } : {}),
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
+    ...(boardService ? { boardService } : {}),
+    ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
+    ...(apolloControlPlane ? { apolloControlPlane } : {}),
   }, {
     ...(process.env.ZEUS_HOST ? { host: process.env.ZEUS_HOST } : {}),
     ...(process.env.ZEUS_PORT ? { port: Number(process.env.ZEUS_PORT) } : {}),
@@ -836,6 +988,16 @@ async function main(): Promise<void> {
     }
     orgScheduler?.stop();
     await app.close();
+    // Usage reports are fire-and-forget and the exit below is immediate: a
+    // SIGTERM that arrives with a report still in flight would drop that row.
+    // The drain is best-effort — a hub that cannot be reached must not hold
+    // shutdown hostage.
+    try {
+      const { flushUsageReports } = await import('@bayjf/model-kit');
+      await flushUsageReports();
+    } catch {
+      // Nothing to do: the process is already on its way out.
+    }
     process.exit(exitCode);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));

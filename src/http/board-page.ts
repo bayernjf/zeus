@@ -1,0 +1,615 @@
+/**
+ * The board page: apollo's six-column delivery board, served by zeus at
+ * `/board`. Single file, no build step, same-origin fetch to `/api/v1/board`.
+ *
+ * Auth: two modes, decided by the server.
+ *   - hub mode: the server injects `window.__ZEUS_HUB_AUTH__` when it has a
+ *     model-hub client. The page asks /api/auth/me, keeps the CSRF half of the
+ *     sealed session cookie, and never prompts; an unauthenticated visitor is
+ *     sent to /auth/model-hub/login.
+ *   - token mode: no hub client, so the page asks for the operator bearer token
+ *     once and keeps it in localStorage. Service credentials are not usable
+ *     from a browser, so this page is for the local operator.
+ */
+
+export const BOARD_PAGE_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apollo Board · zeus</title>
+<style>
+  :root {
+    --bg: #070b16;
+    --panel: #0f1626;
+    --panel-2: #151f33;
+    --line: #22304a;
+    --text: #e8eefc;
+    --muted: #8ea0bf;
+    --accent: #60a5fa;
+    --backlog: #64748b;
+    --todo: #38bdf8;
+    --progress: #60a5fa;
+    --review: #fbbf24;
+    --blocked: #fb7185;
+    --done: #34d399;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, rgba(96,165,250,.16), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, rgba(52,211,153,.08), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  .top {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 18px 22px; border-bottom: 1px solid rgba(34,48,74,.7);
+    background: rgba(7,11,22,.72); backdrop-filter: blur(12px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .dot {
+    width: 34px; height: 34px; border-radius: 11px;
+    background: linear-gradient(135deg, #60a5fa, #34d399);
+    box-shadow: 0 0 22px rgba(96,165,250,.45);
+    position: relative; flex: none;
+  }
+  .brand .dot::after {
+    content: ""; position: absolute; inset: 10px; border-radius: 50%;
+    background: #070b16;
+  }
+  h1 { margin: 0; font-size: 18px; letter-spacing: .2px; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  input, select, textarea, button { font: inherit; color: var(--text); }
+  input, select, textarea {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    padding: 8px 10px; outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.18);
+  }
+  input::placeholder, textarea::placeholder { color: #5f7191; }
+  button {
+    border: 1px solid var(--line); background: var(--panel-2);
+    padding: 8px 12px; border-radius: 9px; cursor: pointer;
+    transition: transform .12s, border-color .15s, background .15s;
+  }
+  button:hover { border-color: #3b5b8c; }
+  button:active { transform: translateY(1px); }
+  button.primary {
+    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+    border-color: transparent; font-weight: 600;
+    box-shadow: 0 6px 20px rgba(37,99,235,.35);
+  }
+  button.ghost { background: transparent; }
+  button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
+  .board {
+    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(230px, 1fr));
+    gap: 14px; padding: 18px 22px 28px; overflow-x: auto; align-items: start;
+  }
+  .col {
+    background: rgba(15,22,38,.72); border: 1px solid rgba(34,48,74,.75);
+    border-radius: 14px; min-height: 140px; display: flex; flex-direction: column;
+    transition: border-color .15s, background .15s;
+  }
+  .col.drop-target { border-color: #3b82f6; background: rgba(37,99,235,.10); }
+  .col-head {
+    display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px;
+    border-bottom: 1px solid rgba(34,48,74,.6);
+  }
+  .col-head .swatch { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .col-head .name { font-weight: 600; font-size: 13px; letter-spacing: .2px; }
+  .col-head .count {
+    margin-left: auto; color: var(--muted); font-size: 11px;
+    background: rgba(255,255,255,.05); padding: 1px 7px; border-radius: 999px;
+  }
+  .col-body { display: flex; flex-direction: column; gap: 9px; padding: 10px; min-height: 80px; }
+  .card {
+    background: linear-gradient(180deg, #131d31, #101828);
+    border: 1px solid #22304a; border-radius: 11px; padding: 10px 11px;
+    cursor: grab; transition: border-color .15s, transform .12s, box-shadow .15s;
+  }
+  .card:hover {
+    border-color: #35507a; transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  }
+  .card:active { cursor: grabbing; }
+  .card.dragging { opacity: .4; }
+  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6; }
+  .chip {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid #2b3d5c; color: #a9bcd9; background: rgba(96,165,250,.08);
+    max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chip.agent { color: #bae6fd; border-color: #1e4b66; background: rgba(56,189,248,.10); }
+  .chip.role { color: #ddd6fe; border-color: #3b2f66; background: rgba(167,139,250,.10); }
+  .card h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; line-height: 1.35; }
+  .card .desc {
+    margin: 0; color: #93a6c4; font-size: 12px; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .card-foot {
+    display: flex; align-items: center; gap: 6px; margin-top: 8px;
+    color: #6f84a6; font-size: 11px;
+  }
+  .card-foot .run { margin-left: auto; color: #60a5fa; }
+  .card-foot .run.linked { color: #34d399; }
+  .empty { color: #55688a; font-size: 12px; text-align: center; padding: 18px 0; }
+  .overlay {
+    position: fixed; inset: 0; background: rgba(3,6,14,.72); backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 50;
+  }
+  .hidden { display: none !important; }
+  .modal {
+    width: min(560px, 100%); max-height: 88vh; overflow: auto;
+    background: #0d1424; border: 1px solid #24334d; border-radius: 16px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.55); padding: 20px;
+  }
+  .modal.wide { width: min(720px, 100%); }
+  .modal h2 { margin: 0 0 4px; font-size: 17px; }
+  .modal .hint { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: #9db0cd; margin-bottom: 5px; }
+  .field input, .field select, .field textarea { width: 100%; }
+  .field textarea { min-height: 76px; resize: vertical; }
+  .row { display: flex; gap: 10px; }
+  .row .field { flex: 1; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .status-line { display: flex; align-items: center; gap: 8px; margin: 10px 0 14px; }
+  .pre {
+    background: #080d18; border: 1px solid #1d2a42; border-radius: 10px;
+    padding: 10px; white-space: pre-wrap; word-break: break-word;
+    font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #b9c9e4;
+    max-height: 220px; overflow: auto;
+  }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+    background: #101a2c; border: 1px solid #2a3d5c; color: #dce7fb;
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0;
+    transition: opacity .18s, transform .18s; pointer-events: none; z-index: 80;
+    max-width: 80vw;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.err { border-color: #6b2836; color: #ffd7dd; }
+  @media (max-width: 900px) {
+    .top { flex-direction: column; align-items: flex-start; }
+    .board { grid-template-columns: repeat(6, 250px); }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>
+      <h1>Apollo · 项目看板</h1>
+      <p class="sub">zeus 交付看板 · 人 + Agent 项目管理</p>
+    </div>
+  </div>
+  <div class="tools">
+    <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
+    <select id="assignee-filter" style="width: 170px"><option value="">全部负责人</option></select>
+    <button id="new-btn" class="primary">＋ 新建任务</button>
+    <button id="token-btn" class="ghost" title="设置访问令牌">设置令牌</button>
+  </div>
+</header>
+<main id="board" class="board"></main>
+<div id="toast" class="toast"></div>
+
+<div id="auth" class="overlay hidden">
+  <div class="modal">
+    <h2>连接 zeus</h2>
+    <p class="hint">输入 zeus 的 operator 令牌（ZEUS_INTERNAL_TOKEN）。令牌只保存在本机浏览器。</p>
+    <div class="field"><label>Bearer token</label><input id="auth-token" type="password" placeholder="token"></div>
+    <div class="actions"><button id="auth-save" class="primary">连接</button></div>
+  </div>
+</div>
+
+<div id="create" class="overlay hidden">
+  <div class="modal">
+    <h2>新建任务</h2>
+    <p class="hint">卡片先落在 Backlog；指派负责人后进入 Todo。</p>
+    <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加拖拽排序"></div>
+    <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
+    <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
+    <div class="field"><label>负责人</label><select id="c-assignee"><option value="">未分配</option></select></div>
+    <div class="actions">
+      <button id="c-cancel" class="ghost">取消</button>
+      <button id="c-submit" class="primary">创建</button>
+    </div>
+  </div>
+</div>
+
+<div id="detail" class="overlay hidden">
+  <div class="modal wide">
+    <h2 id="d-heading">任务</h2>
+    <p class="hint" id="d-meta"></p>
+    <div class="status-line">
+      <span id="d-swatch" class="swatch" style="width:9px;height:9px;border-radius:50%"></span>
+      <select id="d-status" style="width:auto"></select>
+      <span id="d-run-chip" class="chip" style="margin-left:auto"></span>
+    </div>
+    <div class="field"><label>标题</label><input id="d-title"></div>
+    <div class="field"><label>描述</label><textarea id="d-desc"></textarea></div>
+    <div class="field"><label>验收标准</label><textarea id="d-accept"></textarea></div>
+    <div class="field"><label>负责人</label><select id="d-assignee"><option value="">未分配</option></select></div>
+    <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
+    <div class="field"><label>运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
+    <div class="row">
+      <div class="field"><label>Base ref</label><input id="d-ref" placeholder="HEAD"></div>
+      <div class="field" style="flex:2"><label>本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行"></div>
+    </div>
+    <div class="actions">
+      <button id="d-close" class="ghost">关闭</button>
+      <button id="d-sync">同步运行状态</button>
+      <button id="d-save">保存</button>
+      <button id="d-run" class="primary">派发运行</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var COLS = [
+    ['backlog', 'Backlog', '#64748b'],
+    ['todo', 'Todo', '#38bdf8'],
+    ['in_progress', 'In Progress', '#60a5fa'],
+    ['in_review', 'In Review', '#fbbf24'],
+    ['blocked', 'Blocked', '#fb7185'],
+    ['done', 'Done', '#34d399']
+  ];
+  var TRANS = {
+    backlog: ['todo'],
+    todo: ['in_progress', 'blocked'],
+    in_progress: ['in_review', 'todo', 'blocked'],
+    in_review: ['done', 'in_progress', 'blocked'],
+    blocked: ['todo', 'in_progress'],
+    done: []
+  };
+  var state = { tasks: [], participants: [], search: '', assignee: '', detailId: null };
+  var boardEl = document.getElementById('board');
+  var toastTimer = null;
+  // Hub mode: the cookie is the credential and /api/auth/me hands over the
+  // CSRF half. Token mode stays exactly as it was.
+  var hubAuth = !!window.__ZEUS_HUB_AUTH__;
+  var hubCsrf = '';
+
+  function token() { return localStorage.getItem('zeus_board_token') || ''; }
+  function authed() { return hubAuth ? !!hubCsrf : !!token(); }
+  function loginUrl() {
+    return '/auth/model-hub/login?return_to=' + encodeURIComponent('/board');
+  }
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function toast(message, isError) {
+    var el = document.getElementById('toast');
+    el.textContent = message;
+    el.className = 'toast show' + (isError ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = 'toast'; }, 3600);
+  }
+  function showAuth() {
+    document.getElementById('auth-token').value = token();
+    document.getElementById('auth').classList.remove('hidden');
+  }
+  function hideAuth() { document.getElementById('auth').classList.add('hidden'); }
+
+  function api(path, options) {
+    options = options || {};
+    var headers = { 'content-type': 'application/json' };
+    if (hubAuth) {
+      // A cookie rides along by itself; the CSRF header is what proves the
+      // request came from this page rather than another tab's form post.
+      if (hubCsrf) headers['x-zeus-csrf'] = hubCsrf;
+    } else {
+      headers.authorization = 'Bearer ' + token();
+    }
+    return fetch(path, {
+      method: options.method || 'GET',
+      headers: headers,
+      body: (options.method && options.method !== 'GET')
+        ? JSON.stringify(options.body || {})
+        : undefined
+    }).then(function (res) {
+      if (res.status === 401) {
+        if (hubAuth) { window.location.href = loginUrl(); throw new Error('unauthorized'); }
+        showAuth(); throw new Error('unauthorized');
+      }
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok) throw new Error(body.message || ('HTTP ' + res.status));
+        return body;
+      });
+    });
+  }
+
+  function participantLabel(ref) {
+    if (!ref) return '未分配';
+    var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? '岗位 ' : '';
+    return prefix + (ref.name || ref.id);
+  }
+
+  function render() {
+    var query = state.search.trim().toLowerCase();
+    boardEl.innerHTML = COLS.map(function (col) {
+      var key = col[0];
+      var tasks = state.tasks.filter(function (task) {
+        if (task.status !== key) return false;
+        if (state.assignee && (!task.assignee || task.assignee.id !== state.assignee)) return false;
+        if (!query) return true;
+        return (task.title + ' ' + task.id + ' ' + (task.description || '')).toLowerCase().indexOf(query) >= 0;
+      });
+      var cards = tasks.map(function (task) {
+        var chip = task.assignee
+          ? '<span class="chip ' + esc(task.assignee.type) + '">' + esc(participantLabel(task.assignee)) + '</span>'
+          : '';
+        var run = task.execution
+          ? '<span class="run linked">↗ ' + esc(task.execution.runtimeId) + '</span>'
+          : '<span class="run">未运行</span>';
+        return '<article class="card" draggable="true" data-id="' + esc(task.id) + '">'
+          + '<div class="card-top"><span class="tid">' + esc(task.id) + '</span>' + chip + '</div>'
+          + '<h3>' + esc(task.title) + '</h3>'
+          + (task.description ? '<p class="desc">' + esc(task.description) + '</p>' : '')
+          + '<div class="card-foot"><span>' + (task.execution ? esc(task.execution.baseRef) : '') + '</span>' + run + '</div>'
+          + '</article>';
+      }).join('');
+      return '<section class="col" data-status="' + key + '">'
+        + '<div class="col-head"><span class="swatch" style="background:' + col[2] + '"></span>'
+        + '<span class="name">' + col[1] + '</span><span class="count">' + tasks.length + '</span></div>'
+        + '<div class="col-body">' + (cards || '<div class="empty">暂无任务</div>') + '</div>'
+        + '</section>';
+    }).join('');
+    bindDrag();
+  }
+
+  function fillSelect(select, selected) {
+    var html = '<option value="">未分配</option>';
+    state.participants.forEach(function (p) {
+      var value = '@' + p.type + ':' + p.id;
+      html += '<option value="' + esc(value) + '">' + esc(participantLabel(p)) + '</option>';
+    });
+    select.innerHTML = html;
+    select.value = selected || '';
+  }
+
+  function refreshFilters() {
+    var filter = document.getElementById('assignee-filter');
+    var current = filter.value;
+    var html = '<option value="">全部负责人</option>';
+    var seen = {};
+    state.participants.forEach(function (p) {
+      if (seen[p.id]) return;
+      seen[p.id] = true;
+      html += '<option value="' + esc(p.id) + '">' + esc(participantLabel(p)) + '</option>';
+    });
+    filter.innerHTML = html;
+    filter.value = current;
+  }
+
+  function loadAll() {
+    return Promise.all([api('/api/v1/board/tasks'), api('/api/v1/board/participants')]).then(function (res) {
+      state.tasks = res[0].tasks || [];
+      state.participants = res[1].participants || [];
+      refreshFilters();
+      render();
+      if (state.detailId) openDetail(state.detailId, true);
+    });
+  }
+
+  function bindDrag() {
+    var cards = boardEl.querySelectorAll('.card');
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].addEventListener('dragstart', function (event) {
+        event.dataTransfer.setData('text/plain', this.getAttribute('data-id'));
+        this.classList.add('dragging');
+      });
+      cards[i].addEventListener('dragend', function () { this.classList.remove('dragging'); });
+      cards[i].addEventListener('click', function () { openDetail(this.getAttribute('data-id')); });
+    }
+    var cols = boardEl.querySelectorAll('.col');
+    for (var j = 0; j < cols.length; j++) {
+      cols[j].addEventListener('dragover', function (event) {
+        event.preventDefault();
+        this.classList.add('drop-target');
+      });
+      cols[j].addEventListener('dragleave', function () { this.classList.remove('drop-target'); });
+      cols[j].addEventListener('drop', function (event) {
+        event.preventDefault();
+        this.classList.remove('drop-target');
+        var id = event.dataTransfer.getData('text/plain');
+        var to = this.getAttribute('data-status');
+        moveTask(id, to);
+      });
+    }
+  }
+
+  function moveTask(id, to) {
+    api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/move', { method: 'POST', body: { status: to } })
+      .then(function () { toast('已移动到 ' + to); return loadAll(); })
+      .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  function openDetail(id, silent) {
+    var task = null;
+    for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) task = state.tasks[i];
+    if (!task) return;
+    state.detailId = id;
+    document.getElementById('d-heading').textContent = id + ' · ' + task.title;
+    document.getElementById('d-meta').textContent = '创建 ' + task.createdAt + ' · 更新 ' + task.updatedAt;
+    document.getElementById('d-title').value = task.title;
+    document.getElementById('d-desc').value = task.description || '';
+    document.getElementById('d-accept').value = task.acceptance || '';
+    var dot = document.getElementById('d-swatch');
+    for (var c = 0; c < COLS.length; c++) if (COLS[c][0] === task.status) dot.style.background = COLS[c][2];
+    var statusSelect = document.getElementById('d-status');
+    statusSelect.innerHTML = COLS.map(function (col) {
+      var disabled = col[0] !== task.status && TRANS[task.status].indexOf(col[0]) < 0;
+      return '<option value="' + col[0] + '"' + (disabled ? ' disabled' : '') + '>' + col[1] + '</option>';
+    }).join('');
+    statusSelect.value = task.status;
+    fillSelect(document.getElementById('d-assignee'), task.assignee ? '@' + task.assignee.type + ':' + task.assignee.id : '');
+    document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
+    var chip = document.getElementById('d-run-chip');
+    if (task.execution) {
+      chip.style.display = '';
+      chip.textContent = 'run ' + task.execution.orgTaskId + ' · ' + task.execution.runtimeId;
+    } else {
+      chip.style.display = 'none';
+    }
+    var repo = document.getElementById('d-repo');
+    if (!repo.value) repo.value = localStorage.getItem('zeus_board_repo') || (task.execution ? task.execution.repo : '');
+    if (task.execution && !document.getElementById('d-ref').value) {
+      document.getElementById('d-ref').value = task.execution.baseRef;
+    }
+    if (!silent) document.getElementById('detail').classList.remove('hidden');
+  }
+
+  function closeDetail() {
+    state.detailId = null;
+    document.getElementById('detail').classList.add('hidden');
+  }
+
+  function saveDetail() {
+    if (!state.detailId) return;
+    var assignee = document.getElementById('d-assignee').value;
+    api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId), {
+      method: 'PATCH',
+      body: {
+        title: document.getElementById('d-title').value,
+        description: document.getElementById('d-desc').value,
+        acceptance: document.getElementById('d-accept').value,
+        assignee: assignee || null
+      }
+    }).then(function () { toast('已保存'); return loadAll(); })
+      .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  function runDetail() {
+    if (!state.detailId) return;
+    var repo = document.getElementById('d-repo').value.trim();
+    if (!repo) { toast('先填仓库路径', true); return; }
+    localStorage.setItem('zeus_board_repo', repo);
+    api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/run', {
+      method: 'POST',
+      body: {
+        repo: repo,
+        baseRef: document.getElementById('d-ref').value.trim() || undefined,
+        instruction: document.getElementById('d-ins').value.trim() || undefined
+      }
+    }).then(function (task) {
+      toast('已派发 ' + (task.execution ? task.execution.orgTaskId : ''));
+      return loadAll();
+    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  function syncDetail() {
+    if (!state.detailId) return;
+    api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/sync', { method: 'POST' })
+      .then(function (res) {
+        toast('运行状态：' + res.orgStatus);
+        return loadAll();
+      })
+      .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  function createTask() {
+    var title = document.getElementById('c-title').value.trim();
+    if (!title) { toast('标题不能为空', true); return; }
+    api('/api/v1/board/tasks', {
+      method: 'POST',
+      body: {
+        title: title,
+        description: document.getElementById('c-desc').value.trim() || undefined,
+        acceptance: document.getElementById('c-accept').value.trim() || undefined,
+        assignee: document.getElementById('c-assignee').value || undefined
+      }
+    }).then(function () {
+      document.getElementById('create').classList.add('hidden');
+      document.getElementById('c-title').value = '';
+      document.getElementById('c-desc').value = '';
+      document.getElementById('c-accept').value = '';
+      document.getElementById('c-assignee').value = '';
+      toast('已创建');
+      return loadAll();
+    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  document.getElementById('new-btn').addEventListener('click', function () {
+    fillSelect(document.getElementById('c-assignee'), '');
+    document.getElementById('create').classList.remove('hidden');
+    document.getElementById('c-title').focus();
+  });
+  document.getElementById('c-cancel').addEventListener('click', function () {
+    document.getElementById('create').classList.add('hidden');
+  });
+  document.getElementById('c-submit').addEventListener('click', createTask);
+  document.getElementById('d-close').addEventListener('click', closeDetail);
+  document.getElementById('d-save').addEventListener('click', saveDetail);
+  document.getElementById('d-run').addEventListener('click', runDetail);
+  document.getElementById('d-sync').addEventListener('click', syncDetail);
+  document.getElementById('d-status').addEventListener('change', function () {
+    if (!state.detailId) return;
+    moveTask(state.detailId, this.value);
+  });
+  document.getElementById('search').addEventListener('input', function () {
+    state.search = this.value;
+    render();
+  });
+  document.getElementById('assignee-filter').addEventListener('change', function () {
+    state.assignee = this.value;
+    render();
+  });
+  document.getElementById('token-btn').addEventListener('click', showAuth);
+  document.getElementById('auth-save').addEventListener('click', function () {
+    localStorage.setItem('zeus_board_token', document.getElementById('auth-token').value.trim());
+    hideAuth();
+    loadAll().catch(function (error) {
+      if (error.message !== 'unauthorized') toast(error.message, true);
+    });
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      closeDetail();
+      document.getElementById('create').classList.add('hidden');
+      hideAuth();
+    }
+  });
+
+  setInterval(function () {
+    if (!authed() || state.detailId || document.hidden) return;
+    loadAll().catch(function () {});
+  }, 8000);
+
+  if (hubAuth) {
+    // Hide the token controls: pasting a bearer into localStorage while a
+    // session is active would only make the two credentials disagree.
+    document.getElementById('token-btn').style.display = 'none';
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (body) {
+        if (!body || !body.csrf) { window.location.href = loginUrl(); return; }
+        hubCsrf = body.csrf;
+        hideAuth();
+        loadAll().catch(function (error) {
+          if (error.message !== 'unauthorized') toast(error.message, true);
+        });
+      })
+      .catch(function () { showAuth(); });
+  } else if (!token()) showAuth();
+  else loadAll().catch(function (error) {
+    if (error.message !== 'unauthorized') toast(error.message, true);
+  });
+})();
+</script>
+</body>
+</html>`;

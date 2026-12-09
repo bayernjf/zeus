@@ -39,6 +39,8 @@ export interface OrgStore {
 
   putTask(task: OrgTask): void;
   getTask(id: string): OrgTask | undefined;
+  /** Delete a task row; false when it did not exist. */
+  deleteTask(id: string): boolean;
   /** T-M7-01: idempotent task lookup, unique within an organization. */
   getTaskByIdempotencyKey(organizationId: string, idempotencyKey: string): OrgTask | undefined;
   listTasks(organizationId?: string): OrgTask[];
@@ -108,6 +110,9 @@ export class MemoryOrgStore implements OrgStore {
   getTask(id: string): OrgTask | undefined {
     const v = this.tasks.get(id);
     return v ? structuredClone(v) : undefined;
+  }
+  deleteTask(id: string): boolean {
+    return this.tasks.delete(id);
   }
   listTasks(organizationId?: string): OrgTask[] {
     return [...this.tasks.values()]

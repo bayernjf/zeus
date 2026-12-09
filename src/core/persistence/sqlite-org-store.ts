@@ -35,6 +35,27 @@ function parseCredentialRefs(value: unknown): string[] | undefined {
   }
 }
 
+/**
+ * Read a position budget. Null/empty/malformed maps to undefined (no budget
+ * configured — nothing is refused). Unknown keys are dropped on read.
+ */
+function parsePositionBudget(value: unknown): Position['budget'] {
+  if (typeof value !== 'string' || value.length === 0) return undefined;
+  try {
+    const raw = parse<unknown>(value);
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+    const src = raw as Record<string, unknown>;
+    const limits: NonNullable<Position['budget']> = {};
+    for (const key of ['maxCostUsd', 'maxInputTokens', 'maxOutputTokens'] as const) {
+      const limit = src[key];
+      if (typeof limit === 'number' && Number.isFinite(limit) && limit > 0) limits[key] = limit;
+    }
+    return Object.keys(limits).length ? limits : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class SqliteOrgStore implements OrgStore {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -136,17 +157,17 @@ export class SqliteOrgStore implements OrgStore {
         `INSERT INTO positions (
           id, organization_id, department_id, name, responsibilities_json,
           required_skills_json, allowed_tools_json, credential_refs_json,
-          decision_scope, agent_id, created_at
+          decision_scope, budget_json, agent_id, created_at
         ) VALUES (
           @id, @organization_id, @department_id, @name, @responsibilities_json,
           @required_skills_json, @allowed_tools_json, @credential_refs_json,
-          @decision_scope, @agent_id, @created_at
+          @decision_scope, @budget_json, @agent_id, @created_at
         )
         ON CONFLICT(id) DO UPDATE SET
           name=@name, responsibilities_json=@responsibilities_json,
           required_skills_json=@required_skills_json, allowed_tools_json=@allowed_tools_json,
           credential_refs_json=@credential_refs_json,
-          decision_scope=@decision_scope, agent_id=@agent_id`,
+          decision_scope=@decision_scope, budget_json=@budget_json, agent_id=@agent_id`,
       )
       .run({
         id: pos.id,
@@ -158,6 +179,7 @@ export class SqliteOrgStore implements OrgStore {
         allowed_tools_json: JSON.stringify(pos.allowedTools),
         credential_refs_json: JSON.stringify(pos.credentialRefs ?? []),
         decision_scope: pos.decisionScope,
+        budget_json: pos.budget ? JSON.stringify(pos.budget) : null,
         agent_id: opt(pos.agentId),
         created_at: pos.createdAt,
       });
@@ -168,6 +190,7 @@ export class SqliteOrgStore implements OrgStore {
       | Record<string, unknown>
       | undefined;
     const credentialRefs = row ? parseCredentialRefs(row.credential_refs_json) : undefined;
+    const budget = row ? parsePositionBudget(row.budget_json) : undefined;
     return row
       ? {
           format: 'zeus-position',
@@ -181,6 +204,7 @@ export class SqliteOrgStore implements OrgStore {
           allowedTools: parse<string[]>(row.allowed_tools_json as string),
           ...(credentialRefs ? { credentialRefs } : {}),
           decisionScope: row.decision_scope as Position['decisionScope'],
+          ...(budget ? { budget } : {}),
           ...(row.agent_id ? { agentId: String(row.agent_id) } : {}),
           createdAt: String(row.created_at),
         }
@@ -205,21 +229,26 @@ export class SqliteOrgStore implements OrgStore {
           assigned_agent_id, run_id, status, decision_id, result_json, error,
           attempts, failed_kind, progress_json, next_attempt_at, deadline_at,
           idempotency_key, unmatched_reason, workspace_path, outcome_json,
+          workspace_base_repo, workspace_base_ref, workspace_policy,
           depends_on_json, transitions_json, created_at, updated_at
         ) VALUES (
           @id, @organization_id, @title, @payload_json, @required_skill, @position_id,
           @assigned_agent_id, @run_id, @status, @decision_id, @result_json, @error,
           @attempts, @failed_kind, @progress_json, @next_attempt_at, @deadline_at,
           @idempotency_key, @unmatched_reason, @workspace_path, @outcome_json,
+          @workspace_base_repo, @workspace_base_ref, @workspace_policy,
           @depends_on_json, @transitions_json, @created_at, @updated_at
         )
         ON CONFLICT(id) DO UPDATE SET
+          title=@title, payload_json=@payload_json, required_skill=@required_skill,
           position_id=@position_id, assigned_agent_id=@assigned_agent_id, run_id=@run_id, status=@status,
           decision_id=@decision_id, result_json=@result_json, error=@error,
           attempts=@attempts, failed_kind=@failed_kind, progress_json=@progress_json,
           next_attempt_at=@next_attempt_at, deadline_at=@deadline_at,
           idempotency_key=@idempotency_key, unmatched_reason=@unmatched_reason,
           workspace_path=@workspace_path, outcome_json=@outcome_json,
+          workspace_base_repo=@workspace_base_repo, workspace_base_ref=@workspace_base_ref,
+          workspace_policy=@workspace_policy,
           depends_on_json=@depends_on_json, transitions_json=@transitions_json,
           updated_at=@updated_at`,
       )
@@ -244,12 +273,20 @@ export class SqliteOrgStore implements OrgStore {
         idempotency_key: opt(task.idempotencyKey),
         unmatched_reason: opt(task.unmatchedReason),
         workspace_path: opt(task.workspacePath),
+        workspace_base_repo: opt(task.workspaceBaseRepo),
+        workspace_base_ref: opt(task.workspaceBaseRef),
+        workspace_policy: opt(task.workspacePolicy),
         outcome_json: opt(task.outcome ? JSON.stringify(task.outcome) : undefined),
         depends_on_json: opt(task.dependsOn?.length ? JSON.stringify(task.dependsOn) : undefined),
         transitions_json: JSON.stringify(task.transitions),
         created_at: task.createdAt,
         updated_at: task.updatedAt,
       });
+  }
+
+  deleteTask(id: string): boolean {
+    const result = this.db.prepare('DELETE FROM org_tasks WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
   }
 
   getTask(id: string): OrgTask | undefined {
@@ -284,6 +321,13 @@ export class SqliteOrgStore implements OrgStore {
             ? { unmatchedReason: String(row.unmatched_reason) }
             : {}),
           ...(row.workspace_path ? { workspacePath: String(row.workspace_path) } : {}),
+          ...(row.workspace_base_repo
+            ? { workspaceBaseRepo: String(row.workspace_base_repo) }
+            : {}),
+          ...(row.workspace_base_ref ? { workspaceBaseRef: String(row.workspace_base_ref) } : {}),
+          ...(row.workspace_policy
+            ? { workspacePolicy: String(row.workspace_policy) as 'archive' | 'discard' }
+            : {}),
           ...(row.outcome_json
             ? { outcome: parse<OrgTaskOutcome>(String(row.outcome_json)) }
             : {}),

@@ -7,6 +7,7 @@
  *   - `templateRef`          → TemplateOrgTaskExecutor (built-in goal templates)
  *   - `system: 'agent-dev'`  → AgentDevOrgTaskExecutor
  *   - `workflow` / `system: 'agent-world'` → AgentWorldOrgTaskExecutor
+ *   - `system: 'apollo'`     → ApolloOrgTaskExecutor (local execution module)
  *
  * Tool invocations are routed by the registered tool-name prefix. This keeps
  * `ctx.tool` authority (granted tools, grade raises, credentials) in the
@@ -25,22 +26,26 @@ export interface RoutingOrgTaskExecutorOptions {
   template?: OrgTaskExecutorV2;
   agentWorld?: OrgTaskExecutorV2;
   agentDev?: OrgTaskExecutorV2;
+  apollo?: OrgTaskExecutorV2;
 }
 
 export interface RoutingToolInvokerOptions {
   agentWorld?: ToolInvoker;
   agentDev?: ToolInvoker;
+  apollo?: ToolInvoker;
 }
 
 export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
   private readonly template: OrgTaskExecutorV2 | undefined;
   private readonly agentWorld: OrgTaskExecutorV2 | undefined;
   private readonly agentDev: OrgTaskExecutorV2 | undefined;
+  private readonly apollo: OrgTaskExecutorV2 | undefined;
 
   constructor(opts: RoutingOrgTaskExecutorOptions) {
     this.template = opts.template;
     this.agentWorld = opts.agentWorld;
     this.agentDev = opts.agentDev;
+    this.apollo = opts.apollo;
   }
 
   async run(ctx: ExecutorContext): Promise<ExecutorCompletion> {
@@ -57,6 +62,12 @@ export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
       }
       return this.agentDev.run(ctx);
     }
+    if (payload?.system === 'apollo') {
+      if (!this.apollo) {
+        throw ExecutorError.business('apollo executor is not assembled for this task');
+      }
+      return this.apollo.run(ctx);
+    }
     if (payload?.system === 'agent-world' || typeof payload?.workflow === 'string') {
       if (!this.agentWorld) {
         throw ExecutorError.business('agent-world executor is not assembled for this task');
@@ -64,7 +75,7 @@ export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
       return this.agentWorld.run(ctx);
     }
     throw ExecutorError.business(
-      'org task payload does not declare a supported execution arm (templateRef, system=agent-dev, or workflow)',
+      'org task payload does not declare a supported execution arm (templateRef, system=agent-dev, system=apollo, or workflow)',
       { detail: { taskId: ctx.task.id } },
     );
   }
@@ -73,10 +84,12 @@ export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
 export class RoutingToolInvoker implements ToolInvoker {
   private readonly agentWorld: ToolInvoker | undefined;
   private readonly agentDev: ToolInvoker | undefined;
+  private readonly apollo: ToolInvoker | undefined;
 
   constructor(opts: RoutingToolInvokerOptions) {
     this.agentWorld = opts.agentWorld;
     this.agentDev = opts.agentDev;
+    this.apollo = opts.apollo;
   }
 
   invoke(tool: string, args: Record<string, unknown>, ctx: ExecutorContext): Promise<Json> {
@@ -91,6 +104,12 @@ export class RoutingToolInvoker implements ToolInvoker {
         return Promise.reject(ExecutorError.business(`agent-dev arm is not assembled for tool "${tool}"`));
       }
       return this.agentDev.invoke(tool, args, ctx);
+    }
+    if (tool.startsWith('apollo:')) {
+      if (!this.apollo) {
+        return Promise.reject(ExecutorError.business(`apollo arm is not assembled for tool "${tool}"`));
+      }
+      return this.apollo.invoke(tool, args, ctx);
     }
     return Promise.reject(ExecutorError.business(`no tool invoker registered for "${tool}"`));
   }

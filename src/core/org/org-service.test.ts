@@ -698,3 +698,131 @@ describe('OrgService snapshots', () => {
     expect(restored.getGoal(goal.id)).toMatchObject({ title: '每周复盘', period: 'weekly', status: 'active' });
   });
 });
+
+describe('OrgService cancelled state and position budgets (Phase 2 increment five)', () => {
+  let service: OrgService;
+  let orgId: string;
+  let deptId: string;
+  let positionId: string;
+
+  beforeEach(() => {
+    const decisions = makeDecisionService();
+    const built = makeService(decisions);
+    service = built.service;
+    orgId = built.org.id;
+    const dept = service.createDepartment({ organizationId: orgId, name: '运营', mission: 'm' });
+    deptId = dept.id;
+    positionId = service.createPosition({
+      organizationId: orgId,
+      departmentId: dept.id,
+      name: '运营专员',
+      requiredSkills: ['ops'],
+      decisionScope: 'D2',
+    }).id;
+    service.assignAgent(positionId, { agentId: 'agent-ops-1' });
+  });
+
+  const opsTask = () =>
+    service.createTask({
+      organizationId: orgId,
+      title: '上架商品',
+      payload: { sku: 'sku-1' },
+      requiredSkill: 'ops',
+    });
+
+  it('cancels a pending task, records the note, and stays idempotent', () => {
+    const task = opsTask();
+    const cancelled = service.cancel(task.id, 'owner abort');
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.transitions.map(t => t.status)).toEqual(['pending', 'cancelled']);
+    expect(cancelled.transitions.at(-1)?.note).toBe('owner abort');
+    expect(service.cancel(task.id)).toEqual(cancelled);
+  });
+
+  it('refuses to cancel a task that already settled', async () => {
+    const task = opsTask();
+    const res = await service.dispatch(task.id, { run: async () => ({ outcome: 'complete' }) });
+    expect(res.task.status).toBe('done');
+    expect(() => service.cancel(task.id)).toThrow(
+      expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
+    );
+  });
+
+  it('cancels a running task: the abort fires and the settlement cannot overwrite cancelled', async () => {
+    const task = opsTask();
+    let entered!: () => void;
+    const enteredP = new Promise<void>(resolve => {
+      entered = resolve;
+    });
+    let signal: AbortSignal | undefined;
+    const executor: OrgTaskExecutor = {
+      run: async ctx => {
+        signal = ctx.signal;
+        entered();
+        // Never completes on its own; only the cancel (abort) ends the wait.
+        await new Promise<void>(resolve => {
+          ctx.signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        return { outcome: 'complete' };
+      },
+    };
+    const dispatched = service.dispatch(task.id, executor);
+    await enteredP;
+    expect(service.getTask(task.id).status).toBe('running');
+
+    const cancelled = service.cancel(task.id, 'owner abort');
+    expect(cancelled.status).toBe('cancelled');
+    const settled = await dispatched;
+    expect(settled.task.status).toBe('cancelled');
+    expect(settled.task.outcome).toBeUndefined();
+    expect(settled.task.error).toBeUndefined();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('validates position budgets, persists them, and exposes them per task', () => {
+    const budget = { maxCostUsd: 5, maxInputTokens: 10_000, maxOutputTokens: 2_000 };
+    const pos = service.createPosition({
+      organizationId: orgId,
+      departmentId: deptId,
+      name: '预算岗',
+      requiredSkills: ['ops'],
+      budget,
+    });
+    expect(service.getPosition(pos.id).budget).toEqual(budget);
+    service.assignAgent(pos.id, { agentId: 'agent-budget' });
+
+    // A task without a matched position reports "no budget" rather than
+    // guessing one; once it names the position the budget is readable.
+    const unmatched = service.createTask({ organizationId: orgId, title: '待派发', payload: {} });
+    expect(service.positionBudgetForTask(unmatched.id)).toBeNull();
+
+    const task = service.createTask({
+      organizationId: orgId,
+      title: '预算任务',
+      payload: {},
+      positionId: pos.id,
+    });
+    expect(service.positionBudgetForTask(task.id)).toEqual(budget);
+    expect(service.claim(task.id).status).toBe('running');
+    expect(service.positionBudgetForTask(task.id)).toEqual(budget);
+
+    const badBudgets = [
+      {},
+      { maxCostUsd: 0 },
+      { maxCostUsd: -1 },
+      { maxInputTokens: 1.5 },
+      { maxOutputTokens: 1_000_000_001 },
+      { maxCostUsd: '5' },
+    ];
+    for (const bad of badBudgets) {
+      expect(() =>
+        service.createPosition({
+          organizationId: orgId,
+          departmentId: deptId,
+          name: 'bad',
+          budget: bad as never,
+        }),
+      ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    }
+  });
+});

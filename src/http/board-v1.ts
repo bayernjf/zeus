@@ -1,0 +1,177 @@
+/**
+ * Board HTTP API (v1). Mounted under `/api/v1/board` only when the durable
+ * assembly has an org service; the same operator bearer or a service
+ * credential with `zeus:board:read|write` authorizes it.
+ */
+
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import {
+  BoardExecutionError,
+  runBoardTask,
+  syncBoardTask,
+  type BoardRunDeps,
+} from '../board/exec.js';
+import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
+import { BoardError, type BoardService } from '../board/service.js';
+
+function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
+  if (thrown instanceof BoardError) {
+    const status =
+      thrown.code === 'BOARD_NOT_FOUND' ? 404 : thrown.code === 'BOARD_CONFLICT' ? 409 : 400;
+    return reply.code(status).send({ code: thrown.code, message: thrown.message });
+  }
+  if (thrown instanceof BoardExecutionError) {
+    const status = thrown.code === 'BOARD_EXEC_UNCONFIGURED' ? 503 : thrown.code === 'BOARD_EXEC_CONFLICT' ? 409 : 400;
+    return reply.code(status).send({ code: thrown.code, message: thrown.message });
+  }
+  throw thrown;
+}
+
+function normalizeAssignee(
+  board: BoardService,
+  value: unknown,
+): ParticipantRef | undefined | null {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (typeof value === 'string') return board.resolveAssignable(value);
+  if (typeof value === 'object') {
+    const ref = value as Partial<ParticipantRef>;
+    if (typeof ref.type !== 'string' || typeof ref.id !== 'string') {
+      throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
+    }
+    return { type: ref.type as ParticipantRef['type'], id: ref.id, name: ref.name ?? ref.id };
+  }
+  throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
+}
+
+export async function listBoardTasksRoute(
+  board: BoardService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const raw = (request.query as { status?: string }).status;
+  if (raw !== undefined && !isBoardStatus(raw)) {
+    return reply.code(400).send({ code: 'BOARD_VALIDATION', message: `unknown board status: ${raw}` });
+  }
+  const filter: { status?: BoardStatus } = raw ? { status: raw } : {};
+  return reply.send({ tasks: board.list(filter) });
+}
+
+export async function createBoardTaskRoute(
+  board: BoardService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const assignee = normalizeAssignee(board, body.assignee);
+    const origin = normalizeAssignee(board, body.origin);
+    const created = board.create({
+      title: String(body.title ?? ''),
+      ...(typeof body.description === 'string' ? { description: body.description } : {}),
+      ...(typeof body.acceptance === 'string' ? { acceptance: body.acceptance } : {}),
+      ...(typeof body.status === 'string' && isBoardStatus(body.status) ? { status: body.status } : {}),
+      ...(assignee ? { assignee } : {}),
+      ...(origin ? { origin } : {}),
+      ...(Array.isArray(body.dependsOn)
+        ? { dependsOn: body.dependsOn.filter((v): v is string => typeof v === 'string') }
+        : {}),
+    });
+    return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export async function getBoardTaskRoute(
+  board: BoardService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    return reply.send(board.get((request.params as { id: string }).id));
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export async function patchBoardTaskRoute(
+  board: BoardService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const assignee = normalizeAssignee(board, body.assignee);
+    const updated = board.update((request.params as { id: string }).id, {
+      ...(typeof body.title === 'string' ? { title: body.title } : {}),
+      ...(body.description === null || typeof body.description === 'string'
+        ? { description: body.description as string | null }
+        : {}),
+      ...(body.acceptance === null || typeof body.acceptance === 'string'
+        ? { acceptance: body.acceptance as string | null }
+        : {}),
+      ...(assignee !== undefined ? { assignee } : {}),
+    });
+    return reply.send(updated);
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export async function moveBoardTaskRoute(
+  board: BoardService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const body = (request.body ?? {}) as { status?: string };
+    if (!body.status || !isBoardStatus(body.status)) {
+      throw new BoardError(`unknown board status: ${String(body.status)}`, 'BOARD_VALIDATION');
+    }
+    return reply.send(board.move((request.params as { id: string }).id, body.status));
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export async function runBoardTaskRoute(
+  deps: BoardRunDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const body = (request.body ?? {}) as { repo?: unknown; baseRef?: unknown; instruction?: unknown };
+    if (typeof body.repo !== 'string' || body.repo.trim() === '') {
+      throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
+    }
+    const task = await runBoardTask(deps, (request.params as { id: string }).id, {
+      repo: body.repo,
+      ...(typeof body.baseRef === 'string' && body.baseRef ? { baseRef: body.baseRef } : {}),
+      ...(typeof body.instruction === 'string' && body.instruction ? { instruction: body.instruction } : {}),
+    });
+    return reply.code(202).send(task);
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export async function syncBoardTaskRoute(
+  deps: BoardRunDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    return reply.send(syncBoardTask(deps, (request.params as { id: string }).id));
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export function listBoardParticipantsRoute(
+  board: BoardService,
+  _request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  return reply.send({ participants: board.participants() });
+}

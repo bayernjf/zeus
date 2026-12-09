@@ -4,15 +4,16 @@ WORKDIR /app
 # registry.npmjs.org drops TLS connections at random from this network; the
 # mirror serves the same packages.
 ENV npm_config_registry=https://registry.npmmirror.com
-# @model-hub/model-kit is a file: sibling dependency (W4-4); fetch the public
-# monorepo to the expected path (pinned to main like local development).
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && git clone --depth 1 https://github.com/bayernjf/model-hub.git /model-hub \
- && npm ci --prefix /model-hub --no-audit --no-fund
+# @bayjf/model-kit comes from the registry, so there is no sibling checkout to
+# fetch. The apt/git clone that used to live here was removed with the switch to
+# the published package.
 COPY package.json package-lock.json ./
-RUN npm ci
+# The mirror's CDN answers 404 for this private scope (its metadata advertises
+# the version but the tarball is never cached), and npm ci follows the lock's
+# resolved URL through the mirror anyway. Prime the cache from npmjs first so
+# npm ci hits content-addressable storage instead of the network for this one.
+RUN npm cache add @bayjf/model-kit@0.5.0 --registry=https://registry.npmjs.org \
+ && npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY packages ./packages
 COPY src ./src
@@ -40,12 +41,14 @@ ENV NODE_ENV=production \
     ZEUS_STATE_FILE=/data/runtime-state.json
 RUN mkdir /data && chown node:node /data
 WORKDIR /app
-# The runtime install resolves the same file: sibling; reuse the builder's clone.
-COPY --from=builder /model-hub /model-hub
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm cache add @bayjf/model-kit@0.5.0 --registry=https://registry.npmjs.org \
+ && npm ci --omit=dev && npm cache clean --force
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --chown=node:node scripts/gen-rsk-key.mjs ./scripts/gen-rsk-key.mjs
+# The apollo arm's opencode adapter spawns this driver by absolute path, so it
+# has to travel with the image the same way dist does.
+COPY --chown=node:node scripts/opencode2-driver.mjs ./scripts/opencode2-driver.mjs
 RUN chmod 644 scripts/gen-rsk-key.mjs
 USER node
 VOLUME ["/data"]

@@ -647,7 +647,7 @@ boot seed/dataDomain 连接不产生审计事件、运行时 dispatch 才审计�
 | MCP 域边界 | `src/dataDomain/mcp.ts:39` 常量、`:340` 白名单外拒绝分支 | ✅ 有读取方 |
 | DAG 操作者入口 | `src/http/serve.ts:149` 注入 `dagRunner` → `server.ts:312`/`:317` 运行、`:415` 回读 | ✅ 真进程不会 503（v0.17 引 `server.ts:291`/`:392`，均已漂移） |
 | **记忆事件生产者** | `src/state/boot.ts:392` `recordBranchVerdicts(event)` → `:393` `consolidateFinishedMemory(event)` | ✅ 在 `intent-finished` 上**先写 claim 再整理**，出货进程实测 `events=6 facts=1`（deferred #27 那格） |
-| **根公钥发布（本轮新增核对）** | `src/http/server.ts:183` 路由（挂在鉴权组**之外**）→ `src/core/signing.ts:127` `publishRootKey()` | ✅ 装配闭合。**它不是信任锚**这件事由响应自身声明 + 带外固定承担，§5.1 契约 |
+| **根公钥发布（本轮新增核对）** | `src/http/server.ts:184` 路由（挂在鉴权组**之外**）→ `src/core/signing.ts:127` `publishRootKey()` | ✅ 装配闭合。**它不是信任锚**这件事由响应自身声明 + 带外固定承担，§5.1 契约 |
 
 ### D. 签名链与离线验签：出货命令复跑（本轮五条）
 

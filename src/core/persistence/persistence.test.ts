@@ -19,6 +19,12 @@ import {
   MIGRATION_0008_ORG_GOALS,
   MIGRATION_0009_ORG_GOAL_SCHEDULES,
   MIGRATION_0010_ORG_GOAL_TEMPLATES,
+  MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+  MIGRATION_0012_POSITION_BUDGET,
+  MIGRATION_0013_ORG_TASK_WORKSPACE,
+  MIGRATION_0014_BOARD_TASKS,
+  MIGRATION_0015_APOLLO_TASK_AUDIT,
+  MIGRATION_0016_APOLLO_RUN_HANDOFFS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -84,7 +90,9 @@ function samplePosition(): Position {
     format: 'zeus-position', version: 1, id: 'pos-1', organizationId: 'org-1',
     departmentId: 'dept-1', name: '运营岗', responsibilities: ['上架'],
     requiredSkills: ['listing'], allowedTools: ['loom'],
-    credentialRefs: ['agent-world:service-token'], decisionScope: 'D1', createdAt: TS,
+    credentialRefs: ['agent-world:service-token'], decisionScope: 'D1',
+    budget: { maxCostUsd: 12.5, maxInputTokens: 8_000 },
+    createdAt: TS,
   };
 }
 function sampleTask(): OrgTask {
@@ -112,6 +120,12 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0008_ORG_GOALS,
       MIGRATION_0009_ORG_GOAL_SCHEDULES,
       MIGRATION_0010_ORG_GOAL_TEMPLATES,
+      MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+      MIGRATION_0012_POSITION_BUDGET,
+      MIGRATION_0013_ORG_TASK_WORKSPACE,
+      MIGRATION_0014_BOARD_TASKS,
+  MIGRATION_0015_APOLLO_TASK_AUDIT,
+      MIGRATION_0016_APOLLO_RUN_HANDOFFS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -125,6 +139,12 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0008_ORG_GOALS,
       MIGRATION_0009_ORG_GOAL_SCHEDULES,
       MIGRATION_0010_ORG_GOAL_TEMPLATES,
+      MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+      MIGRATION_0012_POSITION_BUDGET,
+      MIGRATION_0013_ORG_TASK_WORKSPACE,
+      MIGRATION_0014_BOARD_TASKS,
+  MIGRATION_0015_APOLLO_TASK_AUDIT,
+      MIGRATION_0016_APOLLO_RUN_HANDOFFS,
     ]);
     db.close();
   });
@@ -236,6 +256,28 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
+  it('round-trips the workspace isolation request (0013)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteOrgStore(db);
+    store.putOrganization(sampleOrg());
+    const task: OrgTask = {
+      ...sampleTask(),
+      workspaceBaseRepo: '/tmp/base-repo',
+      workspaceBaseRef: 'abc123',
+      workspacePolicy: 'archive',
+    };
+    store.putTask(task);
+
+    const reloaded = store.getTask(task.id);
+    // Without these three the apollo arm fails closed at claim on a durable
+    // deployment: the task asks for a worktree but the request is gone.
+    expect(reloaded?.workspaceBaseRepo).toBe('/tmp/base-repo');
+    expect(reloaded?.workspaceBaseRef).toBe('abc123');
+    expect(reloaded?.workspacePolicy).toBe('archive');
+    db.close();
+  });
+
   it('persists position_id through the claim update (survives reload)', () => {
     const db = openSqlite(':memory:');
     migrate(db);
@@ -283,6 +325,30 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(() =>
       store.putTask({ ...task, id: 'task-dup' }),
     ).toThrow();
+    db.close();
+  });
+
+  it('updates task payload/title through putTask and deletes the row', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    migrate(db);
+    const store = new SqliteOrgStore(db);
+    store.putOrganization(sampleOrg());
+    const task = sampleTask();
+    store.putTask(task);
+
+    store.putTask({
+      ...task,
+      title: 'Renamed task',
+      payload: { workflow: 'apollo', projectStatus: 'in_review' },
+    });
+    const reloaded = store.getTask(task.id);
+    expect(reloaded?.title).toBe('Renamed task');
+    expect(reloaded?.payload).toEqual({ workflow: 'apollo', projectStatus: 'in_review' });
+
+    expect(store.deleteTask(task.id)).toBe(true);
+    expect(store.getTask(task.id)).toBeUndefined();
+    expect(store.deleteTask(task.id)).toBe(false);
     db.close();
   });
 
@@ -349,6 +415,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(org2.getDepartment('dept-1')?.mission).toBe('电商经营');
     expect(org2.getPosition('pos-1')?.decisionScope).toBe('D1');
     expect(org2.getPosition('pos-1')?.credentialRefs).toEqual(['agent-world:service-token']);
+    expect(org2.getPosition('pos-1')?.budget).toEqual({ maxCostUsd: 12.5, maxInputTokens: 8_000 });
     const task = org2.getTask('task-1');
     expect(task?.status).toBe('pending');
     expect(task?.transitions).toHaveLength(1);
