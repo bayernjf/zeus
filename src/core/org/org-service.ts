@@ -68,6 +68,7 @@ import { goalTemplateById } from './goal-templates.js';
 import { catalogWithAdvisories } from './experience/catalog-overlay.js';
 import { deriveCandidateDrafts } from './experience/rules.js';
 import { MemoryExperienceStore, type ExperienceStore } from './experience/store.js';
+import { describeAuditGateFailure, type AuditGate, type AuditGateResult } from './audit-gate.js';
 import type { ExperienceCandidate, PositionSopView } from './experience/types.js';
 
 const VALID_SCALES: ScaleTier[] = ['single', 'small', 'team', 'division', 'enterprise'];
@@ -149,6 +150,13 @@ export interface OrgServiceDeps {
    * SQLite implementation.
    */
   experience?: ExperienceStore;
+  /**
+   * T0-M2 post-run audit gate. When present, a completed run must pass it
+   * before the task may settle as `done`; a failure settles the task as
+   * `failed` (kind `business`) and still archives the worktree. Absent means
+   * no gate — the pre-T0-M2 settlement path.
+   */
+  auditGate?: AuditGate;
 }
 
 /**
@@ -198,6 +206,8 @@ export class OrgService {
   private readonly workspaces: WorkspaceManager | undefined;
   /** F4.2: settlement → candidate recording and catalog read overlays. */
   private readonly experience: ExperienceStore;
+  /** T0-M2: optional post-run code gate (themis profile in the worktree). */
+  private readonly auditGate: AuditGate | undefined;
   /** Per-task idempotent action results for the default in-memory wiring. */
   private readonly actionStores = new Map<string, ActionResultStore>();
   /**
@@ -221,6 +231,7 @@ export class OrgService {
     this.toolInvoker = deps.toolInvoker;
     this.workspaces = deps.workspaces;
     this.experience = deps.experience ?? new MemoryExperienceStore();
+    this.auditGate = deps.auditGate;
   }
 
   // ── Organizations ──────────────────────────────────────────────────────
@@ -1237,6 +1248,39 @@ export class OrgService {
     const progressPatch = progress.length ? { progress } : {};
 
     if (settlement.outcome === 'complete') {
+      // T0-M2: the code gate runs before any terminal transition. A failing
+      // gate is a business failure — the same model output would fail it
+      // again — and the worktree is archived so the report survives.
+      const gate = await this.runAuditGate(task);
+      const gatedResult = this.withAuditGate(settlement.result, gate);
+      if (gate && gate.status === 'failed') {
+        const workspaceArtifact = this.settleWorkspace(task);
+        const error = describeAuditGateFailure(gate);
+        const result = this.withWorkspaceArtifact(gatedResult, workspaceArtifact);
+        const settledAt = this.clock();
+        const outcome = this.buildOutcome(task, 'failed', settlement.attempts, settledAt, {
+          failedKind: 'business',
+          error,
+          ...(result !== undefined ? { result } : {}),
+          ...(workspaceArtifact ? { workspaceArtifact } : {}),
+        });
+        const failed = this.transition(
+          {
+            ...task,
+            ...progressPatch,
+            attempts: settlement.attempts,
+            runId: task.runId ?? this.newId('run'),
+            failedKind: 'business',
+            error,
+            ...(result !== undefined ? { result } : {}),
+            outcome,
+          },
+          'failed',
+          error,
+        );
+        this.recordExperience(task, outcome);
+        return { task: this.store.getTask(failed.id)! };
+      }
       // Apollo's human gate: a successful run parks in `review` before the
       // worktree is settled, so a reviewer can inspect the diff and either
       // accept it into `done` or reject it back to `pending`.
@@ -1246,7 +1290,7 @@ export class OrgService {
             ...task,
             ...progressPatch,
             attempts: settlement.attempts,
-            ...(settlement.result !== undefined ? { result: settlement.result } : {}),
+            ...(gatedResult !== undefined ? { result: gatedResult } : {}),
           },
           'review',
           'awaiting review',
@@ -1254,11 +1298,7 @@ export class OrgService {
         return { task: this.store.getTask(reviewing.id)! };
       }
       const workspaceArtifact = this.settleWorkspace(task);
-      const result = workspaceArtifact
-        ? typeof settlement.result === 'object' && settlement.result !== null && !Array.isArray(settlement.result)
-          ? { ...(settlement.result as Record<string, Json>), workspaceArtifact }
-          : { workspaceArtifact }
-        : settlement.result;
+      const result = this.withWorkspaceArtifact(gatedResult, workspaceArtifact);
       const settledAt = this.clock();
       const outcome = this.buildOutcome(task, 'done', settlement.attempts, settledAt, {
         ...(result !== undefined ? { result } : {}),
@@ -1391,6 +1431,46 @@ export class OrgService {
       if (typeof workflow === 'string') return sopByWorkflow(workflow)?.skillId;
     }
     return undefined;
+  }
+
+  /**
+   * T0-M2: run the configured gate inside the task worktree. Returns undefined
+   * when no gate is configured or the task never acquired a worktree (there is
+   * nothing to audit). A gate that throws is reported as a failed gate, not
+   * swallowed: an unrunnable check must not settle a task as done.
+   */
+  private async runAuditGate(task: OrgTask): Promise<AuditGateResult | undefined> {
+    if (!this.auditGate || !task.workspacePath) return undefined;
+    try {
+      return await this.auditGate(task.workspacePath, task.workspaceBaseRepo);
+    } catch (error) {
+      return {
+        profile: 'unknown',
+        status: 'failed',
+        exitCode: null,
+        durationMs: 0,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  /** Attach the gate record next to the run result without dropping either. */
+  private withAuditGate(result: Json | undefined, gate: AuditGateResult | undefined): Json | undefined {
+    if (!gate) return result;
+    const gateJson = JSON.parse(JSON.stringify(gate)) as Json;
+    if (result !== undefined && typeof result === 'object' && result !== null && !Array.isArray(result)) {
+      return { ...(result as Record<string, Json>), auditGate: gateJson };
+    }
+    return { ...(result !== undefined ? { result } : {}), auditGate: gateJson };
+  }
+
+  /** Attach the archived workspace path to an existing result object. */
+  private withWorkspaceArtifact(result: Json | undefined, workspaceArtifact: string | undefined): Json | undefined {
+    if (!workspaceArtifact) return result;
+    if (result !== undefined && typeof result === 'object' && result !== null && !Array.isArray(result)) {
+      return { ...(result as Record<string, Json>), workspaceArtifact };
+    }
+    return { ...(result !== undefined ? { result } : {}), workspaceArtifact };
   }
 
   /**

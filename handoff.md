@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-05
+> 最近同步：2026-12-10
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -39,6 +39,132 @@
 
 - 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
 - 归档文件冻结只读，不再追加新决策。
+
+## 2026-12-10 T0-M1 派单实跑：机械链路通过 → 当日 15:37 复跑已跑通（Agnes + 代理限速）
+
+> 目标：验证「建卡 → 派单 → 执行 → 归档 → 审批」这条链路能不能真的把任务交给 `auriga`。结论：**链路通，模型不可用**。
+
+**做法（纯 HTTP 面 + 真子进程，无 mock）**
+
+1. 本机起 `dist/http/serve.js`，临时 SQLite + 临时 workspace root，`ZEUS_WORKSPACE_ALLOWED_REPOS=/Users/jiangfeng/000mycodes/auriga`。
+2. `POST /api/v1/org/organizations` → `departments` → `positions`（`allowedTools: ["apollo:run-auriga"]`、`assign-agent` 绑 `agentId: "auriga"`、`decisionScope: "D2"`）。
+3. `POST /api/v1/org/tasks`，`payload = {system:'apollo', runtimeId:'auriga', instruction}`，`workspace = {baseRepo: auriga, baseRef: 'HEAD', policy: 'archive'}`。
+4. `POST /api/v1/org/tasks/:id/dispatch`（202），轮询任务到终态。
+
+**结果（逐步事实）**
+
+| 步骤 | 结果 |
+|---|---|
+| 建卡 | `201`，任务 `task-mxgjfc2h-0it5d`，状态 `pending` |
+| 派单 | `202`，`dispatched → running`，`assignedAgentId: auriga` |
+| worktree | 已建：`/private/tmp/m1-.../wt/org:m1/task-mxgjfc2h-0it5d` |
+| 子进程 | `auriga -p -C <worktree> <instruction>`，真进程，880ms，`exitCode: 1` |
+| run 证据 | `apollo_runs` 行 `task-mxgjfc2h-0it5d:auriga`，`git.baseCommit = 022bbac`，`dirty: false` |
+| run 事件 | `started`（seq 1）+ `failed`（seq 2），成对 |
+| 任务终态 | `failed`，`error: apollo runtime auriga exited with code 1` |
+
+**失败原因在模型侧，不在链路**
+
+```text
+ModelRequestError: model request failed: 403 AccountOverdueError
+  (payg / doubao-seed-evolving / model-hub)
+```
+
+换 `ark-code-latest`（plan provider）再试：
+
+```text
+400 InvalidSubscription: Your account (2129227568) does not have a valid
+AgentPlan subscription, or your subscription has expired.
+```
+
+即：**付费按量账号欠费 + AgentPlan 订阅失效**，两条路都断，任何真模型 run 都跑不起来。
+
+**因此确认与未确认**
+
+- 已确认：执行体由 **position 的 `allowedTools` + `agentId`** 决定（不是 payload 自选，payload 只给 `runtimeId/instruction`）；worktree 隔离生效；run 证据与事件落库。
+- 未确认：成功路径的 **worktree 归档（`policy: archive` 的 artifact）** 与 **审批/`review` 环节**——都在执行成功之后，模型不可用时到不了。
+- 复现脚本：`/tmp/m1-dispatch.mjs`（临时，不入库）；证据目录 `/tmp/m1-2026-12-09T19-45-13-616Z/`。
+
+**2026-12-10 15:37 复跑：跑通（真模型 Agnes 免费档）**
+
+同一脚本，`NODE_OPTIONS` 挂 `~/.auriga/proxy/proxy-shim.mjs`（走 `127.0.0.1:7900`），并设
+`AURIGA_MIN_INTERVAL_MS=2500`（客户端限速）+ 429 退避，`auriga` 默认模型 `agnes-flash`：
+
+| 项 | 结果 |
+|---|---|
+| 任务 | `task-mxh8uol6-0ip1r`，`status: done` |
+| 子进程 | `auriga -p -C <worktree>`，`exitCode: 0`，`turns=3`，`durationMs=11064` |
+| run | `run-mxh8uz9p-1l2ts`，`apollo_runs.status=done`，`artifacts.exitCode=0` |
+| run 事件 | `started` + `completed`，成对 |
+| 归档 | `wt/org:m1/task-mxh8uol6-0ip1r.tar.gz`（602,848 B），包内 `m1-dispatch.txt` 内容为 `m1 ok` |
+| outcome | `workspace.artifact` 指向该 tar.gz，`policy: archive` |
+| auriga 自述 | `Done. Created m1-dispatch.txt ... git status --short → ?? m1-dispatch.txt` |
+
+要点：首轮（未限速）跑到第 16 轮被 **429 免费档限流**打断（`You've reached the API rate limit for free users`）；
+加 2.5s 间隔后同一任务 3 轮完成。限速是客户端行为，不是 zeus 链路问题。
+
+**仍未验**：board 卡片上的 evidence（该脚本走 org task，不建 board card）与**审批 / `review` 环节**——下一项 `T0-M2`/`T0-M3` 接。
+
+## 2026-12-10 T0-M2 门接线：themis fast 挂进 run 收尾（正反两例实跑）
+
+> 目标：run 报 `complete` 之后、任务落 `done` 之前，必须在 worktree 内过一遍代码门；必选检查失败则 run 被挡住。
+
+**改了什么**
+
+| 位置 | 改动 |
+|---|---|
+| `src/core/org/audit-gate.ts`（新） | `createAuditGate`：`node <themis/cli.js> --repo . --config <cfg> --profile fast --out .themis/fast`，cwd = 任务 worktree，argv 数组无 shell，默认超时 300s；读回 `report.json` 的 `summary`；输出只留 4KB 尾巴 |
+| `src/core/org/audit-gate.ts` | `ensureToolchain`：新 worktree 没有 `node_modules`，把基仓的 `node_modules` 软链进来（同锁文件、`.gitignore` 已覆盖），否则 check 必然 127 |
+| `src/core/org/org-service.ts` | `OrgServiceDeps.auditGate`（可选）；`runClaimed` 的 `complete` 分支先跑门再走 review/done；门失败 → `failedKind: 'business'`、错误 `audit gate failed (fast): …`、**照样归档 worktree**（报告留证）；门通过 → 结果对象带 `auditGate{profile,status,exitCode,durationMs,reportPath,summary}` |
+| `src/core/org/workspace/git-worktree.ts` | 路径段 slug：`org:m1` → `org-m1`。真跑暴露的坑——路径里有 `:` 会被 npm 拼进 PATH 时切断，check 报 `sh: tsc: command not found`（exit 127） |
+| `src/http/serve.ts` | 组装 `orgDeps.auditGate`：`ZEUS_AUDIT_GATE_CLI` + `ZEUS_AUDIT_GATE_CONFIG` 同时存在才启用，另有 `PROFILE`（默认 fast）/`TIMEOUT_MS`；未配置时打印 warn，收尾路径与旧版一致 |
+| `.env.example` | 补 4 个门变量说明（config-surface 测试强制） |
+
+**实跑证据（M1 脚本，真 auriga + Agnes + 代理限速）**
+
+| 轮次 | 结果 |
+|---|---|
+| 09:14 首轮 | auriga `exitCode 0`（18 turns），门 `typecheck` **failed**（exit 127，路径含 `:` 导致 `tsc` 不在 PATH）→ 任务 `failed`，`error: audit gate failed (fast): 1/1 check(s) failed, 1 required`，worktree 仍归档为 tar.gz，包内含 `.themis/fast/report.json` 与 `checks/typecheck.stderr.log` → **挡住路径成立** |
+| 09:17 次轮 | 网络抖动，auriga `ECONNRESET`，`turns=0` 失败（与门无关） |
+| 09:18 三轮 | auriga `exitCode 0`（12 turns），门 `passed`（1/1，2415ms）→ 任务 `done`，`result.auditGate.status=passed`、`reportPath=.themis/fast/report.json`，归档 tar.gz 内含 `m1-dispatch.txt` + `.themis/fast/report.json` + 两份 check 日志 |
+
+- 通过例证据目录：`/tmp/m1-2026-12-10T09-18-30-334Z/`；挡住例：`/tmp/m1-2026-12-10T09-14-39-129Z/`。
+- 测试：`src/core/org/audit-gate.test.ts` 5 例（门自身 pass/fail、OrgService 通过/挡住/未配置三态）+ worktree slug 1 例；zeus 全量 `3251 passed`。
+
+**仍未验**
+
+- board 卡片上的附件/evidence：门报告目前挂在 `org_tasks.result.auditGate` 与归档包里，**没有**写进 board card（M1 脚本不建卡）。要等 T0-M3 每天跑穿时用真卡片验。
+- `review` 环节：门在 review 之前跑；`reviewRequired` 的任务会把 `auditGate` 带进 review 结果，但审批两路（accept/reject）未实跑。
+
+
+## 2026-12-10 handoff 同步复核（12-05 → 12-10，90 个提交）
+
+> 本文件此前停在 2026-12-05，期间 `dev` 落了 90 个提交（12-08 agent-world G1–G3 迁移 + 12-09 修复）。本次只按仓内事实补记，未改动任何代码。
+
+**门读数（2026-12-10 本机实跑）**
+
+- `npm run typecheck`：通过（`tsc --noEmit`，4.5s）
+- `npm test`：302 个文件 / **3245 项全通过**（48.9s）
+- 工作区 `git status` 干净；分支 `dev`；HEAD `e4e7ab5`（2026-12-09）
+- `git log --since=2026-12-05`：**90 个提交**；`fa828bf` 为 12-09 的 `dev` → `main` 合并
+
+**这 90 个提交在做什么（按支线）**
+
+| 支线 | 代表提交 | 内容 |
+|---|---|---|
+| G1 rework loop | `8492683`、`91791ac` | rework overlay 接进 DAG runner；允许自环 rework 边 |
+| G2 节点级事件 | `2d42927`、`6764bf8` | runner 发节点级事件 + 覆盖测试 |
+| G3 halt 评审 | `18fc8c0`、`1fb9791`、`d6dc9b0` | halt review 的发起与裁定；halt / rework / diagnose 对外暴露 |
+| 决策读面 | `18d9bcf` | 待审队列读侧 |
+| 规则门 | `474d9f6` | 确定性 verdict 压过模型判定 |
+| 报表 | `cb1f036` | 成本与 eval 报表基于存量 run 事件重算 |
+| 触发器 | `a0fef5e` | run 触发器与 cron 求值器迁入 |
+| 其他 | `2146421`、`e7e639b`、`e824334`、`e4e7ab5` | 批量决策解析、connector 载荷插值、禁止词逐处定位、历史事件形状解码修复 |
+
+**对第一部分 MVP 的影响**
+
+- 事实：G1 / G2 / G3 是 `agent-world` 退休时划给 zeus 的落点，现已在仓内有实现与测试；`Z-06` 仍是唯一 blocked 项（prod / external），本地闭环不依赖。
+- 判断（未验证）：组合级 `T0-M1`（zeus 真派一单给 auriga）走的 worktree / 审批 / 归档链路建立在这批迁移之上；派单前应先确认卡片 evidence 与 run 事件仍由 apollo kernel 单路径产生，避免把迁移引入的新事件形状当成派单失败。
 
 ## 2026-12-05 apollo DAG 并行调度补迁
 

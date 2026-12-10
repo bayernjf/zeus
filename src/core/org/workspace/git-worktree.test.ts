@@ -86,6 +86,17 @@ describe('GitWorktreeManager (F1.2)', () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it('slugs path-hostile ids so child PATH entries stay intact', () => {
+    const repo = makeRepo();
+    const root = tempDir('zeus-ws-root-');
+    const manager = new GitWorktreeManager({ root, allowedRepos: [repo] });
+
+    const { path } = manager.acquire({ organizationId: 'org:m1', taskId: 'task:1', baseRepo: repo });
+
+    expect(path.includes(':')).toBe(false);
+    manager.release(path);
+  });
+
   it('fails closed for a repo outside the allow-list', () => {
     const repo = makeRepo();
     const root = tempDir('zeus-ws-root-');

@@ -24,6 +24,12 @@ export interface GitWorktreeManagerOptions {
   allowedRepos: string[];
 }
 
+/** Filesystem-safe path segment for an org/task id. */
+function slugSegment(id: string): string {
+  const slug = id.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  return slug.length > 0 ? slug : 'id';
+}
+
 export class GitWorktreeManager implements WorkspaceManager {
   private readonly root: string;
   private readonly allowedRepos: string[];
@@ -44,7 +50,11 @@ export class GitWorktreeManager implements WorkspaceManager {
 
   acquire(request: WorkspaceRequest): AcquiredWorkspace {
     const repo = this.assertAllowedRepo(request.baseRepo);
-    const target = resolve(this.root, request.organizationId, request.taskId);
+    // Ids travel into a filesystem path that child processes then put on PATH
+    // (npm run prepends node_modules/.bin). A ':' in the path splits that PATH
+    // entry and every check dies with "tsc: command not found", so segments are
+    // slugged before use; '/' can never reach the resolver.
+    const target = resolve(this.root, slugSegment(request.organizationId), slugSegment(request.taskId));
     if (!this.insideRoot(target)) {
       throw new WorkspaceError(`workspace path escapes root: ${target}`);
     }
