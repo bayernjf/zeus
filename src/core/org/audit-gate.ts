@@ -17,7 +17,7 @@
  *   worktree is still archived so the failing evidence survives.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, statSync, symlinkSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -42,9 +42,11 @@ export interface AuditGateResult {
   error?: string;
   /** Bounded tail of the child output, for the task row and the handoff. */
   outputTail?: string;
+  /** Reports copied out of the worktree (survive the archive), for card download. */
+  reports?: Array<{ name: string; path: string; bytes: number }>;
 }
 
-export type AuditGate = (workspacePath: string, baseRepo?: string) => Promise<AuditGateResult>;
+export type AuditGate = (workspacePath: string, baseRepo?: string, taskId?: string) => Promise<AuditGateResult>;
 
 export interface AuditGateOptions {
   /** Absolute path to the themis CLI entry (`dist/cli.js`). */
@@ -55,9 +57,15 @@ export interface AuditGateOptions {
   /** Node binary; defaults to the one running zeus. */
   node?: string;
   timeoutMs?: number;
+  /**
+   * Directory where gate reports are copied per task (`<root>/<taskId>/`), so
+   * the board can serve them after the worktree is archived away.
+   */
+  artifactsRoot?: string;
 }
 
 const DEFAULT_PROFILE = 'fast';
+const REPORT_FILES = ['report.json', 'report.md', 'report.sarif'] as const;
 
 /**
  * A fresh worktree has no `node_modules`, but the check commands need the
@@ -110,12 +118,38 @@ async function readSummary(workspacePath: string, profile: string): Promise<{ su
   }
 }
 
+/** Copy the themis report files out of the workspace before it is archived. */
+function retainReports(
+  workspacePath: string,
+  profile: string,
+  artifactsRoot: string | undefined,
+  taskId: string,
+): Array<{ name: string; path: string; bytes: number }> {
+  if (!artifactsRoot) return [];
+  const sourceDir = join(workspacePath, '.themis', profile);
+  const targetDir = join(artifactsRoot, taskId);
+  const kept: Array<{ name: string; path: string; bytes: number }> = [];
+  for (const name of REPORT_FILES) {
+    const from = join(sourceDir, name);
+    if (!existsSync(from)) continue;
+    try {
+      mkdirSync(targetDir, { recursive: true });
+      const to = join(targetDir, name);
+      copyFileSync(from, to);
+      kept.push({ name, path: to, bytes: statSync(to).size });
+    } catch {
+      // Retention is best-effort: the archive still carries the report.
+    }
+  }
+  return kept;
+}
+
 export function createAuditGate(options: AuditGateOptions): AuditGate {
   const profile = options.profile?.trim() || DEFAULT_PROFILE;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const node = options.node ?? process.execPath;
 
-  return async function runAuditGate(workspacePath: string, baseRepo?: string): Promise<AuditGateResult> {
+  return async function runAuditGate(workspacePath: string, baseRepo?: string, taskId = 'task'): Promise<AuditGateResult> {
     const startedMs = Date.now();
     const toolchainError = ensureToolchain(workspacePath, baseRepo);
     const args = [options.cli, '--repo', '.', '--config', options.config, '--profile', profile, '--out', join('.themis', profile)];
@@ -148,6 +182,7 @@ export function createAuditGate(options: AuditGateOptions): AuditGate {
     const durationMs = Date.now() - startedMs;
     const passed = result.exitCode === 0;
     const error = result.error ?? toolchainError;
+    const reports = retainReports(workspacePath, profile, options.artifactsRoot, taskId);
 
     return {
       profile,
@@ -157,6 +192,7 @@ export function createAuditGate(options: AuditGateOptions): AuditGate {
       ...(reportPath ? { reportPath } : {}),
       ...(summary ? { summary } : {}),
       ...(error ? { error } : {}),
+      ...(reports.length ? { reports } : {}),
       outputTail: tail(result.output),
     };
   };

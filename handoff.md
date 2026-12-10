@@ -137,6 +137,47 @@ AgentPlan subscription, or your subscription has expired.
 - `review` 环节：门在 review 之前跑；`reviewRequired` 的任务会把 `auditGate` 带进 review 结果，但审批两路（accept/reject）未实跑。
 
 
+## 2026-12-10 T0-M3 固定卡手工跑穿：bayjf doc-index → auriga → themis fast → 人审 → 可下载门报告
+
+> 目标：先把「每天跑穿」的那条链路手工跑通一次，再挂 09:00 定时。固定卡 = bayjf 跑 `npm run check:doc-index`（变了才提交）、auriga 执行、themis fast 门、人审 accept、门报告在卡片上可下载。
+
+**一次完整成功轮（卡片 b-001）**
+
+| 环节 | 读数 |
+|---|---|
+| 建卡 / 派发 | `POST /api/v1/board/tasks` 建卡（assignee `agent:auriga`）→ `POST .../run` 返回 **202**（TaskWorker 异步） |
+| auriga | run `task-mxhe82ms-0zqfm:auriga`，`exitCode 0`，`turns=3`，36.5s；agent 重生成 doc index 后与已提交版本逐字节一致，按「变了才提交」未产生新 commit |
+| 门 | `fast passed 1/1`，815ms，`reportPath=.themis/fast/report.json` |
+| 卡片 | run 结束落 `in_review`，evidence 含 `gate fast passed 1/1` |
+| 产物下载 | `GET /api/v1/board/tasks/b-001/artifacts` → report.json 1640B / report.md 1054B / report.sarif 1751B；下载 report.json `overall: passed` |
+| 人审 | `POST .../review/accept` → 卡片与 org task 双 `done`，归档 tar.gz 60.3MB 内含 `docs/000MYCODES_DOC_INDEX.md` + `.themis/fast/report.{json,md,sarif}` |
+
+- 证据目录：`/tmp/t3-2026-12-10T10-07-05-951Z/`（`zeus.log`、`zeus.sqlite`、`evidence.json`、`downloaded-report.json`、`audit-artifacts/task-mxhe82ms-0zqfm/*`、`wt/org-t3/task-mxhe82ms-0zqfm.tar.gz`）。
+- 排障留下的失败轮：`09-53`（异步未轮询）、`09-54`（D1 挡 shell）、`09-59`（D1 未生效）、`10-04`（`kind: docs` 非法）、`10-05`（`reviewRequired` 被 SQLite 丢掉），均在同目录按时间戳留档。
+
+**为跑通这条链补的 zeus 能力**
+
+| 位置 | 改动 |
+|---|---|
+| `src/core/org/audit-gate.ts`、`org-service.ts` | 门产物落盘：`artifactsRoot`，跑完复制 `report.json/md/sarif` 到 `<root>/<taskId>/`，结果带 `reports[{name,path,bytes}]` |
+| `src/http/board-v1.ts`、`serve.ts` | `GET /api/v1/board/tasks/:id/artifacts` 列表 + `/:name` 下载（basename 白名单、content-type、attachment、丢失 410）；`ZEUS_AUDIT_GATE_ARTIFACTS`（默认 `./data/audit-artifacts`） |
+| `src/http/board-v1.ts`、`board-page.ts` | 人审两路：`POST .../review/accept|reject`；详情面板新增「产物（门报告，可下载）」与「通过审查 / 打回」 |
+| `src/board/exec.ts`、`src/core/persistence/*` | `RunBoardTaskOptions.review` → `reviewRequired`；迁移 `0017_org_task_review_required` 补列并在 SQLite 存储读写 |
+| `src/execution/apollo/agent-runtime/runtime-registry.ts` | auriga 始终显式 `--danger-level`：只读 0、非只读 3（auriga CLI 默认实为 1，`run_shell` 需 3） |
+| `src/http/board-page.ts` | 产物下载链接由页面按 `/artifacts/:name` 自建，审查 URL 写死 accept/reject 两路，使 operator-surface 扫描器能看见真实读者 |
+
+**测试**
+
+- zeus 全量：**303 文件 / 3253 例全绿**（`npm test`，2026-12-10）；`npm run build` 通过。
+- 新路由使路由普查 213 → **217（6 公开 + 211 bearer）**，`docs/feature-inventory.md` 升 v1.23（交付看板 8 → 12），`docs/README.md` 与本文档索引行同步；`operator-surface-coverage`、`doc-consistency` 随批重钉。
+- `audit-gate.test.ts` 6 例（含 artifactsRoot 保留报告）；`board/exec.test.ts` 加 review 用例；`runtime-registry.test.ts`、`persistence.test.ts` 随契约更新。
+
+**未决 / 下一步**
+
+- 定时未挂：当前只有 `/tmp/t3-card.mjs` 一次性驱动，没有常驻 zeus + 每日 09:00 触发。
+- 每日产出语义未拍板：doc-index 无变化时无 commit，卡片会「通过但零改动」。候选：每日必产一条带日期的 daily 记录，保证每天都有可审产出物。
+- 归档 60.3MB/次（bayjf 仓自身内容），是否加 tar 排除或改 `discard` 未定。
+
 ## 2026-12-10 handoff 同步复核（12-05 → 12-10，90 个提交）
 
 > 本文件此前停在 2026-12-05，期间 `dev` 落了 90 个提交（12-08 agent-world G1–G3 迁移 + 12-09 修复）。本次只按仓内事实补记，未改动任何代码。
@@ -653,7 +694,7 @@ State of Zeus as of 2026-10-17.
 * [docs/review-2026-11-23-original-gap.md](docs/review-2026-11-23-original-gap.md) — 立项 vs 当前差距与待办（2026-11-23，本地自用口径）：决策平台→组织执行 runtime、A2A 口径冲突、真实组织 dogfood、compaction/writeback、P0 Z-01–Z-03；Z-05/Z-07 已 ✅
 * [docs/z04-long-session-acceptance.md](docs/z04-long-session-acceptance.md) — Z-04 长会话 compaction/writeback 验收（2026-11-24）：24 个独立 `daily` 进程 + 本地确定性 A2A peer，实测 watermark/写回/事实可追溯读数；含两个真实缺陷修复、复现入口与「20+ 轮非一周自然使用、未实现摘要式 compaction」边界
 * [docs/z07-matrix-acceptance.md](docs/z07-matrix-acceptance.md) — Z-07 矩阵真实 run 逐条验收（2026-11-24）：六产品 × 组织执行臂矩阵，agent-world/agent-dev 真实 run、atlas 真实 A2A 图 run、pr-helper/loom plan-only 未接、job-agent 未接 A2A、bayjf 非执行臂；含复现入口与边界
-* [docs/feature-inventory.md](docs/feature-inventory.md) — 功能清单 **v1.22**（2026-12-05 apollo DAG 并行：B04 支持 `maxConcurrency` 1–8，非审批 ready 步骤独立子任务/工作区/run 并行，依赖 commit 先 merge，accept 后下游消费；审批步骤仍走父任务串行门；基线 283/3,051 → **283/3,053**，路由不变 **209**（6 公开 + 203 bearer），Apollo **49**）；上一条 v1.21（2026-12-05 apollo kernel metrics：新增 `TaskLifecycleService.getMetrics`（task/run/audit 时间窗 + teamId 聚合 tasks/runs/rework/usage/timing/byRuntime/byRole）+ `GET /api/v1/apollo/metrics`；基线 283/3,049 → **283/3,051**，路由 208 → **209**，Apollo 48 → **49**）；上一条 v1.20（2026-12-05 apollo final lane：补迁 B05 final lane 指针 + `POST /api/v1/apollo/tasks/:id/final-lane` + MCP 29 tools；基线 283/3,048 → **283/3,049**，路由 207 → **208**，Apollo 47 → **48**）；上一条 v1.19（2026-11-29 W2 记忆两片：基线 2724/243 → **2738/244**，路由/export/迁移不变）
+* [docs/feature-inventory.md](docs/feature-inventory.md) — 功能清单 **v1.23**（2026-12-10 Tier0 M3 交付看板门报告与审查：门报告产物可列出/下载、审查 accept/reject 两路、迁移 0017 持久化 reviewRequired；路由 213 → **217**（6 公开 + 211 bearer），交付看板 8 → 12）；上一条 v1.22（2026-12-05 apollo DAG 并行：B04 支持 `maxConcurrency` 1–8，非审批 ready 步骤独立子任务/工作区/run 并行，依赖 commit 先 merge，accept 后下游消费；审批步骤仍走父任务串行门；基线 283/3,051 → **283/3,053**，路由不变 **209**（6 公开 + 203 bearer），Apollo **49**）；上一条 v1.21（2026-12-05 apollo kernel metrics：新增 `TaskLifecycleService.getMetrics`（task/run/audit 时间窗 + teamId 聚合 tasks/runs/rework/usage/timing/byRuntime/byRole）+ `GET /api/v1/apollo/metrics`；基线 283/3,049 → **283/3,051**，路由 208 → **209**，Apollo 48 → **49**）；上一条 v1.20（2026-12-05 apollo final lane：补迁 B05 final lane 指针 + `POST /api/v1/apollo/tasks/:id/final-lane` + MCP 29 tools；基线 283/3,048 → **283/3,049**，路由 207 → **208**，Apollo 47 → **48**）；上一条 v1.19（2026-11-29 W2 记忆两片：基线 2724/243 → **2738/244**，路由/export/迁移不变）
 * [docs/audit-2026-09.md](docs/audit-2026-09.md) — 项目级代码审计 **v0.12**（2026-09-30 首轮全量静态审计、2026-10-01 两批复检、2026-10-04/05 三轮复审加两批修复）：**A 12 / B 34 / C 22** 条缺陷，逐条 `file:line` 定位；**A 级 12 条与 B 级 34 条已全部修复**（每条修复前做缺陷植入验证，§3/§8 附证据与 commit），**C 级 22 条全部修复（2026-10-02）**——1–17 条于 2026-10-01 晚间已随 A/B 批次落地（§5 附 commit 对照，台账当时未同步）、12 残余/19/20/22 于 2026-10-02 修复（§8 附缺陷植入证据）、21 条经复读确认已有守卫；**§6 的 `startServer()` 矛盾行已于 2026-10-02 闭合**（接线为单一起步原语、默认值单一来源）；**§4.2 row3（数据二极管按 `dataPolicy` 收缩）已于 2026-10-03 修复闭合**（Active work 103：policy×origin 判档、`dataDomainHitsOrigin`、两条审计值，五条验收含缺陷植入 4 红）；三条共性成因（重入路径无守卫 / 配置装配少透传 / 异步时序）、12 条"已核验成立的高风险面"、文档与实现矛盾清单、修复优先级与复检命令；§10–§12 是 2026-10-04 的三轮复审（三个新出货面的静态核对 / 执行授权闸与重启在途可靠性的真进程实测 / B-39 合并落地、六条文档完整性闸门（锚点校验词必须命中被引区间、全库每一条可解析引用都要落到真实行区间、上线清单的活基线与 deferred 销项状态必须和台账一致），B-35–B-43 与 C-23–C-27 逐条在册、各带证据与缺陷注入 ★
 * [docs/tech-exploration-map.md](docs/tech-exploration-map.md) — Agent 技术探索地图 **v0.19**（2026-10-12，S17 V2 夹具迁移盘点勘误批 Active work 227（纯 docs）：V2 手写夹具迁移判定无同层目标不做硬迁，基线不变 1778/159。上一条 v0.18（2026-10-12，S17 V2 脚本化决策后端批 Active work 226：新增 `src/testing/decision-backend.ts`（固定/队列/函数三态脚本 + 延迟 + 折叠错误码 + 调用自记录，框架无关）8 例，四处手抄桩迁入；S17 行「V2 已落地」据实改「V2 部分落地」（兼容矩阵 + 脚本后端两件，夹具迁移留后），基线 1770/158 → 1778/159。上一条 v0.17（2026-10-12，S7 V3 PR 评论指标 diff 批 Active work 221：S7 行 V3 从「门禁核心落地、PR 评论留后」改标 V3 全部完成（`eval-run --comment-out` 评论体 + `ci-pr-comment.mjs` 按标记幂等 upsert + ci.yml `if: always()` 发布步，非 PR/无令牌/API 失败均不翻转门禁），V4 真机录制仍留后，演进日志补 v0.17，脚本 17 → 18，基线 1752/155 → 1758/156。上一条 v0.16（2026-10-12，TUI 在途意图流式思考态批 Active work 220：S15 行 V3 从"半落地"改标两个操作者面均落地（TUI 轮询取 StreamView 只读投影，切法记 design-streaming v0.4），演进日志补 v0.16，基线 1733/152 → 1752/155）。再上一条 v0.15（2026-10-10，S15 V3 流式呈现批 Active work 212：S15 行 V3 改标"半落地"（监督台思考态视图 + 两处被证伪形状已修），演进日志补 v0.15，基线 1676/152 → 1679/152。上一条 v0.14 为 eval 集补 S12/S13/S15/S16 族对抗样本批 Active work 211：S7 行补 planning/recovery/streaming/isolation 四族对抗样本（eval 31 例/56 checks）、演进日志补 v0.14；上一条 v0.12（2026-10-10，S13/S15 V2 台账与设计文档同步批 Active work 210：S13 行 ✅ V1 已落码 → ✅ V1+V2 已落地（启动恢复接线 + recovery-boot 测试，design-long-running v0.1 → v0.2）、S15 行 ✅ V1 已落码 → ✅ V1+V2 已落地（ProgressHub + boot-streaming + http 全事件透传 + working 帧窄回调，design-streaming v0.1 → v0.2），行首版本 v0.11 → v0.12（演进日志已到 v0.12，行首滞后），基线 1668/152 不变；上一条 v0.11（2026-10-10，S7 V3 续 guardrails 族对抗 eval 样本批 Active work 206：S7 行补 guardrails 族对抗样本已落地——eval 集 14 例/28 checks → 17 例/35 checks 六族全覆盖，runner 增记忆种子夹具、scorer 增 signals 段断言（修复 intent-id 撞名假绿，回归测试入库），基线 1660/152 → 1663/152；design-evals v0.3 → v0.4；PR 评论 diff 与 V4 真机录制仍留后；上一条 v0.10 于 S7 V3 CI eval 门禁批 Active work 205：S7 行补 V3 门禁核心已落地——ci.yml eval-gate job（build 后离线跑、blocked 退化 exit 1、warn 不拦）+ eval-run.mjs `--baseline-file` 注入 + tests/eval-runner.test.ts 4 例（含缺陷植入对照），design-evals v0.2 → v0.3，基线 1656/151 → 1660/152；PR 评论 diff/对抗样本扩充/V4 真机录制留后；上一条 v0.9 于 S6 V3 可观测导出批 Active work 190：S6 行补 ✅ V3 已落地——TraceExporter 窄端口 + JsonlTraceExporter 本地 JSONL 导出 + MetricsHistory 指标史 + boot 可选装配 + `GET /api/metrics/history`，基线 1625/147 → 1631/148；上一条 v0.8 于 S7 evals V2 离线质量回归批 Active work 189：S7 行补 ✅ V2 已落地——`scripts/eval-run.mjs` + `evals/cases/` 首批 14 条六族 eval 集 + 基线钉 `evals/baseline.json`，脚本 16 → 17 个，基线 1625/147 不变；上一条 v0.7 于 S12 V2 规划即扇出接线批 Active work 188：S12 行 V1 → V1+V2 已落地、基线 1619/146 → 1625/147）：A 组五条优先（已裁决、均已落地）、S10/S11 全 slice 落地、**九项 V1 纯函数 2026-10-10 一次落码（Active work 175–183：S11 slice2 planRecovery/S12 规划/S15 流式/S16 沙箱/S13 恢复/S6 trace/S7 evals/S17 混沌+录制/S9 成本账本，审计 36 → 50 值，基线 1458/130 → 1581/139）**、S14 Jev 已落设计、决策后端抽象层模型无关 ★
 * [docs/design-memory-consolidation.md](docs/design-memory-consolidation.md) — 记忆整理协议 **v0.5**（§8 生产者契约已采纳落地，deferred #27 销项）：记忆分层、Event/Fact 结构、整理流水线、置信度聚合、混合检索（§6.1）、漂移对账（§6.3）、八条验收 ★

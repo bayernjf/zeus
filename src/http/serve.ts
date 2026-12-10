@@ -555,6 +555,7 @@ async function main(): Promise<void> {
         cli: auditGateCli,
         config: auditGateConfig,
         profile: process.env.ZEUS_AUDIT_GATE_PROFILE?.trim() || 'fast',
+        artifactsRoot: process.env.ZEUS_AUDIT_GATE_ARTIFACTS?.trim() || './data/audit-artifacts',
         ...(Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
       });
       log.info('org-service', 'audit gate assembled', {

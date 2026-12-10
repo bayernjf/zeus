@@ -1442,7 +1442,7 @@ export class OrgService {
   private async runAuditGate(task: OrgTask): Promise<AuditGateResult | undefined> {
     if (!this.auditGate || !task.workspacePath) return undefined;
     try {
-      return await this.auditGate(task.workspacePath, task.workspaceBaseRepo);
+      return await this.auditGate(task.workspacePath, task.workspaceBaseRepo, task.id);
     } catch (error) {
       return {
         profile: 'unknown',

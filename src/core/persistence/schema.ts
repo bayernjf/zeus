@@ -27,6 +27,7 @@ export const MIGRATION_0013_ORG_TASK_WORKSPACE = '0013_org_task_workspace';
 export const MIGRATION_0014_BOARD_TASKS = '0014_board_tasks';
 export const MIGRATION_0015_APOLLO_TASK_AUDIT = '0015_apollo_task_audit';
 export const MIGRATION_0016_APOLLO_RUN_HANDOFFS = '0016_apollo_run_handoffs';
+export const MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED = '0017_org_task_review_required';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   workspace_base_repo TEXT,
   workspace_base_ref TEXT,
   workspace_policy TEXT,
+  review_required INTEGER,
   outcome_json TEXT,
   transitions_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -455,6 +457,16 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         ON apollo_audit_events(task_id, seq)`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_audit_events_team_seq
         ON apollo_audit_events(team_id, seq)`);
+    },
+  },
+  {
+    // T0-M3: `reviewRequired` was in the task contract and the HTTP input but
+    // never persisted, so durable mode dropped it at create time and a board run
+    // asking for a human gate settled straight to `done`. The column carries the
+    // intent; the settlement branch already honours it in memory.
+    id: MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
+    up: (db) => {
+      addColumnIfMissing(db, 'org_tasks', 'review_required', 'INTEGER');
     },
   },
   {

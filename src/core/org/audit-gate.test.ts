@@ -82,6 +82,31 @@ describe('createAuditGate (T0-M2)', () => {
     expect(result.summary).toMatchObject({ total: 1, passed: 1, requiredFailures: 0 });
   });
 
+  it('retains report files outside the worktree for card download', async () => {
+    const repo = makeRepo();
+    const script = join(tempDir('zeus-gate-cli-'), 'fake-themis.mjs');
+    writeFileSync(
+      script,
+      [
+        "import { mkdirSync, writeFileSync } from 'node:fs';",
+        "mkdirSync('.themis/fast', { recursive: true });",
+        "writeFileSync('.themis/fast/report.json', '{\"summary\":{\"total\":1,\"passed\":1,\"failed\":0,\"requiredFailures\":0,\"optionalFailures\":0}}');",
+        "writeFileSync('.themis/fast/report.md', '# report');",
+        'process.exitCode = 0;',
+      ].join('\n'),
+    );
+    const artifactsRoot = tempDir('zeus-gate-artifacts-');
+
+    const gate = createAuditGate({ cli: script, config: 'audit.config.json', profile: 'fast', artifactsRoot });
+    const result = await gate(repo, undefined, 'task-42');
+
+    expect(result.reports?.map(r => r.name).sort()).toEqual(['report.json', 'report.md']);
+    for (const report of result.reports ?? []) {
+      expect(existsSync(report.path)).toBe(true);
+      expect(report.path.startsWith(artifactsRoot)).toBe(true);
+    }
+  });
+
   it('reports a non-zero exit as failed and keeps the output tail', async () => {
     const repo = makeRepo();
     const script = join(tempDir('zeus-gate-cli-'), 'fake-themis.mjs');

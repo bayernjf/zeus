@@ -4,6 +4,8 @@
  * credential with `zeus:board:read|write` authorizes it.
  */
 
+import { readFileSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   BoardExecutionError,
@@ -12,6 +14,7 @@ import {
   type BoardRunDeps,
 } from '../board/exec.js';
 import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
+import type { OrgTask } from '../core/org/types.js';
 import { BoardError, type BoardService } from '../board/service.js';
 
 function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
@@ -141,7 +144,7 @@ export async function runBoardTaskRoute(
   reply: FastifyReply,
 ): Promise<unknown> {
   try {
-    const body = (request.body ?? {}) as { repo?: unknown; baseRef?: unknown; instruction?: unknown };
+    const body = (request.body ?? {}) as { repo?: unknown; baseRef?: unknown; instruction?: unknown; review?: unknown };
     if (typeof body.repo !== 'string' || body.repo.trim() === '') {
       throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
     }
@@ -149,6 +152,7 @@ export async function runBoardTaskRoute(
       repo: body.repo,
       ...(typeof body.baseRef === 'string' && body.baseRef ? { baseRef: body.baseRef } : {}),
       ...(typeof body.instruction === 'string' && body.instruction ? { instruction: body.instruction } : {}),
+      ...(body.review === true ? { review: true } : {}),
     });
     return reply.code(202).send(task);
   } catch (thrown) {
@@ -163,6 +167,128 @@ export async function syncBoardTaskRoute(
 ): Promise<unknown> {
   try {
     return reply.send(syncBoardTask(deps, (request.params as { id: string }).id));
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+interface GateReportRef {
+  name: string;
+  path: string;
+  bytes?: number;
+}
+
+/**
+ * Gate reports retained for a card's run. They are copied out of the worktree
+ * by the audit gate, so they stay downloadable after the archive landed.
+ */
+function gateReportsForCard(deps: BoardRunDeps, cardId: string): GateReportRef[] {
+  const card = deps.board.get(cardId);
+  if (!card.execution) return [];
+  const orgTask: OrgTask = deps.org.getTask(card.execution.orgTaskId);
+  const result = orgTask.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return [];
+  const gate = (result as { auditGate?: { reports?: unknown } }).auditGate;
+  const reports = gate?.reports;
+  if (!Array.isArray(reports)) return [];
+  return reports.flatMap(item => {
+    if (!item || typeof item !== 'object') return [];
+    const ref = item as { name?: unknown; path?: unknown; bytes?: unknown };
+    if (typeof ref.name !== 'string' || typeof ref.path !== 'string') return [];
+    if (basename(ref.name) !== ref.name) return [];
+    return [{ name: ref.name, path: ref.path, ...(typeof ref.bytes === 'number' ? { bytes: ref.bytes } : {}) }];
+  });
+}
+
+function contentTypeOf(name: string): string {
+  if (name.endsWith('.json') || name.endsWith('.sarif')) return 'application/json; charset=utf-8';
+  if (name.endsWith('.md')) return 'text/markdown; charset=utf-8';
+  if (name.endsWith('.log')) return 'text/plain; charset=utf-8';
+  return 'application/octet-stream';
+}
+
+export function listBoardArtifactsRoute(
+  deps: BoardRunDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  try {
+    const id = (request.params as { id: string }).id;
+    const artifacts = gateReportsForCard(deps, id).map(ref => ({
+      name: ref.name,
+      bytes: ref.bytes ?? null,
+      url: `/api/v1/board/tasks/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(ref.name)}`,
+    }));
+    return reply.send({ artifacts });
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export function getBoardArtifactRoute(
+  deps: BoardRunDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  try {
+    const { id, name } = request.params as { id: string; name: string };
+    if (basename(name) !== name || name.startsWith('.')) {
+      return reply.code(400).send({ code: 'BOARD_VALIDATION', message: `invalid artifact name: ${name}` });
+    }
+    const ref = gateReportsForCard(deps, id).find(item => item.name === name);
+    if (!ref) {
+      return reply.code(404).send({ code: 'BOARD_ARTIFACT_NOT_FOUND', message: `no artifact ${name} for card ${id}` });
+    }
+    let body: Buffer;
+    try {
+      statSync(ref.path);
+      body = readFileSync(ref.path);
+    } catch {
+      return reply.code(410).send({ code: 'BOARD_ARTIFACT_GONE', message: `artifact file is gone: ${name}` });
+    }
+    return reply
+      .header('content-type', contentTypeOf(name))
+      .header('content-disposition', `attachment; filename="${name}"`)
+      .send(body);
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+function executionTaskId(deps: BoardRunDeps, cardId: string): string {
+  const card = deps.board.get(cardId);
+  if (!card.execution) {
+    throw new BoardExecutionError('card has no linked run', 'BOARD_EXEC_CONFLICT');
+  }
+  return card.execution.orgTaskId;
+}
+
+/** Accept a reviewed run: task → done (worktree archived), card → done. */
+export async function acceptBoardReviewRoute(
+  deps: BoardRunDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    deps.org.acceptTaskReview(executionTaskId(deps, id));
+    return reply.send(syncBoardTask(deps, id));
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+/** Reject a reviewed run: task → pending for another attempt, card → todo. */
+export async function rejectBoardReviewRoute(
+  deps: BoardRunDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = (request.body ?? {}) as { note?: unknown };
+    deps.org.rejectTaskReview(executionTaskId(deps, id), typeof body.note === 'string' ? body.note : undefined);
+    return reply.send(syncBoardTask(deps, id));
   } catch (thrown) {
     return sendBoardError(reply, thrown);
   }
