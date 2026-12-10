@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+/**
+ * T0-M3 daily fixed card: create the bayjf doc-index card, dispatch it to
+ * auriga, wait for the run to park in review, and leave the gate report on the
+ * card for a human to accept in /board.
+ *
+ * This script never accepts the review: approval is the human step. It exits
+ * 0 when the card reached in_review, 2 when the run failed, 1 on a setup error.
+ *
+ * Required env:
+ *   ZEUS_BASE_URL   default http://127.0.0.1:8790
+ *   ZEUS_INTERNAL_TOKEN
+ * Optional:
+ *   TIER0_DAILY_REPO   default /Users/jiangfeng/000mycodes/bayjf
+ *   TIER0_DAILY_OUT    default <zeus>/data/daily
+ *   TIER0_DAILY_TIMEOUT_MS default 900000 (15 min)
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const BASE = (process.env.ZEUS_BASE_URL || 'http://127.0.0.1:8790').replace(/\/$/, '');
+const TOKEN = process.env.ZEUS_INTERNAL_TOKEN || '';
+const REPO = process.env.TIER0_DAILY_REPO || '/Users/jiangfeng/000mycodes/bayjf';
+const OUT = process.env.TIER0_DAILY_OUT || '/Users/jiangfeng/000mycodes/zeus/data/daily';
+const TIMEOUT_MS = Number(process.env.TIER0_DAILY_TIMEOUT_MS || 900000);
+const ORG = 'org:tier0-daily';
+const DEPT = 'dept:tier0-daily';
+const POS = 'pos:tier0-daily-auriga';
+
+if (!TOKEN) {
+  console.error('ZEUS_INTERNAL_TOKEN is required');
+  process.exit(1);
+}
+
+const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+const title = `每日文档索引刷新（bayjf）· ${date}`;
+mkdirSync(OUT, { recursive: true });
+const evidencePath = join(OUT, `${date}.json`);
+const out = { date, base: BASE, repo: REPO, at: new Date().toISOString(), steps: [] };
+const log = (step, data = {}) => {
+  out.steps.push({ step, at: new Date().toISOString(), ...data });
+  console.log(`[${step}]`, JSON.stringify(data));
+};
+const save = () => writeFileSync(evidencePath, JSON.stringify(out, null, 2));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function api(path, { method = 'GET', body } = {}) {
+  const payload = body ?? (method === 'GET' ? undefined : {});
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      ...(payload ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+  });
+  const text = await res.text();
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
+  return { status: res.status, body: parsed };
+}
+
+async function main() {
+  let up = false;
+  for (let i = 0; i < 20; i++) {
+    try {
+      const r = await api('/healthz');
+      if (r.status === 200) { up = true; break; }
+    } catch { /* retry */ }
+    await sleep(1000);
+  }
+  if (!up) { log('boot', { ok: false }); save(); process.exit(1); }
+  log('boot', { ok: true });
+
+  await api('/api/v1/org/organizations', { method: 'POST', body: { id: ORG, name: 'Tier 0 每日卡', scaleTier: 'single' } });
+  await api('/api/v1/org/departments', { method: 'POST', body: { id: DEPT, organizationId: ORG, name: '文档部', mission: '每日文档索引刷新' } });
+  await api('/api/v1/org/positions', {
+    method: 'POST',
+    body: {
+      id: POS,
+      organizationId: ORG,
+      departmentId: DEPT,
+      name: 'auriga 文档执行岗',
+      responsibilities: ['在 bayjf 刷新文档索引并提交'],
+      requiredSkills: ['docs'],
+      allowedTools: ['apollo:run-auriga'],
+      decisionScope: 'D2',
+    },
+  });
+  const assigned = await api(`/api/v1/org/positions/${POS}/assign-agent`, { method: 'POST', body: { agentId: 'auriga' } });
+  log('setup', { assignAgent: assigned.status });
+
+  // One card per day. A same-day rerun reuses an open/reviewed card; a blocked
+  // card is never re-run in place (its run stays bound to the failed org task),
+  // so each retry gets its own card and the failure history stays visible.
+  // Model access (Agnes free tier over the proxy) fails intermittently, so a
+  // failed attempt is retried with a fresh card after TIER0_DAILY_RETRY_GAP_MS.
+  const attempts = Number(process.env.TIER0_DAILY_ATTEMPTS || 3);
+  const gapMs = Number(process.env.TIER0_DAILY_RETRY_GAP_MS || 180000);
+  let lastCard = null;
+  let lastOrgStatus = null;
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const listed = await api('/api/v1/board/tasks');
+    const tasks = Array.isArray(listed.body) ? listed.body : (listed.body?.tasks ?? []);
+    const sameDay = tasks.filter((task) => task.title === title || task.title.startsWith(`${title}（重试`));
+    const reusable = sameDay.find((task) => task.status !== 'blocked') ?? null;
+    let card = reusable;
+    if (!reusable) {
+      const retry = sameDay.length;
+      const cardTitle = retry > 0 ? `${title}（重试 ${retry}）` : title;
+      const created = await api('/api/v1/board/tasks', {
+        method: 'POST',
+        body: {
+          title: cardTitle,
+          description: `Run \`npm run doc:index\` to regenerate docs/000MYCODES_DOC_INDEX.md, then \`npm run check:doc-index\`. Append a line "- ${date} doc-index: refreshed" (index changed) or "- ${date} doc-index: no-change" to docs/tier0/daily-log.md, creating the file with a "# Tier 0 每日跑穿记录" heading if it is missing. Commit everything with message "docs(daily): ${date}". Do not touch any other file.`,
+          acceptance: 'check:doc-index passes, the daily-log line for the date exists, and the change is committed',
+          assignee: 'agent:auriga',
+          status: 'todo',
+        },
+      });
+      if (created.status !== 201) {
+        log('card-create', { status: created.status, body: created.body });
+        save();
+        process.exit(1);
+      }
+      card = created.body;
+    }
+    log('card', { id: card.id, reused: Boolean(reusable), status: card.status, attempt });
+    if (card.status === 'in_review' || card.status === 'done') {
+      log('already', { status: card.status });
+      save();
+      process.exit(0);
+    }
+
+    const started = await api(`/api/v1/board/tasks/${card.id}/run`, {
+      method: 'POST',
+      body: { repo: REPO, baseRef: 'HEAD', review: true },
+    });
+    log('run', {
+      status: started.status,
+      cardStatus: started.body?.status,
+      orgTaskId: started.body?.execution?.orgTaskId ?? null,
+      attempt,
+    });
+    if (started.status !== 202) {
+      save();
+      process.exit(1);
+    }
+    const orgTaskId = started.body?.execution?.orgTaskId ?? null;
+
+    const deadline = Date.now() + TIMEOUT_MS;
+    let orgStatus = null;
+    while (Date.now() < deadline) {
+      await sleep(5000);
+      const task = orgTaskId ? await api(`/api/v1/org/tasks/${orgTaskId}`) : null;
+      orgStatus = task?.body?.status ?? null;
+      if (['review', 'done', 'failed', 'awaiting_decision', 'cancelled'].includes(orgStatus)) break;
+    }
+    const synced = await api(`/api/v1/board/tasks/${card.id}/sync`, { method: 'POST' });
+    card = synced.body?.task ?? card;
+    log('settled', { cardStatus: card?.status, orgStatus, evidence: card?.evidence ?? null, attempt });
+
+    if (card?.status === 'in_review') {
+      const artifacts = await api(`/api/v1/board/tasks/${card.id}/artifacts`);
+      const names = (artifacts.body?.artifacts ?? []).map((artifact) => artifact.name);
+      log('artifacts', { status: artifacts.status, names });
+      log('next', { action: 'human review in /board', card: card.id });
+      save();
+      process.exit(0);
+    }
+    lastCard = card?.id ?? null;
+    lastOrgStatus = orgStatus;
+    if (attempt < attempts) {
+      log('retry', { inMs: gapMs, attempt, card: card?.id ?? null, orgStatus });
+      await sleep(gapMs);
+    }
+  }
+
+  log('failed', { cardStatus: lastCard, orgStatus: lastOrgStatus, attempts });
+  save();
+  process.exit(2);
+}
+
+main().catch((error) => {
+  log('exception', { message: error instanceof Error ? error.message : String(error) });
+  save();
+  process.exit(1);
+});

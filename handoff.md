@@ -105,6 +105,40 @@ AgentPlan subscription, or your subscription has expired.
 
 **仍未验**：board 卡片上的 evidence（该脚本走 org task，不建 board card）与**审批 / `review` 环节**——下一项 `T0-M2`/`T0-M3` 接。
 
+## 2026-12-10 T0-M3 每日固定卡上线：09:00 launchd + 失败重试（当日手工跑穿一次）
+
+> 目标：让「每天跑穿」不依赖人肉记得。链路 = launchd 09:00 → `scripts/tier0-daily-card.mjs` → zeus 建卡派 auriga → themis fast 门 → 卡片留在 `in_review` 等人审。
+
+**运行件**
+
+| 位置 | 作用 |
+|---|---|
+| `~/Library/LaunchAgents/com.bayjf.zeus.tier0.serve.plist` | 常驻 zeus（`KeepAlive`，8790，持久 SQLite `data/zeus.sqlite`、workspace root `data/workspaces`、门 CLI 指向 themis、代理与限速 env） |
+| `~/Library/LaunchAgents/com.bayjf.zeus.tier0.daily.plist` | `StartCalendarInterval` 每天 09:00 跑 `data/tier0-daily.sh`；机器休眠时 launchd 在唤醒后补跑一次 |
+| `zeus/scripts/tier0-daily-card.mjs`（已入库） | 建/复用当日卡 → `POST /run {review:true}` → 轮询到终态 → `sync` → 列产物；**从不代审**；失败重试（默认 3 次、间隔 180s，`TIER0_DAILY_ATTEMPTS` / `TIER0_DAILY_RETRY_GAP_MS`） |
+| `zeus/data/tier0-daily.sh` / `tier0-serve.sh`（本机件，不入库） | 载入 `.env`、固定 PATH、注入代理与门 env |
+
+**今天真跑暴露的两个真 bug（都已修）**
+
+1. **zeus 的模型凭据泄漏给执行体**：`serve.sh` 用 `set -a` 载入 `.env`，`MODEL_HUB_URL/TOKEN`（决策后端用）被 auriga 继承；auriga 的解析顺序是 env hub → 直连 env → `~/.auriga/model.json`，于是它绕过了本机 `agnes-flash`，打到 Ark `--model ark-code-latest` 的 plan 接口，报 `400 InvalidSubscription`。修法：`host-spawn.ts` 在 spawn 前剔除 `MODEL_HUB_*`/`MODEL_NAME` 五项（新增 `host-spawn.test.ts` 断言子进程看不到）。
+2. **代理把 gzip 响应头的 `content-encoding` 丢掉**：mihomo 转发压缩体但不带 header，undici 原样交给应用，`JSON.parse` 在第一个字节就炸（`Unexpected token '', "��"...`）。修法：`~/.auriga/proxy/proxy-shim.mjs` 增加 `normalizeCompressed`——无 header 且体是 gzip magic 时先解压再交回（备份 `proxy-shim.mjs.bak-20261210`）。这是本机 shim 的补丁，**产品侧应进 model-kit**（下次发包时处理）。
+
+**当日结果**
+
+| 项 | 结果 |
+|---|---|
+| 卡 | `b-012`（标题已规整为 `每日文档索引刷新（bayjf）· 2026-12-10`），`in_review` |
+| 执行 | auriga `exitCode 0`，gate `fast passed 1/1`，卡片 evidence `gate fast passed 1/1` |
+| 产物 | `GET /artifacts` 列出 `report.json`（1686B）/`report.md`（1086B）/`report.sarif`（1779B），`report.json.overall=passed` |
+| 脚本 | `zsh data/tier0-daily.sh` 退出 0（`next: human review in /board`） |
+| 证据 | `data/daily/2026-12-10.json`、`data/zeus.sqlite`（board_tasks/org_tasks/apollo_runs） |
+
+**代价与遗留**
+
+- 调试期同一张卡反复失败，留下 `b-001`–`b-011` 共 11 张 `blocked` 卡（board 无删除接口，先留着当失败史；如需清理再加归档动作）。
+- 自动化的第一次真正考验是**明天 09:00**；连续 5 个工作日的观察从 2026-12-11 起算。
+- 门报告目前挂在卡片产物接口；`reviewRequired` 的任务不归档 worktree（要留给人看 diff），所以 `data/workspaces/` 会随每日卡增长，需要一条保留策略（未做）。
+
 ## 2026-12-10 T0-M2 门接线：themis fast 挂进 run 收尾（正反两例实跑）
 
 > 目标：run 报 `complete` 之后、任务落 `done` 之前，必须在 worktree 内过一遍代码门；必选检查失败则 run 被挡住。
@@ -161,7 +195,7 @@ AgentPlan subscription, or your subscription has expired.
 |---|---|
 | `src/core/org/audit-gate.ts`、`org-service.ts` | 门产物落盘：`artifactsRoot`，跑完复制 `report.json/md/sarif` 到 `<root>/<taskId>/`，结果带 `reports[{name,path,bytes}]` |
 | `src/http/board-v1.ts`、`serve.ts` | `GET /api/v1/board/tasks/:id/artifacts` 列表 + `/:name` 下载（basename 白名单、content-type、attachment、丢失 410）；`ZEUS_AUDIT_GATE_ARTIFACTS`（默认 `./data/audit-artifacts`） |
-| `src/http/board-v1.ts`、`board-page.ts` | 人审两路：`POST .../review/accept|reject`；详情面板新增「产物（门报告，可下载）」与「通过审查 / 打回」 |
+| `src/http/board-v1.ts`、`board-page.ts` | 人审两路：`POST .../review/accept\|reject`；详情面板新增「产物（门报告，可下载）」与「通过审查 / 打回」 |
 | `src/board/exec.ts`、`src/core/persistence/*` | `RunBoardTaskOptions.review` → `reviewRequired`；迁移 `0017_org_task_review_required` 补列并在 SQLite 存储读写 |
 | `src/execution/apollo/agent-runtime/runtime-registry.ts` | auriga 始终显式 `--danger-level`：只读 0、非只读 3（auriga CLI 默认实为 1，`run_shell` 需 3） |
 | `src/http/board-page.ts` | 产物下载链接由页面按 `/artifacts/:name` 自建，审查 URL 写死 accept/reject 两路，使 operator-surface 扫描器能看见真实读者 |
