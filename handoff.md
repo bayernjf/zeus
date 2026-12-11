@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-10
+> 最近同步：2026-12-11
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -138,6 +138,25 @@ AgentPlan subscription, or your subscription has expired.
 - 调试期同一张卡反复失败，留下 `b-001`–`b-011` 共 11 张 `blocked` 卡（board 无删除接口，先留着当失败史；如需清理再加归档动作）。
 - 自动化的第一次真正考验是**明天 09:00**；连续 5 个工作日的观察从 2026-12-11 起算。
 - 门报告目前挂在卡片产物接口；`reviewRequired` 的任务不归档 worktree（要留给人看 diff），所以 `data/workspaces/` 会随每日卡增长，需要一条保留策略（未做）。
+
+## 2026-12-11 T0-M3 定时首跑通过 + accept 把 worktree 合回 base（`7f6e708`）
+
+**首跑**：09:00:06 建卡 `b-013` → auriga `exit 0`、attempts 1 → 门 `fast passed 1/1` → `in_review`，全程 46s；worktree 内 commit `de2b2ab docs(daily): 2026-12-11`。
+
+**暴露的问题**：`acquire` 用 `git worktree add --detach`，agent 的提交在 detached HEAD 上；`acceptTaskReview` 原来只归档/释放，commit 随 workspace 一起消失，产品仓永远看不到当日产物（12-11 那次靠手工 cherry-pick 兜的）。
+
+**修法**：`WorkspaceManager` 增可选 `merge(path)`，`GitWorktreeManager.merge` 从 worktree 反推 base（`rev-parse --git-common-dir`，不依赖重启即失的内存 Map），校验两侧无未提交改动后 `git merge --no-ff`；冲突则 `merge --abort` 并回传未合并文件。`acceptTaskReview` 先 merge 再 settle：`merged|up-to-date` 才归档，`conflict|dirty|skipped` 保留 worktree、卡片仍落 `done`，状态写进 `result.workspaceMerge`。
+
+**实测**（重启 serve 加载 dist 后走 `POST /review/accept`）
+
+| 卡 | merge | 结果 |
+|---|---|---|
+| `b-013` | `merged`（`dev`，`de2b2ab`） | `bayjf` 得 merge commit `959a5f2`；worktree 归档 |
+| `b-012` | `up-to-date`（HEAD `438c2ec` 已是 dev 祖先） | 无重复合并；worktree 归档 |
+
+两张卡均 `done`，`data/workspaces/org-tier0-daily` 清空。新增 `src/core/org/accept-merge.test.ts`（merged / up-to-date / conflict / dirty-base 四例）；zeus 全量 3258 passed；`tsc --noEmit` 干净。
+
+**遗留**：`a57d1c3` 是修好前的手工 cherry-pick 副本，与 `de2b2ab` 内容等价，历史里多一次同内容提交（不影响树，未改写历史）。
 
 ## 2026-12-10 T0-M2 门接线：themis fast 挂进 run 收尾（正反两例实跑）
 
