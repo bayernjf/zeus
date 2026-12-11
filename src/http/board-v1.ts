@@ -98,6 +98,31 @@ export async function getBoardTaskRoute(
   }
 }
 
+/**
+ * Remove a settled card from the board. Debug/history cards accumulate and the
+ * board has no archive lane, but deleting an active card would orphan a run,
+ * so only terminal columns (blocked/done) are eligible.
+ */
+export async function deleteBoardTaskRoute(
+  board: BoardService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const task = board.get((request.params as { id: string }).id);
+    if (task.status !== 'blocked' && task.status !== 'done') {
+      throw new BoardError(
+        `only blocked or done cards can be deleted (card is ${task.status})`,
+        'BOARD_CONFLICT',
+      );
+    }
+    board.delete(task.id);
+    return reply.code(204).send();
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
 export async function patchBoardTaskRoute(
   board: BoardService,
   request: FastifyRequest,

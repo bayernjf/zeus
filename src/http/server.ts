@@ -90,6 +90,7 @@ import {
 import {
   acceptBoardReviewRoute,
   createBoardTaskRoute,
+  deleteBoardTaskRoute,
   getBoardArtifactRoute,
   getBoardTaskRoute,
   listBoardArtifactsRoute,
@@ -3574,6 +3575,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         getBoardTaskRoute(board, request, reply));
       app.patch('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         patchBoardTaskRoute(board, request, reply));
+      app.delete('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        deleteBoardTaskRoute(board, request, reply));
       app.post('/api/v1/board/tasks/:id/move', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         moveBoardTaskRoute(board, request, reply));
       app.post('/api/v1/board/tasks/:id/run', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>

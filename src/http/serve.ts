@@ -530,9 +530,13 @@ async function main(): Promise<void> {
     if (workspaceRoot && workspaceAllowedRepos.length > 0) {
       try {
         mkdirSync(workspaceRoot, { recursive: true });
+        // Archives are full checkouts (~60 MB each); keep a bounded window so
+        // a daily card cannot grow data/workspaces without limit. 0 disables.
+        const retainDays = Number(process.env.ZEUS_WORKSPACE_ARCHIVE_RETAIN_DAYS ?? '7');
         orgDeps.workspaces = new GitWorktreeManager({
           root: workspaceRoot,
           allowedRepos: workspaceAllowedRepos,
+          archiveRetentionDays: Number.isFinite(retainDays) && retainDays >= 0 ? retainDays : 7,
         });
       } catch (error) {
         log.warn('org-service', 'workspace manager not assembled', {

@@ -8,7 +8,15 @@
  * to stay inside <root> so an odd organization/task id cannot escape it.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import {
   type AcquiredWorkspace,
@@ -23,6 +31,12 @@ export interface GitWorktreeManagerOptions {
   root: string;
   /** Absolute repo roots a task may branch worktrees from. */
   allowedRepos: string[];
+  /**
+   * Drop `*.tar.gz` archives older than this many days. 0 (default) keeps
+   * them forever; long-lived self-hosting wants a bound because each archive
+   * is a full checkout (tens of MB) and settlement adds one per accepted run.
+   */
+  archiveRetentionDays?: number;
 }
 
 /** Filesystem-safe path segment for an org/task id. */
@@ -34,6 +48,7 @@ function slugSegment(id: string): string {
 export class GitWorktreeManager implements WorkspaceManager {
   private readonly root: string;
   private readonly allowedRepos: string[];
+  private readonly archiveRetentionDays: number;
   private readonly repoByPath = new Map<string, string>();
 
   constructor(options: GitWorktreeManagerOptions) {
@@ -47,6 +62,10 @@ export class GitWorktreeManager implements WorkspaceManager {
         return resolve(repo);
       }
     });
+    this.archiveRetentionDays = options.archiveRetentionDays ?? 0;
+    // Sweep at boot as well as at settlement: a service that idles (or is
+    // restarted after a long gap) still sheds archives older than the window.
+    this.pruneArchives();
   }
 
   acquire(request: WorkspaceRequest): AcquiredWorkspace {
@@ -69,8 +88,38 @@ export class GitWorktreeManager implements WorkspaceManager {
     if (!existsSync(path)) throw new WorkspaceError(`workspace not found: ${path}`);
     const artifact = `${path}.tar.gz`;
     execFileSync('tar', ['-czf', artifact, '-C', dirname(path), basename(path)], { stdio: 'pipe' });
+    this.pruneArchives();
     this.release(path);
     return artifact;
+  }
+
+  /**
+   * Delete archives under `<root>/<org>/` whose mtime is older than the
+   * retention window. File mtime is the settlement time, which is the only
+   * timestamp that survives a copy and needs no sidecar index.
+   */
+  pruneArchives(now = Date.now()): string[] {
+    if (this.archiveRetentionDays <= 0) return [];
+    const cutoff = now - this.archiveRetentionDays * 24 * 60 * 60 * 1000;
+    const removed: string[] = [];
+    for (const org of readdirSync(this.root, { withFileTypes: true })) {
+      if (!org.isDirectory()) continue;
+      const dir = resolve(this.root, org.name);
+      for (const file of readdirSync(dir, { withFileTypes: true })) {
+        if (!file.isFile() || !file.name.endsWith('.tar.gz')) continue;
+        const candidate = resolve(dir, file.name);
+        try {
+          if (statSync(candidate).mtimeMs < cutoff) {
+            unlinkSync(candidate);
+            removed.push(candidate);
+          }
+        } catch {
+          // Housekeeping only: a racing cleanup or permission hiccup must not
+          // fail the settlement that triggered the sweep.
+        }
+      }
+    }
+    return removed;
   }
 
   release(path: string): void {

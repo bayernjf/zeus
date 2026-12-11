@@ -158,6 +158,24 @@ AgentPlan subscription, or your subscription has expired.
 
 **遗留**：`a57d1c3` 是修好前的手工 cherry-pick 副本，与 `de2b2ab` 内容等价，历史里多一次同内容提交（不影响树，未改写历史）。
 
+## 2026-12-11 归档保留策略 + 看板卡删除面（收 MVP 尾巴）
+
+**动机**：`data/workspaces/org-tier0-daily` 一天就堆了 15 个 tar.gz（863MB，单个约 60MB，是整棵 checkout）；同时 `b-001`–`b-011` 共 11 张调试失败卡留在板面，没有删除面。
+
+**改了什么**
+
+| 位置 | 改动 |
+|---|---|
+| `src/core/org/workspace/git-worktree.ts` | `archiveRetentionDays` 选项（0 = 永久保留）；`pruneArchives(now?)` 按 mtime 删除 `<root>/<org>/*.tar.gz`；构造时扫一次、每次 `archive()` 后再扫一次 |
+| `src/http/serve.ts` | `ZEUS_WORKSPACE_ARCHIVE_RETAIN_DAYS`，默认 7，非法值回退 7 |
+| `src/http/board-v1.ts` | `DELETE /api/v1/board/tasks/:id`：仅 `blocked` / `done` 卡可删，其余 409 `BOARD_CONFLICT`（避免删掉正在跑的卡） |
+| `src/http/server.ts` | 挂载 DELETE 路由，权限 `zeus:board:write` |
+| 测试 | `git-worktree.test.ts` 增 2 例（7 天窗口删旧留新、0 不删）；`tests/board-http.test.ts` 增 1 例（active 409 → blocked 204 → 404） |
+
+**实测**：`tsc --noEmit` 干净；相关 15 测试全过。重启 serve 后归档目录仍是 15 个（都是 12-10/12-11 的新文件，未到 7 天，符合预期；最早一批在 12-18 09:00 结算时满 7 天被淘汰）。看板快照落 `data/board-archive/board-cards-2026-12-11.json`（14 张），随后删除 `b-001`–`b-011`、`b-014`（均 204），板面只剩 `b-012`、`b-013` 两张 M3 证据卡。
+
+**口径**：删除只删看板卡，`org_tasks` / `apollo_runs` / 门报告仍留库；快照文件是删前全量 JSON。
+
 ## 2026-12-10 T0-M2 门接线：themis fast 挂进 run 收尾（正反两例实跑）
 
 > 目标：run 报 `complete` 之后、任务落 `done` 之前，必须在 worktree 内过一遍代码门；必选检查失败则 run 被挡住。
