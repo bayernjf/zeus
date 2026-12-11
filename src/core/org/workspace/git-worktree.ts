@@ -13,6 +13,7 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import {
   type AcquiredWorkspace,
   type WorkspaceManager,
+  type WorkspaceMergeResult,
   type WorkspaceRequest,
   WorkspaceError,
 } from './manager.js';
@@ -91,6 +92,58 @@ export class GitWorktreeManager implements WorkspaceManager {
     this.repoByPath.delete(path);
   }
 
+  /**
+   * Fold the worktree's committed HEAD into the base checkout's current
+   * branch. The worktree is detached (see acquire), so the commit only exists
+   * on that HEAD until this runs; without it, review would settle and the
+   * commit would disappear with the workspace.
+   *
+   * Dirty checkouts are refused rather than merged: a half-applied merge in
+   * the base repo is worse than a review that needs a second look. Conflicts
+   * are aborted so the base stays exactly as it was; the unmerged paths are
+   * returned for the reviewer.
+   */
+  merge(path: string): WorkspaceMergeResult {
+    if (!existsSync(path)) return { status: 'skipped', detail: 'workspace not found' };
+    const commonDir = this.out(path, ['rev-parse', '--git-common-dir']);
+    const base = dirname(resolve(path, commonDir));
+    let baseBranch: string;
+    try {
+      baseBranch = this.out(base, ['symbolic-ref', '--short', 'HEAD']);
+    } catch {
+      return { status: 'skipped', detail: 'base checkout is not on a branch' };
+    }
+    const worktreeDirty = this.out(path, ['status', '--porcelain', '--untracked-files=no']);
+    if (worktreeDirty.length > 0) {
+      return { status: 'dirty', baseBranch, detail: 'worktree has uncommitted tracked changes' };
+    }
+    const baseDirty = this.out(base, ['status', '--porcelain', '--untracked-files=no']);
+    if (baseDirty.length > 0) {
+      return { status: 'dirty', baseBranch, detail: 'base checkout has uncommitted tracked changes' };
+    }
+    const commit = this.out(path, ['rev-parse', 'HEAD']);
+    const baseHead = this.out(base, ['rev-parse', 'HEAD']);
+    if (commit === baseHead || this.isAncestor(base, commit, baseHead)) {
+      return { status: 'up-to-date', baseBranch, commit };
+    }
+    try {
+      this.git(base, ['merge', '--no-ff', '--no-edit', commit]);
+    } catch (err) {
+      const files = this.out(base, ['diff', '--name-only', '--diff-filter=U'])
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean);
+      try {
+        this.git(base, ['merge', '--abort']);
+      } catch {
+        // A failed abort leaves MERGE_HEAD behind; report it rather than hide it.
+      }
+      const detail = err instanceof Error ? err.message : String(err);
+      return { status: 'conflict', baseBranch, commit, ...(files.length ? { files } : {}), detail };
+    }
+    return { status: 'merged', baseBranch, commit };
+  }
+
   /** Realpath the repo, enforce the allow-list, and require a git checkout. */
   private assertAllowedRepo(baseRepo: string): string {
     let real: string;
@@ -117,5 +170,20 @@ export class GitWorktreeManager implements WorkspaceManager {
 
   private git(cwd: string, args: string[]): void {
     execFileSync('git', args, { cwd, stdio: 'pipe' });
+  }
+
+  private isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
+    try {
+      this.git(cwd, ['merge-base', '--is-ancestor', ancestor, descendant]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private out(cwd: string, args: string[]): string {
+    return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+      .toString()
+      .trim();
   }
 }

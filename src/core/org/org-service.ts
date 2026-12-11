@@ -24,7 +24,7 @@ import type { Grade } from '../types.js';
 import { parsePolicy } from '../grading/policy-loader.js';
 import { sha256Hex } from '../../util/crypto.js';
 import { MemoryOrgStore, type OrgStore } from './store.js';
-import type { WorkspaceManager } from './workspace/manager.js';
+import type { WorkspaceManager, WorkspaceMergeResult } from './workspace/manager.js';
 import {
   DEFAULT_RETRY_POLICY,
   DEFAULT_TASK_DEADLINE_MS,
@@ -1023,21 +1023,35 @@ export class OrgService {
   }
 
   /**
-   * Accept a reviewed task: settle its worktree, write the final outcome and
-   * move it to `done`. The caller is responsible for committing the reviewed
-   * worktree first; this method only owns the task-state transition.
+   * Accept a reviewed task: fold its worktree HEAD back into the base branch,
+   * settle the workspace, write the final outcome and move it to `done`.
+   *
+   * The worktree is detached, so an agent commit lives only there until this
+   * merge. A conflict (or a dirty checkout on either side) does not block the
+   * approval — the card still goes done with `workspaceMerge` recorded — but
+   * the workspace is kept for manual resolution instead of being archived.
    */
   acceptTaskReview(taskId: string): OrgTask {
     const task = this.getTask(taskId);
     if (task.status !== 'review') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
-    const workspaceArtifact = this.settleWorkspace(task);
-    const result = workspaceArtifact
-      ? typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)
-        ? { ...(task.result as Record<string, Json>), workspaceArtifact }
-        : { workspaceArtifact }
-      : task.result;
+    const workspaceMerge = this.mergeReviewedWorkspace(task);
+    const settled = !workspaceMerge || workspaceMerge.status === 'merged' || workspaceMerge.status === 'up-to-date';
+    const workspaceArtifact = settled ? this.settleWorkspace(task) : undefined;
+    const baseResult =
+      typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)
+        ? (task.result as Record<string, Json>)
+        : undefined;
+    let result: Json | undefined = task.result;
+    if (workspaceArtifact || workspaceMerge) {
+      const patch: Record<string, Json> = {};
+      if (workspaceArtifact) patch.workspaceArtifact = workspaceArtifact;
+      // WorkspaceMergeResult is a flat JSON-safe record; the cast only bridges
+      // the named interface to the Json index signature.
+      if (workspaceMerge) patch.workspaceMerge = workspaceMerge as unknown as Json;
+      result = { ...(baseResult ?? {}), ...patch };
+    }
     const outcome = this.buildOutcome(task, 'done', task.attempts ?? 0, this.clock(), {
       ...(result !== undefined ? { result } : {}),
       ...(workspaceArtifact ? { workspaceArtifact } : {}),
@@ -1053,6 +1067,17 @@ export class OrgService {
     );
     this.recordExperience(task, outcome);
     return this.store.getTask(done.id)!;
+  }
+
+  /** Merge the reviewed workspace when the manager supports it; never throws. */
+  private mergeReviewedWorkspace(task: OrgTask): WorkspaceMergeResult | undefined {
+    const manager = this.workspaces;
+    if (!manager || !task.workspacePath || typeof manager.merge !== 'function') return undefined;
+    try {
+      return manager.merge(task.workspacePath);
+    } catch (err) {
+      return { status: 'skipped', detail: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   /**

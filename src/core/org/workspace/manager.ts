@@ -22,6 +22,26 @@ export interface AcquiredWorkspace {
 
 export type WorkspacePolicy = 'archive' | 'discard';
 
+/** Outcome of folding a reviewed workspace back into its base checkout. */
+export type WorkspaceMergeStatus =
+  | 'merged'
+  | 'up-to-date'
+  | 'conflict'
+  | 'dirty'
+  | 'skipped';
+
+export interface WorkspaceMergeResult {
+  status: WorkspaceMergeStatus;
+  /** Branch the base checkout was on; absent when it is detached. */
+  baseBranch?: string;
+  /** Worktree HEAD that was merged (or found already contained). */
+  commit?: string;
+  /** Unmerged paths when status is `conflict`. */
+  files?: string[];
+  /** Human-readable reason for dirty/skipped/conflict. */
+  detail?: string;
+}
+
 export interface WorkspaceManager {
   /** Create the isolated workspace; throws when the repo is not allowed. */
   acquire(request: WorkspaceRequest): AcquiredWorkspace;
@@ -29,6 +49,12 @@ export interface WorkspaceManager {
   archive(path: string): string;
   /** Remove the workspace without keeping anything. */
   release(path: string): void;
+  /**
+   * Fold the workspace's committed HEAD into the base checkout's current
+   * branch. Optional: managers without a VCS (or older implementations) can
+   * omit it, in which case review simply settles as before.
+   */
+  merge?(path: string): WorkspaceMergeResult;
 }
 
 /** Raised when a workspace cannot be created (bad repo, escaping path, git). */
