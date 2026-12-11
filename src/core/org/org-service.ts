@@ -25,6 +25,7 @@ import { parsePolicy } from '../grading/policy-loader.js';
 import { sha256Hex } from '../../util/crypto.js';
 import { MemoryOrgStore, type OrgStore } from './store.js';
 import type { WorkspaceManager, WorkspaceMergeResult } from './workspace/manager.js';
+import type { BranchOutcomeKind, ConcurrencyMetrics } from '../orchestrator/metrics.js';
 import {
   DEFAULT_RETRY_POLICY,
   DEFAULT_TASK_DEADLINE_MS,
@@ -157,6 +158,14 @@ export interface OrgServiceDeps {
    * no gate — the pre-T0-M2 settlement path.
    */
   auditGate?: AuditGate;
+  /**
+   * T0-M4 concurrency accounting. The org path dispatches work that the
+   * orchestrator's own branch metrics never see (a board card becomes an org
+   * task, not an intent branch), so without this the `zeus_*` families the ops
+   * dashboard reads stay at zero while real work runs. Absent means no
+   * accounting — the pre-T0-M4 shape.
+   */
+  metrics?: Pick<ConcurrencyMetrics, 'branchStarted' | 'branchEnded'>;
 }
 
 /**
@@ -208,6 +217,8 @@ export class OrgService {
   private readonly experience: ExperienceStore;
   /** T0-M2: optional post-run code gate (themis profile in the worktree). */
   private readonly auditGate: AuditGate | undefined;
+  /** T0-M4: optional branch accounting on the orchestrator's metrics sink. */
+  private readonly metrics: Pick<ConcurrencyMetrics, 'branchStarted' | 'branchEnded'> | undefined;
   /** Per-task idempotent action results for the default in-memory wiring. */
   private readonly actionStores = new Map<string, ActionResultStore>();
   /**
@@ -232,6 +243,7 @@ export class OrgService {
     this.workspaces = deps.workspaces;
     this.experience = deps.experience ?? new MemoryExperienceStore();
     this.auditGate = deps.auditGate;
+    this.metrics = deps.metrics;
   }
 
   // ── Organizations ──────────────────────────────────────────────────────
@@ -1069,6 +1081,16 @@ export class OrgService {
     return this.store.getTask(done.id)!;
   }
 
+  /** Runtime label for the metrics: the executor this task is routed to. */
+  private orgRuntimeLabel(task: OrgTask): string {
+    const payload = task.payload;
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      const runtimeId = (payload as Record<string, Json>).runtimeId;
+      if (typeof runtimeId === 'string' && runtimeId.trim().length > 0) return runtimeId;
+    }
+    return 'org';
+  }
+
   /** Merge the reviewed workspace when the manager supports it; never throws. */
   private mergeReviewedWorkspace(task: OrgTask): WorkspaceMergeResult | undefined {
     const manager = this.workspaces;
@@ -1220,6 +1242,22 @@ export class OrgService {
     }
     const position = this.getPosition(task.positionId!);
 
+    // T0-M4: one org run == one branch on the orchestrator's dashboard
+    // vocabulary. The task id is the key, so a resume reuses the same branch
+    // instead of inventing a second one; the runtime id is the executor label.
+    const branchRunId = task.id;
+    const runtimeId = this.orgRuntimeLabel(task);
+    this.metrics?.branchStarted({
+      intentId: task.id,
+      runId: branchRunId,
+      executor: runtimeId,
+      skill: task.requiredSkill ?? 'org',
+      startedAt: this.clock(),
+    });
+    const settleBranch = (outcome: BranchOutcomeKind): void => {
+      this.metrics?.branchEnded(task.id, branchRunId, runtimeId, outcome);
+    };
+
     let resumed = false;
     let lastDecision: DecisionRecord | undefined;
     if (task.decisionId && this.decisions) {
@@ -1257,6 +1295,11 @@ export class OrgService {
         iso: this.clock,
         onProgress: p => progress.push(p),
       });
+    } catch (err) {
+      // An executor that throws never reaches a settlement; without this the
+      // branch would stay in flight forever on the dashboard.
+      settleBranch('failed');
+      throw err;
     } finally {
       this.activeRuns.delete(task.id);
     }
@@ -1266,6 +1309,7 @@ export class OrgService {
     // the terminal `cancelled` row.
     const live = this.store.getTask(task.id);
     if (live?.status === 'cancelled') {
+      settleBranch('canceled');
       this.settleWorkspace(task);
       return { task: live };
     }
@@ -1304,6 +1348,7 @@ export class OrgService {
           error,
         );
         this.recordExperience(task, outcome);
+        settleBranch('failed');
         return { task: this.store.getTask(failed.id)! };
       }
       // Apollo's human gate: a successful run parks in `review` before the
@@ -1320,6 +1365,8 @@ export class OrgService {
           'review',
           'awaiting review',
         );
+        // The run itself completed; the card is parked for a human, not failed.
+        settleBranch('completed');
         return { task: this.store.getTask(reviewing.id)! };
       }
       const workspaceArtifact = this.settleWorkspace(task);
@@ -1341,6 +1388,7 @@ export class OrgService {
         'done',
       );
       this.recordExperience(task, outcome);
+      settleBranch('completed');
       return { task: this.store.getTask(done.id)! };
     }
 
@@ -1350,6 +1398,9 @@ export class OrgService {
         'awaiting_decision',
         settlement.decision.id,
       );
+      // The runner finished this turn and parked; holding the branch open would
+      // read as a stuck executor until a human decides.
+      settleBranch('completed');
       return { task: this.store.getTask(paused.id)!, decision: settlement.decision };
     }
 
@@ -1372,6 +1423,7 @@ export class OrgService {
     );
     this.settleWorkspace(task);
     this.recordExperience(task, outcome);
+    settleBranch(settlement.failureKind === 'timeout' ? 'timeout' : 'failed');
     return { task: this.store.getTask(failed.id)! };
   }
 

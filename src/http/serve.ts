@@ -503,6 +503,9 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      // T0-M4: board-card runs feed the same zeus_branches_* families the ops
+      // dashboard already reads, so a card run is visible as a branch.
+      ...(runtime.metrics ? { metrics: runtime.metrics } : {}),
       ...(orgStore ? { store: orgStore } : {}),
       // Durable per-task action results (0003) when on SQLite: a worker restart
       // replays already-committed channel effects instead of re-running them.
