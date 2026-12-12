@@ -17,6 +17,8 @@
 
 ### 已完成（历史）
 
+- [x] **CI accept-merge 红：worktree merge 缺提交身份** — 已完成（2026-12-12）：`merge()` 用 `-c user.name=zeus -c user.email=zeus@localhost` 显式传身份。根因在 ubuntu-24.04 runner：无 git 身份且 hostname 无域名，`git merge --no-ff` 在 `unable to auto-detect email address` 处 exit 128，被 catch 误报为 `conflict`（`--diff-filter=U` 为空，故 `files` 缺失），与 CI 两条断言逐字吻合。容器对照（node:22-slim + git 2.39.5，hostname 无域名）复现 2 failed / 2 passed，修复后 14/14；macOS 本地 hostname 带 `.local` 能自动推导身份，故本地无法复现。提交 `d570b22`。
+- [x] **时钟门禁 prune 用例依赖真实 mtime** — 已完成（2026-12-12）：`+2y` 门禁把 `Date.now()` 推移两年，但 `freshArchive` 的 mtime 是真实时间，cutoff 把「新鲜」包判为过期并删除；用例改为用当前时钟 `utimesSync` 打点。`npx vitest run --config vitest.clock-skew.config.ts` 10/10 通过。提交 `0df5c25`。
 - [x] **T0-M7 看板卡片 ID 复用修复** — 已完成（2026-12-12）：新增持久化单调序号与迁移 `0018_board_task_sequence`，卡片删除后 ID 不再复用，避免 `board:<id>:run:<n>` 幂等键碰撞；内存与 SQLite 均有删除、重开、迁移基线回归测试。提交 `b875a4e`；全量 306 文件 / 3267 测试通过，build 通过。
 - [x] **T0-M7 文档一致性修复** — 已完成（2026-12-12）：HTTP 路由 census 更新为 218（6 公开 + 212 bearer），交付看板补计 settled-card DELETE；修复 8 处漂移代码锚点。提交 `3871303`；`tests/doc-consistency.test.ts` 18/18 通过。
 - [x] **T0-M7 看板派单绕过人审修复（D-05）** — 已完成（2026-12-12）：看板卡片面板派发只传 `repo/baseRef/instruction`，不传 `review`，run 完成后卡片直接落 Done，绕过"只有人能判定完成"。面板补默认勾选「跑完进入待审」并转发 `review`；`tests/board-http.test.ts` 5/5 断言该默认值。真机验收：b-024 从看板派发 → In Progress → 同步后落 In Review（`reviewRequired=true`），themis fast gate 1/1、report.json/md/sarif 可下载，审卡按钮仅呈现给操作者。提交 `e49be33`。
