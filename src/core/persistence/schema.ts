@@ -28,6 +28,7 @@ export const MIGRATION_0014_BOARD_TASKS = '0014_board_tasks';
 export const MIGRATION_0015_APOLLO_TASK_AUDIT = '0015_apollo_task_audit';
 export const MIGRATION_0016_APOLLO_RUN_HANDOFFS = '0016_apollo_run_handoffs';
 export const MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED = '0017_org_task_review_required';
+export const MIGRATION_0018_BOARD_TASK_SEQUENCE = '0018_board_task_sequence';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -175,6 +176,11 @@ CREATE TABLE IF NOT EXISTS board_tasks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_board_tasks_status ON board_tasks(status);
+
+CREATE TABLE IF NOT EXISTS board_task_sequence (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  value INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS apollo_audit_events (
   id TEXT PRIMARY KEY NOT NULL,
@@ -493,6 +499,21 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         ON apollo_run_handoffs(task_id, created_at)`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_apollo_run_handoffs_to_run
         ON apollo_run_handoffs(to_run_id)`);
+    },
+  },
+  {
+    // Card ids are references used by idempotency keys and human evidence. They
+    // must never be reused after deletion; keep a durable monotonic counter.
+    id: MIGRATION_0018_BOARD_TASK_SEQUENCE,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS board_task_sequence (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        value INTEGER NOT NULL
+      )`);
+      db.exec(`INSERT OR IGNORE INTO board_task_sequence (id, value)
+        SELECT 1, COALESCE(MAX(CAST(substr(id, 3) AS INTEGER)), 0)
+        FROM board_tasks
+        WHERE id GLOB 'b-[0-9]*'`);
     },
   },
 ];

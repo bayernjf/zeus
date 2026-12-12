@@ -111,6 +111,11 @@ export function mapOrgTaskStatus(status: string): BoardStatus {
   }
 }
 
+/** Format a monotonic board sequence as `b-001`, `b-002`, … */
+export function formatBoardTaskId(sequence: number): string {
+  return `b-${String(sequence).padStart(3, '0')}`;
+}
+
 /** Monotonic `b-001` ids; the board is small enough to scan in memory. */
 export function nextBoardTaskId(tasks: readonly BoardTask[]): string {
   let max = 0;
@@ -118,5 +123,5 @@ export function nextBoardTaskId(tasks: readonly BoardTask[]): string {
     const match = /^b-(\d+)$/.exec(task.id);
     if (match) max = Math.max(max, Number(match[1]));
   }
-  return `b-${String(max + 1).padStart(3, '0')}`;
+  return formatBoardTaskId(max + 1);
 }
