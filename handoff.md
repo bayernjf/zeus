@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-11
+> 最近同步：2026-12-12
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -16,6 +16,9 @@
 > 立项差距台账：P0 Z-01–Z-03 已完成；P1 Z-04/Z-05/Z-07 已完成；仅剩 Z-06（外部条件）。详见 `zeus/docs/review-2026-11-23-original-gap.md`。
 
 ### 已完成（历史）
+
+- [x] **T0-M7 看板卡片 ID 复用修复** — 已完成（2026-12-12）：新增持久化单调序号与迁移 `0018_board_task_sequence`，卡片删除后 ID 不再复用，避免 `board:<id>:run:<n>` 幂等键碰撞；内存与 SQLite 均有删除、重开、迁移基线回归测试。提交 `b875a4e`；全量 306 文件 / 3267 测试通过，build 通过。
+- [x] **T0-M7 文档一致性修复** — 已完成（2026-12-12）：HTTP 路由 census 更新为 218（6 公开 + 212 bearer），交付看板补计 settled-card DELETE；修复 8 处漂移代码锚点。提交 `3871303`；`tests/doc-consistency.test.ts` 18/18 通过。
 
 - [x] **`prepareRuntimeRun` 复用旧 run（P1）** — 已确认修复（2026-11-21）：`storage-webapp` 在 completed/cancelled 后新建 run 并记录 `previousRunId`；回归用例 `starts a fresh run after a completed or cancelled run` 通过（storage-webapp 32/32）。
 - [x] **compaction/writeback 真实长会话数据** — 已完成（2026-11-24，20+ 轮分支）：`npm run acceptance:long-session` 跑 24 个独立 `daily` 进程，24 个唯一 intent/run、24 条 context watermark、24 条 decision writeback；active facts 25（1 条 settled decision，provenance 24）、disputed 0、旧事实可追溯且可召回；证据 `outputs/z04-long-session/`，口径见 `docs/z04-long-session-acceptance.md`。明确边界：不是一周自然使用，未声称摘要式 compaction。
