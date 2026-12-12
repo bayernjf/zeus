@@ -29,6 +29,7 @@ export const MIGRATION_0015_APOLLO_TASK_AUDIT = '0015_apollo_task_audit';
 export const MIGRATION_0016_APOLLO_RUN_HANDOFFS = '0016_apollo_run_handoffs';
 export const MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED = '0017_org_task_review_required';
 export const MIGRATION_0018_BOARD_TASK_SEQUENCE = '0018_board_task_sequence';
+export const MIGRATION_0019_BOARD_TASK_REPO = '0019_board_task_repo';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -168,6 +169,7 @@ CREATE TABLE IF NOT EXISTS board_tasks (
   assignee_json TEXT,
   origin_json TEXT,
   acceptance TEXT,
+  repo TEXT,
   evidence TEXT,
   depends_on_json TEXT NOT NULL DEFAULT '[]',
   execution_json TEXT,
@@ -434,6 +436,7 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         assignee_json TEXT,
         origin_json TEXT,
         acceptance TEXT,
+        repo TEXT,
         evidence TEXT,
         depends_on_json TEXT NOT NULL DEFAULT '[]',
         execution_json TEXT,
@@ -514,6 +517,14 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         SELECT 1, COALESCE(MAX(CAST(substr(id, 3) AS INTEGER)), 0)
         FROM board_tasks
         WHERE id GLOB 'b-[0-9]*'`);
+    },
+  },
+  {
+    // A card can name the repo it should run in; the run dialog and the run
+    // API both fall back to it, so it has to survive a restart.
+    id: MIGRATION_0019_BOARD_TASK_REPO,
+    up: (db) => {
+      addColumnIfMissing(db, 'board_tasks', 'repo', 'TEXT');
     },
   },
 ];

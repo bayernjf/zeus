@@ -34,6 +34,7 @@ interface BoardRow {
   assignee_json: string | null;
   origin_json: string | null;
   acceptance: string | null;
+  repo: string | null;
   evidence: string | null;
   depends_on_json: string;
   execution_json: string | null;
@@ -75,15 +76,15 @@ export class SqliteBoardStore implements BoardStore {
       .prepare(
         `INSERT INTO board_tasks (
            id, title, description, status, assignee_json, origin_json, acceptance,
-           evidence, depends_on_json, execution_json, created_at, updated_at
+           repo, evidence, depends_on_json, execution_json, created_at, updated_at
          ) VALUES (
            @id, @title, @description, @status, @assignee, @origin, @acceptance,
-           @evidence, @depends_on, @execution, @created_at, @updated_at
+           @repo, @evidence, @depends_on, @execution, @created_at, @updated_at
          )
          ON CONFLICT(id) DO UPDATE SET
            title=@title, description=@description, status=@status,
            assignee_json=@assignee, origin_json=@origin, acceptance=@acceptance,
-           evidence=@evidence, depends_on_json=@depends_on,
+           repo=@repo, evidence=@evidence, depends_on_json=@depends_on,
            execution_json=@execution, updated_at=@updated_at`,
       )
       .run({
@@ -94,6 +95,7 @@ export class SqliteBoardStore implements BoardStore {
         assignee: task.assignee ? JSON.stringify(task.assignee) : null,
         origin: task.origin ? JSON.stringify(task.origin) : null,
         acceptance: opt(task.acceptance),
+        repo: opt(task.repo),
         evidence: opt(task.evidence),
         depends_on: JSON.stringify(task.dependsOn ?? []),
         execution: task.execution ? JSON.stringify(task.execution) : null,
@@ -123,6 +125,7 @@ export class SqliteBoardStore implements BoardStore {
       ...(assignee ? { assignee } : {}),
       ...(origin ? { origin } : {}),
       ...(row.acceptance !== null ? { acceptance: row.acceptance } : {}),
+      ...(row.repo !== null ? { repo: row.repo } : {}),
       evidence: row.evidence,
       ...(dependsOn ? { dependsOn } : {}),
       ...(execution ? { execution } : {}),
