@@ -149,6 +149,22 @@ describe('runBoardTask', () => {
     expect(result.execution?.baseRef).toBe('HEAD');
   });
 
+  it('parks the run for review when asked', async () => {
+    const positions = [position()];
+    const fake = fakeOrg(positions);
+    const cards = board(fake.org, positions);
+    const card = cards.create({
+      title: 'Needs review',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    await runBoardTask(
+      { board: cards, org: fake.org, executor: { execute: async () => undefined } as unknown as OrgTaskExecutor },
+      card.id,
+      { repo: '/tmp/repo', review: true },
+    );
+    expect((fake.created[0] as { reviewRequired?: boolean }).reviewRequired).toBe(true);
+  });
+
   it('refuses when no arm is assembled', async () => {
     const fake = fakeOrg([position()]);
     const cards = board(fake.org, [position()]);

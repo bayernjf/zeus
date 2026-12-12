@@ -4,7 +4,7 @@
  * without a workspace keep the pre-F1.2 behaviour.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -84,6 +84,59 @@ describe('GitWorktreeManager (F1.2)', () => {
 
     expect(existsSync(artifact)).toBe(true);
     expect(existsSync(path)).toBe(false);
+  });
+
+  it('prunes archives older than the retention window and keeps fresh ones', () => {
+    const repo = makeRepo();
+    const root = tempDir('zeus-ws-root-');
+    const orgDir = join(root, 'org-1');
+    mkdirSync(orgDir, { recursive: true });
+    const oldArchive = join(orgDir, 'task-old.tar.gz');
+    const freshArchive = join(orgDir, 'task-fresh.tar.gz');
+    writeFileSync(oldArchive, 'old\n');
+    writeFileSync(freshArchive, 'fresh\n');
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+    utimesSync(oldArchive, tenDaysAgo, tenDaysAgo);
+    // Pin the fresh archive to the *active* clock: under the +2y wall-clock
+    // gate Date.now() is shifted, and a real-time mtime would read as older
+    // than the shifted cutoff, so the sweep would prune it as well.
+    const now = new Date(Date.now());
+    utimesSync(freshArchive, now, now);
+
+    // The boot sweep runs in the constructor, so an idle service still sheds
+    // archives from previous runs.
+    const manager = new GitWorktreeManager({ root, allowedRepos: [repo], archiveRetentionDays: 7 });
+
+    expect(existsSync(oldArchive)).toBe(false);
+    expect(existsSync(freshArchive)).toBe(true);
+    expect(manager.pruneArchives()).toEqual([]);
+  });
+
+  it('keeps every archive when retention is disabled', () => {
+    const repo = makeRepo();
+    const root = tempDir('zeus-ws-root-');
+    const orgDir = join(root, 'org-1');
+    mkdirSync(orgDir, { recursive: true });
+    const archive = join(orgDir, 'task-old.tar.gz');
+    writeFileSync(archive, 'old\n');
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+    utimesSync(archive, tenDaysAgo, tenDaysAgo);
+
+    const manager = new GitWorktreeManager({ root, allowedRepos: [repo] });
+
+    expect(manager.pruneArchives()).toEqual([]);
+    expect(existsSync(archive)).toBe(true);
+  });
+
+  it('slugs path-hostile ids so child PATH entries stay intact', () => {
+    const repo = makeRepo();
+    const root = tempDir('zeus-ws-root-');
+    const manager = new GitWorktreeManager({ root, allowedRepos: [repo] });
+
+    const { path } = manager.acquire({ organizationId: 'org:m1', taskId: 'task:1', baseRepo: repo });
+
+    expect(path.includes(':')).toBe(false);
+    manager.release(path);
   });
 
   it('fails closed for a repo outside the allow-list', () => {

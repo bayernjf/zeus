@@ -21,10 +21,19 @@ export const hostSpawn: ApolloSpawn = (command, opts) =>
     // stdin as "instructions follow" and block on EOF forever, which is how a
     // codex run hung for minutes with no output and no exit. They also must
     // never inherit a TTY, so all three descriptors are explicit.
+    // Zeus's own model credentials (MODEL_HUB_*) must not reach the agent
+    // runtime: auriga resolves env hub before ~/.auriga/model.json, so leaking
+    // the decision-backend hub made it pick the wrong project/model (ark plan,
+    // invalid subscription) instead of the configured agent model.
+    const env = { ...process.env };
+    for (const key of ['MODEL_HUB_URL', 'MODEL_HUB_TOKEN', 'MODEL_HUB_BASE_URL', 'MODEL_HUB_API_KEY', 'MODEL_NAME']) {
+      delete env[key];
+    }
     const child = spawn(binary, args, {
       cwd: opts.cwd,
       signal: opts.signal,
       stdio: ['ignore', 'pipe', 'pipe'],
+      env,
     });
     let output = '';
     let timedOut = false;

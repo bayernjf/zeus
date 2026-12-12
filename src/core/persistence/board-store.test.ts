@@ -62,6 +62,31 @@ describe('SqliteBoardStore', () => {
     expect(store.get('b-001')).toBeUndefined();
   });
 
+  it('never reuses an allocated id after deletion or reopen', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    const firstId = store.allocateTaskId();
+    expect(firstId).toBe('b-001');
+    store.put(sample({ id: firstId }));
+    expect(store.delete(firstId)).toBe(true);
+    expect(store.allocateTaskId()).toBe('b-002');
+
+    const reopened = new SqliteBoardStore(db);
+    expect(reopened.allocateTaskId()).toBe('b-003');
+  });
+
+  it('seeds the sequence from existing cards during migration', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    store.put(sample({ id: 'b-007' }));
+    db.exec('DROP TABLE board_task_sequence');
+    db.prepare("DELETE FROM schema_migrations WHERE id='0018_board_task_sequence'").run();
+    migrate(db);
+    expect(store.allocateTaskId()).toBe('b-008');
+  });
+
   it('keeps minimal cards minimal', () => {
     const db = openSqlite(':memory:');
     migrate(db);

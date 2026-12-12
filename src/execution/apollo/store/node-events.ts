@@ -102,8 +102,12 @@ export type ApolloNodeArtifact = {
   id: string;
   /** Free-form kind ("json" | "file" | "image" | ...); zeus has no artifact registry yet. */
   kind: string;
-  /** Opaque locator: a path, URL or content hash. */
-  ref: string;
+  /** Opaque locator: a path, URL or content hash. Absent when `content` is the payload. */
+  ref?: string | undefined;
+  /** Inline text/json payload. The source product carried this instead of a locator. */
+  content?: string | undefined;
+  /** Human-readable label (filename, title). */
+  label?: string | undefined;
   mediaType?: string | undefined;
 };
 
@@ -219,8 +223,8 @@ function asUsage(value: unknown): ApolloNodeUsage {
   const record = asRecord(value) ?? {};
   const model = asString(record['model']);
   return {
-    inputTokens: asNumber(record['inputTokens']) ?? null,
-    outputTokens: asNumber(record['outputTokens']) ?? null,
+    inputTokens: asNumber(record['inputTokens']) ?? asNumber(record['tokensIn']) ?? null,
+    outputTokens: asNumber(record['outputTokens']) ?? asNumber(record['tokensOut']) ?? null,
     costUsd: asNumber(record['costUsd']) ?? null,
     ...(model === undefined ? {} : { model }),
   };
@@ -231,10 +235,24 @@ function asArtifact(value: unknown): ApolloNodeArtifact | null {
   if (!record) return null;
   const id = asString(record['id']);
   const kind = asString(record['kind']);
-  const ref = asString(record['ref']);
-  if (id === undefined || kind === undefined || ref === undefined) return null;
-  const mediaType = asString(record['mediaType']);
-  return { id, kind, ref, ...(mediaType === undefined ? {} : { mediaType }) };
+  if (id === undefined || kind === undefined) return null;
+  // agent-world wrote `uri` for a locator and `content` for inline text/JSON,
+  // and named the MIME type `mimeType`. zeus names the locator `ref` and the
+  // MIME type `mediaType`. Both spellings are accepted so a source-product
+  // history replays instead of decoding to nothing; `ref` keeps precedence.
+  const ref = asString(record['ref']) ?? asString(record['uri']);
+  const content = asString(record['content']);
+  if (ref === undefined && content === undefined) return null;
+  const label = asString(record['label']);
+  const mediaType = asString(record['mediaType']) ?? asString(record['mimeType']);
+  return {
+    id,
+    kind,
+    ...(ref === undefined ? {} : { ref }),
+    ...(content === undefined ? {} : { content }),
+    ...(label === undefined ? {} : { label }),
+    ...(mediaType === undefined ? {} : { mediaType }),
+  };
 }
 
 /**

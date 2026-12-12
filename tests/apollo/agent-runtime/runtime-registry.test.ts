@@ -38,7 +38,7 @@ describe('RuntimeRegistry', () => {
       worktreeSafe: true,
     });
     expect(getAgentAdapterStatus('auriga')).toBe('verified');
-    expect(getRuntimeAdapter('auriga')?.buildCommand('do x', '/ws')).toEqual(['auriga', '-p', '-C', '/ws', 'do x']);
+    expect(getRuntimeAdapter('auriga')?.buildCommand('do x', '/ws')).toEqual(['auriga', '-p', '-C', '/ws', '--danger-level', '3', 'do x']);
     expect(getRuntimeAdapter('auriga')?.buildCommand('do x', '/ws', { readOnly: true, allowedTools: [], blockedTools: [] }))
       .toEqual(['auriga', '-p', '-C', '/ws', '--danger-level', '0', 'do x']);
   });

@@ -1,0 +1,188 @@
+/**
+ * T0-M3 follow-up: review acceptance folds the worktree HEAD back into the
+ * base branch. The worktree is detached, so before this the agent's commit
+ * vanished with the workspace and the product repo never saw the card's work.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { GitWorktreeManager } from './workspace/git-worktree.js';
+import { OrgService, type OrgTaskExecutor } from './index.js';
+
+const created: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  created.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+    cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+    .toString()
+    .trim();
+}
+
+function makeRepo(): string {
+  const dir = tempDir('zeus-merge-repo-');
+  git(dir, 'init', '-q');
+  writeFileSync(join(dir, 'README.md'), 'base\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'init');
+  return dir;
+}
+
+function setupService(workspaces: GitWorktreeManager) {
+  let seq = 0;
+  const service = new OrgService({
+    workspaces,
+    clock: () => new Date().toISOString(),
+    newId: prefix => `${prefix}-${++seq}`,
+  });
+  const org = service.createOrganization({ name: '合并', scaleTier: 'small' });
+  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
+  const position = service.createPosition({
+    organizationId: org.id,
+    departmentId: dept.id,
+    name: '专员',
+    requiredSkills: ['ops'],
+    allowedTools: [],
+    decisionScope: 'D0',
+  });
+  service.assignAgent(position.id, { agentId: 'agent-1' });
+  return { service, org };
+}
+
+function committingExecutor(file: string, content: string): OrgTaskExecutor {
+  return {
+    run: async ctx => {
+      const ws = ctx.task.workspacePath!;
+      writeFileSync(join(ws, file), content);
+      git(ws, 'add', file);
+      git(ws, 'commit', '-qm', `work: ${file}`);
+      return { outcome: 'complete' };
+    },
+  };
+}
+
+describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
+  it('lands the agent commit on the base branch before settling', async () => {
+    const repo = makeRepo();
+    const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
+    const { service, org } = setupService(manager);
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '写日报',
+      payload: {},
+      requiredSkill: 'ops',
+      reviewRequired: true,
+      workspace: { baseRepo: repo, policy: 'archive' },
+    });
+
+    const dispatched = await service.dispatch(task.id, committingExecutor('daily.md', 'day 1\n'));
+    expect(dispatched.task.status).toBe('review');
+    expect(existsSync(join(repo, 'daily.md'))).toBe(false);
+
+    const done = service.acceptTaskReview(task.id);
+    const result = done.result as { workspaceArtifact?: string; workspaceMerge?: { status?: string; commit?: string } };
+
+    expect(done.status).toBe('done');
+    expect(result.workspaceMerge?.status).toBe('merged');
+    expect(result.workspaceMerge?.commit).toBe(git(repo, 'rev-parse', 'HEAD^2'));
+    expect(readFileSync(join(repo, 'daily.md'), 'utf8')).toBe('day 1\n');
+    expect(existsSync(result.workspaceArtifact!)).toBe(true);
+  });
+
+  it('records up-to-date when the agent made no commit and still archives', async () => {
+    const repo = makeRepo();
+    const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
+    const { service, org } = setupService(manager);
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '无改动',
+      payload: {},
+      requiredSkill: 'ops',
+      reviewRequired: true,
+      workspace: { baseRepo: repo, policy: 'archive' },
+    });
+
+    await service.dispatch(task.id, { run: async () => ({ outcome: 'complete' }) });
+    const done = service.acceptTaskReview(task.id);
+    const result = done.result as { workspaceMerge?: { status?: string } };
+
+    expect(done.status).toBe('done');
+    expect(result.workspaceMerge?.status).toBe('up-to-date');
+  });
+
+  it('aborts a conflicting merge, keeps the worktree and records the files', async () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo, 'note.md'), 'base-0\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'add note');
+    const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
+    const { service, org } = setupService(manager);
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '冲突',
+      payload: {},
+      requiredSkill: 'ops',
+      reviewRequired: true,
+      workspace: { baseRepo: repo, policy: 'archive' },
+    });
+
+    const dispatched = await service.dispatch(task.id, committingExecutor('note.md', 'worktree\n'));
+    const worktree = dispatched.task.workspacePath!;
+    writeFileSync(join(repo, 'note.md'), 'base-1\n');
+    git(repo, 'commit', '-qam', 'base moved');
+    const baseHead = git(repo, 'rev-parse', 'HEAD');
+
+    const done = service.acceptTaskReview(task.id);
+    const result = done.result as {
+      workspaceArtifact?: string;
+      workspaceMerge?: { status?: string; files?: string[] };
+    };
+
+    expect(done.status).toBe('done');
+    expect(result.workspaceMerge?.status).toBe('conflict');
+    expect(result.workspaceMerge?.files).toEqual(['note.md']);
+    expect(result.workspaceArtifact).toBeUndefined();
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(baseHead);
+    expect(readFileSync(join(repo, 'note.md'), 'utf8')).toBe('base-1\n');
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('refuses to merge into a dirty base checkout but still accepts the card', async () => {
+    const repo = makeRepo();
+    const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
+    const { service, org } = setupService(manager);
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '脏仓',
+      payload: {},
+      requiredSkill: 'ops',
+      reviewRequired: true,
+      workspace: { baseRepo: repo, policy: 'archive' },
+    });
+
+    const dispatched = await service.dispatch(task.id, committingExecutor('daily.md', 'day 1\n'));
+    writeFileSync(join(repo, 'README.md'), 'uncommitted\n');
+
+    const done = service.acceptTaskReview(task.id);
+    const result = done.result as { workspaceArtifact?: string; workspaceMerge?: { status?: string } };
+
+    expect(done.status).toBe('done');
+    expect(result.workspaceMerge?.status).toBe('dirty');
+    expect(result.workspaceArtifact).toBeUndefined();
+    expect(existsSync(join(repo, 'daily.md'))).toBe(false);
+    expect(existsSync(dispatched.task.workspacePath!)).toBe(true);
+  });
+});

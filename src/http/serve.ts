@@ -98,6 +98,7 @@ import {
 import { BoardService } from '../board/service.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
+import { createAuditGate } from '../core/org/audit-gate.js';
 import { GitWorktreeManager } from '../core/org/index.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
@@ -502,6 +503,9 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      // T0-M4: board-card runs feed the same zeus_branches_* families the ops
+      // dashboard already reads, so a card run is visible as a branch.
+      ...(runtime.metrics ? { metrics: runtime.metrics } : {}),
       ...(orgStore ? { store: orgStore } : {}),
       // Durable per-task action results (0003) when on SQLite: a worker restart
       // replays already-committed channel effects instead of re-running them.
@@ -526,9 +530,13 @@ async function main(): Promise<void> {
     if (workspaceRoot && workspaceAllowedRepos.length > 0) {
       try {
         mkdirSync(workspaceRoot, { recursive: true });
+        // Archives are full checkouts (~60 MB each); keep a bounded window so
+        // a daily card cannot grow data/workspaces without limit. 0 disables.
+        const retainDays = Number(process.env.ZEUS_WORKSPACE_ARCHIVE_RETAIN_DAYS ?? '7');
         orgDeps.workspaces = new GitWorktreeManager({
           root: workspaceRoot,
           allowedRepos: workspaceAllowedRepos,
+          archiveRetentionDays: Number.isFinite(retainDays) && retainDays >= 0 ? retainDays : 7,
         });
       } catch (error) {
         log.warn('org-service', 'workspace manager not assembled', {
@@ -540,6 +548,30 @@ async function main(): Promise<void> {
         workspaceRoot: workspaceRoot ?? null,
         allowedRepos: workspaceAllowedRepos.length,
       });
+    }
+
+    // T0-M2 post-run code gate. Opt-in: with a CLI + config, every completed
+    // run is audited by themis inside its worktree before the task may settle
+    // as done; a failing gate settles the task as failed and archives the
+    // worktree (report included). Without it the settlement path is unchanged.
+    const auditGateCli = process.env.ZEUS_AUDIT_GATE_CLI?.trim();
+    const auditGateConfig = process.env.ZEUS_AUDIT_GATE_CONFIG?.trim();
+    if (auditGateCli && auditGateConfig) {
+      const timeoutMs = Number(process.env.ZEUS_AUDIT_GATE_TIMEOUT_MS);
+      orgDeps.auditGate = createAuditGate({
+        cli: auditGateCli,
+        config: auditGateConfig,
+        profile: process.env.ZEUS_AUDIT_GATE_PROFILE?.trim() || 'fast',
+        artifactsRoot: process.env.ZEUS_AUDIT_GATE_ARTIFACTS?.trim() || './data/audit-artifacts',
+        ...(Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
+      });
+      log.info('org-service', 'audit gate assembled', {
+        cli: auditGateCli,
+        config: auditGateConfig,
+        profile: process.env.ZEUS_AUDIT_GATE_PROFILE?.trim() || 'fast',
+      });
+    } else {
+      log.warn('org-service', 'audit gate not configured; completed runs settle without a code gate');
     }
 
     // T-M7-02 / F1.3 / P0: execution arms are opt-in by base URL. A single

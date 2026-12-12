@@ -25,6 +25,8 @@ export interface RunBoardTaskOptions {
   repo: string;
   baseRef?: string | undefined;
   instruction?: string | undefined;
+  /** Park the run in `review` so a human accepts it before `done`. */
+  review?: boolean | undefined;
 }
 
 export class BoardExecutionError extends Error {
@@ -140,6 +142,7 @@ export async function runBoardTask(
         ...(options.baseRef ? { baseRef: options.baseRef } : {}),
         policy: 'archive',
       },
+      ...(options.review ? { reviewRequired: true } : {}),
       ...(orgDeps.length ? { dependsOn: orgDeps } : {}),
       idempotencyKey: `board:${task.id}:run:${previousAttempts}`,
     });
@@ -178,6 +181,13 @@ function summarize(orgTask: OrgTask): string {
   if (orgTask.assignedAgentId) parts.push(`agent ${orgTask.assignedAgentId}`);
   if (orgTask.workspacePath) parts.push(`worktree ${orgTask.workspacePath}`);
   if (orgTask.error) parts.push(`error: ${orgTask.error}`);
+  const gate = (orgTask.result as { auditGate?: { profile?: string; status?: string; summary?: { passed?: number; total?: number } } } | null | undefined)?.auditGate;
+  if (gate?.status) {
+    const ratio = gate.summary && typeof gate.summary.passed === 'number' && typeof gate.summary.total === 'number'
+      ? ` ${gate.summary.passed}/${gate.summary.total}`
+      : '';
+    parts.push(`gate ${gate.profile ?? '?'} ${gate.status}${ratio}`);
+  }
   if (orgTask.result !== null && orgTask.result !== undefined) {
     const result = JSON.stringify(orgTask.result);
     parts.push(`result: ${result.length > 500 ? `${result.slice(0, 500)}…` : result}`);

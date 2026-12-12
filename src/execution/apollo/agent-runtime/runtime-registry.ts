@@ -271,11 +271,12 @@ runtimeRegistry.register({
   // tools (unlike doubao's prose-only `-p` mode). Execution contract exercised locally with a real
   // model (`doubao-seed-evolving` via model-hub Ark Platform payg): `auriga -p -C <dir> "create
   // hello.txt with exactly hi, then ls"` wrote a 2-byte hello.txt, ran `ls`, finished in 3 turns,
-  // and exited 0. `--danger-level 0` maps a read-only policy to Auriga's D0 sandbox; the
-  // non-read-only default (D3) already allows worktree writes and commands.
+  // and exited 0. The danger level must be explicit: Auriga's CLI default is D1, which allows
+  // read/write tools but refuses `run_shell` (D3), so a task that needs npm/git burns its whole
+  // turn budget on permission errors. Read-only maps to D0; everything else gets D3 inside the
+  // isolated worktree — the same trade the claude adapter makes with --dangerously-skip-permissions.
   buildCommand: (prompt, cwd, policy) => {
-    const args = ['auriga', '-p', '-C', cwd];
-    if (policy?.readOnly) args.push('--danger-level', '0');
+    const args = ['auriga', '-p', '-C', cwd, '--danger-level', policy?.readOnly ? '0' : '3'];
     args.push(prompt);
     return args;
   },

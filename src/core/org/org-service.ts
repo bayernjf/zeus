@@ -24,7 +24,8 @@ import type { Grade } from '../types.js';
 import { parsePolicy } from '../grading/policy-loader.js';
 import { sha256Hex } from '../../util/crypto.js';
 import { MemoryOrgStore, type OrgStore } from './store.js';
-import type { WorkspaceManager } from './workspace/manager.js';
+import type { WorkspaceManager, WorkspaceMergeResult } from './workspace/manager.js';
+import type { BranchOutcomeKind, ConcurrencyMetrics } from '../orchestrator/metrics.js';
 import {
   DEFAULT_RETRY_POLICY,
   DEFAULT_TASK_DEADLINE_MS,
@@ -68,6 +69,7 @@ import { goalTemplateById } from './goal-templates.js';
 import { catalogWithAdvisories } from './experience/catalog-overlay.js';
 import { deriveCandidateDrafts } from './experience/rules.js';
 import { MemoryExperienceStore, type ExperienceStore } from './experience/store.js';
+import { describeAuditGateFailure, type AuditGate, type AuditGateResult } from './audit-gate.js';
 import type { ExperienceCandidate, PositionSopView } from './experience/types.js';
 
 const VALID_SCALES: ScaleTier[] = ['single', 'small', 'team', 'division', 'enterprise'];
@@ -149,6 +151,21 @@ export interface OrgServiceDeps {
    * SQLite implementation.
    */
   experience?: ExperienceStore;
+  /**
+   * T0-M2 post-run audit gate. When present, a completed run must pass it
+   * before the task may settle as `done`; a failure settles the task as
+   * `failed` (kind `business`) and still archives the worktree. Absent means
+   * no gate — the pre-T0-M2 settlement path.
+   */
+  auditGate?: AuditGate;
+  /**
+   * T0-M4 concurrency accounting. The org path dispatches work that the
+   * orchestrator's own branch metrics never see (a board card becomes an org
+   * task, not an intent branch), so without this the `zeus_*` families the ops
+   * dashboard reads stay at zero while real work runs. Absent means no
+   * accounting — the pre-T0-M4 shape.
+   */
+  metrics?: Pick<ConcurrencyMetrics, 'branchStarted' | 'branchEnded'>;
 }
 
 /**
@@ -198,6 +215,10 @@ export class OrgService {
   private readonly workspaces: WorkspaceManager | undefined;
   /** F4.2: settlement → candidate recording and catalog read overlays. */
   private readonly experience: ExperienceStore;
+  /** T0-M2: optional post-run code gate (themis profile in the worktree). */
+  private readonly auditGate: AuditGate | undefined;
+  /** T0-M4: optional branch accounting on the orchestrator's metrics sink. */
+  private readonly metrics: Pick<ConcurrencyMetrics, 'branchStarted' | 'branchEnded'> | undefined;
   /** Per-task idempotent action results for the default in-memory wiring. */
   private readonly actionStores = new Map<string, ActionResultStore>();
   /**
@@ -221,6 +242,8 @@ export class OrgService {
     this.toolInvoker = deps.toolInvoker;
     this.workspaces = deps.workspaces;
     this.experience = deps.experience ?? new MemoryExperienceStore();
+    this.auditGate = deps.auditGate;
+    this.metrics = deps.metrics;
   }
 
   // ── Organizations ──────────────────────────────────────────────────────
@@ -1012,21 +1035,35 @@ export class OrgService {
   }
 
   /**
-   * Accept a reviewed task: settle its worktree, write the final outcome and
-   * move it to `done`. The caller is responsible for committing the reviewed
-   * worktree first; this method only owns the task-state transition.
+   * Accept a reviewed task: fold its worktree HEAD back into the base branch,
+   * settle the workspace, write the final outcome and move it to `done`.
+   *
+   * The worktree is detached, so an agent commit lives only there until this
+   * merge. A conflict (or a dirty checkout on either side) does not block the
+   * approval — the card still goes done with `workspaceMerge` recorded — but
+   * the workspace is kept for manual resolution instead of being archived.
    */
   acceptTaskReview(taskId: string): OrgTask {
     const task = this.getTask(taskId);
     if (task.status !== 'review') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
-    const workspaceArtifact = this.settleWorkspace(task);
-    const result = workspaceArtifact
-      ? typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)
-        ? { ...(task.result as Record<string, Json>), workspaceArtifact }
-        : { workspaceArtifact }
-      : task.result;
+    const workspaceMerge = this.mergeReviewedWorkspace(task);
+    const settled = !workspaceMerge || workspaceMerge.status === 'merged' || workspaceMerge.status === 'up-to-date';
+    const workspaceArtifact = settled ? this.settleWorkspace(task) : undefined;
+    const baseResult =
+      typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)
+        ? (task.result as Record<string, Json>)
+        : undefined;
+    let result: Json | undefined = task.result;
+    if (workspaceArtifact || workspaceMerge) {
+      const patch: Record<string, Json> = {};
+      if (workspaceArtifact) patch.workspaceArtifact = workspaceArtifact;
+      // WorkspaceMergeResult is a flat JSON-safe record; the cast only bridges
+      // the named interface to the Json index signature.
+      if (workspaceMerge) patch.workspaceMerge = workspaceMerge as unknown as Json;
+      result = { ...(baseResult ?? {}), ...patch };
+    }
     const outcome = this.buildOutcome(task, 'done', task.attempts ?? 0, this.clock(), {
       ...(result !== undefined ? { result } : {}),
       ...(workspaceArtifact ? { workspaceArtifact } : {}),
@@ -1042,6 +1079,27 @@ export class OrgService {
     );
     this.recordExperience(task, outcome);
     return this.store.getTask(done.id)!;
+  }
+
+  /** Runtime label for the metrics: the executor this task is routed to. */
+  private orgRuntimeLabel(task: OrgTask): string {
+    const payload = task.payload;
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      const runtimeId = (payload as Record<string, Json>).runtimeId;
+      if (typeof runtimeId === 'string' && runtimeId.trim().length > 0) return runtimeId;
+    }
+    return 'org';
+  }
+
+  /** Merge the reviewed workspace when the manager supports it; never throws. */
+  private mergeReviewedWorkspace(task: OrgTask): WorkspaceMergeResult | undefined {
+    const manager = this.workspaces;
+    if (!manager || !task.workspacePath || typeof manager.merge !== 'function') return undefined;
+    try {
+      return manager.merge(task.workspacePath);
+    } catch (err) {
+      return { status: 'skipped', detail: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   /**
@@ -1184,6 +1242,22 @@ export class OrgService {
     }
     const position = this.getPosition(task.positionId!);
 
+    // T0-M4: one org run == one branch on the orchestrator's dashboard
+    // vocabulary. The task id is the key, so a resume reuses the same branch
+    // instead of inventing a second one; the runtime id is the executor label.
+    const branchRunId = task.id;
+    const runtimeId = this.orgRuntimeLabel(task);
+    this.metrics?.branchStarted({
+      intentId: task.id,
+      runId: branchRunId,
+      executor: runtimeId,
+      skill: task.requiredSkill ?? 'org',
+      startedAt: this.clock(),
+    });
+    const settleBranch = (outcome: BranchOutcomeKind): void => {
+      this.metrics?.branchEnded(task.id, branchRunId, runtimeId, outcome);
+    };
+
     let resumed = false;
     let lastDecision: DecisionRecord | undefined;
     if (task.decisionId && this.decisions) {
@@ -1221,6 +1295,11 @@ export class OrgService {
         iso: this.clock,
         onProgress: p => progress.push(p),
       });
+    } catch (err) {
+      // An executor that throws never reaches a settlement; without this the
+      // branch would stay in flight forever on the dashboard.
+      settleBranch('failed');
+      throw err;
     } finally {
       this.activeRuns.delete(task.id);
     }
@@ -1230,6 +1309,7 @@ export class OrgService {
     // the terminal `cancelled` row.
     const live = this.store.getTask(task.id);
     if (live?.status === 'cancelled') {
+      settleBranch('canceled');
       this.settleWorkspace(task);
       return { task: live };
     }
@@ -1237,6 +1317,40 @@ export class OrgService {
     const progressPatch = progress.length ? { progress } : {};
 
     if (settlement.outcome === 'complete') {
+      // T0-M2: the code gate runs before any terminal transition. A failing
+      // gate is a business failure — the same model output would fail it
+      // again — and the worktree is archived so the report survives.
+      const gate = await this.runAuditGate(task);
+      const gatedResult = this.withAuditGate(settlement.result, gate);
+      if (gate && gate.status === 'failed') {
+        const workspaceArtifact = this.settleWorkspace(task);
+        const error = describeAuditGateFailure(gate);
+        const result = this.withWorkspaceArtifact(gatedResult, workspaceArtifact);
+        const settledAt = this.clock();
+        const outcome = this.buildOutcome(task, 'failed', settlement.attempts, settledAt, {
+          failedKind: 'business',
+          error,
+          ...(result !== undefined ? { result } : {}),
+          ...(workspaceArtifact ? { workspaceArtifact } : {}),
+        });
+        const failed = this.transition(
+          {
+            ...task,
+            ...progressPatch,
+            attempts: settlement.attempts,
+            runId: task.runId ?? this.newId('run'),
+            failedKind: 'business',
+            error,
+            ...(result !== undefined ? { result } : {}),
+            outcome,
+          },
+          'failed',
+          error,
+        );
+        this.recordExperience(task, outcome);
+        settleBranch('failed');
+        return { task: this.store.getTask(failed.id)! };
+      }
       // Apollo's human gate: a successful run parks in `review` before the
       // worktree is settled, so a reviewer can inspect the diff and either
       // accept it into `done` or reject it back to `pending`.
@@ -1246,19 +1360,17 @@ export class OrgService {
             ...task,
             ...progressPatch,
             attempts: settlement.attempts,
-            ...(settlement.result !== undefined ? { result: settlement.result } : {}),
+            ...(gatedResult !== undefined ? { result: gatedResult } : {}),
           },
           'review',
           'awaiting review',
         );
+        // The run itself completed; the card is parked for a human, not failed.
+        settleBranch('completed');
         return { task: this.store.getTask(reviewing.id)! };
       }
       const workspaceArtifact = this.settleWorkspace(task);
-      const result = workspaceArtifact
-        ? typeof settlement.result === 'object' && settlement.result !== null && !Array.isArray(settlement.result)
-          ? { ...(settlement.result as Record<string, Json>), workspaceArtifact }
-          : { workspaceArtifact }
-        : settlement.result;
+      const result = this.withWorkspaceArtifact(gatedResult, workspaceArtifact);
       const settledAt = this.clock();
       const outcome = this.buildOutcome(task, 'done', settlement.attempts, settledAt, {
         ...(result !== undefined ? { result } : {}),
@@ -1276,6 +1388,7 @@ export class OrgService {
         'done',
       );
       this.recordExperience(task, outcome);
+      settleBranch('completed');
       return { task: this.store.getTask(done.id)! };
     }
 
@@ -1285,6 +1398,9 @@ export class OrgService {
         'awaiting_decision',
         settlement.decision.id,
       );
+      // The runner finished this turn and parked; holding the branch open would
+      // read as a stuck executor until a human decides.
+      settleBranch('completed');
       return { task: this.store.getTask(paused.id)!, decision: settlement.decision };
     }
 
@@ -1307,6 +1423,7 @@ export class OrgService {
     );
     this.settleWorkspace(task);
     this.recordExperience(task, outcome);
+    settleBranch(settlement.failureKind === 'timeout' ? 'timeout' : 'failed');
     return { task: this.store.getTask(failed.id)! };
   }
 
@@ -1391,6 +1508,46 @@ export class OrgService {
       if (typeof workflow === 'string') return sopByWorkflow(workflow)?.skillId;
     }
     return undefined;
+  }
+
+  /**
+   * T0-M2: run the configured gate inside the task worktree. Returns undefined
+   * when no gate is configured or the task never acquired a worktree (there is
+   * nothing to audit). A gate that throws is reported as a failed gate, not
+   * swallowed: an unrunnable check must not settle a task as done.
+   */
+  private async runAuditGate(task: OrgTask): Promise<AuditGateResult | undefined> {
+    if (!this.auditGate || !task.workspacePath) return undefined;
+    try {
+      return await this.auditGate(task.workspacePath, task.workspaceBaseRepo, task.id);
+    } catch (error) {
+      return {
+        profile: 'unknown',
+        status: 'failed',
+        exitCode: null,
+        durationMs: 0,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  /** Attach the gate record next to the run result without dropping either. */
+  private withAuditGate(result: Json | undefined, gate: AuditGateResult | undefined): Json | undefined {
+    if (!gate) return result;
+    const gateJson = JSON.parse(JSON.stringify(gate)) as Json;
+    if (result !== undefined && typeof result === 'object' && result !== null && !Array.isArray(result)) {
+      return { ...(result as Record<string, Json>), auditGate: gateJson };
+    }
+    return { ...(result !== undefined ? { result } : {}), auditGate: gateJson };
+  }
+
+  /** Attach the archived workspace path to an existing result object. */
+  private withWorkspaceArtifact(result: Json | undefined, workspaceArtifact: string | undefined): Json | undefined {
+    if (!workspaceArtifact) return result;
+    if (result !== undefined && typeof result === 'object' && result !== null && !Array.isArray(result)) {
+      return { ...(result as Record<string, Json>), workspaceArtifact };
+    }
+    return { ...(result !== undefined ? { result } : {}), workspaceArtifact };
   }
 
   /**

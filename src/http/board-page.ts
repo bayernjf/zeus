@@ -242,13 +242,17 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="field"><label>验收标准</label><textarea id="d-accept"></textarea></div>
     <div class="field"><label>负责人</label><select id="d-assignee"><option value="">未分配</option></select></div>
     <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
+    <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
     <div class="field"><label>运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
     <div class="row">
       <div class="field"><label>Base ref</label><input id="d-ref" placeholder="HEAD"></div>
       <div class="field" style="flex:2"><label>本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行"></div>
     </div>
+    <div class="field"><label><input id="d-review" type="checkbox" checked> 跑完进入待审（不由 Agent 直接判定完成）</label></div>
     <div class="actions">
       <button id="d-close" class="ghost">关闭</button>
+      <button id="d-accept-review" class="hidden">通过审查</button>
+      <button id="d-reject-review" class="ghost hidden">打回</button>
       <button id="d-sync">同步运行状态</button>
       <button id="d-save">保存</button>
       <button id="d-run" class="primary">派发运行</button>
@@ -439,6 +443,20 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
+  function loadArtifacts(id) {
+    var el = document.getElementById('d-artifacts');
+    el.textContent = '加载中…';
+    api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/artifacts').then(function (res) {
+      var items = (res && res.artifacts) || [];
+      if (!items.length) { el.textContent = '暂无（该 run 未产生门报告）'; return; }
+      el.innerHTML = items.map(function (a) {
+        var size = a.bytes ? ' · ' + Math.max(1, Math.round(a.bytes / 1024)) + ' KB' : '';
+        var href = '/api/v1/board/tasks/' + encodeURIComponent(id) + '/artifacts/' + encodeURIComponent(a.name);
+        return '<a href="' + href + '" download="' + a.name + '">' + a.name + '</a>' + size;
+      }).join('<br>');
+    }).catch(function () { el.textContent = '加载失败'; });
+  }
+
   function openDetail(id, silent) {
     var task = null;
     for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) task = state.tasks[i];
@@ -459,6 +477,10 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     statusSelect.value = task.status;
     fillSelect(document.getElementById('d-assignee'), task.assignee ? '@' + task.assignee.type + ':' + task.assignee.id : '');
     document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
+    loadArtifacts(id);
+    var reviewable = task.status === 'in_review' && !!task.execution;
+    document.getElementById('d-accept-review').classList.toggle('hidden', !reviewable);
+    document.getElementById('d-reject-review').classList.toggle('hidden', !reviewable);
     var chip = document.getElementById('d-run-chip');
     if (task.execution) {
       chip.style.display = '';
@@ -504,10 +526,27 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       body: {
         repo: repo,
         baseRef: document.getElementById('d-ref').value.trim() || undefined,
-        instruction: document.getElementById('d-ins').value.trim() || undefined
+        instruction: document.getElementById('d-ins').value.trim() || undefined,
+        review: document.getElementById('d-review').checked
       }
     }).then(function (task) {
       toast('已派发 ' + (task.execution ? task.execution.orgTaskId : ''));
+      return loadAll();
+    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  function reviewDetail(kind) {
+    if (!state.detailId) return;
+    var body = kind === 'reject' ? { note: 'board review rejected' } : {};
+    var url = kind === 'reject'
+      ? '/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/review/reject'
+      : '/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/review/accept';
+    api(url, {
+      method: 'POST',
+      body: body
+    }).then(function (res) {
+      toast(kind === 'accept' ? '已通过审查' : '已打回，运行回到待办');
+      document.getElementById('detail').classList.add('hidden');
       return loadAll();
     }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
@@ -557,6 +596,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   document.getElementById('d-save').addEventListener('click', saveDetail);
   document.getElementById('d-run').addEventListener('click', runDetail);
   document.getElementById('d-sync').addEventListener('click', syncDetail);
+  document.getElementById('d-accept-review').addEventListener('click', function () { reviewDetail('accept'); });
+  document.getElementById('d-reject-review').addEventListener('click', function () { reviewDetail('reject'); });
   document.getElementById('d-status').addEventListener('change', function () {
     if (!state.detailId) return;
     moveTask(state.detailId, this.value);

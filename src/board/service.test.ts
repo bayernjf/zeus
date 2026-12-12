@@ -59,6 +59,14 @@ describe('BoardService', () => {
     expect(assigned.status).toBe('todo');
   });
 
+  it('does not reuse a deleted card id', () => {
+    const board = service();
+    const first = board.create({ title: 'First' });
+    board.delete(first.id);
+    const second = board.create({ title: 'Second' });
+    expect(second.id).toBe('b-002');
+  });
+
   it('rejects empty titles and unknown statuses', () => {
     const board = service();
     expect(() => board.create({ title: '   ' })).toThrow(BoardError);

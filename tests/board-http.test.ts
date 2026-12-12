@@ -62,6 +62,11 @@ describe('board HTTP face', () => {
     expect(page.body).toContain('Apollo · 项目看板');
     expect(page.body).toContain('/api/v1/board');
 
+    // Dispatching from the page must default to human review: an agent result
+    // may never land in Done without a person accepting it.
+    expect(page.body).toContain('id="d-review" type="checkbox" checked');
+    expect(page.body).toContain("review: document.getElementById('d-review').checked");
+
     const unauthorized = await server.inject({ method: 'GET', url: '/api/v1/board/tasks' });
     expect(unauthorized.statusCode).toBe(401);
   });
@@ -147,5 +152,42 @@ describe('board HTTP face', () => {
     });
     expect(missing.statusCode).toBe(404);
     expect((missing.json() as { code: string }).code).toBe('BOARD_NOT_FOUND');
+  });
+
+  it('deletes settled cards only', async () => {
+    const server = await assemble();
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'still running', assignee: '@agent:codex' },
+    });
+    const active = await server.inject({
+      method: 'DELETE',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+    });
+    expect(active.statusCode).toBe(409);
+    expect((active.json() as { code: string }).code).toBe('BOARD_CONFLICT');
+
+    const blocked = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/move',
+      headers: AUTH,
+      payload: { status: 'blocked' },
+    });
+    expect(blocked.statusCode).toBe(200);
+    const deleted = await server.inject({
+      method: 'DELETE',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+    });
+    expect(deleted.statusCode).toBe(204);
+    const gone = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+    });
+    expect(gone.statusCode).toBe(404);
   });
 });

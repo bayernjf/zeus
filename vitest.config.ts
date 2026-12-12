@@ -22,5 +22,9 @@ export default defineConfig({
   test: {
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // Task worktrees live under data/workspaces and, for review-required runs,
+    // stay on disk with their full repo checkout. Scanning them would run the
+    // checked-out project's Playwright suites and fail on missing DOM.
+    exclude: ['**/node_modules/**', '**/dist/**', 'data/**'],
   },
 });

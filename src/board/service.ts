@@ -9,7 +9,6 @@ import type { Position } from '../core/org/types.js';
 import {
   assertBoardTransition,
   isBoardStatus,
-  nextBoardTaskId,
   type BoardExecution,
   type BoardStatus,
   type BoardTask,
@@ -94,7 +93,7 @@ export class BoardService {
     const task: BoardTask = {
       format: 'zeus-board-task',
       version: 1,
-      id: nextBoardTaskId(existing),
+      id: this.store.allocateTaskId(),
       title,
       status,
       createdAt: at,

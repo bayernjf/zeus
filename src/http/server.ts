@@ -88,12 +88,17 @@ import {
   updateGoalRoute,
 } from './org-v1.js';
 import {
+  acceptBoardReviewRoute,
   createBoardTaskRoute,
+  deleteBoardTaskRoute,
+  getBoardArtifactRoute,
   getBoardTaskRoute,
+  listBoardArtifactsRoute,
   listBoardParticipantsRoute,
   listBoardTasksRoute,
   moveBoardTaskRoute,
   patchBoardTaskRoute,
+  rejectBoardReviewRoute,
   runBoardTaskRoute,
   syncBoardTaskRoute,
 } from './board-v1.js';
@@ -3570,12 +3575,24 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         getBoardTaskRoute(board, request, reply));
       app.patch('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         patchBoardTaskRoute(board, request, reply));
+      app.delete('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        deleteBoardTaskRoute(board, request, reply));
       app.post('/api/v1/board/tasks/:id/move', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         moveBoardTaskRoute(board, request, reply));
       app.post('/api/v1/board/tasks/:id/run', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         runBoardTaskRoute(boardDeps, request, reply));
       app.post('/api/v1/board/tasks/:id/sync', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         syncBoardTaskRoute(boardDeps, request, reply));
+      // Gate reports retained by the audit gate: list them on the card, then
+      // download one by name (report.json / report.md / report.sarif).
+      app.get('/api/v1/board/tasks/:id/artifacts', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listBoardArtifactsRoute(boardDeps, request, reply));
+      app.get('/api/v1/board/tasks/:id/artifacts/:name', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getBoardArtifactRoute(boardDeps, request, reply));
+      app.post('/api/v1/board/tasks/:id/review/accept', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        acceptBoardReviewRoute(boardDeps, request, reply));
+      app.post('/api/v1/board/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        rejectBoardReviewRoute(boardDeps, request, reply));
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and

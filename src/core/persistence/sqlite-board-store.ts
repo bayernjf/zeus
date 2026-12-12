@@ -5,7 +5,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite';
-import type { BoardExecution, BoardStatus, BoardTask, ParticipantRef } from '../../board/model.js';
+import { formatBoardTaskId, type BoardExecution, type BoardStatus, type BoardTask, type ParticipantRef } from '../../board/model.js';
 import type { BoardStore } from '../../board/store.js';
 
 const opt = <T>(value: T | undefined): T | null => value ?? null;
@@ -56,6 +56,18 @@ export class SqliteBoardStore implements BoardStore {
       | BoardRow
       | undefined;
     return row ? this.toTask(row) : undefined;
+  }
+
+  allocateTaskId(): string {
+    const row = this.db
+      .prepare(
+        `INSERT INTO board_task_sequence (id, value) VALUES (1, 1)
+         ON CONFLICT(id) DO UPDATE SET value = value + 1
+         RETURNING value`,
+      )
+      .get() as { value: number } | undefined;
+    if (!row) throw new Error('failed to allocate board task id');
+    return formatBoardTaskId(Number(row.value));
   }
 
   put(task: BoardTask): BoardTask {
