@@ -176,7 +176,21 @@ export class GitWorktreeManager implements WorkspaceManager {
       return { status: 'up-to-date', baseBranch, commit };
     }
     try {
-      this.git(base, ['merge', '--no-ff', '--no-edit', commit]);
+      // A merge commit needs a committer identity. Hosts without a git config
+      // (CI runners, clean HOME) make `git merge` fail with
+      // "Committer identity unknown", which the catch below would misreport
+      // as a conflict. Pass an explicit identity, matching the convention in
+      // worktree-git.ts so the commit is attributable to zeus, not a host user.
+      this.git(base, [
+        '-c',
+        'user.name=zeus',
+        '-c',
+        'user.email=zeus@localhost',
+        'merge',
+        '--no-ff',
+        '--no-edit',
+        commit,
+      ]);
     } catch (err) {
       const files = this.out(base, ['diff', '--name-only', '--diff-filter=U'])
         .split('\n')
