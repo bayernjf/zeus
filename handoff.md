@@ -35,6 +35,8 @@
 - [x] **W2 AM-04 记忆版本 / 审计 / 脱敏（回滚最小闭环）** — 已落码（2026-11-30）：`FactVersion` 快照 + `rollbackFact` + retract `contentHash` + `tests/memory-version.test.ts`（4 例）；redact 历史与保留期仍 P2 后置，scope 见 `docs/am04-version-audit-scope-2026-11-30.md`。
 
 
+- [x] **看板卡携带运行仓库（repo）** — 已落码（2026-12-13）：`BoardTask.repo` + `CreateBoardTaskInput.repo` + `UpdateBoardTaskInput.repo`；`createBoardTaskRoute`/`patchBoardTaskRoute` 白名单收 `repo`（trim 后空串即清除）；`runBoardTaskRoute` 在 body 省略 repo 时回落卡片 `repo`，两者都空才报 `BOARD_EXEC_INVALID`；`RunBoardTaskOptions.repo` 变可选；看板详情运行对话框默认值改为 `task.repo → localStorage → 上次执行 repo`。动因：nudge 卡片已能选仓库并发送 `repo`，此前被创建路由静默丢弃。测试 `tests/board-http.test.ts` +2 例（建卡/改卡/清除 repo；run 缺 repo 与回落卡片 repo 两路），全量 3269/3269 绿、typecheck/build 通过。未 push。
+
 
 ## 文档地图
 
