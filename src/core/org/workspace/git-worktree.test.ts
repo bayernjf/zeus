@@ -97,6 +97,11 @@ describe('GitWorktreeManager (F1.2)', () => {
     writeFileSync(freshArchive, 'fresh\n');
     const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
     utimesSync(oldArchive, tenDaysAgo, tenDaysAgo);
+    // Pin the fresh archive to the *active* clock: under the +2y wall-clock
+    // gate Date.now() is shifted, and a real-time mtime would read as older
+    // than the shifted cutoff, so the sweep would prune it as well.
+    const now = new Date(Date.now());
+    utimesSync(freshArchive, now, now);
 
     // The boot sweep runs in the constructor, so an idle service still sheds
     // archives from previous runs.
