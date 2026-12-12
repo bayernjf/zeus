@@ -36,6 +36,10 @@
 
 
 - [x] **看板卡携带运行仓库（repo）** — 已落码（2026-12-13）：`BoardTask.repo` + `CreateBoardTaskInput.repo` + `UpdateBoardTaskInput.repo`；`createBoardTaskRoute`/`patchBoardTaskRoute` 白名单收 `repo`（trim 后空串即清除）；`runBoardTaskRoute` 在 body 省略 repo 时回落卡片 `repo`，两者都空才报 `BOARD_EXEC_INVALID`；`RunBoardTaskOptions.repo` 变可选；看板详情运行对话框默认值改为 `task.repo → localStorage → 上次执行 repo`。动因：nudge 卡片已能选仓库并发送 `repo`，此前被创建路由静默丢弃。测试 `tests/board-http.test.ts` +2 例（建卡/改卡/清除 repo；run 缺 repo 与回落卡片 repo 两路），全量 3269/3269 绿、typecheck/build 通过。未 push。
+- [x] **卡片 repo 落 SQLite（0019）** — 已落码（2026-12-13）：`board_tasks` 此前没有 `repo` 列，`f61691d` 的字段在内存 store 与 HTTP 层能通，但持久化后建卡即丢、重开即空。新增迁移 `0019_board_task_repo`，`SCHEMA_SQL` 与 0014 建表都加 `repo TEXT`，store 的 row 形状 / INSERT / UPSERT / `toTask` 全线补 `repo`；`board-store.test.ts` 加「reopen 后仍保留 repo」一例，`persistence.test.ts` 迁移列表同步到 0019。全量 3270/3270 绿。
+- [x] **看板自动结算在跑的卡片** — 已落码（2026-12-13）：org 层不向卡片回推终态，run 结束后卡片停在 In Progress，必须人点「同步运行状态」，跑完的卡看起来像卡死。看板 8 秒刷新现在先对「In Progress 且带 execution」的卡 `POST /sync`，有变化再重读列表；`BoardService.setEvidence()` 改为文本相同时不写，避免每次 tick 刷 `updatedAt`。Playwright 实测：b-002 从 In Progress 自动落到 Blocked，网络面板见两次 `b-002/sync`。
+- [ ] **运行失败根因不进卡片证据**（pending，p2）— `evidence` 只有 `error: apollo runtime auriga exited with code 1`，auriga 的真实 stderr（模型端点超时）只存在 `apollo_runs.artifacts.output` 里，看板上看不到；需要在 sync 摘要里带上 run output 尾部，或详情面板给一个「运行日志」入口。
+
 
 
 ## 文档地图
