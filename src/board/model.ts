@@ -55,6 +55,8 @@ export interface BoardTask {
   /** Who created the card: a human by default, or an agent (agent-initiated). */
   origin?: ParticipantRef | undefined;
   acceptance?: string | undefined;
+  /** Repo this card should run in; the run dialog and the API default to it. */
+  repo?: string | undefined;
   evidence?: string | null | undefined;
   dependsOn?: string[] | undefined;
   execution?: BoardExecution | undefined;

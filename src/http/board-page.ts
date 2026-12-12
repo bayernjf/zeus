@@ -506,7 +506,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       chip.style.display = 'none';
     }
     var repo = document.getElementById('d-repo');
-    if (!repo.value) repo.value = localStorage.getItem('zeus_board_repo') || (task.execution ? task.execution.repo : '');
+    if (!repo.value) {
+      repo.value = task.repo || localStorage.getItem('zeus_board_repo') || (task.execution ? task.execution.repo : '');
+    }
     if (task.execution && !document.getElementById('d-ref').value) {
       document.getElementById('d-ref').value = task.execution.baseRef;
     }

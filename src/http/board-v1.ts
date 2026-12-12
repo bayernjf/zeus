@@ -73,6 +73,7 @@ export async function createBoardTaskRoute(
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
       ...(typeof body.acceptance === 'string' ? { acceptance: body.acceptance } : {}),
+      ...(typeof body.repo === 'string' ? { repo: body.repo } : {}),
       ...(typeof body.status === 'string' && isBoardStatus(body.status) ? { status: body.status } : {}),
       ...(assignee ? { assignee } : {}),
       ...(origin ? { origin } : {}),
@@ -139,6 +140,9 @@ export async function patchBoardTaskRoute(
       ...(body.acceptance === null || typeof body.acceptance === 'string'
         ? { acceptance: body.acceptance as string | null }
         : {}),
+      ...(body.repo === null || typeof body.repo === 'string'
+        ? { repo: body.repo as string | null }
+        : {}),
       ...(assignee !== undefined ? { assignee } : {}),
     });
     return reply.send(updated);
@@ -170,11 +174,16 @@ export async function runBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as { repo?: unknown; baseRef?: unknown; instruction?: unknown; review?: unknown };
-    if (typeof body.repo !== 'string' || body.repo.trim() === '') {
-      throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
+    const id = (request.params as { id: string }).id;
+    const repo = typeof body.repo === 'string' && body.repo.trim() ? body.repo : deps.board.get(id).repo;
+    if (!repo?.trim()) {
+      throw new BoardExecutionError(
+        'repo is required: pass one, or set it on the card',
+        'BOARD_EXEC_INVALID',
+      );
     }
-    const task = await runBoardTask(deps, (request.params as { id: string }).id, {
-      repo: body.repo,
+    const task = await runBoardTask(deps, id, {
+      repo,
       ...(typeof body.baseRef === 'string' && body.baseRef ? { baseRef: body.baseRef } : {}),
       ...(typeof body.instruction === 'string' && body.instruction ? { instruction: body.instruction } : {}),
       ...(body.review === true ? { review: true } : {}),

@@ -31,6 +31,7 @@ export interface CreateBoardTaskInput {
   title: string;
   description?: string | undefined;
   acceptance?: string | undefined;
+  repo?: string | undefined;
   status?: BoardStatus | undefined;
   assignee?: ParticipantRef | undefined;
   origin?: ParticipantRef | undefined;
@@ -41,6 +42,7 @@ export interface UpdateBoardTaskInput {
   title?: string | undefined;
   description?: string | null | undefined;
   acceptance?: string | null | undefined;
+  repo?: string | null | undefined;
   assignee?: ParticipantRef | null | undefined;
 }
 
@@ -100,6 +102,7 @@ export class BoardService {
       updatedAt: at,
       ...(input.description ? { description: input.description } : {}),
       ...(input.acceptance ? { acceptance: input.acceptance } : {}),
+      ...(input.repo?.trim() ? { repo: input.repo.trim() } : {}),
       ...(assignee ? { assignee } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       ...(dependsOn && dependsOn.length ? { dependsOn } : {}),
@@ -118,6 +121,11 @@ export class BoardService {
     if (patch.acceptance !== undefined) {
       if (patch.acceptance === null) delete next.acceptance;
       else next.acceptance = patch.acceptance;
+    }
+    if (patch.repo !== undefined) {
+      const repo = patch.repo === null ? '' : patch.repo.trim();
+      if (repo) next.repo = repo;
+      else delete next.repo;
     }
     if (patch.assignee !== undefined) {
       if (patch.assignee === null) delete next.assignee;

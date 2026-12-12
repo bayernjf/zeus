@@ -22,7 +22,8 @@ export interface BoardRunDeps {
 }
 
 export interface RunBoardTaskOptions {
-  repo: string;
+  /** Falls back to `task.repo` when omitted. */
+  repo?: string | undefined;
   baseRef?: string | undefined;
   instruction?: string | undefined;
   /** Park the run in `review` so a human accepts it before `done`. */
@@ -110,7 +111,7 @@ export async function runBoardTask(
 
   const position = requirePosition(deps, task);
   const agentId = position.agentId!;
-  const repo = options.repo.trim();
+  const repo = (options.repo ?? task.repo ?? '').trim();
   if (!repo) throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
 
   if (task.status === 'backlog' || task.status === 'blocked') {

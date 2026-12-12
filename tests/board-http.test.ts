@@ -107,6 +107,35 @@ describe('board HTTP face', () => {
     expect((moved.json() as { status: string }).status).toBe('in_progress');
   });
 
+  it('keeps a repo on the card and patches it', async () => {
+    const server = await assemble();
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'needs a repo', repo: ' /Users/me/zeus ' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect((created.json() as { repo?: string }).repo).toBe('/Users/me/zeus');
+
+    const patched = await server.inject({
+      method: 'PATCH',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+      payload: { repo: '/Users/me/bayjf' },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect((patched.json() as { repo?: string }).repo).toBe('/Users/me/bayjf');
+
+    const cleared = await server.inject({
+      method: 'PATCH',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+      payload: { repo: null },
+    });
+    expect((cleared.json() as { repo?: string }).repo).toBeUndefined();
+  });
+
   it('lists participants and fails run closed without an arm', async () => {
     const server = await assemble();
     const participants = await server.inject({
@@ -134,6 +163,43 @@ describe('board HTTP face', () => {
     });
     expect(run.statusCode).toBe(503);
     expect((run.json() as { code: string }).code).toBe('BOARD_EXEC_UNCONFIGURED');
+  });
+
+  it('runs with the repo stored on the card', async () => {
+    const server = await assemble();
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'carries its repo', repo: '/tmp/card-repo' },
+    });
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'has no repo' },
+    });
+
+    // No body repo and no card repo: rejected before the executor check.
+    const bare = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-002/run',
+      headers: AUTH,
+      payload: {},
+    });
+    expect(bare.statusCode).toBe(400);
+    expect((bare.json() as { message: string }).message).toContain('set it on the card');
+
+    // Card repo satisfies the requirement, so this falls through to the
+    // unconfigured executor instead of failing on the missing repo.
+    const fromCard = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/run',
+      headers: AUTH,
+      payload: {},
+    });
+    expect(fromCard.statusCode).toBe(503);
+    expect((fromCard.json() as { code: string }).code).toBe('BOARD_EXEC_UNCONFIGURED');
   });
 
   it('rejects unknown status filters and unknown cards', async () => {
