@@ -62,6 +62,11 @@ describe('board HTTP face', () => {
     expect(page.body).toContain('Apollo · 项目看板');
     expect(page.body).toContain('/api/v1/board');
 
+    // Dispatching from the page must default to human review: an agent result
+    // may never land in Done without a person accepting it.
+    expect(page.body).toContain('id="d-review" type="checkbox" checked');
+    expect(page.body).toContain("review: document.getElementById('d-review').checked");
+
     const unauthorized = await server.inject({ method: 'GET', url: '/api/v1/board/tasks' });
     expect(unauthorized.statusCode).toBe(401);
   });

@@ -248,6 +248,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       <div class="field"><label>Base ref</label><input id="d-ref" placeholder="HEAD"></div>
       <div class="field" style="flex:2"><label>本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行"></div>
     </div>
+    <div class="field"><label><input id="d-review" type="checkbox" checked> 跑完进入待审（不由 Agent 直接判定完成）</label></div>
     <div class="actions">
       <button id="d-close" class="ghost">关闭</button>
       <button id="d-accept-review" class="hidden">通过审查</button>
@@ -525,7 +526,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       body: {
         repo: repo,
         baseRef: document.getElementById('d-ref').value.trim() || undefined,
-        instruction: document.getElementById('d-ins').value.trim() || undefined
+        instruction: document.getElementById('d-ins').value.trim() || undefined,
+        review: document.getElementById('d-review').checked
       }
     }).then(function (task) {
       toast('已派发 ' + (task.execution ? task.execution.orgTaskId : ''));
