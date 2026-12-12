@@ -76,6 +76,23 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.18);
   }
   input::placeholder, textarea::placeholder { color: #5f7191; }
+  /* Scrollbars: the UA default is a light slab that reads as a seam on the
+     dark board. Keep a slim translucent thumb, but leave the track width as hit
+     area so dragging stays easy; the thumb only firms up on hover.
+     The standard properties sit behind a Firefox-only guard: in Blink they win
+     over ::-webkit-scrollbar and collapse the bar into a 2px overlay sliver. */
+  @supports (-moz-appearance: none) {
+    * { scrollbar-width: thin; scrollbar-color: rgba(148,163,184,.30) transparent; }
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148,163,184,.22);
+    border: 3px solid transparent; border-radius: 999px; background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(148,163,184,.42); background-clip: padding-box;
+  }
   button {
     border: 1px solid var(--line); background: var(--panel-2);
     padding: 8px 12px; border-radius: 9px; cursor: pointer;
