@@ -164,6 +164,10 @@ export class BoardService {
 
   setEvidence(id: string, evidence: string | null): BoardTask {
     const task = this.get(id);
+    // The board polls sync every few seconds while a run is live. Writing the
+    // same summary again would bump updatedAt on every tick and make an idle
+    // card look edited.
+    if (task.evidence === evidence) return task;
     return this.store.put({ ...task, evidence, updatedAt: this.now() });
   }
 

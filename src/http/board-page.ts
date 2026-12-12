@@ -417,13 +417,44 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     filter.value = current;
   }
 
+  /**
+   * Cards whose run is still marked running are the ones whose org task may
+   * already have settled. Nothing in the org layer pushes back to the board, so
+   * without this the card sits on In Progress until a human presses sync, and a
+   * finished run reads as a hung one. The sync itself is cheap: the route reads
+   * the org task and only writes when the status or the evidence text changed.
+   */
+  function syncLiveCards(tasks) {
+    var live = tasks.filter(function (task) { return task.status === 'in_progress' && task.execution; });
+    if (!live.length) return Promise.resolve(false);
+    return Promise.all(live.map(function (task) {
+      return api('/api/v1/board/tasks/' + encodeURIComponent(task.id) + '/sync', { method: 'POST', body: {} })
+        .then(function () { return true; })
+        .catch(function () { return false; });
+    })).then(function (results) {
+      return results.some(function (moved) { return moved; });
+    });
+  }
+
+  function paint(tasks, participants) {
+    state.tasks = tasks;
+    state.participants = participants;
+    refreshFilters();
+    render();
+    if (state.detailId) openDetail(state.detailId, true);
+  }
+
   function loadAll() {
     return Promise.all([api('/api/v1/board/tasks'), api('/api/v1/board/participants')]).then(function (res) {
-      state.tasks = res[0].tasks || [];
-      state.participants = res[1].participants || [];
-      refreshFilters();
-      render();
-      if (state.detailId) openDetail(state.detailId, true);
+      var tasks = res[0].tasks || [];
+      var participants = res[1].participants || [];
+      return syncLiveCards(tasks).then(function (moved) {
+        if (!moved) { paint(tasks, participants); return; }
+        // Re-read so the columns show the settled statuses the sync just wrote.
+        return api('/api/v1/board/tasks').then(function (again) {
+          paint(again.tasks || tasks, participants);
+        });
+      });
     });
   }
 
