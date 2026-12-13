@@ -367,8 +367,11 @@ export async function listApolloRuntimesRoute(
 // ── Repos ─────────────────────────────────────────────────────────────────
 
 /**
- * The base repos a card may be branched from. A picker in any surface reads
- * this instead of keeping its own copy of the allow-list.
+ * `GET /api/v1/apollo/repos` — the read face of `ZEUS_WORKSPACE_ALLOWED_REPOS`.
+ *
+ * Board-scoped on purpose: nudge files cards with a `zeus:board:*` credential
+ * and has to pick a repo at capture time. Requiring `zeus:org:read` here made
+ * every card surface show "cannot load repos" while the rest of the flow worked.
  */
 export async function listApolloReposRoute(
   _stores: ApolloControlPlaneStores,
