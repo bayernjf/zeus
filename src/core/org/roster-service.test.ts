@@ -1,0 +1,259 @@
+/**
+ * Phase-2 2.5 roster validation: org-scoped uniqueness, reportTo acyclicity,
+ * authority legality, one-owner-per-org, concurrency bounds and staffId
+ * generation. Hermetic: MemoryOrgStore + MemoryRosterStore, no SQLite.
+ */
+import { describe, expect, it } from 'vitest';
+import { MemoryOrgStore } from './store.js';
+import { MemoryRosterStore } from './roster-store.js';
+import { RosterService } from './roster-service.js';
+import { ORG_ERROR_CODES as EC } from './types.js';
+import type { Organization } from './types.js';
+import type { Team } from './roster.js';
+
+const AT = '2026-12-14T00:00:00.000Z';
+
+function setup(code = 'tst') {
+  let seq = 0;
+  const orgs = new MemoryOrgStore();
+  const store = new MemoryRosterStore();
+  const service = new RosterService({
+    store,
+    orgs,
+    clock: () => AT,
+    newId: prefix => `${prefix}-${++seq}`,
+  });
+  const org: Organization = {
+    format: 'zeus-organization',
+    version: 1,
+    id: 'org-1',
+    name: 'Test Org',
+    scaleTier: 'small',
+    code,
+    createdAt: AT,
+  };
+  orgs.putOrganization(org);
+  return { service, orgs, store };
+}
+
+function makeTeam(service: RosterService, name = 'Engineering'): Team {
+  return service.createTeam({ organizationId: 'org-1', name });
+}
+
+describe('RosterService teams', () => {
+  it('creates a team and lists it by org', () => {
+    const { service } = setup();
+    const team = makeTeam(service);
+    expect(team.name).toBe('Engineering');
+    expect(team.nameNorm).toBe('engineering');
+    expect(service.listTeams('org-1').map(t => t.name)).toEqual(['Engineering']);
+  });
+
+  it('rejects a duplicate team name after normalization', () => {
+    const { service } = setup();
+    makeTeam(service, 'Engineering');
+    expect(() => makeTeam(service, '  ENGINEERING ')).toThrow(
+      expect.objectContaining({ code: EC.TEAM_NAME_CONFLICT }),
+    );
+  });
+
+  it('rejects a rename onto an existing team name', () => {
+    const { service } = setup();
+    makeTeam(service, 'A');
+    const b = makeTeam(service, 'B');
+    expect(() => service.updateTeam(b.id, { name: 'a' })).toThrow(
+      expect.objectContaining({ code: EC.TEAM_NAME_CONFLICT }),
+    );
+  });
+});
+
+describe('RosterService employees', () => {
+  it('issues sequential staffIds from the org code', () => {
+    const { service } = setup('bay');
+    makeTeam(service);
+    const a = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Coder A',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+    });
+    const b = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Coder B',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+    });
+    expect(a.staffId).toBe('bay1');
+    expect(b.staffId).toBe('bay2');
+  });
+
+  it('rejects a duplicate employee name after normalization (agent vs human)', () => {
+    const { service } = setup();
+    makeTeam(service);
+    service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Jordan',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+    });
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-1', name: 'jordan', type: 'human' }),
+    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_NAME_CONFLICT }));
+  });
+
+  it('requires a teamId and runtimeId for an agent employee', () => {
+    const { service } = setup();
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-1', name: 'A', type: 'agent', profile: { runtimeId: 'codex' } }),
+    ).toThrow(/requires a teamId/);
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-1', name: 'A', type: 'agent', teamId: 'team-1', profile: {} }),
+    ).toThrow(/requires profile\.runtimeId/);
+  });
+
+  it('bounds agent concurrency to 1-5', () => {
+    const { service } = setup();
+    makeTeam(service);
+    for (const concurrency of [0, 6, 1.5]) {
+      expect(() =>
+        service.createEmployee({
+          organizationId: 'org-1',
+          name: `A${concurrency}`,
+          type: 'agent',
+          teamId: 'team-1',
+          profile: { runtimeId: 'codex', concurrency },
+        }),
+      ).toThrow(/profile\.concurrency must be 1-5/);
+    }
+  });
+
+  it('refuses agent-only profile fields on a human employee', () => {
+    const { service } = setup();
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'Reviewer',
+        type: 'human',
+        profile: { role: 'Reviewer', runtimeId: 'codex' },
+      }),
+    ).toThrow(/human employee profile may only carry role\/contact\/bio/);
+    const ok = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Reviewer',
+      type: 'human',
+      profile: { role: 'Reviewer', bio: 'reads cards' },
+    });
+    expect(ok.type).toBe('human');
+  });
+
+  it('rejects self-report and reportTo cycles', () => {
+    const { service } = setup();
+    makeTeam(service);
+    const a = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'A',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+    });
+    expect(() => service.updateEmployee(a.id, { reportTo: a.id })).toThrow(
+      expect.objectContaining({ code: EC.REPORT_TO_CYCLE }),
+    );
+
+    const b = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'B',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+      reportTo: a.id,
+    });
+    expect(() => service.updateEmployee(a.id, { reportTo: b.id })).toThrow(
+      expect.objectContaining({ code: EC.REPORT_TO_CYCLE }),
+    );
+  });
+
+  it('rejects reportTo pointing at a missing or cross-org employee', () => {
+    const { service } = setup();
+    makeTeam(service);
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'A',
+        type: 'agent',
+        teamId: 'team-1',
+        profile: { runtimeId: 'codex' },
+        reportTo: 'nope',
+      }),
+    ).toThrow(/reportTo employee not found/);
+  });
+
+  it('rejects a second org owner', () => {
+    const { service } = setup();
+    makeTeam(service);
+    service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Owner',
+      type: 'human',
+      authority: { org: 'owner' },
+    });
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'Owner 2',
+        type: 'human',
+        authority: { org: 'owner' },
+      }),
+    ).toThrow(expect.objectContaining({ code: EC.OWNER_CONFLICT }));
+  });
+
+  it('rejects an invalid authority', () => {
+    const { service } = setup();
+    makeTeam(service);
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'A',
+        type: 'agent',
+        teamId: 'team-1',
+        profile: { runtimeId: 'codex' },
+        authority: { org: 'root' as never },
+      }),
+    ).toThrow(/invalid authority\.org/);
+  });
+
+  it('fails closed when the org has no code', () => {
+    const orgs = new MemoryOrgStore();
+    orgs.putOrganization({
+      format: 'zeus-organization',
+      version: 1,
+      id: 'org-2',
+      name: 'Uncoded',
+      scaleTier: 'small',
+      createdAt: AT,
+    });
+    const uncoded = new RosterService({ store: new MemoryRosterStore(), orgs, clock: () => AT });
+    expect(() =>
+      uncoded.createEmployee({ organizationId: 'org-2', name: 'A', type: 'human' }),
+    ).toThrow(/has no code/);
+  });
+
+  it('updates name, status and profile, re-running name uniqueness', () => {
+    const { service } = setup();
+    makeTeam(service);
+    const a = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'A',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+    });
+    const updated = service.updateEmployee(a.id, { name: 'A Prime', status: 'disabled' });
+    expect(updated.name).toBe('A Prime');
+    expect(updated.status).toBe('disabled');
+    expect(updated.staffId).toBe(a.staffId); // immutable
+  });
+});

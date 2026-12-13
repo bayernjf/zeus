@@ -70,4 +70,54 @@ describe('SqliteRosterStore', () => {
     expect(store.getEmployee('nope')).toBeUndefined();
     db.close();
   });
+
+  it('writes teams and employees and allocates sequential staffIds', async () => {
+    const db = openSqlite(await freshFile());
+    migrate(db);
+    db.exec(`INSERT INTO organizations (id, name, scale_tier, code, employee_seq, created_at)
+      VALUES ('org-bay', 'Bay', 'single', 'bay', 0, '${TS}');`);
+
+    const store = new SqliteRosterStore(db);
+    store.putTeam({
+      format: 'zeus-team',
+      version: 1,
+      id: 'team-eng',
+      organizationId: 'org-bay',
+      name: 'Engineering',
+      nameNorm: 'engineering',
+      createdAt: TS,
+      updatedAt: TS,
+    });
+    expect(store.getTeam('team-eng')?.name).toBe('Engineering');
+
+    expect(store.nextStaffId('org-bay', 'bay')).toBe('bay1');
+    expect(store.nextStaffId('org-bay', 'bay')).toBe('bay2');
+
+    store.putEmployee({
+      format: 'zeus-employee',
+      version: 1,
+      id: 'emp-1',
+      organizationId: 'org-bay',
+      teamId: 'team-eng',
+      staffId: 'bay1',
+      name: 'Alice',
+      nameNorm: 'alice',
+      type: 'agent',
+      authority: { team: 'lead' },
+      status: 'active',
+      profile: { runtimeId: 'auriga', concurrency: 3, skills: ['writing'] },
+      createdAt: TS,
+      updatedAt: TS,
+    });
+    const created = store.getEmployee('emp-1');
+    expect(created?.staffId).toBe('bay1');
+    expect(created?.profile?.runtimeId).toBe('auriga');
+    expect(created?.profile?.concurrency).toBe(3);
+    expect(created?.profile?.skills).toEqual(['writing']);
+
+    store.putEmployee({ ...created!, name: 'Auriga', nameNorm: 'auriga' });
+    expect(store.getEmployee('emp-1')?.name).toBe('Auriga');
+
+    db.close();
+  });
 });
