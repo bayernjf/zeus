@@ -32,6 +32,15 @@ function service(employees: Employee[] = [employee()]): BoardService {
   });
 }
 
+function orgAwareService(employees: Employee[]): BoardService {
+  return new BoardService({
+    store: new MemoryBoardStore(),
+    agents: () => ['codex'],
+    employees: async (organizationId) => employees.filter((e) => !organizationId || e.organizationId === organizationId),
+    now: () => '2026-12-05T00:00:00.000Z',
+  });
+}
+
 describe('BoardService', () => {
   it('creates cards in backlog and moves assigned cards to todo', () => {
     const board = service();
@@ -161,5 +170,23 @@ describe('BoardService', () => {
     });
     expect(linked.status).toBe('todo');
     expect(linked.execution?.orgTaskId).toBe('org-t-1');
+  });
+});
+
+describe('BoardService org isolation (phase 2.6)', () => {
+  it('scopes cards and participants by organization', async () => {
+    const alice = employee({ id: 'emp-a', organizationId: 'org-a', staffId: 'aaa001', name: 'Alice', nameNorm: 'alice' });
+    const bob = employee({ id: 'emp-b', organizationId: 'org-b', staffId: 'bbb001', name: 'Bob', nameNorm: 'bob' });
+    const board = orgAwareService([alice, bob]);
+
+    const cardA = board.create({ title: 'A', organizationId: 'org-a' });
+    const cardB = board.create({ title: 'B', organizationId: 'org-b' });
+
+    expect(cardA.organizationId).toBe('org-a');
+    expect(board.list({}, 'org-a').map((t) => t.id)).toEqual([cardA.id]);
+    expect(board.list({}, 'org-b').map((t) => t.id)).toEqual([cardB.id]);
+
+    expect((await board.participants('org-a')).map((p) => p.name)).toEqual(['Alice']);
+    expect((await board.participants('org-b')).map((p) => p.name)).toEqual(['Bob']);
   });
 });

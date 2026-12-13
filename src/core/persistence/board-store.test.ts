@@ -121,4 +121,18 @@ describe('SqliteBoardStore', () => {
     // SQLite cannot tell "absent" from null; the column reads back as null.
     expect(loaded.evidence).toBeNull();
   });
+
+  it('round-trips organization_id and filters the list by org', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    store.put(sample({ id: 'b-001', organizationId: 'org-a' }));
+    store.put(sample({ id: 'b-002', organizationId: 'org-b' }));
+    store.put(sample({ id: 'b-003' })); // legacy card, no org
+
+    expect(store.get('b-001')?.organizationId).toBe('org-a');
+    expect(store.list('org-a').map((t) => t.id)).toEqual(['b-001']);
+    expect(store.list('org-b').map((t) => t.id)).toEqual(['b-002']);
+    expect(store.list().map((t) => t.id)).toEqual(['b-001', 'b-002', 'b-003']);
+  });
 });
