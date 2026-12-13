@@ -38,6 +38,8 @@ function service(positions: Position[] = [position()]): BoardService {
   return new BoardService({
     store: new MemoryBoardStore(),
     org: fakeOrg(positions),
+    agents: () => ['codex'],
+    profiles: async () => [{ id: 'coder', name: 'Coder', baseAgentId: 'codex' }],
     now: () => `2026-12-05T00:00:0${tick++}.000Z`,
   });
 }
@@ -104,14 +106,16 @@ describe('BoardService', () => {
     expect(updated.updatedAt).not.toBe(task.updatedAt);
   });
 
-  it('resolves assignable refs from positions', async () => {
+  it('resolves roles and profiles but refuses a bare runtime', async () => {
     const board = service();
-    expect(await board.resolveAssignable('@agent:codex')).toEqual({
+    expect(await board.resolveAssignable('@agent:coder')).toEqual({
       type: 'agent',
-      id: 'codex',
-      name: 'codex',
+      id: 'coder',
+      name: 'Coder',
+      baseAgentId: 'codex',
     });
     expect(await board.resolveAssignable('@role:pos-ui')).toMatchObject({ type: 'role', id: 'pos-ui' });
+    await expect(board.resolveAssignable('@agent:codex')).rejects.toThrow(/runtime "codex" cannot be assigned/);
     await expect(board.resolveAssignable('@agent:missing')).rejects.toThrow(/unknown agent/);
   });
 
@@ -134,11 +138,12 @@ describe('BoardService', () => {
     expect(board.positionForTask(human)).toBeUndefined();
   });
 
-  it('lists participants as agents then positions', async () => {
+  it('lists profiles then positions, never a bare runtime', async () => {
     const board = service();
     const participants = await board.participants();
-    expect(participants[0]).toEqual({ type: 'agent', id: 'codex', name: 'codex' });
+    expect(participants[0]).toMatchObject({ type: 'agent', id: 'coder', baseAgentId: 'codex' });
     expect(participants[1]).toMatchObject({ type: 'role', id: 'pos-ui' });
+    expect(participants.some((p) => p.id === 'codex')).toBe(false);
   });
 
   it('links execution and promotes a backlog card to todo', () => {

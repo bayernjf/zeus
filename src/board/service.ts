@@ -16,6 +16,7 @@ import {
 } from './model.js';
 import {
   participantsFromPositions,
+  parseAtRef,
   resolveParticipant,
   type ParticipantProfile,
 } from './participants.js';
@@ -54,14 +55,14 @@ export interface BoardServiceOptions {
   store: BoardStore;
   org?: OrgService | undefined;
   /**
-   * Adapter ids the board may offer in addition to bound positions. The host
-   * wires this to the runtime registry so an installed CLI is visible before
-   * anyone creates a position for it.
+   * Adapter ids the process can run. The board never offers them as assignees;
+   * the list exists so a bare runtime id resolves to a targeted error instead
+   * of "unknown agent".
    */
   agents?: (() => readonly string[]) | undefined;
   /**
-   * Agent Profiles. A Profile is listed next to the adapters and runs on its
-   * base agent; the lookup is async because the store lives on disk.
+   * Agent Profiles. A Profile is the assignable form of a runtime: the board
+   * lists profiles as `agent` entries and runs them on their base agent.
    */
   profiles?: (() => Promise<readonly ParticipantProfile[]>) | undefined;
   now?: (() => string) | undefined;
@@ -205,11 +206,25 @@ export class BoardService {
 
   async participants(): Promise<ParticipantRef[]> {
     const profiles = this.profiles ? await this.profiles() : [];
-    return participantsFromPositions(this.positions(), this.agents?.() ?? [], profiles);
+    return participantsFromPositions(this.positions(), profiles);
   }
 
   async resolveAssignable(raw: string): Promise<ParticipantRef> {
-    const participant = resolveParticipant(raw, await this.participants());
+    let participant: ParticipantRef;
+    try {
+      participant = resolveParticipant(raw, await this.participants());
+    } catch (error) {
+      // A bare adapter is a runtime, not a role. Point at the fix instead of
+      // reporting the id as unknown: "I installed the CLI, why can't I pick it".
+      const { type, id } = parseAtRef(raw);
+      if ((type === 'agent' || type === null) && id && this.agents?.().includes(id)) {
+        throw new BoardError(
+          `runtime "${id}" cannot be assigned directly; create a role based on it first`,
+          'BOARD_VALIDATION',
+        );
+      }
+      throw error;
+    }
     this.assertParticipant(participant);
     return participant;
   }

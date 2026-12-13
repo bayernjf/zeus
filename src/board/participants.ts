@@ -62,12 +62,17 @@ export function resolveParticipant(
 
 /**
  * Build the candidate list from bound positions: each position contributes a
- * `role` entry (the position itself) and an `agent` entry (its bound agent).
- * Agents are de-duplicated by id, first position wins.
+ * `role` entry (the position itself). Agent Profiles contribute an `agent`
+ * entry because a profile is the only way a runtime becomes assignable.
+ *
+ * Bare adapters are deliberately absent. A runtime is not a person or a role:
+ * the board may only assign a position or a profile built on a runtime, so an
+ * installed CLI cannot be dispatched by name without someone naming the role
+ * first. `BoardService.resolveAssignable` turns a bare adapter id into a
+ * targeted error instead of a generic "unknown agent".
  */
 export function participantsFromPositions(
   positions: readonly Position[],
-  extraAgents: readonly string[] = [],
   extraProfiles: readonly ParticipantProfile[] = [],
 ): ParticipantRef[] {
   const agents = new Map<string, ParticipantRef>();
@@ -79,34 +84,9 @@ export function participantsFromPositions(
       id: position.id,
       name: agent ? `${position.name} · ${agent}` : position.name,
     });
-    if (agent && !agents.has(agent)) {
-      agents.set(agent, { type: 'agent', id: agent, name: agent });
-    }
   }
-  // The board offers every adapter the process can run, not only the ones a
-  // position already binds: a runtime with no position yet is exactly the case
-  // "I installed the CLI, where is it in the dropdown". The first run provisions
-  // a position for it (see exec.ensurePositionForAgent), so the entry is
-  // actionable rather than decorative.
-  for (const agent of extraAgents) {
-    if (agent && !agents.has(agent)) agents.set(agent, { type: 'agent', id: agent, name: agent });
-  }
-  // Profiles come last: they carry a user-chosen name, so one can legitimately
-  // collide with an adapter id. An adapter that really exists wins, and the
-  // profile stays reachable by its own position once one is bound.
-  const runtimeIds = new Set(extraAgents);
   for (const profile of extraProfiles) {
     if (!profile.id) continue;
-    const existing = agents.get(profile.id);
-    if (existing) {
-      // A real adapter keeps its own identity even when a profile shares the
-      // id; only a position-bound profile needs the base agent filled in.
-      if (runtimeIds.has(profile.id)) continue;
-      // A position may bind the profile before anyone looks the list up; the
-      // base agent is the only fact the position cannot know.
-      if (!existing.baseAgentId) existing.baseAgentId = profile.baseAgentId;
-      continue;
-    }
     agents.set(profile.id, {
       type: 'agent',
       id: profile.id,

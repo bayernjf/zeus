@@ -89,16 +89,14 @@ describe('board participants', () => {
     expect(resolveParticipant('@alice', [])).toEqual({ type: 'human', id: 'alice', name: 'alice' });
   });
 
-  it('derives agents and roles from positions without duplicates', () => {
+  it('derives roles from positions without promoting their agents', () => {
     const participants = participantsFromPositions([
       position({ id: 'pos-a', name: 'A', agentId: 'codex' }),
       position({ id: 'pos-b', name: 'B', agentId: 'codex' }),
       position({ id: 'pos-c', name: 'C' }),
     ]);
-    expect(participants.filter((p) => p.type === 'agent')).toEqual([
-      { type: 'agent', id: 'codex', name: 'codex' },
-    ]);
+    expect(participants.filter((p) => p.type === 'agent')).toEqual([]);
     expect(participants.filter((p) => p.type === 'role')).toHaveLength(3);
-    expect(participants[1]?.name).toBe('A · codex');
+    expect(participants[0]?.name).toBe('A · codex');
   });
 });

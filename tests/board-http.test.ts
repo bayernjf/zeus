@@ -37,7 +37,12 @@ const org = {
 let app: FastifyInstance | undefined;
 
 async function assemble(): Promise<FastifyInstance> {
-  const board = new BoardService({ store: new MemoryBoardStore(), org });
+  const board = new BoardService({
+    store: new MemoryBoardStore(),
+    org,
+    agents: () => ['codex'],
+    profiles: async () => [{ id: 'coder', name: 'Coder', baseAgentId: 'codex' }],
+  });
   app = await createHttpServer({
     registry: new ExecutorRegistry(),
     signer: new Ed25519MemorySigner('zeus-rsk-test'),
@@ -77,13 +82,13 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'Ship the board', assignee: '@agent:codex', acceptance: 'drag works' },
+      payload: { title: 'Ship the board', assignee: '@agent:coder', acceptance: 'drag works' },
     });
     expect(created.statusCode).toBe(201);
     const card = created.json() as { id: string; status: string; assignee: { type: string; id: string } };
     expect(card.id).toBe('b-001');
     expect(card.status).toBe('todo');
-    expect(card.assignee).toMatchObject({ type: 'agent', id: 'codex' });
+    expect(card.assignee).toMatchObject({ type: 'agent', id: 'coder' });
 
     const listed = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: AUTH });
     expect((listed.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
@@ -136,24 +141,40 @@ describe('board HTTP face', () => {
     expect((cleared.json() as { repo?: string }).repo).toBeUndefined();
   });
 
-  it('lists participants and fails run closed without an arm', async () => {
+  it('lists roles and profiles, and refuses a bare runtime as assignee', async () => {
     const server = await assemble();
     const participants = await server.inject({
       method: 'GET',
       url: '/api/v1/board/participants',
       headers: AUTH,
     });
-    expect((participants.json() as { participants: unknown[] }).participants[0]).toEqual({
-      type: 'agent',
-      id: 'codex',
-      name: 'codex',
+    const list = (participants.json() as { participants: { type: string; id: string }[] }).participants;
+    expect(list[0]).toMatchObject({ type: 'agent', id: 'coder' });
+    expect(list.some((p) => p.id === 'codex')).toBe(false);
+
+    const direct = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'direct runtime', assignee: '@agent:codex' },
     });
+    expect(direct.statusCode).toBe(400);
+    expect((direct.json() as { message: string }).message).toContain('create a role based on it');
+
+    const objectForm = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'object runtime', assignee: { type: 'agent', id: 'codex' } },
+    });
+    expect(objectForm.statusCode).toBe(400);
+    expect((objectForm.json() as { message: string }).message).toContain('create a role based on it');
 
     await server.inject({
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'run me', assignee: '@agent:codex' },
+      payload: { title: 'run me', assignee: '@agent:coder' },
     });
     const run = await server.inject({
       method: 'POST',
@@ -226,7 +247,7 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'still running', assignee: '@agent:codex' },
+      payload: { title: 'still running', assignee: '@agent:coder' },
     });
     const active = await server.inject({
       method: 'DELETE',

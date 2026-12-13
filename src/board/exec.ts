@@ -58,11 +58,17 @@ const TERMINAL = new Set(['done', 'failed', 'cancelled']);
  * position exists the caller never reaches this branch again.
  */
 async function ensurePositionForAgent(deps: BoardRunDeps, agentId: string): Promise<Position> {
-  const adapter = runtimeRegistry.get(agentId);
-  // A Profile is not an adapter, but it is still a thing that can run: its
-  // position is named after the profile and grants the profile's run tool.
-  const profile = adapter || !deps.profiles ? null : await deps.profiles(agentId);
-  if (!adapter && !profile) {
+  // A runtime is not a role. Only a Profile (a named role built on a runtime)
+  // may be provisioned on demand; positions bound to an adapter keep working
+  // because they are roles already.
+  const profile = !deps.profiles ? null : await deps.profiles(agentId);
+  if (!profile) {
+    if (runtimeRegistry.get(agentId)) {
+      throw new BoardExecutionError(
+        `runtime ${agentId} cannot run directly; create a role based on it and assign that role`,
+        'BOARD_EXEC_INVALID',
+      );
+    }
     throw new BoardExecutionError(`agent ${agentId} is not a registered runtime`, 'BOARD_EXEC_INVALID');
   }
   const organization = deps.org.listOrganizations()[0];

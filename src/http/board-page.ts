@@ -553,7 +553,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       if (!visible.length) {
         var empty = document.createElement('div');
         empty.className = 'assignee-empty';
-        empty.textContent = term ? '没有匹配的负责人' : '还没有可指派的对象';
+        empty.textContent = term ? '没有匹配的负责人' : '还没有角色：先到「运行时」基于 CLI 建角色';
         list.append(empty);
         return;
       }

@@ -33,6 +33,7 @@ function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
 function normalizeAssignee(
   board: BoardService,
   value: unknown,
+  mode: 'assignee' | 'origin' = 'assignee',
 ): Promise<ParticipantRef | undefined | null> | ParticipantRef | undefined | null {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
@@ -42,7 +43,15 @@ function normalizeAssignee(
     if (typeof ref.type !== 'string' || typeof ref.id !== 'string') {
       throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
     }
-    return { type: ref.type as ParticipantRef['type'], id: ref.id, name: ref.name ?? ref.id };
+    // Origin describes where a card came from, not who may run it: an external
+    // producer need not exist in the roster. Assignees go through the role
+    // check so a hand-written request cannot pick a bare adapter.
+    if (mode === 'origin') {
+      return { type: ref.type as ParticipantRef['type'], id: ref.id, name: ref.name ?? ref.id };
+    }
+    return board
+      .resolveAssignable(`@${ref.type}:${ref.id}`)
+      .then((resolved) => (typeof ref.name === 'string' && ref.name ? { ...resolved, name: ref.name } : resolved));
   }
   throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
 }
@@ -68,7 +77,7 @@ export async function createBoardTaskRoute(
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
     const assignee = await normalizeAssignee(board, body.assignee);
-    const origin = await normalizeAssignee(board, body.origin);
+    const origin = await normalizeAssignee(board, body.origin, 'origin');
     const created = board.create({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
