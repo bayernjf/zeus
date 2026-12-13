@@ -210,6 +210,20 @@ POST /api/v1/apollo/profiles
 - `PATCH /api/v1/board/tasks/:id`：同一校验。
 - `POST /api/v1/board/tasks/:id/run`：执行前再次校验；即使历史卡残留 runtime 引用，也不得回退直跑。
 
+### 5.4 卡片展示：负责人 + base runtime 两层
+
+卡片必须同时显示两层信息，不能因为禁止 runtime 直派就把 runtime 从界面上删掉：
+
+1. **负责人**：角色的名字（Profile.name）；当前实现若是岗位，则显示岗位名，并可附加其绑定的 Profile 名。负责人永远不是 runtime。
+2. **所属 Agent Harness**：该角色基于哪个 runtime，取 `Profile.baseAgentId`。未运行时从 Profile 解析；运行后以执行记录中的实际 runtime 为准。
+
+看板上的绿色 `↗ <runtime>` 标签就是第二层，保留它：它回答“这个角色实际跑在哪个 CLI 上”，是执行事实，不是可选的负责人。允许并鼓励在负责人胶囊里同时显示 `角色名 · baseAgentId`，但 runtime 不能单独成为负责人胶囊。
+
+禁止的两种极端：
+
+- 把 runtime 当负责人（历史缺陷）；
+- 为了表示“禁止 runtime 直派”而把 base runtime 从卡片上删掉（丢失执行事实）。
+
 ### 5.4 CLI 与 nudge
 
 - `zeus board task new --assignee` 只接受角色/岗位引用；拒绝 runtime。
@@ -266,6 +280,7 @@ POST /api/v1/apollo/profiles
 - HTTP 对象形式 assignee 绕过参与者校验；
 - 新增 `AgentRole`、`Team.roleIds` 指向 adapter、或任何第三个“角色”实体；
 - 用 runtime 名当岗位名，制造“看起来像角色”的假象；
+- 为了表示“禁止 runtime 直派”而把 base runtime 从卡片上删掉；
 - Profile 的 `allowedTools` 比 runtime 能力更宽；
 - Position 的 `allowedTools` 把 Profile 已禁止的工具加回来；
 - 执行记录只记 `runtimeId`，不记 `profileId` / `positionId`。
@@ -278,7 +293,8 @@ POST /api/v1/apollo/profiles
 4. 同一 runtime 建两个 Profile，两张卡分别派给两个 Profile，执行记录能区分 `profileId`，且各自 `baseAgentId` 相同。
 5. Position 绑定 Profile 后，缺少 `apollo:run-<profileId>` 的岗位拒绝派发。
 6. Team 的 `roleIds` 全部是 Profile id；不存在 adapter id。
-7. 代码库中不再有新增的 `AgentRole` 写入路径；迁移完成后旧路由删除。
+7. 卡片同时显示负责人（角色/岗位）与其 base runtime；绿色 `↗ <runtime>` 标签保留，且 runtime 不能作为负责人被选中。
+8. 代码库中不再有新增的 `AgentRole` 写入路径；迁移完成后旧路由删除。
 
 ## 九、与其他文档的关系
 

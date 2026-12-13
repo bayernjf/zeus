@@ -64,7 +64,7 @@ cancelled                → todo
 | POST | `/api/v1/board/tasks/:id/sync` | 把 org 任务状态投影回卡片 |
 | GET | `/api/v1/board/participants` | 可选负责人（角色 + 岗位） |
 
-页面是深色六列看板：列头色条与计数、搜索、负责人过滤、新建弹窗、详情弹窗（改字段/换列/填仓库与 base ref/派发/同步/看证据）、拖拽换列、8 秒轮询。页面自身不带登录态：首次打开要求输入 operator token，存 `localStorage`，所有请求带 `Authorization: Bearer`。
+页面是深色六列看板：列头色条与计数、搜索、负责人过滤、新建弹窗、详情弹窗（改字段/换列/填仓库与 base ref/派发/同步/看证据）、拖拽换列、8 秒轮询。卡片展示两层：负责人（角色/岗位）与其 base runtime（绿色 `↗ <runtime>`）；runtime 是执行属性，不是可选负责人。页面自身不带登录态：首次打开要求输入 operator token，存 `localStorage`，所有请求带 `Authorization: Bearer`。
 
 鉴权：页面与 API 只在 `deps.boardService` 与 `orgService` 同时装配时挂载；`requireServiceScope('zeus:board:read|write')` 对 operator token 直接放行（常量时间比较），服务 JWT 需带对应 scope。
 
