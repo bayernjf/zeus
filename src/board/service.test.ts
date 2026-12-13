@@ -116,6 +116,7 @@ describe('BoardService', () => {
     });
     expect(await board.resolveAssignable('@role:pos-ui')).toMatchObject({ type: 'role', id: 'pos-ui' });
     await expect(board.resolveAssignable('@agent:codex')).rejects.toThrow(/runtime "codex" cannot be assigned/);
+    await expect(board.resolveAssignable('@codex')).rejects.toThrow(/runtime "codex" cannot be assigned/);
     await expect(board.resolveAssignable('@agent:missing')).rejects.toThrow(/unknown agent/);
   });
 

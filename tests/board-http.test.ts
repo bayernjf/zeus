@@ -170,6 +170,15 @@ describe('board HTTP face', () => {
     expect(objectForm.statusCode).toBe(400);
     expect((objectForm.json() as { message: string }).message).toContain('create a role based on it');
 
+    const bareId = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'bare runtime', assignee: '@codex' },
+    });
+    expect(bareId.statusCode).toBe(400);
+    expect((bareId.json() as { message: string }).message).toContain('create a role based on it');
+
     await server.inject({
       method: 'POST',
       url: '/api/v1/board/tasks',

@@ -225,6 +225,15 @@ export class BoardService {
       }
       throw error;
     }
+    // A bare id that matches no role falls back to a human. If that id is also
+    // an installed runtime, the fallback would quietly recreate the runtime
+    // assignment the roster just removed, so reject it explicitly.
+    if (participant.type === 'human' && this.agents?.().includes(participant.id)) {
+      throw new BoardError(
+        `runtime "${participant.id}" cannot be assigned directly; create a role based on it first`,
+        'BOARD_VALIDATION',
+      );
+    }
     this.assertParticipant(participant);
     return participant;
   }
