@@ -64,7 +64,9 @@ Profile 是唯一承载“角色”语义的实体。最小字段：
 
 ### 2.3 Position = 岗位
 
-Position 是角色的组织落位，不是角色定义。字段：
+Position 是角色的**编制席位**，不是岗位类别，也不是职级。一个 Position 只绑定一个 Profile。
+
+字段：
 
 | 字段 | 作用 |
 |---|---|
@@ -82,6 +84,31 @@ Position 是角色的组织落位，不是角色定义。字段：
 - 岗位不能扩大权限，只能收窄；权限合成见 §三。
 - 岗位未绑定 Profile 时不可派发。
 - 岗位的 `allowedTools` 必须显式包含 `apollo:run-<profileId>`；缺失时执行层拒绝，不得用 runtime 名兜底。
+
+### 2.3.1 岗位类别与席位：两个软件工程师怎么放
+
+“软件工程师”是**岗位类别/职级**，不是 Position。两个软件工程师是**两个席位**：
+
+```
+岗位类别：软件工程师
+  ├── Position seat-1（软件工程师 A）→ Profile engineer-a（base codebuddy）
+  └── Position seat-2（软件工程师 B）→ Profile engineer-b（base codebuddy）
+```
+
+也就是说：
+
+- 两个工程师各自有独立的 Profile（能力、提示词、工具权限可以不同，也可以相同）；
+- 两个 Profile 各自绑定一个独立的 Position；
+- 两个 Position 可以同名（都叫“软件工程师”），但 id 不同；UI 可按名称分组，派单仍按 Position id；
+- 一个 Profile 可以绑定多个 Position（同一角色在多个部门/席位复用），但**一个 Position 不能绑定多个 Profile**。
+
+不采用 `Position.profileIds[]` 的原因：
+
+1. `allowedTools`、`decisionScope`、`budget`、`credentialRefs` 都是岗位级属性。一个岗位挂两个 Profile 会让两个人共享同一份预算、凭据与决策级别，无法按人隔离。
+2. 卡片派单会失去确定性：同一岗位下两个 Profile，执行时必须再选一个，等于把歧义藏进运行时。
+3. 审计无法回答“这次是谁做的”：`positionId` 必须能唯一落到 `profileId`。
+
+如果未来需要“岗位类别”这一层，新增一个只用于分组/报表的 `jobFamily` 或 `title` 字段，不改变 `Position ↔ Profile` 的一对一绑定。
 
 ### 2.4 Team
 
@@ -150,6 +177,8 @@ runtime 能力上限
 - 实际跑在哪个 runtime（`baseAgentId`）。
 
 只记录 runtime 名、不记录 profileId 的执行记录不合格。
+
+**多席位消歧**：同一个 Profile 绑定多个 Position 时，卡片必须用 `@position:<positionId>` 指定席位；执行层不得取第一个匹配项，必须报 400 或 blocked，要求操作者选岗位。只有 Profile 恰好绑定一个 Position 时才允许自动解析。
 
 ### 4.3 默认岗位
 
@@ -279,6 +308,9 @@ POST /api/v1/apollo/profiles
 - `ensurePositionForAgent` 为 adapter 自动建岗；
 - HTTP 对象形式 assignee 绕过参与者校验；
 - 新增 `AgentRole`、`Team.roleIds` 指向 adapter、或任何第三个“角色”实体；
+- 用一个 Position 绑多个 Profile（共享预算、凭据与决策级别）；
+- Profile 绑定多个 Position 时，执行层取第一个匹配项而不要求显式岗位；
+- 把岗位类别/职级直接当成 Position，导致同一“软件工程师”只能放一个人；
 - 用 runtime 名当岗位名，制造“看起来像角色”的假象；
 - 为了表示“禁止 runtime 直派”而把 base runtime 从卡片上删掉；
 - Profile 的 `allowedTools` 比 runtime 能力更宽；
@@ -292,9 +324,11 @@ POST /api/v1/apollo/profiles
 3. `POST /api/v1/board/tasks/:id/run` 对历史 runtime 卡返回 blocked，不 spawn CLI。
 4. 同一 runtime 建两个 Profile，两张卡分别派给两个 Profile，执行记录能区分 `profileId`，且各自 `baseAgentId` 相同。
 5. Position 绑定 Profile 后，缺少 `apollo:run-<profileId>` 的岗位拒绝派发。
-6. Team 的 `roleIds` 全部是 Profile id；不存在 adapter id。
-7. 卡片同时显示负责人（角色/岗位）与其 base runtime；绿色 `↗ <runtime>` 标签保留，且 runtime 不能作为负责人被选中。
-8. 代码库中不再有新增的 `AgentRole` 写入路径；迁移完成后旧路由删除。
+6. 两个“软件工程师”= 两个 Position、两个 Profile；一个 Position 不能绑定两个 Profile。
+7. 同一 Profile 绑定两个 Position 时，`@agent:<profileId>` 派单必须报“多个岗位，需指定 @role:<positionId>”，只有 `@role:<positionId>` 能执行。
+8. Team 的 `roleIds` 全部是 Profile id；不存在 adapter id。
+9. 卡片同时显示负责人（角色/岗位）与其 base runtime；绿色 `↗ <runtime>` 标签保留，且 runtime 不能作为负责人被选中。
+10. 代码库中不再有新增的 `AgentRole` 写入路径；迁移完成后旧路由删除。
 
 ## 九、与其他文档的关系
 

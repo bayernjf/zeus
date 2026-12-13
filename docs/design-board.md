@@ -89,6 +89,7 @@ zeus 没有 apollo 的 `agent-roles.json` / `agent-teams.json`。看板的候选
 
 - `@agent:<profileId>`（兼容期历史写法）→ 角色；目标写法为 `@role:<profileId>`；
 - `@role:<positionId>`（兼容期历史写法）→ 岗位；目标写法为 `@position:<positionId>`；
+- 一个 Profile 绑定多个岗位时，卡片必须用岗位引用指定席位；`@agent:<profileId>` 报“多个岗位，需指定 @role:<positionId>”；
 - 裸 id 只匹配角色与岗位；若 id 同时是已安装 runtime，明确拒绝，不再按 human 兜底；
 - `@team:` 只做语法接受，zeus 尚无 team 接线。
 
