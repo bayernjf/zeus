@@ -6,6 +6,7 @@
 
 import type { OrgService } from '../core/org/org-service.js';
 import type { Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
 import {
   assertBoardTransition,
   isBoardStatus,
@@ -15,10 +16,9 @@ import {
   type ParticipantRef,
 } from './model.js';
 import {
-  participantsFromPositions,
+  participantsFromEmployees,
   parseAtRef,
   resolveParticipant,
-  type ParticipantProfile,
 } from './participants.js';
 import type { BoardStore } from './store.js';
 
@@ -61,10 +61,10 @@ export interface BoardServiceOptions {
    */
   agents?: (() => readonly string[]) | undefined;
   /**
-   * Agent Profiles. A Profile is the assignable form of a runtime: the board
-   * lists profiles as `agent` entries and runs them on their base agent.
+   * Roster employees. The board lists them as `human`/`agent` participants;
+   * Position and bare runtime never appear.
    */
-  profiles?: (() => Promise<readonly ParticipantProfile[]>) | undefined;
+  employees?: (() => Promise<readonly Employee[]>) | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -79,14 +79,14 @@ export class BoardService {
   private readonly store: BoardStore;
   private readonly org: OrgService | undefined;
   private readonly agents: (() => readonly string[]) | undefined;
-  private readonly profiles: (() => Promise<readonly ParticipantProfile[]>) | undefined;
+  private readonly employees: (() => Promise<readonly Employee[]>) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
     this.store = options.store;
     this.org = options.org;
     this.agents = options.agents;
-    this.profiles = options.profiles;
+    this.employees = options.employees;
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
@@ -205,8 +205,8 @@ export class BoardService {
   }
 
   async participants(): Promise<ParticipantRef[]> {
-    const profiles = this.profiles ? await this.profiles() : [];
-    return participantsFromPositions(this.positions(), profiles);
+    const employees = this.employees ? await this.employees() : [];
+    return participantsFromEmployees(employees);
   }
 
   async resolveAssignable(raw: string): Promise<ParticipantRef> {

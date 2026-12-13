@@ -93,6 +93,7 @@ import {
   SqliteActionStore,
   SqliteDecisionWebhookStore,
   SqliteBoardStore,
+  SqliteRosterStore,
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import { BoardService } from '../board/service.js';
@@ -428,6 +429,7 @@ async function main(): Promise<void> {
     let policyStore: import('../core/grading/policy-loader.js').PolicyStore;
     let recordStore: import('../core/decision-service/store.js').DecisionRecordStore;
     let orgStore: OrgStore | undefined;
+    let rosterStore: SqliteRosterStore | undefined;
     let db: import('node:sqlite').DatabaseSync | undefined;
     if (dbFile) {
       db = openSqlite(dbFile);
@@ -436,6 +438,7 @@ async function main(): Promise<void> {
       if (firstBoot) policyStore.put(DEFAULT_POLICY_V1);
       recordStore = new SqliteDecisionStore(db);
       orgStore = new SqliteOrgStore(db);
+      rosterStore = new SqliteRosterStore(db);
       // Subscriptions persist across restarts; the operator-managed registry
       // and routes are always mounted in durable mode (Active work 276).
       decisionWebhookStore = new SqliteDecisionWebhookStore(db);
@@ -772,9 +775,8 @@ async function main(): Promise<void> {
       // it into the registry. The ids here are what the board offers before any
       // position binds them.
       agents: () => runtimeRegistry.list().map((adapter) => adapter.id),
-      // Profiles are listed as assignable agents, same contract as an adapter.
-      profiles: async () =>
-        (apolloControlPlane ? apolloControlPlane.profiles.listProfiles() : []),
+      // Roster employees are the assignable actors: human + agent(employee).
+      employees: async () => (rosterStore ? rosterStore.listAllEmployees() : []),
     });
     log.info('board-service', 'assembled', {
       store: db ? 'sqlite' : 'memory',

@@ -7,6 +7,7 @@
  */
 
 import type { Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
 import type { ParticipantRef, ParticipantType } from './model.js';
 
 const PREFIXED_TYPES = new Set<ParticipantType>(['human', 'agent', 'role', 'team']);
@@ -95,4 +96,31 @@ export function participantsFromPositions(
     });
   }
   return [...agents.values(), ...roles];
+}
+
+/**
+ * Build the candidate list from the roster: an `agent` employee becomes an
+ * `agent` entry (its baseAgentId is the profile runtime), a `human` employee
+ * becomes a `human` entry. Disabled employees are never assignable.
+ *
+ * This is the phase-2 projection (design-org-model-phase2.md §5.2): Position
+ * and bare runtime never appear; the board only offers employees.
+ */
+export function participantsFromEmployees(employees: readonly Employee[]): ParticipantRef[] {
+  const refs: ParticipantRef[] = [];
+  for (const employee of employees) {
+    if (employee.status !== 'active') continue;
+    if (employee.type === 'human') {
+      refs.push({ type: 'human', id: employee.staffId, name: employee.name });
+    } else {
+      const baseAgentId = employee.profile?.runtimeId;
+      refs.push({
+        type: 'agent',
+        id: employee.staffId,
+        name: employee.name,
+        ...(baseAgentId !== undefined ? { baseAgentId } : {}),
+      });
+    }
+  }
+  return refs;
 }

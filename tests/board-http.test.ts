@@ -7,6 +7,7 @@ import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import type { OrgService } from '../src/core/org/org-service.js';
 import type { Position } from '../src/core/org/types.js';
+import type { Employee } from '../src/core/org/roster.js';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -26,6 +27,22 @@ const position: Position = {
   createdAt: '2026-12-05T00:00:00.000Z',
 };
 
+const employee: Employee = {
+  format: 'zeus-employee',
+  version: 1,
+  id: 'emp-ui',
+  organizationId: 'org-1',
+  teamId: 'team-1',
+  staffId: 'tst001',
+  name: 'Coder',
+  nameNorm: 'coder',
+  type: 'agent',
+  status: 'active',
+  profile: { role: 'UI Engineer', runtimeId: 'codex' },
+  createdAt: '2026-12-05T00:00:00.000Z',
+  updatedAt: '2026-12-05T00:00:00.000Z',
+};
+
 const org = {
   listPositions: () => [position],
   getPosition: (id: string) => {
@@ -41,7 +58,7 @@ async function assemble(): Promise<FastifyInstance> {
     store: new MemoryBoardStore(),
     org,
     agents: () => ['codex'],
-    profiles: async () => [{ id: 'coder', name: 'Coder', baseAgentId: 'codex' }],
+    employees: async () => [employee],
   });
   app = await createHttpServer({
     registry: new ExecutorRegistry(),
@@ -82,13 +99,13 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'Ship the board', assignee: '@agent:coder', acceptance: 'drag works' },
+      payload: { title: 'Ship the board', assignee: '@agent:tst001', acceptance: 'drag works' },
     });
     expect(created.statusCode).toBe(201);
     const card = created.json() as { id: string; status: string; assignee: { type: string; id: string } };
     expect(card.id).toBe('b-001');
     expect(card.status).toBe('todo');
-    expect(card.assignee).toMatchObject({ type: 'agent', id: 'coder' });
+    expect(card.assignee).toMatchObject({ type: 'agent', id: 'tst001' });
 
     const listed = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: AUTH });
     expect((listed.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
@@ -141,7 +158,7 @@ describe('board HTTP face', () => {
     expect((cleared.json() as { repo?: string }).repo).toBeUndefined();
   });
 
-  it('lists roles and profiles, and refuses a bare runtime as assignee', async () => {
+  it('lists employees, and refuses a bare runtime as assignee', async () => {
     const server = await assemble();
     const participants = await server.inject({
       method: 'GET',
@@ -149,7 +166,7 @@ describe('board HTTP face', () => {
       headers: AUTH,
     });
     const list = (participants.json() as { participants: { type: string; id: string }[] }).participants;
-    expect(list[0]).toMatchObject({ type: 'agent', id: 'coder' });
+    expect(list[0]).toMatchObject({ type: 'agent', id: 'tst001' });
     expect(list.some((p) => p.id === 'codex')).toBe(false);
 
     const direct = await server.inject({
@@ -183,7 +200,7 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'run me', assignee: '@agent:coder' },
+      payload: { title: 'run me', assignee: '@agent:tst001' },
     });
     const run = await server.inject({
       method: 'POST',
@@ -256,7 +273,7 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'still running', assignee: '@agent:coder' },
+      payload: { title: 'still running', assignee: '@agent:tst001' },
     });
     const active = await server.inject({
       method: 'DELETE',

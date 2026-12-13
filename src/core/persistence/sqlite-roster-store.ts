@@ -123,6 +123,14 @@ export class SqliteRosterStore {
       .filter((e): e is Employee => e !== undefined);
   }
 
+  /** Every employee across orgs; the board uses this until it owns an org scope. */
+  listAllEmployees(): Employee[] {
+    const rows = this.db.prepare('SELECT id FROM employees ORDER BY staff_id').all() as Row[];
+    return rows
+      .map((r) => this.getEmployee(String(r.id)))
+      .filter((e): e is Employee => e !== undefined);
+  }
+
   getEmployee(id: string): Employee | undefined {
     const row = this.db.prepare('SELECT * FROM employees WHERE id = ?').get(id) as Row | undefined;
     if (!row) return undefined;

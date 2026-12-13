@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OrgService } from '../core/org/org-service.js';
 import type { Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
 import { BoardError, BoardService } from './service.js';
 import { MemoryBoardStore } from './store.js';
 
@@ -22,6 +23,25 @@ function position(overrides: Partial<Position> = {}): Position {
   };
 }
 
+function employee(overrides: Partial<Employee> = {}): Employee {
+  return {
+    format: 'zeus-employee',
+    version: 1,
+    id: 'emp-ui',
+    organizationId: 'org-1',
+    teamId: 'team-1',
+    staffId: 'tst001',
+    name: 'Coder',
+    nameNorm: 'coder',
+    type: 'agent',
+    status: 'active',
+    profile: { role: 'UI Engineer', runtimeId: 'codex' },
+    createdAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
 function fakeOrg(positions: Position[]): OrgService {
   return {
     listPositions: () => positions,
@@ -39,7 +59,7 @@ function service(positions: Position[] = [position()]): BoardService {
     store: new MemoryBoardStore(),
     org: fakeOrg(positions),
     agents: () => ['codex'],
-    profiles: async () => [{ id: 'coder', name: 'Coder', baseAgentId: 'codex' }],
+    employees: async () => [employee()],
     now: () => `2026-12-05T00:00:0${tick++}.000Z`,
   });
 }
@@ -106,15 +126,14 @@ describe('BoardService', () => {
     expect(updated.updatedAt).not.toBe(task.updatedAt);
   });
 
-  it('resolves roles and profiles but refuses a bare runtime', async () => {
+  it('resolves employees and refuses a bare runtime', async () => {
     const board = service();
-    expect(await board.resolveAssignable('@agent:coder')).toEqual({
+    expect(await board.resolveAssignable('@agent:tst001')).toEqual({
       type: 'agent',
-      id: 'coder',
+      id: 'tst001',
       name: 'Coder',
       baseAgentId: 'codex',
     });
-    expect(await board.resolveAssignable('@role:pos-ui')).toMatchObject({ type: 'role', id: 'pos-ui' });
     await expect(board.resolveAssignable('@agent:codex')).rejects.toThrow(/runtime "codex" cannot be assigned/);
     await expect(board.resolveAssignable('@codex')).rejects.toThrow(/runtime "codex" cannot be assigned/);
     await expect(board.resolveAssignable('@agent:missing')).rejects.toThrow(/unknown agent/);
@@ -154,11 +173,12 @@ describe('BoardService', () => {
     expect(board.positionForTask(byPosition)?.id).toBe('pos-b');
   });
 
-  it('lists profiles then positions, never a bare runtime', async () => {
+  it('lists employees, never a bare runtime or position', async () => {
     const board = service();
     const participants = await board.participants();
-    expect(participants[0]).toMatchObject({ type: 'agent', id: 'coder', baseAgentId: 'codex' });
-    expect(participants[1]).toMatchObject({ type: 'role', id: 'pos-ui' });
+    expect(participants).toEqual([
+      { type: 'agent', id: 'tst001', name: 'Coder', baseAgentId: 'codex' },
+    ]);
     expect(participants.some((p) => p.id === 'codex')).toBe(false);
   });
 
