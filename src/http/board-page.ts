@@ -288,7 +288,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加拖拽排序"></div>
     <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
-    <div class="field"><label>负责人</label><select id="c-assignee"><option value="">未分配</option></select></div>
+    <div class="field"><label>负责人</label><div id="c-assignee" class="assignee"></div></div>
     <div class="actions">
       <button id="c-cancel" class="ghost">取消</button>
       <button id="c-submit" class="primary">创建</button>
@@ -661,8 +661,10 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   }
 
   // The detail panel picks who will run a card; the toolbar picks whose cards
-  // are shown. Same widget, so the two can never drift apart again.
+  // are shown; the create dialog picks an assignee up front. Same widget, so the
+  // three can never drift apart again.
   var assigneeCombo = createAssigneeCombo({ hostId: 'd-assignee', emptyLabel: '未分配' });
+  var createCombo = createAssigneeCombo({ hostId: 'c-assignee', emptyLabel: '未分配' });
   var filterCombo = createAssigneeCombo({
     hostId: 'assignee-filter',
     emptyLabel: '全部负责人',
@@ -827,6 +829,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 
   function closeDetail() {
     state.detailId = null;
+    assigneeCombo.close();
     document.getElementById('detail').classList.add('hidden');
   }
 
@@ -900,25 +903,29 @@ export const BOARD_PAGE_HTML = `<!doctype html>
         title: title,
         description: document.getElementById('c-desc').value.trim() || undefined,
         acceptance: document.getElementById('c-accept').value.trim() || undefined,
-        assignee: document.getElementById('c-assignee').value || undefined
+        assignee: createCombo.selected()
+          ? '@' + createCombo.selected().type + ':' + createCombo.selected().id
+          : undefined
       }
     }).then(function () {
       document.getElementById('create').classList.add('hidden');
       document.getElementById('c-title').value = '';
       document.getElementById('c-desc').value = '';
       document.getElementById('c-accept').value = '';
-      document.getElementById('c-assignee').value = '';
+      createCombo.reset();
+      createCombo.close();
       toast('已创建');
       return loadAll();
     }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
   document.getElementById('new-btn').addEventListener('click', function () {
-    fillSelect(document.getElementById('c-assignee'), '');
+    createCombo.reset();
     document.getElementById('create').classList.remove('hidden');
     document.getElementById('c-title').focus();
   });
   document.getElementById('c-cancel').addEventListener('click', function () {
+    createCombo.close();
     document.getElementById('create').classList.add('hidden');
   });
   document.getElementById('c-submit').addEventListener('click', createTask);
@@ -945,7 +952,14 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     var panels = ['agent', 'create'];
     for (var i = 0; i < panels.length; i++) {
       var el = document.getElementById(panels[i]);
-      if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        // The popovers live on <body>, so hiding their dialog does not take the
+        // open menu with it.
+        assigneeCombo.close();
+        createCombo.close();
+        return;
+      }
     }
   });
 
