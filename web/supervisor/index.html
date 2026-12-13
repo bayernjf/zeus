@@ -2633,7 +2633,10 @@
   // URL is stored, so the href is resolved on click rather than at render.
   $('navBoard').addEventListener('click', (event) => {
     if (!state.conn.base) { event.preventDefault(); toast(t('board.needConn'), 'bad'); return; }
-    event.currentTarget.href = state.conn.base.replace(/\/+$/, '') + '/board';
+    // Carry this shell's address along so the board can offer a way back: the
+    // two pages sit on different origins and share no storage.
+    event.currentTarget.href =
+      state.conn.base.replace(/\/+$/, '') + '/board?from=' + encodeURIComponent(location.href);
   });
 
   // ===== 派发意图 =====

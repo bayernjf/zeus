@@ -106,6 +106,17 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     box-shadow: 0 6px 20px rgba(37,99,235,.35);
   }
   button.ghost { background: transparent; }
+  /* The supervisor is a separate static shell on another origin, so the way
+     back is a plain link travelling in the query string, not shared state. */
+  a.back {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: transparent;
+    padding: 8px 12px; border-radius: 9px; text-decoration: none;
+    color: inherit; font-size: 13px; white-space: nowrap;
+    transition: border-color .15s;
+  }
+  a.back:hover { border-color: #3b5b8c; }
+  a.back[hidden] { display: none; }
   button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
   .board {
     flex: 1; display: grid; grid-template-columns: repeat(6, minmax(230px, 1fr));
@@ -255,6 +266,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 </head>
 <body>
 <header class="top">
+  <a id="back" class="back" href="#" hidden>← 监督台</a>
   <div class="brand">
     <span class="dot"></span>
     <div>
@@ -355,6 +367,19 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   var hubCsrf = '';
 
   function token() { return localStorage.getItem('zeus_board_token') || ''; }
+
+  // The way back is carried in the query string by whoever linked here. Only
+  // http and https are honoured: a javascript: href would run in this origin.
+  function wireBackLink() {
+    var from = new URLSearchParams(location.search).get('from');
+    if (!from) return;
+    var target;
+    try { target = new URL(from, location.href); } catch (error) { return; }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return;
+    var link = document.getElementById('back');
+    link.href = target.href;
+    link.hidden = false;
+  }
   function authed() { return hubAuth ? !!hubCsrf : !!token(); }
   function loginUrl() {
     return '/auth/model-hub/login?return_to=' + encodeURIComponent('/board');
@@ -983,6 +1008,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     if (!authed() || state.detailId || document.hidden) return;
     loadAll().catch(function () {});
   }, 8000);
+
+  wireBackLink();
 
   if (hubAuth) {
     // Hide the token controls: pasting a bearer into localStorage while a
