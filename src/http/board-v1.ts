@@ -33,7 +33,7 @@ function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
 function normalizeAssignee(
   board: BoardService,
   value: unknown,
-): ParticipantRef | undefined | null {
+): Promise<ParticipantRef | undefined | null> | ParticipantRef | undefined | null {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
   if (typeof value === 'string') return board.resolveAssignable(value);
@@ -67,8 +67,8 @@ export async function createBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const assignee = normalizeAssignee(board, body.assignee);
-    const origin = normalizeAssignee(board, body.origin);
+    const assignee = await normalizeAssignee(board, body.assignee);
+    const origin = await normalizeAssignee(board, body.origin);
     const created = board.create({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
@@ -131,7 +131,7 @@ export async function patchBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const assignee = normalizeAssignee(board, body.assignee);
+    const assignee = await normalizeAssignee(board, body.assignee);
     const updated = board.update((request.params as { id: string }).id, {
       ...(typeof body.title === 'string' ? { title: body.title } : {}),
       ...(body.description === null || typeof body.description === 'string'
@@ -328,10 +328,10 @@ export async function rejectBoardReviewRoute(
   }
 }
 
-export function listBoardParticipantsRoute(
+export async function listBoardParticipantsRoute(
   board: BoardService,
   _request: FastifyRequest,
   reply: FastifyReply,
-): unknown {
-  return reply.send({ participants: board.participants() });
+): Promise<unknown> {
+  return reply.send({ participants: await board.participants() });
 }

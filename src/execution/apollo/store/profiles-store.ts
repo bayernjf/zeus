@@ -5,8 +5,7 @@ import {
   agentProfileSchema,
   agentProfileCreateSchema,
   agentProfileUpdateSchema,
-  slugifyProfileName,
-  ensureUniqueProfileId,
+  profileIdFor,
   validateProfileTools,
   validateProfileEnv,
 } from '../agent-runtime/profiles.js';
@@ -70,8 +69,7 @@ export class ProfileStore {
     const existing = await this.listProfiles();
     const existingIds = existing.map(p => p.id);
 
-    const baseId = slugifyProfileName(parsed.name);
-    const id = ensureUniqueProfileId(baseId, existingIds);
+    const id = profileIdFor(parsed.name, parsed.baseAgentId, existingIds);
 
     const now = new Date().toISOString();
     const profile: AgentProfile = {

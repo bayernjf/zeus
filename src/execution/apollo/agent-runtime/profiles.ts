@@ -90,6 +90,17 @@ export function slugifyProfileName(name: string): string {
     .slice(0, 80);
 }
 
+/**
+ * A Profile id has to be addressable from a card ("@agent:<id>"), so a name
+ * written entirely in CJK or emoji cannot be allowed to slug down to "".
+ * Fall back to the base adapter plus a counter.
+ */
+export function profileIdFor(name: string, baseAgentId: string, existingIds: string[]): string {
+  const slug = slugifyProfileName(name);
+  const baseId = slug || `${slugifyProfileName(baseAgentId) || 'agent'}-agent`;
+  return ensureUniqueProfileId(baseId, existingIds);
+}
+
 export function ensureUniqueProfileId(baseId: string, existingIds: string[]): string {
   if (!existingIds.includes(baseId)) return baseId;
   let counter = 2;

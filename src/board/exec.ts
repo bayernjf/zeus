@@ -20,6 +20,12 @@ export interface BoardRunDeps {
   org: OrgService;
   executor?: OrgTaskExecutor | undefined;
   worker?: TaskWorker | undefined;
+  /**
+   * Agent Profiles. A card may name a Profile instead of an adapter, and a
+   * Profile with no position yet has to be able to provision one the same way
+   * a freshly installed adapter does.
+   */
+  profiles?: ((id: string) => Promise<{ id: string; name: string; baseAgentId: string } | null>) | undefined;
 }
 
 export interface RunBoardTaskOptions {
@@ -51,9 +57,12 @@ const TERMINAL = new Set(['done', 'failed', 'cancelled']);
  * re-scope or delete afterwards. Idempotent through positionForTask: once the
  * position exists the caller never reaches this branch again.
  */
-function ensurePositionForAgent(deps: BoardRunDeps, agentId: string): Position {
+async function ensurePositionForAgent(deps: BoardRunDeps, agentId: string): Promise<Position> {
   const adapter = runtimeRegistry.get(agentId);
-  if (!adapter) {
+  // A Profile is not an adapter, but it is still a thing that can run: its
+  // position is named after the profile and grants the profile's run tool.
+  const profile = adapter || !deps.profiles ? null : await deps.profiles(agentId);
+  if (!adapter && !profile) {
     throw new BoardExecutionError(`agent ${agentId} is not a registered runtime`, 'BOARD_EXEC_INVALID');
   }
   const organization = deps.org.listOrganizations()[0];
@@ -73,14 +82,14 @@ function ensurePositionForAgent(deps: BoardRunDeps, agentId: string): Position {
   const created = deps.org.createPosition({
     organizationId: organization.id,
     departmentId: department.id,
-    name: agentId,
+    name: profile?.name ?? agentId,
     allowedTools: [`apollo:run-${agentId}`],
     decisionScope: 'D2',
   });
   return deps.org.assignAgent(created.id, { agentId });
 }
 
-function requirePosition(deps: BoardRunDeps, task: BoardTask): Position {
+async function requirePosition(deps: BoardRunDeps, task: BoardTask): Promise<Position> {
   const position = deps.board.positionForTask(task);
   if (!position) {
     const assignee = task.assignee;
@@ -149,7 +158,7 @@ export async function runBoardTask(
     }
   }
 
-  const position = requirePosition(deps, task);
+  const position = await requirePosition(deps, task);
   const agentId = position.agentId!;
   const repo = (options.repo ?? task.repo ?? '').trim();
   if (!repo) throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');

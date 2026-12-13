@@ -14,7 +14,11 @@ import {
   type BoardTask,
   type ParticipantRef,
 } from './model.js';
-import { participantsFromPositions, resolveParticipant } from './participants.js';
+import {
+  participantsFromPositions,
+  resolveParticipant,
+  type ParticipantProfile,
+} from './participants.js';
 import type { BoardStore } from './store.js';
 
 export class BoardError extends Error {
@@ -55,6 +59,11 @@ export interface BoardServiceOptions {
    * anyone creates a position for it.
    */
   agents?: (() => readonly string[]) | undefined;
+  /**
+   * Agent Profiles. A Profile is listed next to the adapters and runs on its
+   * base agent; the lookup is async because the store lives on disk.
+   */
+  profiles?: (() => Promise<readonly ParticipantProfile[]>) | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -69,12 +78,14 @@ export class BoardService {
   private readonly store: BoardStore;
   private readonly org: OrgService | undefined;
   private readonly agents: (() => readonly string[]) | undefined;
+  private readonly profiles: (() => Promise<readonly ParticipantProfile[]>) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
     this.store = options.store;
     this.org = options.org;
     this.agents = options.agents;
+    this.profiles = options.profiles;
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
@@ -192,12 +203,13 @@ export class BoardService {
     }
   }
 
-  participants(): ParticipantRef[] {
-    return participantsFromPositions(this.positions(), this.agents?.() ?? []);
+  async participants(): Promise<ParticipantRef[]> {
+    const profiles = this.profiles ? await this.profiles() : [];
+    return participantsFromPositions(this.positions(), this.agents?.() ?? [], profiles);
   }
 
-  resolveAssignable(raw: string): ParticipantRef {
-    const participant = resolveParticipant(raw, this.participants());
+  async resolveAssignable(raw: string): Promise<ParticipantRef> {
+    const participant = resolveParticipant(raw, await this.participants());
     this.assertParticipant(participant);
     return participant;
   }

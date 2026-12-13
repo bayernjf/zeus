@@ -11,6 +11,17 @@ import type { ParticipantRef, ParticipantType } from './model.js';
 
 const PREFIXED_TYPES = new Set<ParticipantType>(['human', 'agent', 'role', 'team']);
 
+/**
+ * The shape the board needs from an Agent Profile. Structural on purpose: the
+ * board never imports the profile store, so any provider that can answer these
+ * three fields is usable.
+ */
+export interface ParticipantProfile {
+  id: string;
+  name: string;
+  baseAgentId: string;
+}
+
 export interface ParsedAtRef {
   type: ParticipantType | null;
   id: string;
@@ -57,6 +68,7 @@ export function resolveParticipant(
 export function participantsFromPositions(
   positions: readonly Position[],
   extraAgents: readonly string[] = [],
+  extraProfiles: readonly ParticipantProfile[] = [],
 ): ParticipantRef[] {
   const agents = new Map<string, ParticipantRef>();
   const roles: ParticipantRef[] = [];
@@ -78,6 +90,29 @@ export function participantsFromPositions(
   // actionable rather than decorative.
   for (const agent of extraAgents) {
     if (agent && !agents.has(agent)) agents.set(agent, { type: 'agent', id: agent, name: agent });
+  }
+  // Profiles come last: they carry a user-chosen name, so one can legitimately
+  // collide with an adapter id. An adapter that really exists wins, and the
+  // profile stays reachable by its own position once one is bound.
+  const runtimeIds = new Set(extraAgents);
+  for (const profile of extraProfiles) {
+    if (!profile.id) continue;
+    const existing = agents.get(profile.id);
+    if (existing) {
+      // A real adapter keeps its own identity even when a profile shares the
+      // id; only a position-bound profile needs the base agent filled in.
+      if (runtimeIds.has(profile.id)) continue;
+      // A position may bind the profile before anyone looks the list up; the
+      // base agent is the only fact the position cannot know.
+      if (!existing.baseAgentId) existing.baseAgentId = profile.baseAgentId;
+      continue;
+    }
+    agents.set(profile.id, {
+      type: 'agent',
+      id: profile.id,
+      name: profile.name,
+      baseAgentId: profile.baseAgentId,
+    });
   }
   return [...agents.values(), ...roles];
 }

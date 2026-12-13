@@ -3555,6 +3555,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         org: deps.orgService,
         ...(deps.orgExecutor ? { executor: deps.orgExecutor } : {}),
         ...(deps.orgTaskWorker ? { worker: deps.orgTaskWorker } : {}),
+        // A card may name an Agent Profile; first run then provisions a
+        // position named after the profile rather than after its base adapter.
+        ...(deps.apolloControlPlane
+          ? { profiles: (id: string) => deps.apolloControlPlane!.profiles.getProfile(id) }
+          : {}),
       };
       // With hub auth configured the page boots in session mode: it asks
       // /api/auth/me first and never prompts for the operator token. The flag

@@ -265,6 +265,18 @@ describe('apollo execution module hard checks', () => {
     }
   });
 
+  it('H3b: a profile-named tool plans against the adapter given in argv', async () => {
+    // The position grants `apollo:run-doubao-agent` (the profile id), but there
+    // is no adapter of that name: only argv knows the base agent.
+    const invoker = new ApolloToolInvoker();
+    const plan = await invoker.invoke(
+      apolloRunTool('doubao-agent'),
+      { runtimeId: 'doubao', instruction: 'hi', workspacePath: '/tmp/w', orgTaskId: 't-1' },
+      {} as ExecutorContext,
+    );
+    expect((plan as { runtime: { id: string } }).runtime.id).toBe('doubao');
+  });
+
   it('H4: a position without apollo:run-<id> is denied by tool-guard', async () => {
     const { spawn, calls } = recordingSpawn();
     const r = await runTask(

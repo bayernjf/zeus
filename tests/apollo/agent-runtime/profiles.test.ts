@@ -3,6 +3,7 @@ import {
   agentProfileCreateSchema,
   agentProfileSchema,
   ensureUniqueProfileId,
+  profileIdFor,
   filterSafeEnv,
   mergeAgentConfig,
   slugifyProfileName,
@@ -39,6 +40,17 @@ describe('slugifyProfileName', () => {
 
   it('returns an empty string for names with no slug characters', () => {
     expect(slugifyProfileName('🎨 🚀')).toBe('');
+  });
+});
+
+describe('profileIdFor', () => {
+  it('keeps an ascii slug', () => {
+    expect(profileIdFor('Code Reviewer', 'doubao', [])).toBe('code-reviewer');
+  });
+
+  it('falls back to the base adapter for a CJK-only name', () => {
+    expect(profileIdFor('代码审核员', 'doubao', [])).toBe('doubao-agent');
+    expect(profileIdFor('代码审核员', 'doubao', ['doubao-agent'])).toBe('doubao-agent-2');
   });
 });
 

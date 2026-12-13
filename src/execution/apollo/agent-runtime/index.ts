@@ -83,6 +83,7 @@ export {
   agentProfileUpdateSchema,
   slugifyProfileName,
   ensureUniqueProfileId,
+  profileIdFor,
   mergeAgentConfig,
   validateProfileTools,
   validateProfileEnv,

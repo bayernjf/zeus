@@ -616,6 +616,9 @@ async function main(): Promise<void> {
       armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
         ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
         ...(db ? { audit: new SqliteKernelAuditStore(db) } : {}),
+        // Read through the late-bound control plane: the profile store is
+        // assembled after the executor, and a run resolves lazily anyway.
+        profiles: async (id) => (apolloControlPlane ? apolloControlPlane.profiles.getProfile(id) : null),
         budget: ({ orgTaskId }) => {
           try {
             return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;
@@ -769,6 +772,9 @@ async function main(): Promise<void> {
       // it into the registry. The ids here are what the board offers before any
       // position binds them.
       agents: () => runtimeRegistry.list().map((adapter) => adapter.id),
+      // Profiles are listed as assignable agents, same contract as an adapter.
+      profiles: async () =>
+        (apolloControlPlane ? apolloControlPlane.profiles.listProfiles() : []),
     });
     log.info('board-service', 'assembled', {
       store: db ? 'sqlite' : 'memory',

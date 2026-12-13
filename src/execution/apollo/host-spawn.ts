@@ -25,7 +25,10 @@ export const hostSpawn: ApolloSpawn = (command, opts) =>
     // runtime: auriga resolves env hub before ~/.auriga/model.json, so leaking
     // the decision-backend hub made it pick the wrong project/model (ark plan,
     // invalid subscription) instead of the configured agent model.
-    const env = { ...process.env };
+    // A Profile may supply environment (a CLI reads its own config from env).
+    // Merge before the strip below so hub credentials can never be smuggled in
+    // through a Profile.
+    const env = { ...process.env, ...(opts.env ?? {}) };
     for (const key of ['MODEL_HUB_URL', 'MODEL_HUB_TOKEN', 'MODEL_HUB_BASE_URL', 'MODEL_HUB_API_KEY', 'MODEL_NAME']) {
       delete env[key];
     }

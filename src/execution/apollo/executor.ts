@@ -22,6 +22,11 @@ import { GRADE_RAISE_ARG, gradeAtLeast } from '../../core/org/sop/catalog.js';
 import { APOLLO_PLAN_TOOL, apolloRunTool, runtimeIdFromTool, type ApolloPlan } from './invoker.js';
 import { requiredGradeForRun } from './authority.js';
 import { runtimeRegistry } from './agent-runtime/runtime-registry.js';
+import {
+  resolveExecutionPreset,
+  type AgentProfileLookup,
+  type ExecutionPreset,
+} from './agent-runtime/execution-preset.js';
 import type { CostBudget } from './agent-runtime/roles.js';
 import {
   evaluateBudget,
@@ -105,7 +110,7 @@ export type ApolloSpawnResult = {
 
 export type ApolloSpawn = (
   command: string[],
-  opts: { cwd: string; signal: AbortSignal; timeoutMs: number },
+  opts: { cwd: string; signal: AbortSignal; timeoutMs: number; env?: Record<string, string> },
 ) => Promise<ApolloSpawnResult>;
 
 /** Budget limits for one task; null means no budget is configured. */
@@ -118,6 +123,12 @@ export interface ApolloExecutorOptions {
   budget?: ApolloBudgetResolver;
   /** Kernel audit sink. Absent means budget blocks are reported only by throw. */
   audit?: { append(input: AppendKernelAuditInput): KernelAuditEvent };
+  /**
+   * Agent Profiles. A run may name a Profile instead of an Adapter; the preset
+   * then supplies the base Adapter, a prompt prefix and extra environment.
+   * Absent means Profiles do not resolve and only bare Adapter ids run.
+   */
+  profiles?: AgentProfileLookup;
 }
 
 /** apollo's persistence caps, kept so evidence cannot grow without bound. */
@@ -154,10 +165,25 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
       );
     }
 
-    const adapter = runtimeRegistry.get(payload.runtimeId);
-    if (!adapter) {
-      throw ExecutorError.business(`apollo executor: unknown runtime "${payload.runtimeId}"`);
+    // A run may name a Profile. Resolve before anything reads the registry, so
+    // the grade, the plan and the spawn all key off the Adapter that will run.
+    let preset: ExecutionPreset;
+    try {
+      preset = await resolveExecutionPreset(payload.runtimeId, this.options.profiles);
+    } catch (error) {
+      throw ExecutorError.business(
+        `apollo executor: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
+    const adapter = runtimeRegistry.get(preset.agentId);
+    if (!adapter) {
+      throw ExecutorError.business(`apollo executor: unknown runtime "${preset.agentId}"`);
+    }
+    // The prefix lives on the instruction, not in the adapter: every runtime
+    // already accepts a prompt, and none of them should learn about Profiles.
+    const instruction = preset.promptPrefix
+      ? `${preset.promptPrefix}\n\n${payload.instruction}`
+      : payload.instruction;
 
     // Budget pre-check, ported from apollo's assertBudget: work that would run
     // past an already-exceeded budget is refused before anything is planned or
@@ -203,9 +229,11 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
         proposal: {
           system: 'apollo',
           runtimeId: payload.runtimeId,
+          ...(preset.profileId ? { profileId: preset.profileId } : {}),
+          agentId: preset.agentId,
           orgTaskId: ctx.task.id,
           workspacePath,
-          instruction: payload.instruction,
+          instruction,
         },
         // Stable across replays: a resume reuses the resolved record by this key
         // instead of creating a second checkpoint.
@@ -221,9 +249,11 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     // apollo:run-<runtimeId> (tool-guard) and the run's grade must be reachable
     // from the position scope or an approved decision (grade-guard). The runner
     // strips the raise hint before the invoker sees it.
-    const plan = (await ctx.tool(apolloRunTool(payload.runtimeId), {
-      runtimeId: payload.runtimeId,
-      instruction: payload.instruction,
+    const plan = (await ctx.tool(apolloRunTool(preset.requestedId), {
+      // Two ids on purpose: the tool name is what the position grants
+      // (`apollo:run-<requestedId>`), while the invoker plans the base Adapter.
+      runtimeId: preset.agentId,
+      instruction,
       workspacePath,
       orgTaskId: ctx.task.id,
       policy: { readOnly: false },
@@ -245,11 +275,12 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     const baseCommit = readGitHead(plan.workspace.path);
     const stepKey = payload.pipelineStepId ? `:${payload.pipelineStepId}` : '';
     const result = await ctx.action(`apollo:run:${ctx.task.id}${stepKey}:${plan.runtime.id}`, () => {
-      adapter.materialize?.(payload.instruction, plan.workspace.path, plan.policy);
+      adapter.materialize?.(instruction, plan.workspace.path, plan.policy);
       return this.spawn(plan.command, {
         cwd: plan.workspace.path,
         signal: ctx.signal,
         timeoutMs: ctx.remainingMs,
+        ...(preset.env ? { env: preset.env } : {}),
       });
     });
 

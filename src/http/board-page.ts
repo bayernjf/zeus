@@ -408,7 +408,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   function participantLabel(ref) {
     if (!ref) return '未分配';
     var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? '岗位 ' : '';
-    return prefix + (ref.name || ref.id);
+    var label = prefix + (ref.name || ref.id);
+    // A Profile is listed as an agent; the suffix says which CLI will run.
+    return ref.baseAgentId ? label + ' · ' + ref.baseAgentId : label;
   }
 
   function render() {

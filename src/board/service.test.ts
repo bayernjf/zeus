@@ -104,15 +104,15 @@ describe('BoardService', () => {
     expect(updated.updatedAt).not.toBe(task.updatedAt);
   });
 
-  it('resolves assignable refs from positions', () => {
+  it('resolves assignable refs from positions', async () => {
     const board = service();
-    expect(board.resolveAssignable('@agent:codex')).toEqual({
+    expect(await board.resolveAssignable('@agent:codex')).toEqual({
       type: 'agent',
       id: 'codex',
       name: 'codex',
     });
-    expect(board.resolveAssignable('@role:pos-ui')).toMatchObject({ type: 'role', id: 'pos-ui' });
-    expect(() => board.resolveAssignable('@agent:missing')).toThrow(/unknown agent/);
+    expect(await board.resolveAssignable('@role:pos-ui')).toMatchObject({ type: 'role', id: 'pos-ui' });
+    await expect(board.resolveAssignable('@agent:missing')).rejects.toThrow(/unknown agent/);
   });
 
   it('finds the position a card runs under', () => {
@@ -134,9 +134,9 @@ describe('BoardService', () => {
     expect(board.positionForTask(human)).toBeUndefined();
   });
 
-  it('lists participants as agents then positions', () => {
+  it('lists participants as agents then positions', async () => {
     const board = service();
-    const participants = board.participants();
+    const participants = await board.participants();
     expect(participants[0]).toEqual({ type: 'agent', id: 'codex', name: 'codex' });
     expect(participants[1]).toMatchObject({ type: 'role', id: 'pos-ui' });
   });
