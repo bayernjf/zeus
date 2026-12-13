@@ -35,6 +35,8 @@ export interface Organization {
    * the original serial behaviour; absent means the worker default (2).
    */
   concurrencyLimit?: number;
+  /** Phase-2: 3-letter org code, the staffId prefix; globally unique. */
+  code?: string;
   createdAt: string;
 }
 
@@ -274,6 +276,8 @@ export interface CreateOrganizationInput {
   parentId?: string;
   /** F1.1: bounded task concurrency; 1 = serial. Defaults to 2. */
   concurrencyLimit?: number;
+  /** Phase-2: 3-letter org code (staffId prefix); globally unique. */
+  code?: string;
 }
 
 export interface CreateDepartmentInput {
@@ -389,4 +393,14 @@ export const ORG_ERROR_CODES = {
   EMPLOYEE_INACTIVE: 'EMPLOYEE_INACTIVE',
   /** F5.3: a task's declared dependencies have not all settled `done`. */
   TASK_BLOCKED: 'TASK_BLOCKED',
+  /** Phase-2: roster team id does not exist. */
+  TEAM_NOT_FOUND: 'TEAM_NOT_FOUND',
+  /** Phase-2: a team name already exists in the org (normalized). */
+  TEAM_NAME_CONFLICT: 'TEAM_NAME_CONFLICT',
+  /** Phase-2: an employee name already exists in the org (normalized). */
+  EMPLOYEE_NAME_CONFLICT: 'EMPLOYEE_NAME_CONFLICT',
+  /** Phase-2: reportTo would self-reference or close a cycle. */
+  REPORT_TO_CYCLE: 'REPORT_TO_CYCLE',
+  /** Phase-2: a second owner would violate one-owner-per-org. */
+  OWNER_CONFLICT: 'OWNER_CONFLICT',
 } as const;

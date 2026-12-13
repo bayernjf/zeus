@@ -72,6 +72,7 @@ import {
   SqliteKernelAuditStore,
   TaskLifecycleService,
   RoleStore,
+  RosterService,
   TeamStore,
   ProfileStore,
   hostSpawn,
@@ -422,6 +423,8 @@ async function main(): Promise<void> {
   let decisionService: DecisionService | undefined;
   let decisionWebhookStore: DecisionWebhookStore | undefined;
   let orgService: OrgService | undefined;
+  // Phase-2 roster write surface (teams + employees); durable mode only.
+  let rosterService: RosterService | undefined;
   // T-M7-02: the assembled agent-world executor + async worker (undefined until
   // ZEUS_AGENT_WORLD_BASE_URL is configured; dispatch then stays 503-fail-closed).
   let orgExecutor: OrgTaskExecutor | undefined;
@@ -459,6 +462,7 @@ async function main(): Promise<void> {
       recordStore = new SqliteDecisionStore(db);
       orgStore = new SqliteOrgStore(db);
       rosterStore = new SqliteRosterStore(db);
+      rosterService = new RosterService({ store: rosterStore, orgs: orgStore });
       // Subscriptions persist across restarts; the operator-managed registry
       // and routes are always mounted in durable mode (Active work 276).
       decisionWebhookStore = new SqliteDecisionWebhookStore(db);
@@ -529,7 +533,7 @@ async function main(): Promise<void> {
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
       // Phase-2: employee-assigned tasks resolve their profile runtime here.
-      ...(rosterStore ? { roster: rosterStore } : {}),
+      ...(rosterService ? { roster: rosterService } : {}),
       // T0-M4: board-card runs feed the same zeus_branches_* families the ops
       // dashboard already reads, so a card run is visible as a branch.
       ...(runtime.metrics ? { metrics: runtime.metrics } : {}),
@@ -1019,6 +1023,7 @@ async function main(): Promise<void> {
     ...(orgService ? { orgService } : {}),
     ...(orgExecutor ? { orgExecutor } : {}),
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
+    ...(rosterService ? { rosterService } : {}),
     ...(boardService ? { boardService } : {}),
     ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
     ...(apolloControlPlane ? { apolloControlPlane } : {}),

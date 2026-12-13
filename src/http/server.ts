@@ -36,7 +36,7 @@ import { readAuditLog } from '../dispatch/audit.js';
 import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
-import type { OrgService, OrgTaskExecutor, TaskLifecycleService, TaskWorker } from '../core/index.js';
+import type { OrgService, OrgTaskExecutor, RosterService, TaskLifecycleService, TaskWorker } from '../core/index.js';
 import {
   addWebhookRoute,
   approvalRoute,
@@ -66,9 +66,11 @@ import {
   assignAgentRoute,
   cancelTaskRoute,
   createDepartmentRoute,
+  createEmployeeRoute,
   createOrganizationRoute,
   createPositionRoute,
   createTaskRoute,
+  createTeamRoute,
   dispatchTaskRoute,
   getOrganizationRoute,
   getTaskRoute,
@@ -76,16 +78,20 @@ import {
   deleteGoalRoute,
   getGoalRoute,
   listDepartmentsRoute,
+  listEmployeesRoute,
   listExperienceRoute,
   listGoalsRoute,
   listOrganizationsRoute,
   listPositionsRoute,
   listSopsRoute,
   listTasksRoute,
+  listTeamsRoute,
   listGoalTemplatesRoute,
   promoteExperienceRoute,
   resumeTaskRoute,
+  updateEmployeeRoute,
   updateGoalRoute,
+  updateTeamRoute,
 } from './org-v1.js';
 import {
   acceptBoardReviewRoute,
@@ -318,6 +324,9 @@ export type HttpDeps = {
   /** T-M7-01: when provided, task dispatch/resume claim synchronously and run
    *  on this worker (202 + poll) instead of executing inside the HTTP call. */
   orgTaskWorker?: TaskWorker;
+  /** Phase-2 roster write surface (teams + employees). Mounts the
+   *  `/api/v1/org/teams` and `/api/v1/org/employees` routes. */
+  rosterService?: RosterService;
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
@@ -3544,6 +3553,23 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         updateGoalRoute(orgV1, request, reply));
       app.delete('/api/v1/org/goals/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         deleteGoalRoute(orgV1, request, reply));
+    }
+
+    // Roster write surface (phase-2 §5): org-scoped teams + employees.
+    if (deps.rosterService) {
+      const roster = deps.rosterService;
+      app.post('/api/v1/org/teams', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createTeamRoute(roster, request, reply));
+      app.get('/api/v1/org/teams', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listTeamsRoute(roster, request, reply));
+      app.patch('/api/v1/org/teams/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        updateTeamRoute(roster, request, reply));
+      app.post('/api/v1/org/employees', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createEmployeeRoute(roster, request, reply));
+      app.get('/api/v1/org/employees', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listEmployeesRoute(roster, request, reply));
+      app.patch('/api/v1/org/employees/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        updateEmployeeRoute(roster, request, reply));
     }
 
     // Delivery board (apollo's product face, rebased on zeus storage and the

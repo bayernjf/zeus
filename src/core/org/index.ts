@@ -104,6 +104,24 @@ export {
   OrgServiceError,
 } from './types.js';
 
+// Phase-2 roster: team/employee write surface + validation.
+export { RosterService } from './roster-service.js';
+export type { RosterServiceDeps } from './roster-service.js';
+export { MemoryRosterStore } from './roster-store.js';
+export type { RosterStore } from './roster-store.js';
+export type {
+  Team,
+  Employee,
+  EmployeeProfile,
+  EmployeeType,
+  EmployeeAuthority,
+  EmployeeStatus,
+  OrgAuthority,
+  TeamAuthority,
+  CreateEmployeeInput,
+  UpdateEmployeeInput,
+} from './roster.js';
+
 // T-M7-03 SOP/skill catalog + grade-scope guard
 export {
   SKILL_IDS,

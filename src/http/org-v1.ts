@@ -17,17 +17,21 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   OrgService,
   OrgServiceError,
+  RosterService,
   TaskWorker,
   type AssignAgentInput,
   type CreateDepartmentInput,
+  type CreateEmployeeInput,
   type CreateOrgGoalInput,
   type CreateOrganizationInput,
   type CreateOrgTaskInput,
   type CreatePositionInput,
   listGoalTemplates,
   type OrgTaskExecutor,
+  type UpdateEmployeeInput,
   type UpdateOrgGoalInput,
 } from '../core/index.js';
+import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
 
@@ -37,7 +41,7 @@ function statusForOrgError(code: string): number {
   if (code === 'NO_MATCHING_POSITION' || code === 'POSITION_UNBOUND') return 409;
   if (code === 'SOP_MISSING' || code === 'SOP_INCOMPATIBLE') return 409;
   if (code === 'TASK_BLOCKED') return 409;
-  if (code === 'HIERARCHY_CYCLE') return 409;
+  if (code === 'HIERARCHY_CYCLE' || code === 'REPORT_TO_CYCLE') return 409;
   if (code.endsWith('_CONFLICT') || code === 'TASK_CONFLICT') return 409;
   return 400;
 }
@@ -330,6 +334,68 @@ export async function applyThresholdsRoute(org: OrgService, request: FastifyRequ
       ...(body.actor !== undefined ? { actor: body.actor } : {}),
     });
     return reply.send(policy);
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+// ── Roster: teams + employees (phase-2 §5) ────────────────────────────────
+
+function requireOrgQuery(request: FastifyRequest): string {
+  const organizationId = (request.query as { organizationId?: string }).organizationId?.trim();
+  if (!organizationId) {
+    throw new OrgServiceError('VALIDATION_FAILED', 'organizationId is required');
+  }
+  return organizationId;
+}
+
+export async function createTeamRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const created = roster.createTeam(request.body as CreateTeamInput);
+    return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function listTeamsRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    return reply.send({ teams: roster.listTeams(requireOrgQuery(request)) });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function updateTeamRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    return reply.send(roster.updateTeam(id, request.body as UpdateTeamInput));
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function createEmployeeRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const created = roster.createEmployee(request.body as CreateEmployeeInput);
+    return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function listEmployeesRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    return reply.send({ employees: roster.listEmployees(requireOrgQuery(request)) });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function updateEmployeeRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    return reply.send(roster.updateEmployee(id, request.body as UpdateEmployeeInput));
   } catch (thrown) {
     return sendOrgError(reply, thrown);
   }

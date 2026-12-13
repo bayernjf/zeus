@@ -73,7 +73,7 @@ import { deriveCandidateDrafts } from './experience/rules.js';
 import { MemoryExperienceStore, type ExperienceStore } from './experience/store.js';
 import { describeAuditGateFailure, type AuditGate, type AuditGateResult } from './audit-gate.js';
 import type { ExperienceCandidate, PositionSopView } from './experience/types.js';
-import { decisionScopeForEmployee, type Employee } from './roster.js';
+import { decisionScopeForEmployee, isValidOrgCode, type Employee } from './roster.js';
 
 /**
  * How one task executes (phase 2): an employee task runs on its
@@ -302,6 +302,13 @@ export class OrgService {
         throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid concurrencyLimit: ${concurrencyLimit}`);
       }
     }
+    const code = input.code?.trim() || undefined;
+    if (code !== undefined && !isValidOrgCode(code)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid code: ${code} (expected 3 lowercase letters)`);
+    }
+    if (code !== undefined && this.store.listOrganizations().some(o => o.code === code)) {
+      throw new OrgServiceError(EC.ORGANIZATION_CONFLICT, `organization code already used: ${code}`);
+    }
     const id = input.id?.trim() || (() => {
       const s = asciiSlug(name);
       return `org:${s || sha256Hex(`org:${name}:${now}`).slice(0, 8)}`;
@@ -317,6 +324,7 @@ export class OrgService {
       scaleTier,
       ...(input.parentId ? { parentId: input.parentId } : {}),
       ...(concurrencyLimit !== undefined ? { concurrencyLimit } : {}),
+      ...(code !== undefined ? { code } : {}),
       createdAt: now,
     };
     this.store.putOrganization(org);

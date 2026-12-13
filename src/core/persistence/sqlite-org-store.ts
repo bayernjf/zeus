@@ -63,11 +63,11 @@ export class SqliteOrgStore implements OrgStore {
   putOrganization(org: Organization): void {
     this.db
       .prepare(
-        `INSERT INTO organizations (id, name, scale_tier, parent_id, concurrency_limit, created_at)
-         VALUES (@id, @name, @scale_tier, @parent_id, @concurrency_limit, @created_at)
+        `INSERT INTO organizations (id, name, scale_tier, parent_id, concurrency_limit, code, created_at)
+         VALUES (@id, @name, @scale_tier, @parent_id, @concurrency_limit, @code, @created_at)
          ON CONFLICT(id) DO UPDATE SET
            name=@name, scale_tier=@scale_tier, parent_id=@parent_id,
-           concurrency_limit=@concurrency_limit`,
+           concurrency_limit=@concurrency_limit, code=@code`,
       )
       .run({
         id: org.id,
@@ -75,6 +75,7 @@ export class SqliteOrgStore implements OrgStore {
         scale_tier: org.scaleTier,
         parent_id: opt(org.parentId),
         concurrency_limit: opt(org.concurrencyLimit),
+        code: opt(org.code),
         created_at: org.createdAt,
       });
   }
@@ -94,6 +95,7 @@ export class SqliteOrgStore implements OrgStore {
           ...(typeof row.concurrency_limit === 'number'
             ? { concurrencyLimit: row.concurrency_limit }
             : {}),
+          ...(row.code ? { code: String(row.code) } : {}),
           createdAt: String(row.created_at),
         }
       : undefined;

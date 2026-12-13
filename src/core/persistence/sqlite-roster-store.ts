@@ -6,6 +6,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import type { PositionBudget } from '../org/types.js';
+import type { RosterStore } from '../org/roster-store.js';
 import type {
   Employee,
   EmployeeAuthority,
@@ -99,7 +100,7 @@ function rowToEmployee(row: Row, profileRow: Row | undefined): Employee {
   };
 }
 
-export class SqliteRosterStore {
+export class SqliteRosterStore implements RosterStore {
   constructor(private readonly db: DatabaseSync) {}
 
   listTeams(organizationId: string): Team[] {
@@ -138,5 +139,106 @@ export class SqliteRosterStore {
       .prepare('SELECT * FROM employee_profiles WHERE employee_id = ?')
       .get(id) as Row | undefined;
     return rowToEmployee(row, profileRow);
+  }
+
+  putTeam(team: Team): void {
+    this.db
+      .prepare(
+        `INSERT INTO teams (id, organization_id, name, name_norm, description, created_at, updated_at)
+         VALUES (@id, @organization_id, @name, @name_norm, @description, @created_at, @updated_at)
+         ON CONFLICT(id) DO UPDATE SET
+           name=@name, name_norm=@name_norm, description=@description, updated_at=@updated_at`,
+      )
+      .run({
+        id: team.id,
+        organization_id: team.organizationId,
+        name: team.name,
+        name_norm: team.nameNorm,
+        description: team.description ?? null,
+        created_at: team.createdAt,
+        updated_at: team.updatedAt,
+      });
+  }
+
+  putEmployee(employee: Employee): void {
+    this.db
+      .prepare(
+        `INSERT INTO employees (
+           id, organization_id, team_id, staff_id, name, name_norm, type,
+           authority_json, report_to, status, created_at, updated_at
+         ) VALUES (
+           @id, @organization_id, @team_id, @staff_id, @name, @name_norm, @type,
+           @authority_json, @report_to, @status, @created_at, @updated_at
+         )
+         ON CONFLICT(id) DO UPDATE SET
+           organization_id=@organization_id, team_id=@team_id, staff_id=@staff_id,
+           name=@name, name_norm=@name_norm, type=@type, authority_json=@authority_json,
+           report_to=@report_to, status=@status, updated_at=@updated_at`,
+      )
+      .run({
+        id: employee.id,
+        organization_id: employee.organizationId,
+        team_id: employee.teamId ?? null,
+        staff_id: employee.staffId,
+        name: employee.name,
+        name_norm: employee.nameNorm,
+        type: employee.type,
+        authority_json: JSON.stringify(employee.authority ?? {}),
+        report_to: employee.reportTo ?? null,
+        status: employee.status,
+        created_at: employee.createdAt,
+        updated_at: employee.updatedAt,
+      });
+    this.putProfile(employee.id, employee.profile, employee.updatedAt);
+  }
+
+  private putProfile(employeeId: string, profile: EmployeeProfile | undefined, updatedAt: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO employee_profiles (
+           employee_id, role, skills_json, runtime_id, system_prompt, model,
+           temperature, max_tokens, allowed_tools_json, blocked_tools_json,
+           budget_json, concurrency, contact_json, bio, updated_at
+         ) VALUES (
+           @employee_id, @role, @skills_json, @runtime_id, @system_prompt, @model,
+           @temperature, @max_tokens, @allowed_tools_json, @blocked_tools_json,
+           @budget_json, @concurrency, @contact_json, @bio, @updated_at
+         )
+         ON CONFLICT(employee_id) DO UPDATE SET
+           role=@role, skills_json=@skills_json, runtime_id=@runtime_id,
+           system_prompt=@system_prompt, model=@model, temperature=@temperature,
+           max_tokens=@max_tokens, allowed_tools_json=@allowed_tools_json,
+           blocked_tools_json=@blocked_tools_json, budget_json=@budget_json,
+           concurrency=@concurrency, contact_json=@contact_json, bio=@bio,
+           updated_at=@updated_at`,
+      )
+      .run({
+        employee_id: employeeId,
+        role: profile?.role ?? null,
+        skills_json: JSON.stringify(profile?.skills ?? []),
+        runtime_id: profile?.runtimeId ?? null,
+        system_prompt: profile?.systemPrompt ?? null,
+        model: profile?.model ?? null,
+        temperature: profile?.temperature ?? null,
+        max_tokens: profile?.maxTokens ?? null,
+        allowed_tools_json: profile?.allowedTools ? JSON.stringify(profile.allowedTools) : null,
+        blocked_tools_json: profile?.blockedTools ? JSON.stringify(profile.blockedTools) : null,
+        budget_json: profile?.budget ? JSON.stringify(profile.budget) : null,
+        concurrency: profile?.concurrency ?? 2,
+        contact_json: profile?.contact ? JSON.stringify(profile.contact) : null,
+        bio: profile?.bio ?? null,
+        updated_at: updatedAt,
+      });
+  }
+
+  nextStaffId(organizationId: string, orgCode: string): string {
+    const row = this.db
+      .prepare(
+        `UPDATE organizations SET employee_seq = employee_seq + 1 WHERE id = ?
+         RETURNING employee_seq`,
+      )
+      .get(organizationId) as { employee_seq: number } | undefined;
+    if (!row) throw new Error(`organization not found: ${organizationId}`);
+    return `${orgCode}${row.employee_seq}`;
   }
 }
