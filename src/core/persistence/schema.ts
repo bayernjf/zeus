@@ -30,6 +30,7 @@ export const MIGRATION_0016_APOLLO_RUN_HANDOFFS = '0016_apollo_run_handoffs';
 export const MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED = '0017_org_task_review_required';
 export const MIGRATION_0018_BOARD_TASK_SEQUENCE = '0018_board_task_sequence';
 export const MIGRATION_0019_BOARD_TASK_REPO = '0019_board_task_repo';
+export const MIGRATION_0020_ORG_EMPLOYEE_MODEL = '0020_org_employee_model';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -90,6 +91,8 @@ CREATE TABLE IF NOT EXISTS organizations (
   scale_tier TEXT NOT NULL,
   parent_id TEXT,
   concurrency_limit INTEGER,
+  code TEXT,
+  employee_seq INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
@@ -120,6 +123,59 @@ CREATE TABLE IF NOT EXISTS positions (
   FOREIGN KEY (department_id) REFERENCES departments(id)
 );
 
+CREATE TABLE IF NOT EXISTS teams (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_norm TEXT NOT NULL,
+  description TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_org_name ON teams(organization_id, name_norm);
+
+CREATE TABLE IF NOT EXISTS employees (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  team_id TEXT,
+  staff_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_norm TEXT NOT NULL,
+  type TEXT NOT NULL,
+  authority_json TEXT NOT NULL DEFAULT '{}',
+  report_to TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id),
+  FOREIGN KEY (team_id) REFERENCES teams(id),
+  FOREIGN KEY (report_to) REFERENCES employees(id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_staff ON employees(organization_id, staff_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_name ON employees(organization_id, name_norm);
+
+CREATE TABLE IF NOT EXISTS employee_profiles (
+  employee_id TEXT PRIMARY KEY,
+  role TEXT,
+  skills_json TEXT NOT NULL DEFAULT '[]',
+  runtime_id TEXT,
+  system_prompt TEXT,
+  model TEXT,
+  temperature REAL,
+  max_tokens INTEGER,
+  allowed_tools_json TEXT,
+  blocked_tools_json TEXT,
+  budget_json TEXT,
+  concurrency INTEGER NOT NULL DEFAULT 2,
+  contact_json TEXT,
+  bio TEXT,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+
 CREATE TABLE IF NOT EXISTS org_tasks (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
@@ -127,6 +183,7 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   payload_json TEXT NOT NULL,
   required_skill TEXT,
   position_id TEXT,
+  employee_id TEXT,
   assigned_agent_id TEXT,
   run_id TEXT,
   status TEXT NOT NULL,
@@ -163,6 +220,7 @@ CREATE TABLE IF NOT EXISTS org_task_actions (
 
 CREATE TABLE IF NOT EXISTS board_tasks (
   id TEXT PRIMARY KEY,
+  organization_id TEXT,
   title TEXT NOT NULL,
   description TEXT,
   status TEXT NOT NULL,
@@ -525,6 +583,67 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0019_BOARD_TASK_REPO,
     up: (db) => {
       addColumnIfMissing(db, 'board_tasks', 'repo', 'TEXT');
+    },
+  },
+  {
+    // org → team → employee model (design-org-model.md §3). The roster tables
+    // are new; the column adds carry the org/employee scope onto legacy tables.
+    // Idempotent: a fresh DB already has everything from SCHEMA_SQL, so each
+    // statement no-ops there.
+    id: MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+    up: (db) => {
+      addColumnIfMissing(db, 'organizations', 'code', 'TEXT');
+      addColumnIfMissing(db, 'organizations', 'employee_seq', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'org_tasks', 'employee_id', 'TEXT');
+      addColumnIfMissing(db, 'board_tasks', 'organization_id', 'TEXT');
+      db.exec(`CREATE TABLE IF NOT EXISTS teams (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_norm TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (organization_id) REFERENCES organizations(id)
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS employees (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        team_id TEXT,
+        staff_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_norm TEXT NOT NULL,
+        type TEXT NOT NULL,
+        authority_json TEXT NOT NULL DEFAULT '{}',
+        report_to TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (organization_id) REFERENCES organizations(id),
+        FOREIGN KEY (team_id) REFERENCES teams(id),
+        FOREIGN KEY (report_to) REFERENCES employees(id)
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS employee_profiles (
+        employee_id TEXT PRIMARY KEY,
+        role TEXT,
+        skills_json TEXT NOT NULL DEFAULT '[]',
+        runtime_id TEXT,
+        system_prompt TEXT,
+        model TEXT,
+        temperature REAL,
+        max_tokens INTEGER,
+        allowed_tools_json TEXT,
+        blocked_tools_json TEXT,
+        budget_json TEXT,
+        concurrency INTEGER NOT NULL DEFAULT 2,
+        contact_json TEXT,
+        bio TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (employee_id) REFERENCES employees(id)
+      );`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_org_name ON teams(organization_id, name_norm);`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_staff ON employees(organization_id, staff_id);`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_name ON employees(organization_id, name_norm);`);
     },
   },
 ];

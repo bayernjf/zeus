@@ -28,6 +28,7 @@ import {
   MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
   MIGRATION_0018_BOARD_TASK_SEQUENCE,
   MIGRATION_0019_BOARD_TASK_REPO,
+  MIGRATION_0020_ORG_EMPLOYEE_MODEL,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -132,6 +133,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
       MIGRATION_0018_BOARD_TASK_SEQUENCE,
       MIGRATION_0019_BOARD_TASK_REPO,
+      MIGRATION_0020_ORG_EMPLOYEE_MODEL,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -154,6 +156,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
       MIGRATION_0018_BOARD_TASK_SEQUENCE,
       MIGRATION_0019_BOARD_TASK_REPO,
+      MIGRATION_0020_ORG_EMPLOYEE_MODEL,
     ]);
     db.close();
   });
@@ -235,6 +238,71 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(taskCols).toContain('workspace_path');
     expect(taskCols).toContain('outcome_json');
     expect(new SqliteOrgStore(db).getOrganization('org-1')?.concurrencyLimit).toBeUndefined();
+    db.close();
+  });
+
+  it('upgrades a legacy database with the roster tables and scope columns (0020)', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    // 0019-era schema: legacy org/board tables without the roster columns.
+    db.exec(`
+      CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
+      CREATE TABLE organizations (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, scale_tier TEXT NOT NULL,
+        parent_id TEXT, concurrency_limit INTEGER, created_at TEXT NOT NULL);
+      CREATE TABLE org_tasks (
+        id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, title TEXT NOT NULL,
+        payload_json TEXT NOT NULL, required_skill TEXT, position_id TEXT,
+        assigned_agent_id TEXT, run_id TEXT, status TEXT NOT NULL,
+        transitions_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE board_tasks (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL,
+        assignee_json TEXT, depends_on_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO organizations (id, name, scale_tier, created_at)
+        VALUES ('org-1', '自营', 'single', '${TS}');
+    `);
+    // Mark every migration before 0020 applied so only the roster one runs.
+    const before = [
+      MIGRATION_ID,
+      MIGRATION_0002_ORG_TASK_EXECUTION,
+      MIGRATION_0003_ORG_TASK_ACTIONS,
+      MIGRATION_0004_POSITION_CREDENTIALS,
+      MIGRATION_0005_DECISION_WEBHOOKS,
+      MIGRATION_0006_ORG_FIELD_GAPS,
+      MIGRATION_0007_ORG_EXPERIENCE,
+      MIGRATION_0008_ORG_GOALS,
+      MIGRATION_0009_ORG_GOAL_SCHEDULES,
+      MIGRATION_0010_ORG_GOAL_TEMPLATES,
+      MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+      MIGRATION_0012_POSITION_BUDGET,
+      MIGRATION_0013_ORG_TASK_WORKSPACE,
+      MIGRATION_0014_BOARD_TASKS,
+      MIGRATION_0015_APOLLO_TASK_AUDIT,
+      MIGRATION_0016_APOLLO_RUN_HANDOFFS,
+      MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
+      MIGRATION_0018_BOARD_TASK_SEQUENCE,
+      MIGRATION_0019_BOARD_TASK_REPO,
+    ];
+    for (const id of before) {
+      db.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)').run(id, TS);
+    }
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0020_ORG_EMPLOYEE_MODEL);
+
+    const colsOf = (table: string) =>
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+    expect(colsOf('organizations')).toEqual(expect.arrayContaining(['code', 'employee_seq']));
+    expect(colsOf('org_tasks')).toContain('employee_id');
+    expect(colsOf('board_tasks')).toContain('organization_id');
+
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
+    ).map((t) => t.name);
+    expect(tables).toEqual(expect.arrayContaining(['teams', 'employees', 'employee_profiles']));
+
+    // The pre-existing organization survives with the new default sequence.
+    expect(new SqliteOrgStore(db).getOrganization('org-1')?.name).toBe('自营');
     db.close();
   });
 

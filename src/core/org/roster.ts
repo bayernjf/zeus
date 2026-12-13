@@ -1,0 +1,141 @@
+/**
+ * Org roster v1: the org → team → employee model (design-org-model.md §3–§5).
+ * Pure types, constants and normalization; no I/O and no framework types.
+ *
+ * employee is the only actor (agent | human, peer); profile is the employee's
+ * 1:1 settings; role is a business title inside profile; authority is the
+ * management permission; reportTo is the reporting tree.
+ */
+import type { PositionBudget } from './types.js';
+
+/** Who the employee is: a digital employee or a real person. */
+export type EmployeeType = 'agent' | 'human';
+
+/** org-scoped management permission. `owner` is unique per org. */
+export type OrgAuthority = 'owner' | 'admin';
+
+/** team-scoped role within the employee's single team. */
+export type TeamAuthority = 'lead' | 'member';
+
+export type EmployeeStatus = 'active' | 'disabled';
+
+export interface EmployeeAuthority {
+  org?: OrgAuthority;
+  team?: TeamAuthority;
+}
+
+/** agent concurrency bounds (design-org-model.md §8). Upper bound is tunable. */
+export const DEFAULT_AGENT_CONCURRENCY = 2;
+export const AGENT_CONCURRENCY_MIN = 1;
+export const AGENT_CONCURRENCY_MAX = 5;
+
+export interface Team {
+  format: 'zeus-team';
+  version: 1;
+  id: string;
+  organizationId: string;
+  name: string;
+  /** Storage key derived from `name` (trim + casefold + NFC); org-scoped unique. */
+  nameNorm: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * The employee's 1:1 settings. `role` is shared by agent and human; the rest
+ * of the agent fields never apply to a human, and `contact`/`bio` are human
+ * only. See design-org-model.md §5.1 for the field-by-field ownership.
+ */
+export interface EmployeeProfile {
+  role?: string;
+  /** agent only: skill ids, resolved later against the skill registry. */
+  skills?: string[];
+  /** agent only: the Agent Harness this digital employee runs on. */
+  runtimeId?: string;
+  /** agent only. */
+  systemPrompt?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  /** agent only: tool policy (narrows, never widens). */
+  allowedTools?: string[];
+  blockedTools?: string[];
+  /** agent only: per-run cost ceiling. */
+  budget?: PositionBudget;
+  /** agent only: concurrent cards; default 2, range 1–5. */
+  concurrency?: number;
+  /** human only. */
+  contact?: { email?: string; phone?: string };
+  /** human only. */
+  bio?: string;
+}
+
+export interface Employee {
+  format: 'zeus-employee';
+  version: 1;
+  id: string;
+  organizationId: string;
+  /** Single team membership (design-org-model.md §2). */
+  teamId?: string;
+  /** `<orgCode><seq>`, org-scoped unique, immutable once issued. */
+  staffId: string;
+  name: string;
+  /** Storage key derived from `name`; org-scoped unique across agent+human. */
+  nameNorm: string;
+  type: EmployeeType;
+  authority?: EmployeeAuthority;
+  /** Reporting tree edge; null/absent = reports to the org owner. */
+  reportTo?: string;
+  status: EmployeeStatus;
+  /** 1:1 settings; stored on the sibling employee_profiles row. */
+  profile?: EmployeeProfile;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateTeamInput {
+  id?: string;
+  organizationId: string;
+  name: string;
+  description?: string;
+}
+
+export interface UpdateTeamInput {
+  name?: string;
+  description?: string;
+}
+
+export interface CreateEmployeeInput {
+  id?: string;
+  organizationId: string;
+  teamId?: string;
+  name: string;
+  type: EmployeeType;
+  authority?: EmployeeAuthority;
+  reportTo?: string;
+  profile?: EmployeeProfile;
+}
+
+export interface UpdateEmployeeInput {
+  name?: string;
+  teamId?: string;
+  authority?: EmployeeAuthority;
+  reportTo?: string | null;
+  status?: EmployeeStatus;
+  profile?: EmployeeProfile;
+}
+
+/**
+ * The org-scoped uniqueness key for names: trim + Unicode casefold + NFC
+ * normalization. Two names that differ only by case, width or diacritics are
+ * the same name (design-org-model.md §4.1).
+ */
+export function normalizeName(name: string): string {
+  return name.trim().toLocaleLowerCase('en-US').normalize('NFC');
+}
+
+/** orgCode is a fixed 3-letter prefix, globally unique (design-org-model.md §4.2). */
+export function isValidOrgCode(code: string): boolean {
+  return /^[a-z]{3}$/.test(code);
+}
