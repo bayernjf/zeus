@@ -1003,6 +1003,19 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     state.search = this.value;
     render();
   });
+  // Escape closes the topmost panel. The detail panel goes through closeDetail
+  // so state.detailId is cleared; hiding it alone would let the 8s refresh
+  // reopen it.
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    if (!document.getElementById('detail').classList.contains('hidden')) { closeDetail(); return; }
+    var panels = ['agent', 'create'];
+    for (var i = 0; i < panels.length; i++) {
+      var el = document.getElementById(panels[i]);
+      if (el && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+    }
+  });
+
   document.getElementById('token-btn').addEventListener('click', showAuth);
   document.getElementById('auth-save').addEventListener('click', function () {
     localStorage.setItem('zeus_board_token', document.getElementById('auth-token').value.trim());
