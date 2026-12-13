@@ -143,7 +143,10 @@ export async function runBoardTask(
         ...(options.baseRef ? { baseRef: options.baseRef } : {}),
         policy: 'archive',
       },
-      ...(options.review ? { reviewRequired: true } : {}),
+      // A card run hands its work back through review: the merged commit is the
+      // deliverable, and an unreviewed run archives the worktree without ever
+      // merging it. Fire-and-forget callers must pass `review: false` explicitly.
+      ...(options.review === false ? {} : { reviewRequired: true }),
       ...(orgDeps.length ? { dependsOn: orgDeps } : {}),
       idempotencyKey: `board:${task.id}:run:${previousAttempts}`,
     });
