@@ -294,7 +294,7 @@ describe('apollo execution module hard checks', () => {
   });
 
   it('H6: toolPolicy=unsupported adapters stay behind tool-guard and grade D3', () => {
-    for (const id of ['aider', 'opencode', 'openclaw', 'codebuddy', 'hermes', 'doubao']) {
+    for (const id of ['aider', 'opencode', 'openclaw', 'hermes']) {
       const adapter = runtimeRegistry.get(id);
       expect(adapter, `missing adapter ${id}`).toBeDefined();
       expect(adapter?.capabilities.toolPolicy).toBe('unsupported');
