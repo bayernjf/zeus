@@ -91,7 +91,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     border: 3px solid transparent; border-radius: 999px; background-clip: padding-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(148,163,184,.42); background-clip: padding-box;
+    background: rgba(148,163,184,.28); background-clip: padding-box;
   }
   button {
     border: 1px solid var(--line); background: var(--panel-2);
@@ -196,6 +196,56 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .toast.err { border-color: #6b2836; color: #ffd7dd; }
+
+  /* Assignee combobox: same structure and scroll feel as nudge's picker, in
+     this page's palette. Native selects cannot be searched, and the roster is
+     long enough (every adapter plus every position) that typing is the only
+     practical way to pick one. */
+  .assignee { position: relative; }
+  .assignee-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--panel-2); color: var(--text);
+    font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer;
+  }
+  .assignee-btn:hover { border-color: #2c3d5c; }
+  .assignee-btn:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96,165,250,.18); outline: none; }
+  .assignee-btn[aria-expanded="true"] { border-color: var(--accent); }
+  .assignee-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assignee-caret { flex: none; color: var(--muted); font-size: 11px; line-height: 1; }
+  .assignee-menu {
+    position: fixed; z-index: 80; display: flex; flex-direction: column; gap: 6px;
+    padding: 8px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel); box-shadow: 0 18px 40px rgba(0,0,0,.55);
+  }
+  .assignee-menu[hidden] { display: none !important; }
+  .assignee-search {
+    flex: 0 0 auto; width: 100%; padding: 6px 9px;
+    border: 1px solid var(--line); border-radius: 7px;
+    background: var(--bg); color: var(--text); font: inherit; font-size: 11.5px; outline: none;
+  }
+  .assignee-search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96,165,250,.18); }
+  .assignee-search::placeholder { color: var(--muted); }
+  .assignee-list {
+    display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px;
+    overflow-y: auto; min-height: 0;
+  }
+  .assignee-list::-webkit-scrollbar { width: 8px; }
+  .assignee-list::-webkit-scrollbar-track { background: transparent; }
+  .assignee-list::-webkit-scrollbar-thumb { background: rgba(148,163,184,.28); border-radius: 99px; }
+  .assignee-list::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,.45); }
+  .assignee-option {
+    display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 7px 8px;
+    border: 0; border-radius: 7px; background: transparent; color: #cbd5e1;
+    font: inherit; font-size: 11.5px; line-height: 1.4; text-align: left; cursor: pointer;
+  }
+  .assignee-option:hover, .assignee-option.active { background: rgba(148,163,184,.12); color: #f8fafc; }
+  .assignee-mark { flex: none; width: 12px; color: var(--accent); visibility: hidden; }
+  .assignee-option[aria-selected="true"] .assignee-mark { visibility: visible; }
+  .assignee-option[aria-selected="true"] { color: #f8fafc; }
+  .assignee-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assignee-empty { padding: 6px 8px; font-size: 11.5px; color: var(--muted); }
   @media (max-width: 900px) {
     .top { flex-direction: column; align-items: flex-start; }
     .board { grid-template-columns: repeat(6, 250px); }
@@ -257,7 +307,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="field"><label>标题</label><input id="d-title"></div>
     <div class="field"><label>描述</label><textarea id="d-desc"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="d-accept"></textarea></div>
-    <div class="field"><label>负责人</label><select id="d-assignee"><option value="">未分配</option></select></div>
+    <div class="field"><label>负责人</label><div id="d-assignee" class="assignee"></div></div>
     <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
     <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
     <div class="field"><label>运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
@@ -393,15 +443,203 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     bindDrag();
   }
 
-  function fillSelect(select, selected) {
-    var html = '<option value="">未分配</option>';
-    state.participants.forEach(function (p) {
-      var value = '@' + p.type + ':' + p.id;
-      html += '<option value="' + esc(value) + '">' + esc(participantLabel(p)) + '</option>';
+  /**
+   * Assignee picker: a searchable list instead of a native select. The roster
+   * mixes adapter ids and positions, and a plain select gives no way to type a
+   * name, no check mark on the current pick and a scrollbar that ignores the
+   * page's palette. Structure and keyboard model follow nudge's combobox.
+   */
+  var assigneeCombo = (function () {
+    var host = document.getElementById('d-assignee');
+    host.textContent = '';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'assignee-btn';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    var value = document.createElement('span');
+    value.className = 'assignee-value';
+    value.textContent = '未分配';
+    var caret = document.createElement('span');
+    caret.className = 'assignee-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    caret.textContent = '▾';
+    button.append(value, caret);
+
+    var menu = document.createElement('div');
+    menu.className = 'assignee-menu';
+    menu.hidden = true;
+    var search = document.createElement('input');
+    search.type = 'text';
+    search.className = 'assignee-search';
+    search.placeholder = '搜索负责人…';
+    search.autocomplete = 'off';
+    search.spellcheck = false;
+    var list = document.createElement('div');
+    list.className = 'assignee-list';
+    list.setAttribute('role', 'listbox');
+    menu.append(search, list);
+    host.append(button, menu);
+
+    var picked = null;
+    var visible = [];
+    var activeRow = 0;
+
+    function render() {
+      var term = search.value.trim().toLowerCase();
+      visible = term
+        ? state.participants.filter(function (p) { return participantLabel(p).toLowerCase().indexOf(term) >= 0; })
+        : state.participants.slice();
+      var offset = term ? 0 : 1;
+      activeRow = Math.max(0, Math.min(activeRow, visible.length + offset - 1));
+      list.textContent = '';
+
+      if (offset) {
+        var clearRow = document.createElement('button');
+        clearRow.type = 'button';
+        clearRow.className = 'assignee-option' + (activeRow === 0 ? ' active' : '');
+        clearRow.dataset.clear = '1';
+        clearRow.setAttribute('role', 'option');
+        clearRow.setAttribute('aria-selected', String(picked === null));
+        var clearMark = document.createElement('span');
+        clearMark.className = 'assignee-mark';
+        clearMark.textContent = '✓';
+        var clearName = document.createElement('span');
+        clearName.className = 'assignee-name';
+        clearName.textContent = '未分配';
+        clearRow.append(clearMark, clearName);
+        list.append(clearRow);
+      }
+
+      if (!visible.length) {
+        var empty = document.createElement('div');
+        empty.className = 'assignee-empty';
+        empty.textContent = term ? '没有匹配的负责人' : '还没有可指派的对象';
+        list.append(empty);
+        return;
+      }
+
+      visible.forEach(function (participant, index) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'assignee-option' + (index + offset === activeRow ? ' active' : '');
+        row.dataset.index = String(index);
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', String(picked !== null && participant.type === picked.type && participant.id === picked.id));
+        var mark = document.createElement('span');
+        mark.className = 'assignee-mark';
+        mark.textContent = '✓';
+        var name = document.createElement('span');
+        name.className = 'assignee-name';
+        name.textContent = participantLabel(participant);
+        row.append(mark, name);
+        list.append(row);
+      });
+    }
+
+    function position() {
+      var rect = button.getBoundingClientRect();
+      // The field is full width, but a 670px popover reads as a panel rather
+      // than a picker; cap it and keep the trigger width as the floor.
+      var width = Math.min(Math.max(rect.width, 220), 360, window.innerWidth - 16);
+      menu.style.width = width + 'px';
+      menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
+      var below = window.innerHeight - rect.bottom - 12;
+      var above = rect.top - 12;
+      menu.style.maxHeight = Math.max(140, Math.min(252, Math.max(below, above))) + 'px';
+      if (below >= 150 || below >= above) {
+        menu.style.top = (rect.bottom + 6) + 'px';
+        menu.style.bottom = '';
+      } else {
+        menu.style.top = '';
+        menu.style.bottom = (window.innerHeight - rect.top + 6) + 'px';
+      }
+    }
+
+    function scrollActiveIntoView() {
+      var row = list.querySelector('.assignee-option.active');
+      if (row) row.scrollIntoView({ block: 'nearest' });
+    }
+
+    function open() {
+      search.value = '';
+      activeRow = 0;
+      if (picked) {
+        for (var i = 0; i < state.participants.length; i++) {
+          if (state.participants[i].type === picked.type && state.participants[i].id === picked.id) { activeRow = i + 1; break; }
+        }
+      }
+      render();
+      menu.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      position();
+      search.focus();
+      search.select();
+      scrollActiveIntoView();
+    }
+
+    function close() {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+    }
+
+    function select(participant) {
+      picked = participant;
+      value.textContent = participant ? participantLabel(participant) : '未分配';
+      close();
+      button.focus();
+    }
+
+    button.addEventListener('click', function () { if (menu.hidden) open(); else close(); });
+    search.addEventListener('input', function () { activeRow = 0; render(); scrollActiveIntoView(); });
+
+    menu.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); button.focus(); return; }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        var rowCount = visible.length + (search.value.trim() ? 0 : 1);
+        if (!rowCount) return;
+        event.preventDefault();
+        var step = event.key === 'ArrowDown' ? 1 : -1;
+        activeRow = (activeRow + step + rowCount) % rowCount;
+        render();
+        scrollActiveIntoView();
+        return;
+      }
+      if (event.key === 'Enter') {
+        var offset = search.value.trim() ? 0 : 1;
+        if (offset && activeRow === 0) { event.preventDefault(); select(null); return; }
+        var participant = visible[activeRow - offset];
+        if (!participant) return;
+        event.preventDefault();
+        select(participant);
+      }
     });
-    select.innerHTML = html;
-    select.value = selected || '';
-  }
+
+    list.addEventListener('click', function (event) {
+      var row = event.target.closest ? event.target.closest('.assignee-option') : null;
+      if (!row) return;
+      if (row.dataset.clear) { select(null); return; }
+      var participant = visible[Number(row.dataset.index)];
+      if (participant) select(participant);
+    });
+
+    document.addEventListener('pointerdown', function (event) {
+      if (menu.hidden) return;
+      var path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      if (path.indexOf(host) >= 0) return;
+      if (host.contains(event.target)) return;
+      close();
+    });
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+
+    return {
+      select: function (participant) { select(participant); },
+      selected: function () { return picked; },
+      close: close,
+    };
+  })();
 
   function refreshFilters() {
     var filter = document.getElementById('assignee-filter');
@@ -523,7 +761,13 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       return '<option value="' + col[0] + '"' + (disabled ? ' disabled' : '') + '>' + col[1] + '</option>';
     }).join('');
     statusSelect.value = task.status;
-    fillSelect(document.getElementById('d-assignee'), task.assignee ? '@' + task.assignee.type + ':' + task.assignee.id : '');
+    var held = task.assignee;
+    var roster = null;
+    for (var pi = 0; pi < state.participants.length; pi++) {
+      var candidate = state.participants[pi];
+      if (held && candidate.type === held.type && candidate.id === held.id) { roster = candidate; break; }
+    }
+    assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null));
     document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
     loadArtifacts(id);
     var reviewable = task.status === 'in_review' && !!task.execution;
@@ -553,7 +797,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 
   function saveDetail() {
     if (!state.detailId) return;
-    var assignee = document.getElementById('d-assignee').value;
+    var pickedAssignee = assigneeCombo.selected();
+    var assignee = pickedAssignee ? '@' + pickedAssignee.type + ':' + pickedAssignee.id : '';
     api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId), {
       method: 'PATCH',
       body: {
