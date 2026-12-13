@@ -454,6 +454,15 @@ export class OrgService {
   }
 
   /**
+   * Phase-2: resolve an employee by internal id without failing. The async
+   * worker reads `profile.concurrency` here to size an employee's run pool;
+   * undefined means no roster assembled or the id is unknown.
+   */
+  getEmployee(id: string): Employee | undefined {
+    return this.roster?.getEmployee(id);
+  }
+
+  /**
    * Budget of the position (or phase-2 employee) the task is matched to —
    * the apollo arm's budget source. Null when unknown/unmatched or no budget
    * is configured; either way "no budget configured", so nothing is refused.
