@@ -9,6 +9,7 @@
  */
 
 import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
+import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
 import type { OrgTask, Position } from '../core/org/types.js';
 import type { TaskWorker } from '../core/org/task-worker.js';
 import { mapOrgTaskStatus, type BoardTask } from './model.js';
@@ -42,11 +43,50 @@ export class BoardExecutionError extends Error {
 
 const TERMINAL = new Set(['done', 'failed', 'cancelled']);
 
+/**
+ * Give an adapter that has no position yet one, in the organization that
+ * already exists. The board lists every verified runtime, so picking a freshly
+ * installed CLI must work rather than fail with "assignee must be a bound
+ * position"; the position it creates is ordinary data the operator can rename,
+ * re-scope or delete afterwards. Idempotent through positionForTask: once the
+ * position exists the caller never reaches this branch again.
+ */
+function ensurePositionForAgent(deps: BoardRunDeps, agentId: string): Position {
+  const adapter = runtimeRegistry.get(agentId);
+  if (!adapter) {
+    throw new BoardExecutionError(`agent ${agentId} is not a registered runtime`, 'BOARD_EXEC_INVALID');
+  }
+  const organization = deps.org.listOrganizations()[0];
+  if (!organization) {
+    throw new BoardExecutionError(
+      `agent ${agentId} has no position and no organization exists to provision one in`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  const department =
+    deps.org.listDepartments(organization.id)[0] ??
+    deps.org.createDepartment({
+      organizationId: organization.id,
+      name: 'board',
+      mission: 'run board cards',
+    });
+  const created = deps.org.createPosition({
+    organizationId: organization.id,
+    departmentId: department.id,
+    name: agentId,
+    allowedTools: [`apollo:run-${agentId}`],
+    decisionScope: 'D2',
+  });
+  return deps.org.assignAgent(created.id, { agentId });
+}
+
 function requirePosition(deps: BoardRunDeps, task: BoardTask): Position {
   const position = deps.board.positionForTask(task);
   if (!position) {
+    const assignee = task.assignee;
+    if (assignee?.type === 'agent') return ensurePositionForAgent(deps, assignee.id);
     throw new BoardExecutionError(
-      'assignee must be a bound position (@role:<id>) or an agent bound to a position (@agent:<id>)',
+      'assignee must be a bound position (@role:<id>) or a runtime agent (@agent:<id>)',
       'BOARD_EXEC_INVALID',
     );
   }
