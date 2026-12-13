@@ -54,7 +54,10 @@ export function resolveParticipant(
  * `role` entry (the position itself) and an `agent` entry (its bound agent).
  * Agents are de-duplicated by id, first position wins.
  */
-export function participantsFromPositions(positions: readonly Position[]): ParticipantRef[] {
+export function participantsFromPositions(
+  positions: readonly Position[],
+  extraAgents: readonly string[] = [],
+): ParticipantRef[] {
   const agents = new Map<string, ParticipantRef>();
   const roles: ParticipantRef[] = [];
   for (const position of positions) {
@@ -67,6 +70,14 @@ export function participantsFromPositions(positions: readonly Position[]): Parti
     if (agent && !agents.has(agent)) {
       agents.set(agent, { type: 'agent', id: agent, name: agent });
     }
+  }
+  // The board offers every adapter the process can run, not only the ones a
+  // position already binds: a runtime with no position yet is exactly the case
+  // "I installed the CLI, where is it in the dropdown". The first run provisions
+  // a position for it (see exec.ensurePositionForAgent), so the entry is
+  // actionable rather than decorative.
+  for (const agent of extraAgents) {
+    if (agent && !agents.has(agent)) agents.set(agent, { type: 'agent', id: agent, name: agent });
   }
   return [...agents.values(), ...roles];
 }

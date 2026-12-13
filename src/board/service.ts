@@ -49,6 +49,12 @@ export interface UpdateBoardTaskInput {
 export interface BoardServiceOptions {
   store: BoardStore;
   org?: OrgService | undefined;
+  /**
+   * Adapter ids the board may offer in addition to bound positions. The host
+   * wires this to the runtime registry so an installed CLI is visible before
+   * anyone creates a position for it.
+   */
+  agents?: (() => readonly string[]) | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -62,11 +68,13 @@ function requireString(value: unknown, field: string): string {
 export class BoardService {
   private readonly store: BoardStore;
   private readonly org: OrgService | undefined;
+  private readonly agents: (() => readonly string[]) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
     this.store = options.store;
     this.org = options.org;
+    this.agents = options.agents;
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
@@ -185,7 +193,7 @@ export class BoardService {
   }
 
   participants(): ParticipantRef[] {
-    return participantsFromPositions(this.positions());
+    return participantsFromPositions(this.positions(), this.agents?.() ?? []);
   }
 
   resolveAssignable(raw: string): ParticipantRef {

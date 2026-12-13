@@ -99,6 +99,7 @@ import { BoardService } from '../board/service.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
 import { createAuditGate } from '../core/org/audit-gate.js';
+import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
 import { GitWorktreeManager } from '../core/org/index.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
@@ -764,6 +765,10 @@ async function main(): Promise<void> {
     boardService = new BoardService({
       store: db ? new SqliteBoardStore(db) : new MemoryBoardStore(),
       org: orgService,
+      // Every registered adapter is runnable: `unsupported` adapters never make
+      // it into the registry. The ids here are what the board offers before any
+      // position binds them.
+      agents: () => runtimeRegistry.list().map((adapter) => adapter.id),
     });
     log.info('board-service', 'assembled', {
       store: db ? 'sqlite' : 'memory',
