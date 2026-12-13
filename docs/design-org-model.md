@@ -9,7 +9,7 @@
 zeus 的组织模型只有三层，且只有一个“成员/执行者”主体：
 
 ```
-org（组织，单 org）
+org（组织，可多个）
 └── team（团队）
     └── employee（员工，最小单元，agent 或 human）
 ```
@@ -23,10 +23,12 @@ org（组织，单 org）
 
 ## 二、层级总览
 
+一个 zeus 实例可建**多个 org**，每个 org 是隔离边界：team / employee / 看板 / 任务都归属某个 org，彼此不可见。runtime（Agent Harness）是全局底座，不归属任何 org，可被各 org 的员工复用。
+
 ```
-org
+org（可多个，orgCode 全局唯一）
 ├── name
-├── code                 —— 3 个字母，如 bay（staffId 前缀）
+├── code                 —— 3 个字母，如 bay / tst（staffId 前缀，全局唯一）
 └── team（name 在 org 内唯一）
     └── employee（单归属一个 team）
 ```
@@ -48,7 +50,7 @@ employee
 
 | 术语 | 定义 | 明确不是什么 |
 |---|---|---|
-| org | 组织。单 org：一个 zeus 部署对应一个 org。是员工花名册与唯一性的边界。 | 不是多租户容器；不是项目。 |
+| org | 组织。一个 zeus 实例可有多个 org，每个 org 是隔离边界（team / employee / 看板 / 任务按 org 隔离）；orgCode 全局唯一。 | 不是项目；不对外提供多租户 SaaS。 |
 | team | 团队。org 下的协作分组；成员是 employee。team 名在 org 内唯一。 | 不是执行单元；不直接当卡片负责人；不产生独立运行。 |
 | employee | 员工。最小单元；`agent`（数字员工）或 `human`（真人），两者平级。 | 不是 runtime；不是 profile。 |
 | profile | 员工的一份“设定”，与 employee 1:1。含 role、skills；agent 型还含 runtime、系统提示词、模型参数、工具权限、预算、并发。 | 不是员工本身；不是 runtime 别名；不是岗位。 |
@@ -71,7 +73,7 @@ employee
 ### 4.2 staffId（工号）
 
 - 格式：`<orgCode><序号>`，如 `bay001`。
-- `orgCode` 固定 **3 个字母**，建 org 时定。
+- `orgCode` 固定 **3 个字母**、**全局唯一**，建 org 时定。
 - 位宽自适应：默认 3 位（`bay001`），员工超过 999 后，**新员工**自动用 4 位（`bay1000`）。
 - **已发放工号永不改动**：扩位只影响之后新发的工号；历史卡片与审计引用不因扩位而断。
 
@@ -116,7 +118,7 @@ employee
 
 - runtime 放进 profile，且只有 agent 型需要；human 型不需要。
 - runtime 只回答“这个数字员工跑在哪个 CLI 上”，不回答“这个员工是谁”。
-- 一个 runtime 可被多个 agent employee 复用。
+- 一个 runtime 可被多个 agent employee 复用，且可跨 org（runtime 是全局底座，不归属任何 org）。
 
 ## 六、authority（管理权限，不是新层级）
 
@@ -124,12 +126,12 @@ authority 是挂在 employee 上的权限字段，不改变 human/agent 平级�
 
 | 层级 | 权限值 | 能做什么 |
 |---|---|---|
-| org | `owner` | 建 org 的人，唯一；全局管理。 |
+| org | `owner` | 建 org 的人，**每个 org 唯一**；管理本 org。 |
 | org | `admin` | 建/管 team、employee、全局配置。 |
 | team | `lead` | 审批该 team 的卡片、管 team 成员、看 team 预算/报告。 |
 | team | `member` | 默认；干活、被 review。 |
 
-- 一个 employee 在不同 team 可以有不同 authority（如 A 组 lead、B 组 member）；org 级 authority 是全局的。
+- 一个 employee 单归属一个 team，其 team 级 authority 就是它在该 team 里的角色（lead / member）；org 级 authority 对该 org 全局生效。
 - review 权限：owner/admin 可 review org 内所有卡片；lead 可 review 自己 team 的卡片；member 不能 review。
 - **review 决策上限可配置**：默认 D3 及以上强制升级到 owner，避免数字员工替你做了不可逆的高风险决定。
 

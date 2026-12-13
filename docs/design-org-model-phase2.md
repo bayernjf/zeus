@@ -12,7 +12,8 @@
 2. **profile 挂到 employee（1:1）**，`role / skills / runtime / concurrency` 落到 profile；
 3. 派单与执行从「Profile / Position」切到「employee + profile.runtime」；
 4. 并发单位从 Position 换成 **employee**，agent 默认并行；
-5. `authority` / `reportTo` 字段落地（数据层 + 校验，完整授权流后置）。
+5. `authority` / `reportTo` 字段落地（数据层 + 校验，完整授权流后置）；
+6. **支持多 org**：每个 org 是隔离边界（team / employee / 看板 / 任务按 org 隔离），runtime 全局共享。
 
 ## 二、现状盘点（要动的面）
 
@@ -41,8 +42,10 @@
 
 新增两列：
 
-- `code`：TEXT，3 个字母（工号前缀，如 `bay`）；org 内固定、全局唯一。
+- `code`：TEXT，3 个字母（工号前缀，如 `bay` / `tst`）；org 内固定、**全局唯一**。
 - 员工工号序号计数器（用于 staffId 单调递增，软停用占号不重用）。
+
+一个 zeus 实例可有多个 org；team / employee / 看板 / 任务都归属某个 org。runtime 不归属 org，全局共享。
 
 ### 3.2 teams（新表）
 
@@ -115,7 +118,14 @@ employee_profiles(
 
 复用现有 `roleTemplates`，把「Role 模板」的语义迁到「employee 的 profile.role 模板」：建 agent employee 时可选一个 role 模板，带入默认 skills 与工具策略；模板只做预填，不生成独立实体。
 
+### 3.7 board_tasks（改造）
+
+- 新增 `organization_id TEXT NOT NULL`：**每张卡归属一个 org**（当前代码没有独立 board 实体，看板即 board_tasks 集合；若将来引入 board 实体，再让 board 归属 org、卡继承）。
+- 参与者列表、派单校验、执行都以卡片的 org 为作用域，跨 org 不可见。
+
 ## 四、迁移映射
+
+> **实际存量（2026-12-14 实测）**：`data/agent-profiles.json` / `data/agent-teams.json` 不存在（无 Profile/Team 存量）；真实数据在 SQLite：1 个 org、1 个部门、4 个岗位、30 条 org_tasks、16 张卡，岗位 `agent_id` 全是裸 runtime（auriga/codebuddy/doubao）。因此**真正要迁的是 Position → employee**，下表 JSON 映射仅作字段对齐参考，不产生数据迁移。
 
 | 旧 | 新 |
 |---|---|
@@ -132,18 +142,28 @@ employee_profiles(
 | `Department` | 删除；由 `teams` 承接 |
 | `BoardTask.assignee`（agent=Profile / role=Position） | `BoardTask.assignee`（human / agent=employee） |
 | `org_tasks.position_id` | `org_tasks.employee_id` |
+| `board_tasks`（无 org 列） | `board_tasks.organization_id`（卡归属 org） |
+
+### 4.1 org 初始化与存量迁移
+
+- **org:tier0-daily（现有，测试）**：原地升级为测试 org，`code=tst`；4 个岗位按「1 runtime = 1 employee」合并为 3 个 agent employee（auriga / codebuddy / doubao），「文档部」迁为 team。
+- **bay（正式）**：新建 org，`code=bay`，初始建一个 human owner employee（当前用户）。
+- **30 条历史 org_tasks**：保留只读，`position_id` 旧列不动，新任务才写 `employee_id`；历史卡可打开，不强行改写。
+- **skill registry**：阶段二后置，`skills_json` 先留空，不建 registry 表。
 
 ## 五、HTTP 契约
 
 ### 5.1 新增 employee / team 面
 
+多 org 下，org 面路由统一以 `?org=<orgId>`（或 `/org/:orgId`）携带作用域；缺省时用当前请求的默认 org。
+
 ```http
-POST   /api/v1/org/teams                  # { name, description? }  → 建 team（org 内名唯一）
-GET    /api/v1/org/teams                  # 列出 org 下 team
+POST   /api/v1/org/teams?org=<orgId>      # { name, description? }  → 建 team（org 内名唯一）
+GET    /api/v1/org/teams?org=<orgId>      # 列出 org 下 team
 PATCH  /api/v1/org/teams/:id              # 改名/改描述（改名查重）
 
-POST   /api/v1/org/employees              # 建 employee：{ name, type, teamId?, profile? }
-GET    /api/v1/org/employees              # 列出 employee（可按 team 过滤）
+POST   /api/v1/org/employees?org=<orgId>  # 建 employee：{ name, type, teamId?, profile? }
+GET    /api/v1/org/employees?org=<orgId>  # 列出 employee（可按 team 过滤）
 PATCH  /api/v1/org/employees/:id          # 改 name/authority/reportTo/status/profile
 ```
 
@@ -151,7 +171,7 @@ PATCH  /api/v1/org/employees/:id          # 改 name/authority/reportTo/status/p
 
 ### 5.2 看板参与者
 
-`GET /api/v1/board/participants` 只返回两类：
+`GET /api/v1/board/participants?org=<orgId>` 只返回该 org 内的两类：
 
 ```json
 { "participants": [
@@ -160,7 +180,7 @@ PATCH  /api/v1/org/employees/:id          # 改 name/authority/reportTo/status/p
 ] }
 ```
 
-不再出现 Position（`type:"role"`）、不再出现裸 runtime。
+不再出现 Position（`type:"role"`）、不再出现裸 runtime；跨 org 的 employee 不返回。
 
 ### 5.3 派单引用
 
@@ -187,12 +207,12 @@ PATCH  /api/v1/org/employees/:id          # 改 name/authority/reportTo/status/p
 
 ## 七、实施步骤（阶段二内拆分子阶段）
 
-- **2.1 数据层**：schema 新增 `teams / employees / employee_profiles`，`organizations` 加 `code` 与序号；`org_tasks` 加 `employee_id`。写迁移 `0020_org_employee_model`。
+- **2.1 数据层**：schema 新增 `teams / employees / employee_profiles`，`organizations` 加 `code` 与序号；`org_tasks` 加 `employee_id`；`board_tasks` 加 `organization_id`。写迁移 `0020_org_employee_model`。
 - **2.2 参与者投影**：`participantsFromPositions` 改为 `participantsFromEmployees`，只出 human + agent(employee)。
 - **2.3 派单/执行**：`resolveAssignable` / `requirePosition` 切 employee；`ensurePositionForAgent` 删除；执行解析走 `profile.runtime_id`。
 - **2.4 并发**：`TaskWorker` 分桶键 `positionId → employeeId`，桶内并发取 `concurrency`。
 - **2.5 校验**：唯一性（org 内 name/staffId/team 名）、reportTo 防环、authority 合法性、concurrency 范围 1–5。
-- **2.6 迁移脚本**：`agent-profiles.json` → employee+profile；旧 Position/Department 数据按 team 承接（无对应 team 时建默认 team）。
+- **2.6 迁移与初始化**：初始化 org（`tst` 原地升级 + 新建 `bay`）；4 个 Position 按「1 runtime = 1 employee」合并为 3 个 agent employee；「文档部」迁为 team；历史 org_tasks 保留 `position_id` 只读。
 
 ## 八、验收标准
 
@@ -203,11 +223,12 @@ PATCH  /api/v1/org/employees/:id          # 改 name/authority/reportTo/status/p
 5. 同一 agent employee 连派多张卡，并行数受 `concurrency` 限制，超出部分排队；卡片 `dependsOn` 生效。
 6. 执行记录含 `employee_id`（staffId）+ `runtime_id` + 实际 adapter。
 7. `reportTo` 自指/成环被拒；`authority.org='owner'` 唯一。
-8. 旧 JSON store 数据经迁移脚本落到新表，无丢失。
+8. 存量迁移：4 个 Position 收敛为 3 个 agent employee（auriga/codebuddy/doubao），30 条历史任务保留只读可打开。
+9. 多 org 隔离：`tst` 与 `bay` 的 employee/team/卡片互不可见；`GET participants` 按 org 过滤，跨 org 不串。
 
 ## 九、风险与回滚
 
-- **存储切换**（JSON → SQLite）是最大风险：迁移脚本必须先备份 `agent-profiles.json` / `agent-teams.json`，迁移后可回滚。
+- **Position → employee 迁移**是主要风险：4 个岗位合并为 3 个员工会改变历史任务的执行主体语义；迁移前备份 `zeus.sqlite`（JSON store 无存量，无需迁）。
 - **历史卡兼容**：`b-020`~`b-027` 等旧卡 assignee 仍是旧形状，读路径保留别名，跑前必须迁移，不得按旧前缀回退到 runtime 直跑。
 - **8790 常驻实例**：新代码落地前不重启；重启前确认迁移已执行、旧数据已落新表。
 - **并发语义变化**：从「岗位串行」到「employee 池并行」，需补并发时序测试，防止同 repo 并行提交互相冲突。
