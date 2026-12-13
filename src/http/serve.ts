@@ -795,10 +795,9 @@ async function main(): Promise<void> {
 
     boardService = new BoardService({
       store: db ? new SqliteBoardStore(db) : new MemoryBoardStore(),
-      org: orgService,
       // Every registered adapter is runnable: `unsupported` adapters never make
-      // it into the registry. The ids here are what the board offers before any
-      // position binds them.
+      // it into the registry. The ids here only turn a bare runtime assignee
+      // into a targeted "create an employee" error.
       agents: () => runtimeRegistry.list().map((adapter) => adapter.id),
       // Roster employees are the assignable actors: human + agent(employee).
       employees: async () => (rosterStore ? rosterStore.listAllEmployees() : []),

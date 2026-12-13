@@ -4,8 +4,6 @@
  * `src/http/board-v1.ts`.
  */
 
-import type { OrgService } from '../core/org/org-service.js';
-import type { Position } from '../core/org/types.js';
 import type { Employee } from '../core/org/roster.js';
 import {
   assertBoardTransition,
@@ -53,7 +51,6 @@ export interface UpdateBoardTaskInput {
 
 export interface BoardServiceOptions {
   store: BoardStore;
-  org?: OrgService | undefined;
   /**
    * Adapter ids the process can run. The board never offers them as assignees;
    * the list exists so a bare runtime id resolves to a targeted error instead
@@ -61,8 +58,9 @@ export interface BoardServiceOptions {
    */
   agents?: (() => readonly string[]) | undefined;
   /**
-   * Roster employees. The board lists them as `human`/`agent` participants;
-   * Position and bare runtime never appear.
+   * Roster employees. The board lists them as `human`/`agent` participants and
+   * runs cards on an agent employee's profile runtime; Position and bare
+   * runtime never appear.
    */
   employees?: (() => Promise<readonly Employee[]>) | undefined;
   now?: (() => string) | undefined;
@@ -77,14 +75,12 @@ function requireString(value: unknown, field: string): string {
 
 export class BoardService {
   private readonly store: BoardStore;
-  private readonly org: OrgService | undefined;
   private readonly agents: (() => readonly string[]) | undefined;
   private readonly employees: (() => Promise<readonly Employee[]>) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
     this.store = options.store;
-    this.org = options.org;
     this.agents = options.agents;
     this.employees = options.employees;
     this.now = options.now ?? (() => new Date().toISOString());
@@ -214,23 +210,23 @@ export class BoardService {
     try {
       participant = resolveParticipant(raw, await this.participants());
     } catch (error) {
-      // A bare adapter is a runtime, not a role. Point at the fix instead of
+      // A bare adapter is a runtime, not an employee. Point at the fix instead of
       // reporting the id as unknown: "I installed the CLI, why can't I pick it".
       const { type, id } = parseAtRef(raw);
       if ((type === 'agent' || type === null) && id && this.agents?.().includes(id)) {
         throw new BoardError(
-          `runtime "${id}" cannot be assigned directly; create a role based on it first`,
+          `runtime "${id}" cannot be assigned directly; create an agent employee with that runtime first`,
           'BOARD_VALIDATION',
         );
       }
       throw error;
     }
-    // A bare id that matches no role falls back to a human. If that id is also
+    // A bare id that matches no employee falls back to a human. If that is also
     // an installed runtime, the fallback would quietly recreate the runtime
     // assignment the roster just removed, so reject it explicitly.
     if (participant.type === 'human' && this.agents?.().includes(participant.id)) {
       throw new BoardError(
-        `runtime "${participant.id}" cannot be assigned directly; create a role based on it first`,
+        `runtime "${participant.id}" cannot be assigned directly; create an agent employee with that runtime first`,
         'BOARD_VALIDATION',
       );
     }
@@ -238,26 +234,28 @@ export class BoardService {
     return participant;
   }
 
-  /** The position a card runs under, or undefined when it is human/unassigned. */
-  positionForTask(task: BoardTask): Position | undefined {
+  /**
+   * The roster employee a card runs under. Phase 2: only an employee may own a
+   * card — an agent employee executes it, a human employee reviews it. Legacy
+   * `role`/`team` cards resolve to undefined so `exec.ts` can report them as
+   * "reassign to an employee" instead of silently falling back to a runtime.
+   *
+   * Lookup accepts the internal employee id as well as the staffId; the API
+   * writes staffIds, while cards created before the roster existed may carry
+   * an internal id.
+   */
+  async employeeForTask(task: BoardTask): Promise<Employee | undefined> {
     const assignee = task.assignee;
     if (!assignee) return undefined;
-    if (assignee.type === 'role') return this.org?.getPosition(assignee.id);
-    if (assignee.type === 'agent') {
-      const matches = this.positions().filter((position) => position.agentId === assignee.id);
-      if (matches.length > 1) {
-        throw new BoardError(
-          `profile "${assignee.id}" has ${matches.length} positions; assign @role:<positionId> to choose one`,
-          'BOARD_VALIDATION',
-        );
-      }
-      return matches[0];
-    }
-    return undefined;
+    if (assignee.type !== 'agent' && assignee.type !== 'human') return undefined;
+    return this.findEmployee(assignee.id);
   }
 
-  private positions(): Position[] {
-    return this.org?.listPositions() ?? [];
+  /** Resolve one employee by staffId, then by internal id. */
+  async findEmployee(ref: string): Promise<Employee | undefined> {
+    const employees = this.employees ? await this.employees() : [];
+    return employees.find((employee) => employee.staffId === ref)
+      ?? employees.find((employee) => employee.id === ref);
   }
 
   private assertParticipant(participant: ParticipantRef): void {

@@ -1,27 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { OrgService } from '../core/org/org-service.js';
-import type { Position } from '../core/org/types.js';
 import type { Employee } from '../core/org/roster.js';
 import { BoardError, BoardService } from './service.js';
 import { MemoryBoardStore } from './store.js';
-
-function position(overrides: Partial<Position> = {}): Position {
-  return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos-ui',
-    organizationId: 'org-1',
-    departmentId: 'dep-1',
-    name: 'UI Engineer',
-    responsibilities: [],
-    requiredSkills: [],
-    allowedTools: ['apollo:run-codex'],
-    decisionScope: 'D1',
-    agentId: 'codex',
-    createdAt: '2026-12-05T00:00:00.000Z',
-    ...overrides,
-  };
-}
 
 function employee(overrides: Partial<Employee> = {}): Employee {
   return {
@@ -42,24 +22,12 @@ function employee(overrides: Partial<Employee> = {}): Employee {
   };
 }
 
-function fakeOrg(positions: Position[]): OrgService {
-  return {
-    listPositions: () => positions,
-    getPosition: (id: string) => {
-      const found = positions.find((p) => p.id === id);
-      if (!found) throw new Error(`position ${id} not found`);
-      return found;
-    },
-  } as unknown as OrgService;
-}
-
-function service(positions: Position[] = [position()]): BoardService {
+function service(employees: Employee[] = [employee()]): BoardService {
   let tick = 0;
   return new BoardService({
     store: new MemoryBoardStore(),
-    org: fakeOrg(positions),
     agents: () => ['codex'],
-    employees: async () => [employee()],
+    employees: async () => employees,
     now: () => `2026-12-05T00:00:0${tick++}.000Z`,
   });
 }
@@ -139,38 +107,38 @@ describe('BoardService', () => {
     await expect(board.resolveAssignable('@agent:missing')).rejects.toThrow(/unknown agent/);
   });
 
-  it('finds the position a card runs under', () => {
-    const board = service();
-    const byAgent = board.create({
+  it('resolves the employee a card runs under', async () => {
+    const board = service([
+      employee(),
+      employee({ id: 'emp-qa', staffId: 'tst002', name: 'QA', nameNorm: 'qa', type: 'human', profile: {} }),
+    ]);
+    const byStaff = board.create({
       title: 'agent',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
-    });
-    const byRole = board.create({
-      title: 'role',
-      assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
     const human = board.create({
       title: 'human',
-      assignee: { type: 'human', id: 'alice', name: 'alice' },
+      assignee: { type: 'human', id: 'tst002', name: 'QA' },
     });
-    expect(board.positionForTask(byAgent)?.id).toBe('pos-ui');
-    expect(board.positionForTask(byRole)?.id).toBe('pos-ui');
-    expect(board.positionForTask(human)).toBeUndefined();
+    const legacy = board.create({
+      title: 'legacy role',
+      assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
+    });
+    const unassigned = board.create({ title: 'no assignee' });
+
+    expect((await board.employeeForTask(byStaff))?.id).toBe('emp-ui');
+    expect((await board.employeeForTask(human))?.staffId).toBe('tst002');
+    expect(await board.employeeForTask(legacy)).toBeUndefined();
+    expect(await board.employeeForTask(unassigned)).toBeUndefined();
   });
 
-  it('requires an explicit position when a profile occupies several seats', () => {
-    const board = service([position({ id: 'pos-a' }), position({ id: 'pos-b' })]);
-    const byProfile = board.create({
-      title: 'ambiguous seat',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+  it('resolves a card by internal employee id as well as staffId', async () => {
+    const board = service();
+    const card = board.create({
+      title: 'internal id',
+      assignee: { type: 'agent', id: 'emp-ui', name: 'Coder' },
     });
-    expect(() => board.positionForTask(byProfile)).toThrow(/has 2 positions; assign @role/);
-
-    const byPosition = board.create({
-      title: 'explicit seat',
-      assignee: { type: 'role', id: 'pos-b', name: 'UI B' },
-    });
-    expect(board.positionForTask(byPosition)?.id).toBe('pos-b');
+    expect((await board.employeeForTask(card))?.staffId).toBe('tst001');
   });
 
   it('lists employees, never a bare runtime or position', async () => {

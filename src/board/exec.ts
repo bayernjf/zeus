@@ -1,16 +1,19 @@
 /**
  * Board → org task execution.
  *
- * A card runs by creating an org task in the organization its position belongs
- * to. The payload is the apollo arm contract (`system: 'apollo'`, `runtimeId`,
- * `instruction`); the workspace carries the repo/base ref. Dispatch mirrors
- * `POST /api/v1/org/tasks/:id/dispatch`: claim synchronously and enqueue when a
- * worker exists, otherwise execute inline.
+ * Phase 2: a card runs under the roster employee it names. An agent employee
+ * supplies the runtime from its 1:1 profile; the org dispatcher then resolves
+ * the employee's authority ceiling and tool policy and records employee +
+ * adapter on the org task. A human employee reviews cards and never starts a
+ * CLI. The payload is the apollo arm contract (`system: 'apollo'`,
+ * `runtimeId`, `instruction`); the workspace carries the repo/base ref.
+ * Dispatch mirrors `POST /api/v1/org/tasks/:id/dispatch`: claim synchronously
+ * and enqueue when a worker exists, otherwise execute inline.
  */
 
 import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
-import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
-import type { OrgTask, Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
+import type { OrgTask } from '../core/org/types.js';
 import type { TaskWorker } from '../core/org/task-worker.js';
 import { mapOrgTaskStatus, type BoardTask } from './model.js';
 import type { BoardService } from './service.js';
@@ -20,12 +23,6 @@ export interface BoardRunDeps {
   org: OrgService;
   executor?: OrgTaskExecutor | undefined;
   worker?: TaskWorker | undefined;
-  /**
-   * Agent Profiles. A card may name a Profile instead of an adapter, and a
-   * Profile with no position yet has to be able to provision one the same way
-   * a freshly installed adapter does.
-   */
-  profiles?: ((id: string) => Promise<{ id: string; name: string; baseAgentId: string } | null>) | undefined;
 }
 
 export interface RunBoardTaskOptions {
@@ -50,76 +47,57 @@ export class BoardExecutionError extends Error {
 const TERMINAL = new Set(['done', 'failed', 'cancelled']);
 
 /**
- * Give an adapter that has no position yet one, in the organization that
- * already exists. The board lists every verified runtime, so picking a freshly
- * installed CLI must work rather than fail with "assignee must be a bound
- * position"; the position it creates is ordinary data the operator can rename,
- * re-scope or delete afterwards. Idempotent through positionForTask: once the
- * position exists the caller never reaches this branch again.
+ * Resolve the agent employee a card runs on and the runtime it will spawn.
+ * Every refusal carries the fix (reassign, enable, set runtime) rather than a
+ * generic "unknown assignee", because the board only lists employees.
  */
-async function ensurePositionForAgent(deps: BoardRunDeps, agentId: string): Promise<Position> {
-  // A runtime is not a role. Only a Profile (a named role built on a runtime)
-  // may be provisioned on demand; positions bound to an adapter keep working
-  // because they are roles already.
-  const profile = !deps.profiles ? null : await deps.profiles(agentId);
-  if (!profile) {
-    if (runtimeRegistry.get(agentId)) {
-      throw new BoardExecutionError(
-        `runtime ${agentId} cannot run directly; create a role based on it and assign that role`,
-        'BOARD_EXEC_INVALID',
-      );
-    }
-    throw new BoardExecutionError(`agent ${agentId} is not a registered runtime`, 'BOARD_EXEC_INVALID');
-  }
-  const organization = deps.org.listOrganizations()[0];
-  if (!organization) {
+async function requireAgentEmployee(
+  deps: BoardRunDeps,
+  task: BoardTask,
+): Promise<{ employee: Employee; runtimeId: string }> {
+  const assignee = task.assignee;
+  if (!assignee) {
     throw new BoardExecutionError(
-      `agent ${agentId} has no position and no organization exists to provision one in`,
+      'card has no assignee; assign an agent employee before running it',
       'BOARD_EXEC_INVALID',
     );
   }
-  const department =
-    deps.org.listDepartments(organization.id)[0] ??
-    deps.org.createDepartment({
-      organizationId: organization.id,
-      name: 'board',
-      mission: 'run board cards',
-    });
-  const created = deps.org.createPosition({
-    organizationId: organization.id,
-    departmentId: department.id,
-    name: profile?.name ?? agentId,
-    allowedTools: [`apollo:run-${agentId}`],
-    decisionScope: 'D2',
-  });
-  return deps.org.assignAgent(created.id, { agentId });
-}
-
-async function requirePosition(deps: BoardRunDeps, task: BoardTask): Promise<Position> {
-  const position = deps.board.positionForTask(task);
-  if (!position) {
-    const assignee = task.assignee;
-    if (assignee?.type === 'agent') return ensurePositionForAgent(deps, assignee.id);
+  if (assignee.type !== 'agent') {
+    const fix = assignee.type === 'human'
+      ? 'human employees review cards; assign an agent employee to run it'
+      : `the card still names a legacy ${assignee.type}; reassign it to an agent employee`;
     throw new BoardExecutionError(
-      'assignee must be a bound position (@role:<id>) or a runtime agent (@agent:<id>)',
+      `assignee ${assignee.type}:${assignee.id} cannot run: ${fix}`,
       'BOARD_EXEC_INVALID',
     );
   }
-  const agentId = position.agentId;
-  if (!agentId) {
+  const employee = await deps.board.findEmployee(assignee.id);
+  if (!employee) {
     throw new BoardExecutionError(
-      `position ${position.id} has no bound agent (zeus org assign-agent first)`,
+      `assignee @agent:${assignee.id} is not a roster employee; reassign the card to an employee`,
       'BOARD_EXEC_INVALID',
     );
   }
-  const tool = `apollo:run-${agentId}`;
-  if (!position.allowedTools.includes(tool)) {
+  if (employee.type !== 'agent') {
     throw new BoardExecutionError(
-      `position ${position.id} is missing allowed tool ${tool}; the apollo runtime guard would reject this run`,
+      `employee ${employee.staffId} (${employee.name}) is human; assign an agent employee to run it`,
       'BOARD_EXEC_INVALID',
     );
   }
-  return position;
+  if (employee.status !== 'active') {
+    throw new BoardExecutionError(
+      `employee ${employee.staffId} (${employee.name}) is disabled; enable it or reassign the card`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  const runtimeId = employee.profile?.runtimeId?.trim();
+  if (!runtimeId) {
+    throw new BoardExecutionError(
+      `employee ${employee.staffId} (${employee.name}) has no profile.runtimeId; set the Agent Harness it runs on`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  return { employee, runtimeId };
 }
 
 function instructionFor(task: BoardTask, override?: string): string {
@@ -164,8 +142,7 @@ export async function runBoardTask(
     }
   }
 
-  const position = await requirePosition(deps, task);
-  const agentId = position.agentId!;
+  const { employee, runtimeId } = await requireAgentEmployee(deps, task);
   const repo = (options.repo ?? task.repo ?? '').trim();
   if (!repo) throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
 
@@ -184,14 +161,14 @@ export async function runBoardTask(
   let orgTask: OrgTask;
   try {
     orgTask = deps.org.createTask({
-      organizationId: position.organizationId,
+      organizationId: employee.organizationId,
       title: task.title,
-      positionId: position.id,
+      employeeId: employee.id,
       payload: {
         system: 'apollo',
-        runtimeId: agentId,
+        runtimeId,
         instruction: instructionFor(task, options.instruction),
-        roleId: position.id,
+        staffId: employee.staffId,
       },
       workspace: {
         baseRepo: repo,
@@ -224,7 +201,7 @@ export async function runBoardTask(
     orgTaskId: orgTask.id,
     repo,
     baseRef: options.baseRef ?? 'HEAD',
-    runtimeId: agentId,
+    runtimeId,
   });
   // Worker path: claimed → running, so the card lands in in_progress. Inline
   // path: dispatch already settled, so project the terminal state directly.
@@ -237,6 +214,7 @@ function summarize(orgTask: OrgTask): string {
     `run ${orgTask.id} · ${orgTask.status}`,
     `attempts ${orgTask.attempts ?? 0}`,
   ];
+  if (orgTask.employeeId) parts.push(`employee ${orgTask.employeeId}`);
   if (orgTask.assignedAgentId) parts.push(`agent ${orgTask.assignedAgentId}`);
   if (orgTask.workspacePath) parts.push(`worktree ${orgTask.workspacePath}`);
   if (orgTask.error) parts.push(`error: ${orgTask.error}`);

@@ -1,25 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
-import type { OrgTask, Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
+import type { OrgTask } from '../core/org/types.js';
 import type { TaskWorker } from '../core/org/task-worker.js';
 import { BoardExecutionError, runBoardTask, syncBoardTask } from './exec.js';
 import { BoardService } from './service.js';
 import { MemoryBoardStore } from './store.js';
 
-function position(overrides: Partial<Position> = {}): Position {
+function employee(overrides: Partial<Employee> = {}): Employee {
   return {
-    format: 'zeus-position',
+    format: 'zeus-employee',
     version: 1,
-    id: 'pos-ui',
+    id: 'emp-ui',
     organizationId: 'org-1',
-    departmentId: 'dep-1',
-    name: 'UI Engineer',
-    responsibilities: [],
-    requiredSkills: [],
-    allowedTools: ['apollo:run-codex'],
-    decisionScope: 'D1',
-    agentId: 'codex',
+    teamId: 'team-1',
+    staffId: 'tst001',
+    name: 'Coder',
+    nameNorm: 'coder',
+    type: 'agent',
+    status: 'active',
+    profile: { role: 'UI Engineer', runtimeId: 'codex' },
     createdAt: '2026-12-05T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:00.000Z',
     ...overrides,
   };
 }
@@ -30,17 +32,11 @@ interface FakeOrg {
   tasks: Map<string, OrgTask>;
 }
 
-function fakeOrg(positions: Position[]): FakeOrg {
+function fakeOrg(): FakeOrg {
   const created: OrgTask[] = [];
   const tasks = new Map<string, OrgTask>();
   let seq = 0;
   const org = {
-    listPositions: () => positions,
-    getPosition: (id: string) => {
-      const found = positions.find((p) => p.id === id);
-      if (!found) throw new Error(`position ${id} not found`);
-      return found;
-    },
     createTask: (input: Record<string, unknown>) => {
       seq += 1;
       const task = {
@@ -60,6 +56,8 @@ function fakeOrg(positions: Position[]): FakeOrg {
     claim: (id: string) => {
       const task = tasks.get(id)!;
       task.status = 'running';
+      const payload = task.payload as Record<string, unknown>;
+      task.assignedAgentId = String(payload.runtimeId);
       return task;
     },
     dispatch: async (id: string) => {
@@ -78,10 +76,11 @@ function fakeOrg(positions: Position[]): FakeOrg {
   return { org, created, tasks };
 }
 
-function board(org: OrgService, _positions: Position[]): BoardService {
+function board(employees: Employee[] = [employee()]): BoardService {
   return new BoardService({
     store: new MemoryBoardStore(),
-    org,
+    employees: async () => employees,
+    agents: () => ['codex'],
     now: () => '2026-12-05T00:02:00.000Z',
   });
 }
@@ -96,32 +95,39 @@ function worker(): TaskWorker & { enqueued: string[] } {
   } as unknown as TaskWorker & { enqueued: string[] };
 }
 
+const executor = { execute: async () => undefined } as unknown as OrgTaskExecutor;
+
 describe('runBoardTask', () => {
-  it('creates an apollo org task and enqueues it on the worker', async () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+  it('creates an apollo org task on the employee runtime and enqueues it', async () => {
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({
       title: 'Ship the board',
       description: 'six columns',
       acceptance: 'drag works',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
     const enqueued = worker();
 
     const result = await runBoardTask(
-      { board: cards, org: fake.org, executor: { execute: async () => undefined } as unknown as OrgTaskExecutor, worker: enqueued },
+      { board: cards, org: fake.org, executor, worker: enqueued },
       card.id,
       { repo: '/Users/me/repo', baseRef: 'dev' },
     );
 
     const created = fake.created[0]!;
-    expect(created.payload).toMatchObject({ system: 'apollo', runtimeId: 'codex', roleId: 'pos-ui' });
+    expect(created.payload).toMatchObject({
+      system: 'apollo',
+      runtimeId: 'codex',
+      staffId: 'tst001',
+    });
     const instruction = String((created.payload as Record<string, unknown>).instruction);
     expect(instruction).toContain('six columns');
     expect(instruction).toContain('Acceptance criteria');
     expect(instruction).toContain('drag works');
-    expect(created.positionId).toBe('pos-ui');
+    expect(created.employeeId).toBe('emp-ui');
+    expect(created.organizationId).toBe('org-1');
+    expect(created.positionId).toBeUndefined();
     expect((created as unknown as { workspace: unknown }).workspace).toEqual({
       baseRepo: '/Users/me/repo',
       baseRef: 'dev',
@@ -129,19 +135,19 @@ describe('runBoardTask', () => {
     });
     expect(enqueued.enqueued).toEqual(['org-t-1']);
     expect(result.execution?.orgTaskId).toBe('org-t-1');
+    expect(result.execution?.runtimeId).toBe('codex');
     expect(result.status).toBe('in_progress');
   });
 
   it('executes inline and lands the terminal state when no worker is assembled', async () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({
       title: 'Inline',
-      assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
     const result = await runBoardTask(
-      { board: cards, org: fake.org, executor: { execute: async () => undefined } as unknown as OrgTaskExecutor },
+      { board: cards, org: fake.org, executor },
       card.id,
       { repo: '/tmp/repo' },
     );
@@ -150,24 +156,22 @@ describe('runBoardTask', () => {
   });
 
   it('parks the run for review when asked', async () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({
       title: 'Needs review',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
-    await runBoardTask(
-      { board: cards, org: fake.org, executor: { execute: async () => undefined } as unknown as OrgTaskExecutor },
-      card.id,
-      { repo: '/tmp/repo', review: true },
-    );
+    await runBoardTask({ board: cards, org: fake.org, executor }, card.id, {
+      repo: '/tmp/repo',
+      review: true,
+    });
     expect((fake.created[0] as { reviewRequired?: boolean }).reviewRequired).toBe(true);
   });
 
   it('refuses when no arm is assembled', async () => {
-    const fake = fakeOrg([position()]);
-    const cards = board(fake.org, [position()]);
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({ title: 'x' });
     await expect(
       runBoardTask({ board: cards, org: fake.org }, card.id, { repo: '/tmp/repo' }),
@@ -175,33 +179,69 @@ describe('runBoardTask', () => {
     expect(fake.created).toHaveLength(0);
   });
 
-  it('refuses an unbound position and a position missing the apollo tool', async () => {
-    const unbound = { ...position({ id: 'pos-empty' }) };
-    delete (unbound as { agentId?: string }).agentId;
-    const guarded = position({ id: 'pos-guarded', allowedTools: [] });
-    const positions = [unbound, guarded];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+  it('refuses a human employee, a legacy role card and a missing assignee', async () => {
+    const fake = fakeOrg();
+    const cards = board([
+      employee(),
+      employee({ id: 'emp-qa', staffId: 'tst002', name: 'QA', nameNorm: 'qa', type: 'human', profile: {} }),
+    ]);
+    const human = cards.create({
+      title: 'human card',
+      assignee: { type: 'human', id: 'tst002', name: 'QA' },
+    });
+    const legacy = cards.create({
+      title: 'legacy card',
+      assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
+    });
+    const bare = cards.create({ title: 'no assignee' });
 
-    const a = cards.create({ title: 'a', assignee: { type: 'role', id: 'pos-empty', name: 'empty' } });
     await expect(
-      runBoardTask({ board: cards, org: fake.org, worker: worker() }, a.id, { repo: '/tmp/repo' }),
-    ).rejects.toThrow(/no bound agent/);
+      runBoardTask({ board: cards, org: fake.org, worker: worker() }, human.id, { repo: '/tmp/repo' }),
+    ).rejects.toThrow(/cannot run|human/i);
+    await expect(
+      runBoardTask({ board: cards, org: fake.org, worker: worker() }, legacy.id, { repo: '/tmp/repo' }),
+    ).rejects.toThrow(/legacy role/);
+    await expect(
+      runBoardTask({ board: cards, org: fake.org, worker: worker() }, bare.id, { repo: '/tmp/repo' }),
+    ).rejects.toThrow(/no assignee/);
+    // A refused card never leaves todo and never creates a run.
+    expect(cards.get(human.id).status).toBe('todo');
+    expect(fake.created).toHaveLength(0);
+  });
 
-    const b = cards.create({ title: 'b', assignee: { type: 'role', id: 'pos-guarded', name: 'guarded' } });
+  it('refuses a disabled employee, an unknown staff id and an employee without a runtime', async () => {
+    const fake = fakeOrg();
+    const cards = board([
+      employee(),
+      employee({ id: 'emp-off', staffId: 'tst002', name: 'Off', nameNorm: 'off', status: 'disabled' }),
+      employee({ id: 'emp-nort', staffId: 'tst003', name: 'NoRt', nameNorm: 'nort', profile: {} }),
+    ]);
+
+    const off = cards.create({ title: 'off', assignee: { type: 'agent', id: 'tst002', name: 'Off' } });
     await expect(
-      runBoardTask({ board: cards, org: fake.org, worker: worker() }, b.id, { repo: '/tmp/repo' }),
-    ).rejects.toThrow(/missing allowed tool/);
+      runBoardTask({ board: cards, org: fake.org, worker: worker() }, off.id, { repo: '/tmp/repo' }),
+    ).rejects.toThrow(/disabled/);
+
+    const noRt = cards.create({ title: 'no runtime', assignee: { type: 'agent', id: 'tst003', name: 'NoRt' } });
+    await expect(
+      runBoardTask({ board: cards, org: fake.org, worker: worker() }, noRt.id, { repo: '/tmp/repo' }),
+    ).rejects.toThrow(/no profile\.runtimeId/);
+
+    // Cards written before the roster existed may still name a non-employee.
+    const ghost = cards.create({ title: 'ghost', assignee: { type: 'agent', id: 'codex', name: 'codex' } });
+    await expect(
+      runBoardTask({ board: cards, org: fake.org, worker: worker() }, ghost.id, { repo: '/tmp/repo' }),
+    ).rejects.toThrow(/not a roster employee/);
+    expect(fake.created).toHaveLength(0);
   });
 
   it('refuses when a dependency is not done', async () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+    const fake = fakeOrg();
+    const cards = board();
     const dep = cards.create({ title: 'dep' });
     const card = cards.create({
       title: 'blocked by dep',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
       dependsOn: [dep.id],
     });
     await expect(
@@ -210,18 +250,12 @@ describe('runBoardTask', () => {
   });
 
   it('blocks the card when dispatch throws', async () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({
       title: 'boom',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
-    const executor = {
-      execute: vi.fn(async () => {
-        throw new Error('runtime exploded');
-      }),
-    } as unknown as OrgTaskExecutor;
     fake.org.dispatch = vi.fn(async () => {
       throw new Error('runtime exploded');
     }) as unknown as OrgService['dispatch'];
@@ -237,18 +271,13 @@ describe('runBoardTask', () => {
 
 describe('syncBoardTask', () => {
   it('projects awaiting_decision into in_review with evidence', async () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({
       title: 'needs a decision',
-      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
-    await runBoardTask(
-      { board: cards, org: fake.org, executor: { execute: async () => undefined } as unknown as OrgTaskExecutor },
-      card.id,
-      { repo: '/tmp/repo' },
-    );
+    await runBoardTask({ board: cards, org: fake.org, executor }, card.id, { repo: '/tmp/repo' });
     fake.tasks.get('org-t-1')!.status = 'awaiting_decision';
 
     const synced = syncBoardTask({ board: cards, org: fake.org }, card.id);
@@ -258,9 +287,8 @@ describe('syncBoardTask', () => {
   });
 
   it('refuses a card with no run', () => {
-    const positions = [position()];
-    const fake = fakeOrg(positions);
-    const cards = board(fake.org, positions);
+    const fake = fakeOrg();
+    const cards = board();
     const card = cards.create({ title: 'no run' });
     expect(() => syncBoardTask({ board: cards, org: fake.org }, card.id)).toThrow(/no linked run/);
   });

@@ -56,7 +56,6 @@ let app: FastifyInstance | undefined;
 async function assemble(): Promise<FastifyInstance> {
   const board = new BoardService({
     store: new MemoryBoardStore(),
-    org,
     agents: () => ['codex'],
     employees: async () => [employee],
   });
@@ -176,7 +175,7 @@ describe('board HTTP face', () => {
       payload: { title: 'direct runtime', assignee: '@agent:codex' },
     });
     expect(direct.statusCode).toBe(400);
-    expect((direct.json() as { message: string }).message).toContain('create a role based on it');
+    expect((direct.json() as { message: string }).message).toContain('create an agent employee with that runtime');
 
     const objectForm = await server.inject({
       method: 'POST',
@@ -185,7 +184,7 @@ describe('board HTTP face', () => {
       payload: { title: 'object runtime', assignee: { type: 'agent', id: 'codex' } },
     });
     expect(objectForm.statusCode).toBe(400);
-    expect((objectForm.json() as { message: string }).message).toContain('create a role based on it');
+    expect((objectForm.json() as { message: string }).message).toContain('create an agent employee with that runtime');
 
     const bareId = await server.inject({
       method: 'POST',
@@ -194,7 +193,7 @@ describe('board HTTP face', () => {
       payload: { title: 'bare runtime', assignee: '@codex' },
     });
     expect(bareId.statusCode).toBe(400);
-    expect((bareId.json() as { message: string }).message).toContain('create a role based on it');
+    expect((bareId.json() as { message: string }).message).toContain('create an agent employee with that runtime');
 
     await server.inject({
       method: 'POST',
