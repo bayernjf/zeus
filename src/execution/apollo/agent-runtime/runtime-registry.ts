@@ -297,6 +297,32 @@ runtimeRegistry.register({
   },
 });
 
+runtimeRegistry.register({
+  id: 'pi',
+  status: 'candidate',
+  capabilities: {
+    nonInteractive: true,
+    streaming: false,
+    structuredOutput: false,
+    sessionResume: false,
+    toolPolicy: 'native',
+    worktreeSafe: true,
+  },
+  // Pi runs one-shot via `-p/--print`, and has no cwd flag: the working directory comes from the
+  // spawn cwd option, like claude and aider. `--no-session` keeps each task stateless so a retry
+  // does not resume the failed attempt. Read-only narrows the built-in tool set to `read`.
+  // Nothing here is execution-verified: this machine's Pi resolves to 1.0.3 whose only provider
+  // (`ark`) answers 401 "The API key doesn't exist", so the adapter stays a candidate. The tool
+  // names are taken from the CLI's own help line ("read, bash, edit, write tools") and are the
+  // one part a real run still has to confirm.
+  buildCommand: (prompt, _cwd, policy) => {
+    const args = ['pi', '-p', '--no-session'];
+    if (policy?.readOnly) args.push('--tools', 'read');
+    args.push(prompt);
+    return args;
+  },
+});
+
 export function getRuntimeAdapter(id: string): RuntimeAdapter | undefined {
   return runtimeRegistry.get(id);
 }

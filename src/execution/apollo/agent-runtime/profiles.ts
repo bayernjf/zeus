@@ -9,6 +9,12 @@ export type AgentProfileOverrides = {
   model?: string;
   temperature?: number;
   env?: Record<string, string>;
+  /**
+   * Absolute path to the CLI this Profile runs. Discovery already searches the
+   * usual install directories, so this is the escape hatch for a launcher that
+   * lives somewhere else entirely (a vendor app bundle, a custom prefix).
+   */
+  command?: string;
   allowedTools?: string[];
   blockedTools?: string[];
   maxTokens?: number;
@@ -47,6 +53,10 @@ const agentProfileOverridesSchema = z.object({
   model: z.string().max(200).optional(),
   temperature: z.number().min(0).max(2).optional(),
   env: z.record(z.string().max(200), z.string().max(2000)).refine(obj => Object.keys(obj).length <= 50, 'Maximum 50 environment variables').optional(),
+  // A path, not a command line: arguments belong to the adapter, and accepting
+  // them here would let a Profile reshape argv in ways the run record cannot
+  // describe.
+  command: z.string().min(1).max(500).refine(value => !/\s/.test(value), 'Command override must be a single path with no arguments').optional(),
   allowedTools: z.array(z.string().max(100)).max(100).optional(),
   blockedTools: z.array(z.string().max(100)).max(100).optional(),
   maxTokens: z.number().int().min(1).max(1_000_000).optional(),

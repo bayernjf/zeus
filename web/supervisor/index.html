@@ -669,6 +669,10 @@
               <label for="rtPrompt" data-i18n="rt.prompt">系统提示词</label>
               <textarea id="rtPrompt" rows="3"></textarea>
             </div>
+            <div class="row">
+              <label for="rtCommand" data-i18n="rt.command">命令路径（可选）</label>
+              <input id="rtCommand" autocomplete="off" placeholder="/Users/you/.local/bin/pi">
+            </div>
             <div class="actions">
               <button class="btn primary" id="btnRtCreate" data-i18n="rt.createRun">创建</button>
             </div>
@@ -907,12 +911,14 @@
       "nav.connect": "连接",
       "nav.audit": "审计",
       "rt.title": "Agent 运行时",
-      "rt.hint": "探测本机 PATH；点击查看该 CLI 下的角色",
+      "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的角色",
       "rt.createTitle": "基于该 CLI 新建角色",
       "rt.name": "名称",
       "rt.profileId": "标识（可选）",
       "rt.desc": "描述",
       "rt.prompt": "系统提示词",
+      "rt.command": "命令路径（可选）",
+      "rt.badCommand": "命令路径里不能带空格或参数，只填可执行文件路径",
       "rt.createRun": "创建",
       "rt.col.name": "运行时",
       "rt.col.role": "角色",
@@ -1647,12 +1653,14 @@
       "nav.connect": "Connect",
       "nav.audit": "Audit",
       "rt.title": "Agent runtimes",
-      "rt.hint": "Probes local PATH; click to see the roles built on a CLI",
+      "rt.hint": "Probes PATH and the usual install directories; click to see the roles built on a CLI",
       "rt.createTitle": "New role on this CLI",
       "rt.name": "Name",
       "rt.profileId": "ID (optional)",
       "rt.desc": "Description",
       "rt.prompt": "System prompt",
+      "rt.command": "Command path (optional)",
+      "rt.badCommand": "The command override is a single path: no spaces, no arguments",
       "rt.createRun": "Create",
       "rt.col.name": "Runtime",
       "rt.col.role": "Role",
@@ -2904,18 +2912,23 @@
     const id = $('rtId').value.trim().toLowerCase();
     const description = $('rtDesc').value.trim();
     const prompt = $('rtPrompt').value.trim();
+    const command = $('rtCommand').value.trim();
     if (!rtSelected) { toast(t('rt.pickRuntime'), 'bad'); return; }
     if (!name) { toast(t('rt.needName'), 'bad'); return; }
     if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id)) { toast(t('rt.badId'), 'bad'); return; }
+    if (command && /\s/.test(command)) { toast(t('rt.badCommand'), 'bad'); return; }
     const body = { name: name, baseAgentId: rtSelected };
     if (id) body.id = id;
     if (description) body.description = description;
-    if (prompt) body.overrides = { systemPrompt: prompt };
+    const overrides = {};
+    if (prompt) overrides.systemPrompt = prompt;
+    if (command) overrides.command = command;
+    if (Object.keys(overrides).length) body.overrides = overrides;
     const btn = $('btnRtCreate');
     btn.disabled = true;
     try {
       await api('POST', '/api/v1/apollo/profiles', body);
-      $('rtName').value = ''; $('rtId').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = '';
+      $('rtName').value = ''; $('rtId').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = ''; $('rtCommand').value = '';
       toast(t('rt.created', { name: name }), 'ok');
       const pfData = await api('GET', '/api/v1/apollo/profiles');
       rtProfiles = (pfData && pfData.profiles) || [];

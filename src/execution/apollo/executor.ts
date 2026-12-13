@@ -266,6 +266,12 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     if (!plan.command?.length) {
       throw ExecutorError.business('apollo plan produced no command');
     }
+    // A Profile may pin the binary by absolute path. Only argv[0] is replaced:
+    // the adapter still owns the flags, so an override cannot reshape the
+    // command line beyond "which executable".
+    const spawnCommand = preset.commandOverride
+      ? [preset.commandOverride, ...plan.command.slice(1)]
+      : plan.command;
 
     // Spawn happens exactly once per action key; replay returns the stored
     // result and never starts a second CLI run. Adapters that need a file on
@@ -276,7 +282,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     const stepKey = payload.pipelineStepId ? `:${payload.pipelineStepId}` : '';
     const result = await ctx.action(`apollo:run:${ctx.task.id}${stepKey}:${plan.runtime.id}`, () => {
       adapter.materialize?.(instruction, plan.workspace.path, plan.policy);
-      return this.spawn(plan.command, {
+      return this.spawn(spawnCommand, {
         cwd: plan.workspace.path,
         signal: ctx.signal,
         timeoutMs: ctx.remainingMs,

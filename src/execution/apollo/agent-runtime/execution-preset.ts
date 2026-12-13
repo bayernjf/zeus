@@ -28,6 +28,8 @@ export type ExecutionPreset = {
   promptPrefix?: string;
   /** Extra environment for the spawned CLI, merged over the host environment. */
   env?: Record<string, string>;
+  /** Absolute path to the CLI, replacing whatever the adapter's argv starts with. */
+  commandOverride?: string;
 };
 
 const NO_PROFILES: AgentProfileLookup = async () => null;
@@ -47,11 +49,13 @@ export async function resolveExecutionPreset(
   const overrides = profile?.overrides ?? {};
   const prefix = typeof overrides.systemPrompt === 'string' ? overrides.systemPrompt.trim() : '';
   const env = overrides.env && Object.keys(overrides.env).length > 0 ? overrides.env : undefined;
+  const command = typeof overrides.command === 'string' ? overrides.command.trim() : '';
   return {
     requestedId,
     agentId: profile?.baseAgentId ?? stripped,
     ...(profile ? { profileId: profile.id } : {}),
     ...(prefix ? { promptPrefix: prefix } : {}),
     ...(env ? { env } : {}),
+    ...(command ? { commandOverride: command } : {}),
   };
 }

@@ -48,6 +48,19 @@ describe('resolveExecutionPreset', () => {
     expect(preset.env).toBeUndefined();
   });
 
+  it('carries a pinned command path through to the executor', async () => {
+    const preset = await resolveExecutionPreset(
+      'reviewer',
+      lookup([profile({ overrides: { command: '  /opt/vendor/pi/bin/pi  ' } })]),
+    );
+    expect(preset.commandOverride).toBe('/opt/vendor/pi/bin/pi');
+  });
+
+  it('omits a blank command override instead of spawning nothing', async () => {
+    const preset = await resolveExecutionPreset('reviewer', lookup([profile({ overrides: { command: '   ' } })]));
+    expect(preset.commandOverride).toBeUndefined();
+  });
+
   it('strips the local- provider namespace', async () => {
     const preset = await resolveExecutionPreset('local-codebuddy', lookup([]));
     expect(preset).toEqual({ requestedId: 'local-codebuddy', agentId: 'codebuddy' });

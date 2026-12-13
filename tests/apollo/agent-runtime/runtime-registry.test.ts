@@ -16,6 +16,7 @@ describe('RuntimeRegistry', () => {
       'hermes',
       'doubao',
       'auriga',
+      'pi',
     ]);
     expect(getAgentAdapterStatus('codex')).toBe('verified');
     expect(getAgentAdapterStatus('claude-code')).toBe('candidate');
