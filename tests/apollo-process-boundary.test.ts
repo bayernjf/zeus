@@ -20,6 +20,7 @@ const ALLOWED: Record<string, string> = {
   'agent-runtime/doctor.ts': 'execFile probes behind the doctor report',
   'policy/connectors.ts': 'read-only account discovery / connector preflight commands',
   'control-plane/worktree-git.ts': 'git metadata only: diff/commit/reset for the human review gate, never a runtime command',
+  'repo-catalog.ts': 'git metadata only: branch/head/dirty for the repo picker, never a runtime command',
 };
 
 const ROOT = fileURLToPath(new URL('../src/execution/apollo', import.meta.url));

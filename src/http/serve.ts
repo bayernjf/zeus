@@ -101,6 +101,7 @@ import type { OrgStore } from '../core/org/store.js';
 import { createAuditGate } from '../core/org/audit-gate.js';
 import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
 import { GitWorktreeManager } from '../core/org/index.js';
+import { allowedReposFromEnv } from '../execution/apollo/repo-catalog.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
 import {
@@ -524,10 +525,9 @@ async function main(): Promise<void> {
     // task that requests a worktree fails closed at claim instead of running in
     // place.
     const workspaceRoot = process.env.ZEUS_WORKSPACE_ROOT?.trim();
-    const workspaceAllowedRepos = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
-      .split(',')
-      .map(repo => repo.trim())
-      .filter(repo => repo.length > 0);
+    // Parsed in one place: the board's repo picker reads the same list, and a
+    // second parser would be a second answer to "is this repo allowed".
+    const workspaceAllowedRepos = allowedReposFromEnv();
     if (workspaceRoot && workspaceAllowedRepos.length > 0) {
       try {
         mkdirSync(workspaceRoot, { recursive: true });

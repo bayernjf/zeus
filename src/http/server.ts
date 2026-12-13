@@ -3703,6 +3703,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       app.get('/api/v1/apollo/runtimes', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.listApolloRuntimesRoute(stores, request, reply));
 
+      app.get('/api/v1/apollo/repos', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloReposRoute(stores, request, reply));
+
       app.get('/api/v1/apollo/profiles', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.listApolloProfilesRoute(stores, request, reply));
       app.get('/api/v1/apollo/profiles/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>

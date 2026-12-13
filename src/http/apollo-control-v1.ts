@@ -40,6 +40,7 @@ import {
 } from '../core/index.js';
 import { buildAgentExecutionPlan, listAgentRuntimes } from '../execution/apollo/agent-runtime/index.js';
 import type { AgentAdapterStatus, ResolvedToolPolicy } from '../execution/apollo/agent-runtime/index.js';
+import { allowedReposFromEnv, listWorkspaceRepos } from '../execution/apollo/repo-catalog.js';
 import { sendOrgError } from './org-v1.js';
 
 export type ApolloControlPlaneStores = {
@@ -361,6 +362,20 @@ export async function listApolloRuntimesRoute(
   reply: FastifyReply,
 ): Promise<unknown> {
   return reply.send({ runtimes: await listAgentRuntimes() });
+}
+
+// ── Repos ─────────────────────────────────────────────────────────────────
+
+/**
+ * The base repos a card may be branched from. A picker in any surface reads
+ * this instead of keeping its own copy of the allow-list.
+ */
+export async function listApolloReposRoute(
+  _stores: ApolloControlPlaneStores,
+  _request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  return reply.send({ repos: await listWorkspaceRepos(allowedReposFromEnv()) });
 }
 
 // ── Profiles ──────────────────────────────────────────────────────────────

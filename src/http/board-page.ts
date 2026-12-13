@@ -301,6 +301,11 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
     <div class="field"><label>负责人</label><div id="c-assignee" class="assignee"></div></div>
+    <div class="field">
+      <label>仓库</label>
+      <select id="c-repo"></select>
+      <p class="hint" id="c-repo-hint" style="margin:6px 0 0;font-size:12px"></p>
+    </div>
     <div class="actions">
       <button id="c-cancel" class="ghost">取消</button>
       <button id="c-submit" class="primary">创建</button>
@@ -919,20 +924,73 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
+  // The repo menu is the kernel's allow-list, not a copy kept here: a repo the
+  // worktree manager would refuse must not be selectable. A path configured but
+  // missing on disk stays visible (disabled) so the typo is visible too.
+  var repoCatalogue = [];
+
+  function renderRepoOptions() {
+    var select = document.getElementById('c-repo');
+    select.textContent = '';
+    var blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = '（暂不指定，运行前再填）';
+    select.append(blank);
+    repoCatalogue.forEach(function (repo) {
+      var option = document.createElement('option');
+      option.value = repo.path;
+      var label = repo.name + (repo.branch ? ' · ' + repo.branch : '');
+      if (!repo.exists) label += ' · 路径不存在';
+      else if (repo.dirty) label += ' · 有未提交改动';
+      option.textContent = label;
+      option.disabled = !repo.exists;
+      select.append(option);
+    });
+    var last = localStorage.getItem('zeus_board_repo') || '';
+    var usable = repoCatalogue.some(function (repo) { return repo.path === last && repo.exists; });
+    if (usable) select.value = last;
+    syncRepoHint();
+  }
+
+  function syncRepoHint() {
+    var hint = document.getElementById('c-repo-hint');
+    var chosen = document.getElementById('c-repo').value;
+    var repo = repoCatalogue.filter(function (entry) { return entry.path === chosen; })[0];
+    // A worktree is cut from HEAD, so uncommitted work in the base repo never
+    // reaches the task. Saying it here is cheaper than debugging it later.
+    hint.textContent = repo && repo.dirty
+      ? '该仓有未提交改动，worktree 从 ' + (repo.branch || 'HEAD') + ' 的 HEAD 拉出，这些改动不会带进去。'
+      : '';
+  }
+
+  function loadRepoCatalogue() {
+    return api('/api/v1/apollo/repos')
+      .then(function (data) {
+        repoCatalogue = (data && data.repos) || [];
+        renderRepoOptions();
+      })
+      .catch(function (error) {
+        repoCatalogue = [];
+        renderRepoOptions();
+        if (error.message !== 'unauthorized') toast('仓库列表读取失败：' + error.message, true);
+      });
+  }
+
   function createTask() {
     var title = document.getElementById('c-title').value.trim();
+    var repo = document.getElementById('c-repo').value;
     if (!title) { toast('标题不能为空', true); return; }
-    api('/api/v1/board/tasks', {
-      method: 'POST',
-      body: {
-        title: title,
-        description: document.getElementById('c-desc').value.trim() || undefined,
-        acceptance: document.getElementById('c-accept').value.trim() || undefined,
-        assignee: createCombo.selected()
-          ? '@' + createCombo.selected().type + ':' + createCombo.selected().id
-          : undefined
-      }
-    }).then(function () {
+    var body = {
+      title: title,
+      description: document.getElementById('c-desc').value.trim() || undefined,
+      acceptance: document.getElementById('c-accept').value.trim() || undefined,
+      assignee: createCombo.selected()
+        ? '@' + createCombo.selected().type + ':' + createCombo.selected().id
+        : undefined
+    };
+    if (repo) body.repo = repo;
+    api('/api/v1/board/tasks', { method: 'POST', body: body }).then(function () {
+      if (repo) localStorage.setItem('zeus_board_repo', repo);
       document.getElementById('create').classList.add('hidden');
       document.getElementById('c-title').value = '';
       document.getElementById('c-desc').value = '';
@@ -948,7 +1006,11 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     createCombo.reset();
     document.getElementById('create').classList.remove('hidden');
     document.getElementById('c-title').focus();
+    // Refreshed on every open: a repo added to the allow-list since the page
+    // loaded should be selectable without a reload.
+    loadRepoCatalogue();
   });
+  document.getElementById('c-repo').addEventListener('change', syncRepoHint);
   document.getElementById('c-cancel').addEventListener('click', function () {
     createCombo.close();
     document.getElementById('create').classList.add('hidden');
