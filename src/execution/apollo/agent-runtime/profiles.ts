@@ -64,6 +64,18 @@ export const agentProfileSchema = z.object({
 });
 
 export const agentProfileCreateSchema = z.object({
+  /**
+   * Optional. Two profiles may share one adapter (`codebuddy` twice), so the
+   * id is what tells "software engineer A" from "engineer B" on a card. Left
+   * out, it is derived from the name; given, it is used as-is and must not
+   * collide.
+   */
+  id: z
+    .string()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Profile ID must be lowercase alphanumeric with hyphens')
+    .optional(),
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
   baseAgentId: z.string().min(1).max(100),

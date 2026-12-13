@@ -301,7 +301,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   <div class="modal">
     <h2>新建 Agent</h2>
     <p class="hint">Agent 基于一个已安装的 CLI；卡片选它时用该 CLI 跑，系统提示词会拼在任务前。</p>
-    <div class="field"><label>名称</label><input id="a-name" placeholder="例如：代码审核员"></div>
+    <div class="field"><label>名称</label><input id="a-name" placeholder="例如：软件开发工程师 A"></div>
+    <div class="field"><label>标识（可选）</label><input id="a-id" placeholder="se-a / java-b / qa-1 / pm"><p class="hint" style="margin:6px 0 0">卡片上显示为 @agent:标识；不填按名称生成，同一 CLI 建多个时建议手填。</p></div>
     <div class="field"><label>基础 CLI</label><select id="a-base"><option value="">选择 CLI…</option></select></div>
     <div class="field"><label>描述</label><input id="a-desc" placeholder="这个 Agent 负责什么（可选）"></div>
     <div class="field"><label>系统提示词</label><textarea id="a-prompt" placeholder="每次运行都会拼在任务描述前（可选）"></textarea></div>
@@ -940,13 +941,16 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 
   function createAgent() {
     var name = document.getElementById('a-name').value.trim();
+    var id = document.getElementById('a-id').value.trim().toLowerCase();
     var base = document.getElementById('a-base').value;
     var description = document.getElementById('a-desc').value.trim();
     var prompt = document.getElementById('a-prompt').value.trim();
     if (!name) { toast('给 Agent 起个名字', true); return; }
     if (!base) { toast('选择一个基础 CLI', true); return; }
+    if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id)) { toast('标识只能用小写字母、数字和连字符', true); return; }
     var submit = document.getElementById('a-submit');
     var body = { name: name, baseAgentId: base };
+    if (id) body.id = id;
     if (description) body.description = description;
     if (prompt) body.overrides = { systemPrompt: prompt };
     submit.disabled = true;
@@ -955,6 +959,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       .then(function (res) {
         document.getElementById('agent').classList.add('hidden');
         document.getElementById('a-name').value = '';
+        document.getElementById('a-id').value = '';
         document.getElementById('a-base').value = '';
         document.getElementById('a-desc').value = '';
         document.getElementById('a-prompt').value = '';

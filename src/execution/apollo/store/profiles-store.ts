@@ -11,6 +11,8 @@ import {
 } from '../agent-runtime/profiles.js';
 
 export type CreateProfileInput = {
+  /** Optional explicit id; omitted, one is derived from the name. */
+  id?: string;
   name: string;
   description?: string;
   baseAgentId: string;
@@ -69,7 +71,15 @@ export class ProfileStore {
     const existing = await this.listProfiles();
     const existingIds = existing.map(p => p.id);
 
-    const id = profileIdFor(parsed.name, parsed.baseAgentId, existingIds);
+    // An explicit id is a promise about how the card will read ("@agent:qa-1"),
+    // so a collision is an error rather than a silent "-2" suffix.
+    if (parsed.id && existingIds.includes(parsed.id)) {
+      return {
+        profile: { id: parsed.id, name: parsed.name, baseAgentId: parsed.baseAgentId, overrides: {}, createdAt: '', updatedAt: '' } as AgentProfile,
+        validation: { valid: false, errors: [`Profile id "${parsed.id}" is already taken`] },
+      };
+    }
+    const id = parsed.id ?? profileIdFor(parsed.name, parsed.baseAgentId, existingIds);
 
     const now = new Date().toISOString();
     const profile: AgentProfile = {
