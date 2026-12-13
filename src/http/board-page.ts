@@ -220,6 +220,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     background: var(--panel); box-shadow: 0 18px 40px rgba(0,0,0,.55);
   }
   .assignee-menu[hidden] { display: none !important; }
+  .filter-assignee { width: 170px; flex: none; }
   .assignee-search {
     flex: 0 0 auto; width: 100%; padding: 6px 9px;
     border: 1px solid var(--line); border-radius: 7px;
@@ -263,7 +264,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   </div>
   <div class="tools">
     <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
-    <select id="assignee-filter" style="width: 170px"><option value="">全部负责人</option></select>
+    <div id="assignee-filter" class="assignee filter-assignee"></div>
     <button id="new-btn" class="primary">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌">设置令牌</button>
   </div>
@@ -449,8 +450,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
    * name, no check mark on the current pick and a scrollbar that ignores the
    * page's palette. Structure and keyboard model follow nudge's combobox.
    */
-  var assigneeCombo = (function () {
-    var host = document.getElementById('d-assignee');
+  function createAssigneeCombo(config) {
+    var host = document.getElementById(config.hostId);
     host.textContent = '';
     var button = document.createElement('button');
     button.type = 'button';
@@ -459,7 +460,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     button.setAttribute('aria-expanded', 'false');
     var value = document.createElement('span');
     value.className = 'assignee-value';
-    value.textContent = '未分配';
+    value.textContent = config.emptyLabel;
     var caret = document.createElement('span');
     caret.className = 'assignee-caret';
     caret.setAttribute('aria-hidden', 'true');
@@ -506,7 +507,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
         clearMark.textContent = '✓';
         var clearName = document.createElement('span');
         clearName.className = 'assignee-name';
-        clearName.textContent = '未分配';
+        clearName.textContent = config.emptyLabel;
         clearRow.append(clearMark, clearName);
         list.append(clearRow);
       }
@@ -584,11 +585,13 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       button.setAttribute('aria-expanded', 'false');
     }
 
-    function select(participant) {
+    function select(participant, silent) {
       picked = participant;
-      value.textContent = participant ? participantLabel(participant) : '未分配';
+      value.textContent = participant ? participantLabel(participant) : config.emptyLabel;
+      if (silent) return;
       close();
       button.focus();
+      if (config.onChange) config.onChange(participant);
     }
 
     button.addEventListener('click', function () { if (menu.hidden) open(); else close(); });
@@ -632,27 +635,49 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       close();
     });
     window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    // scrollIntoView on the active row scrolls the list itself; a capture-phase
+    // listener that ignores the host would close the menu the moment it opens.
+    window.addEventListener('scroll', function (event) {
+      if (menu.hidden) return;
+      var target = event.target;
+      if (target && target.nodeType === 1 && host.contains(target)) return;
+      close();
+    }, true);
 
     return {
-      select: function (participant) { select(participant); },
+      select: function (participant, silent) { select(participant, silent); },
       selected: function () { return picked; },
+      reset: function () { picked = null; value.textContent = config.emptyLabel; },
       close: close,
     };
-  })();
+  }
 
-  function refreshFilters() {
-    var filter = document.getElementById('assignee-filter');
-    var current = filter.value;
-    var html = '<option value="">全部负责人</option>';
-    var seen = {};
-    state.participants.forEach(function (p) {
-      if (seen[p.id]) return;
-      seen[p.id] = true;
-      html += '<option value="' + esc(p.id) + '">' + esc(participantLabel(p)) + '</option>';
-    });
-    filter.innerHTML = html;
-    filter.value = current;
+  // The detail panel picks who will run a card; the toolbar picks whose cards
+  // are shown. Same widget, so the two can never drift apart again.
+  var assigneeCombo = createAssigneeCombo({ hostId: 'd-assignee', emptyLabel: '未分配' });
+  var filterCombo = createAssigneeCombo({
+    hostId: 'assignee-filter',
+    emptyLabel: '全部负责人',
+    onChange: function (participant) {
+      state.assignee = participant ? participant.id : '';
+      render();
+    },
+  });
+
+  /**
+   * The toolbar combo reads state.participants live, so a refresh only has to
+   * drop a selection whose participant disappeared (a deleted position, a
+   * runtime removed from the registry) rather than rebuild an option list.
+   */
+  function syncFilterCombo() {
+    if (!state.assignee) return;
+    var alive = false;
+    for (var i = 0; i < state.participants.length; i++) {
+      if (state.participants[i].id === state.assignee) { alive = true; break; }
+    }
+    if (alive) return;
+    state.assignee = '';
+    filterCombo.reset();
   }
 
   /**
@@ -677,7 +702,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   function paint(tasks, participants) {
     state.tasks = tasks;
     state.participants = participants;
-    refreshFilters();
+    syncFilterCombo();
     render();
     if (state.detailId) openDetail(state.detailId, true);
   }
@@ -767,7 +792,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       var candidate = state.participants[pi];
       if (held && candidate.type === held.type && candidate.id === held.id) { roster = candidate; break; }
     }
-    assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null));
+    // A silent repaint comes from the 8s poll. Closing here would slam the
+    // picker shut while the user is scrolling it.
+    assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null), silent);
     document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
     loadArtifacts(id);
     var reviewable = task.status === 'in_review' && !!task.execution;
@@ -899,10 +926,6 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   });
   document.getElementById('search').addEventListener('input', function () {
     state.search = this.value;
-    render();
-  });
-  document.getElementById('assignee-filter').addEventListener('change', function () {
-    state.assignee = this.value;
     render();
   });
   document.getElementById('token-btn').addEventListener('click', showAuth);
