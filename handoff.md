@@ -11,8 +11,8 @@
 | Z-06 | MCP E3.4 OAuth subject 复核 | blocked | p1 | external | 本地出现读 Agent 时复核；拒绝/放行两路测试 | `zeus/docs/z07-matrix-acceptance.md` | 2026-11-24 |
 | P2-01 | 阶段二 2.1 数据层（employee/team/profile 表 + 迁移 0020） | completed | p0 | bayjf | - | 全量 3293/3293 绿、typecheck/build 过 | 2026-12-14 |
 | P2-02 | 阶段二 2.2 参与者投影（只出 human+agent employee） | completed | p0 | bayjf | - | 全量 3298/3298 绿、typecheck/build 过 | 2026-12-14 |
-| P2-03 | 阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent） | in_progress | p0 | bayjf | employeeId 已进 OrgTask；exec.ts 仍走 Position | - | 2026-12-14 |
-| P2-04 | 阶段二 2.4 并发键 position→employee + concurrency 池 | pending | p0 | bayjf | - | - | 2026-12-14 |
+| P2-03 | 阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent） | completed | p0 | bayjf | - | 全量 3309/3309 绿、typecheck/build 过 | 2026-12-14 |
+| P2-04 | 阶段二 2.4 并发键 position→employee + concurrency 池 | pending | p0 | bayjf | TaskWorker bucket 仍取 positionId，employee 任务落 __unassigned__ 串行 | - | 2026-12-14 |
 | P2-05 | 阶段二 2.5 校验（唯一性/reportTo 防环/authority/concurrency） | pending | p0 | bayjf | - | - | 2026-12-14 |
 | P2-06 | 阶段二 2.6 迁移初始化（tst+bay，Position→employee，历史只读） | pending | p0 | bayjf | - | - | 2026-12-14 |
 <!-- /tier0:todos -->
@@ -26,6 +26,14 @@
 - [x] **阶段二 2.1 数据层（employee/team/profile 表 + 迁移 0020）** — 已落码（2026-12-14）：schema.ts 新增 `MIGRATION_0020_ORG_EMPLOYEE_MODEL`（建 `teams`/`employees`/`employee_profiles` 表 + `organizations` 加 `code`/`employee_seq` + `org_tasks` 加 `employee_id` + `board_tasks` 加 `organization_id`，SCHEMA_SQL 与增量迁移双写、幂等）；新建 `src/core/org/roster.ts`（Team/Employee/EmployeeProfile 类型 + `normalizeName` + 并发常量 1–5）；persistence.test.ts 补 0020 upgrade 测试。全量 3293/3293 绿，typecheck/build 通过。
 
 - [x] **阶段二 2.2 参与者投影（只出 human+agent employee）** — 已落码（2026-12-14）：`participantsFromEmployees` 替代 `participantsFromPositions`，看板参与者只出 human + agent(employee)（软停用不出现、agent 带 `baseAgentId=runtimeId`）；`BoardService` 由 `profiles` 回调改为 `employees` 回调；`serve.ts` 装配 `SqliteRosterStore`（新增 `listAllEmployees`）；看板派单引用测试随动为 `@agent:<staffId>`。全量 3298/3298 绿，typecheck/build 通过。文档行号引用 `serve.ts` 740/849 → 743/851 重钉。
+
+- [x] **阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent）** — 已落码（2026-12-14，`6e63e19` + `49e96b3`）：执行面与派单面一起切到 employee。
+  - **执行契约**：`ExecutorContext.position`/`RunTaskParams.position` 泛化为 `target: ExecutionTarget`（`decisionScope`、`allowedTools`、`departmentId`），runner 不再依赖 Position 记录；`serve`/agent-world/apollo 全部随动。
+  - **org-service**：新增 `OrgServiceDeps.roster`（`RosterReader`，`SqliteRosterStore` 结构化满足），`executionPlan()` 分两路——`employeeId` 走 `employeePlan()`（`profile.runtimeId` 决定 adapter，`allowedTools = apollo:run-<runtime> ∪ profile.allowedTools − blockedTools`，`decisionScope` D2 / org owner·admin D3，`departmentId = teamId`），无 employeeId 仍走 `positionPlan()`；`claim` 的 SOP 门由「匹配 Position」改为「校验本次执行面」，employee 任务的 transition note 记 `employee <staffId> · <runtime>`，`assignedAgentId = runtimeId`；`positionBudgetForTask` 对 employee 任务读 `profile.budget`；`createTask` 校验 employee 存在且同 org（新增错误码 `EMPLOYEE_NOT_FOUND` / `EMPLOYEE_INACTIVE`）。
+  - **apollo executor**：`employeeProfile` 回调按 `employeeId` 读 1:1 profile，payload 的 `runtimeId` 必须与 profile 一致（不一致 business failed），profile `systemPrompt` 作为前缀拼进 instruction；`serve` 用 `employeeProfileLookup(SqliteRosterStore)` 装配。
+  - **看板**：删除 `ensurePositionForAgent`，改 `requireAgentEmployee`（human/legacy role·team/停用/无 runtime/不在名册 各自给出可执行下一步，且都不创建 org 任务、卡片留在 todo）；`BoardService.positionForTask` → `employeeForTask`/`findEmployee`（staffId 或内部 id，legacy 前缀返回 undefined），`BoardService` 不再依赖 `OrgService`，`server.ts` boardDeps 去掉 `profiles`。
+  - **验证**：新增 `employee-execution.test.ts`（8 例：runtime/scope/队伍/tool 收窄/budget/停用/human/无 runtime/无 roster）；重写 `board/exec.test.ts`、`board/service.test.ts`；`tsc --noEmit`、`npm run build`、全量 **3309/3309** 绿。文档行号 `serve.ts` 743/851 → 768/875、`server.ts` 4407 → 4402 重钉（`audit-2026-09`、`deferred-items`、`design-self-host-loop`、`verify-self-host-pilot`）。未 push。
+  - **欠账（2.4）**：`TaskWorker` 的 bucket 仍用 `task.positionId ?? '__unassigned__'`，employee 任务当前全落同一桶串行，`profile.concurrency` 未生效；`participantsFromPositions` 已无生产调用，留在 2.6 迁移后清理。
 
 - [x] **组织模型阶段二实现与迁移规格文档** — 已完成（2026-12-14）：新增 [docs/design-org-model-phase2.md](docs/design-org-model-phase2.md) 现行 v1.0。定义阶段二核心执行路径迁移：employee/profile/team 表结构（含 org 内 name/staffId/team 名唯一、reportTo 防环、authority）、JSON→SQLite 迁移映射（AgentProfile→employee+profile，AgentRole/AgentTeam/Position/Department 收敛）、HTTP 契约（新增 employees/teams 面、参与者只出 human+agent、派单用 name/staffId）、执行路径（删 ensurePositionForAgent，走 profile.runtime_id）、TaskWorker 并发键 position→employee + concurrency 池、分步实施 2.1–2.6 与验收。本轮为**纯文档批，src/tests 零改动**，未落码、未 push。
 
