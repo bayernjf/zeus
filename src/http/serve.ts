@@ -804,7 +804,13 @@ async function main(): Promise<void> {
       // into a targeted "create an employee" error.
       agents: () => runtimeRegistry.list().map((adapter) => adapter.id),
       // Roster employees are the assignable actors: human + agent(employee).
-      employees: async () => (rosterStore ? rosterStore.listAllEmployees() : []),
+      // Org-scoped when the caller names an org, otherwise every org.
+      employees: async (organizationId?: string) =>
+        rosterStore
+          ? organizationId
+            ? rosterStore.listEmployees(organizationId)
+            : rosterStore.listAllEmployees()
+          : [],
     });
     log.info('board-service', 'assembled', {
       store: db ? 'sqlite' : 'memory',

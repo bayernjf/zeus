@@ -61,12 +61,14 @@ export async function listBoardTasksRoute(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<unknown> {
-  const raw = (request.query as { status?: string }).status;
+  const query = request.query as { status?: string; organizationId?: string };
+  const raw = query.status;
   if (raw !== undefined && !isBoardStatus(raw)) {
     return reply.code(400).send({ code: 'BOARD_VALIDATION', message: `unknown board status: ${raw}` });
   }
   const filter: { status?: BoardStatus } = raw ? { status: raw } : {};
-  return reply.send({ tasks: board.list(filter) });
+  const organizationId = query.organizationId?.trim() || undefined;
+  return reply.send({ tasks: board.list(filter, organizationId) });
 }
 
 export async function createBoardTaskRoute(
@@ -78,6 +80,7 @@ export async function createBoardTaskRoute(
     const body = (request.body ?? {}) as Record<string, unknown>;
     const assignee = await normalizeAssignee(board, body.assignee);
     const origin = await normalizeAssignee(board, body.origin, 'origin');
+    const organizationId = typeof body.organizationId === 'string' && body.organizationId.trim() ? body.organizationId : undefined;
     const created = board.create({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
@@ -86,6 +89,7 @@ export async function createBoardTaskRoute(
       ...(typeof body.status === 'string' && isBoardStatus(body.status) ? { status: body.status } : {}),
       ...(assignee ? { assignee } : {}),
       ...(origin ? { origin } : {}),
+      ...(organizationId ? { organizationId } : {}),
       ...(Array.isArray(body.dependsOn)
         ? { dependsOn: body.dependsOn.filter((v): v is string => typeof v === 'string') }
         : {}),
@@ -339,8 +343,9 @@ export async function rejectBoardReviewRoute(
 
 export async function listBoardParticipantsRoute(
   board: BoardService,
-  _request: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<unknown> {
-  return reply.send({ participants: await board.participants() });
+  const organizationId = (request.query as { organizationId?: string }).organizationId?.trim() || undefined;
+  return reply.send({ participants: await board.participants(organizationId) });
 }

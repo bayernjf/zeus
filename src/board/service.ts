@@ -39,6 +39,8 @@ export interface CreateBoardTaskInput {
   assignee?: ParticipantRef | undefined;
   origin?: ParticipantRef | undefined;
   dependsOn?: string[] | undefined;
+  /** Phase-2: the org the card belongs to; legacy cards may omit it. */
+  organizationId?: string | undefined;
 }
 
 export interface UpdateBoardTaskInput {
@@ -60,9 +62,9 @@ export interface BoardServiceOptions {
   /**
    * Roster employees. The board lists them as `human`/`agent` participants and
    * runs cards on an agent employee's profile runtime; Position and bare
-   * runtime never appear.
+   * runtime never appear. `organizationId` scopes the list to one org.
    */
-  employees?: (() => Promise<readonly Employee[]>) | undefined;
+  employees?: ((organizationId?: string) => Promise<readonly Employee[]>) | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -76,7 +78,7 @@ function requireString(value: unknown, field: string): string {
 export class BoardService {
   private readonly store: BoardStore;
   private readonly agents: (() => readonly string[]) | undefined;
-  private readonly employees: (() => Promise<readonly Employee[]>) | undefined;
+  private readonly employees: ((organizationId?: string) => Promise<readonly Employee[]>) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
@@ -86,8 +88,8 @@ export class BoardService {
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
-  list(filter: { status?: BoardStatus } = {}): BoardTask[] {
-    const tasks = this.store.list();
+  list(filter: { status?: BoardStatus } = {}, organizationId?: string): BoardTask[] {
+    const tasks = this.store.list(organizationId);
     return filter.status ? tasks.filter((task) => task.status === filter.status) : tasks;
   }
 
@@ -112,6 +114,7 @@ export class BoardService {
       format: 'zeus-board-task',
       version: 1,
       id: this.store.allocateTaskId(),
+      ...(input.organizationId ? { organizationId: input.organizationId } : {}),
       title,
       status,
       createdAt: at,
@@ -200,8 +203,8 @@ export class BoardService {
     }
   }
 
-  async participants(): Promise<ParticipantRef[]> {
-    const employees = this.employees ? await this.employees() : [];
+  async participants(organizationId?: string): Promise<ParticipantRef[]> {
+    const employees = this.employees ? await this.employees(organizationId) : [];
     return participantsFromEmployees(employees);
   }
 

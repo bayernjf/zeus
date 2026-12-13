@@ -54,6 +54,8 @@ export interface BoardTask {
   format: 'zeus-board-task';
   version: 1;
   id: string;
+  /** Phase-2: the org the card belongs to; legacy cards may lack it. */
+  organizationId?: string | undefined;
   title: string;
   description?: string | undefined;
   status: BoardStatus;

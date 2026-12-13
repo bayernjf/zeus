@@ -28,6 +28,7 @@ function parseList(value: unknown): string[] | undefined {
 
 interface BoardRow {
   id: string;
+  organization_id: string | null;
   title: string;
   description: string | null;
   status: string;
@@ -45,10 +46,12 @@ interface BoardRow {
 export class SqliteBoardStore implements BoardStore {
   constructor(private readonly db: DatabaseSync) {}
 
-  list(): BoardTask[] {
-    const rows = this.db
-      .prepare('SELECT * FROM board_tasks ORDER BY created_at ASC, id ASC')
-      .all() as unknown as BoardRow[];
+  list(organizationId?: string): BoardTask[] {
+    const rows = (organizationId === undefined
+      ? this.db.prepare('SELECT * FROM board_tasks ORDER BY created_at ASC, id ASC').all()
+      : this.db
+          .prepare('SELECT * FROM board_tasks WHERE organization_id = ? ORDER BY created_at ASC, id ASC')
+          .all(organizationId)) as unknown as BoardRow[];
     return rows.map((row) => this.toTask(row));
   }
 
@@ -75,20 +78,21 @@ export class SqliteBoardStore implements BoardStore {
     this.db
       .prepare(
         `INSERT INTO board_tasks (
-           id, title, description, status, assignee_json, origin_json, acceptance,
+           id, organization_id, title, description, status, assignee_json, origin_json, acceptance,
            repo, evidence, depends_on_json, execution_json, created_at, updated_at
          ) VALUES (
-           @id, @title, @description, @status, @assignee, @origin, @acceptance,
+           @id, @organization_id, @title, @description, @status, @assignee, @origin, @acceptance,
            @repo, @evidence, @depends_on, @execution, @created_at, @updated_at
          )
          ON CONFLICT(id) DO UPDATE SET
-           title=@title, description=@description, status=@status,
+           organization_id=@organization_id, title=@title, description=@description, status=@status,
            assignee_json=@assignee, origin_json=@origin, acceptance=@acceptance,
            repo=@repo, evidence=@evidence, depends_on_json=@depends_on,
            execution_json=@execution, updated_at=@updated_at`,
       )
       .run({
         id: task.id,
+        organization_id: opt(task.organizationId),
         title: task.title,
         description: opt(task.description),
         status: task.status,
@@ -119,6 +123,7 @@ export class SqliteBoardStore implements BoardStore {
       format: 'zeus-board-task',
       version: 1,
       id: row.id,
+      ...(row.organization_id !== null ? { organizationId: row.organization_id } : {}),
       title: row.title,
       ...(row.description !== null ? { description: row.description } : {}),
       status: row.status as BoardStatus,
