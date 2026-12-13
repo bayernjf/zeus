@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-export { discoverAgentRuntimes, probeAgentCapabilities, probeAgentVersion, resolveExecutablePath, resolveProbeExecutable, runProbe, type AgentDescriptor, type AgentCapability, type CustomAgentInput, type AgentSource, type CapabilityProbe, type ProbeSpawn, type ProbeResult } from './catalog.js';
+export { discoverAgentRuntimes, listAgentRuntimes, probeAgentCapabilities, probeAgentVersion, resolveExecutablePath, resolveProbeExecutable, runProbe, type AgentDescriptor, type AgentCapability, type CustomAgentInput, type AgentSource, type CapabilityProbe, type ProbeSpawn, type ProbeResult } from './catalog.js';
 export {
   type AgentAdapterStatus,
   type RuntimeAdapter,

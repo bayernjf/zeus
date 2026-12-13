@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { discoverAgentRuntimes, resolveExecutablePath, resolveProbeExecutable, runProbe } from '../../../src/execution/apollo/agent-runtime/index.js';
+import { discoverAgentRuntimes, listAgentRuntimes, resolveExecutablePath, resolveProbeExecutable, runProbe } from '../../../src/execution/apollo/agent-runtime/index.js';
 
 describe('agent runtime catalog', () => {
   // What is under test is the filter: a built-in this machine does not have is not returned at all,
@@ -218,5 +218,35 @@ describe('probe executable resolution (P2-3)', () => {
 
   it('returns null for a command that resolves nowhere', () => {
     expect(resolveProbeExecutable('definitely-not-a-real-command-p2')).toBeNull();
+  });
+});
+
+describe('listAgentRuntimes (full catalogue)', () => {
+  // `discoverAgentRuntimes` is a filter: it drops the built-ins this machine
+  // lacks. A management UI needs the opposite — the whole built-in catalogue so
+  // it can badge "installed" versus "not installed". The count below is fixed by
+  // the inlined BUILT_IN_AGENTS catalogue, not by whatever happens to be on PATH.
+  it('keeps every built-in candidate regardless of detection', async () => {
+    const runtimes = await listAgentRuntimes();
+    const builtIns = runtimes.filter(r => r.source === 'built-in');
+    expect(builtIns.map(r => r.id).sort()).toEqual([
+      'aider', 'auriga', 'claude-code', 'codebuddy', 'codex',
+      'doubao', 'hermes', 'opencode', 'openclaw',
+    ].sort());
+    for (const runtime of builtIns) {
+      expect(typeof runtime.detected).toBe('boolean');
+    }
+  });
+
+  it('returns undetected custom entries instead of dropping them', async () => {
+    const runtimes = await listAgentRuntimes([
+      { name: 'Present Fixture', launchCommand: 'node' },
+      { name: 'Absent Fixture', launchCommand: 'apollo-list-runtimes-absent-fixture' },
+    ]);
+    const customs = runtimes.filter(r => r.source === 'custom');
+    expect(customs).toHaveLength(2);
+    expect(customs.find(c => c.name === 'Present Fixture')?.detected).toBe(true);
+    expect(customs.find(c => c.name === 'Absent Fixture')?.detected).toBe(false);
+    expect(customs.find(c => c.name === 'Absent Fixture')?.detail).toBe('Command not found on local PATH.');
   });
 });

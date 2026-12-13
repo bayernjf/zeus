@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { NON_INTERACTIVE_SWITCHES } from './non-interactive-switches.js';
 
@@ -23,16 +23,24 @@ export type CustomAgentInput = {
   launchCommand: string;
 };
 
-function parseKeyValueCatalog(content: string): { name: string; launchCommand: string }[] {
-  return content.split(/\r?\n/).flatMap(line => {
-    const match = /^\s*"([^"]+)"\s*=\s*"([^"]+)"\s*$/.exec(line);
-    return match ? [{ name: match[1]!, launchCommand: match[2]! }] : [];
-  });
-}
+// Built-in presets are inlined rather than read from a sidecar `.conf` file:
+// a file beside the TypeScript source is not copied into `dist` by `tsc`, so the
+// compiled server would 500 on every runtime lookup. Keeping the catalogue in the
+// module makes `dist/http/serve.js` self-contained.
+const BUILT_IN_AGENTS: { name: string; launchCommand: string }[] = [
+  { name: 'Claude Code', launchCommand: 'claude' },
+  { name: 'Codex', launchCommand: 'codex' },
+  { name: 'Aider', launchCommand: 'aider' },
+  { name: 'OpenCode', launchCommand: 'opencode' },
+  { name: 'CodeBuddy', launchCommand: 'codebuddy' },
+  { name: 'Hermes', launchCommand: 'hermes' },
+  { name: 'OpenClaw', launchCommand: 'openclaw' },
+  { name: 'Doubao', launchCommand: 'doubao' },
+  { name: 'Auriga', launchCommand: 'auriga' },
+];
 
 function loadBuiltInAgents() {
-  const content = readFileSync(new URL('../agents.builtin.conf', import.meta.url), 'utf8');
-  return parseKeyValueCatalog(content).map((agent, index) => ({
+  return BUILT_IN_AGENTS.map((agent, index) => ({
     id: agent.launchCommand === 'claude' ? 'claude-code' : agent.launchCommand,
     ...agent,
     source: 'built-in' as const,
@@ -263,6 +271,40 @@ export async function discoverAgentRuntimes(custom: CustomAgentInput[] = [], spa
   for (const agent of loadBuiltInAgents()) {
     const result = await detect(agent.launchCommand, spawn);
     if (!result.detected) continue;
+    builtIns.push({
+      ...agent,
+      ...result,
+      capabilities: BUILT_IN_CAPABILITIES[agent.id] ?? ['version-detection'],
+      detail: result.detail,
+    });
+  }
+  const customAgents: AgentDescriptor[] = [];
+  for (const [index, agent] of custom.entries()) {
+    const result = await detect(agent.launchCommand, spawn);
+    customAgents.push({
+      id: `custom-${index + 1}`,
+      ...agent,
+      source: 'custom',
+      ...result,
+      capabilities: ['version-detection'],
+      detail: result.detail,
+    });
+  }
+  return [...builtIns, ...customAgents];
+}
+
+/**
+ * Every runtime candidate, detected or not. `discoverAgentRuntimes` drops the
+ * built-ins that were not found on PATH; a management UI wants the opposite —
+ * the full built-in catalogue so it can badge an entry "built-in / installed"
+ * versus "not installed". Detection is still real: each entry carries its own
+ * `detected` / `version` / `detail` from a PATH probe, and an undetected entry
+ * has `detected: false` rather than being absent.
+ */
+export async function listAgentRuntimes(custom: CustomAgentInput[] = [], spawn: ProbeSpawn = runProbe): Promise<AgentDescriptor[]> {
+  const builtIns: AgentDescriptor[] = [];
+  for (const agent of loadBuiltInAgents()) {
+    const result = await detect(agent.launchCommand, spawn);
     builtIns.push({
       ...agent,
       ...result,

@@ -38,7 +38,7 @@ import {
   type UpdateRoleInput,
   type UpdateTeamInput,
 } from '../core/index.js';
-import { buildAgentExecutionPlan } from '../execution/apollo/agent-runtime/index.js';
+import { buildAgentExecutionPlan, listAgentRuntimes } from '../execution/apollo/agent-runtime/index.js';
 import type { AgentAdapterStatus, ResolvedToolPolicy } from '../execution/apollo/agent-runtime/index.js';
 import { sendOrgError } from './org-v1.js';
 
@@ -344,6 +344,23 @@ export async function listApolloTeamTasksRoute(
     return reply.code(404).send({ code: 'TEAM_NOT_FOUND', message: `team not found: ${id}` });
   }
   return reply.send({ tasks: tasks.listTasks().filter(task => task.teamId === id) });
+}
+
+// ── Runtimes ──────────────────────────────────────────────────────────────
+
+/**
+ * The local Agent Harness catalogue: every built-in runtime preset plus any
+ * custom agents, each with its own PATH-detection result. A management UI
+ * renders the installed ones (detected + version) as the bases a Profile can
+ * be built on, and badges the rest "not installed". Detection probes real
+ * executables, so this is the machine's answer, not a static list.
+ */
+export async function listApolloRuntimesRoute(
+  _stores: ApolloControlPlaneStores,
+  _request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  return reply.send({ runtimes: await listAgentRuntimes() });
 }
 
 // ── Profiles ──────────────────────────────────────────────────────────────

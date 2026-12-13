@@ -247,6 +247,7 @@ describe('web supervisor audit-equivalence (§7.8)', () => {
       'connector-connect', // POST /api/connectors/:id/connect
       'connector-revoke', // DELETE /api/connectors/:id
       'connector-call', // POST /api/connectors/:id/tools/:name/call
+      'rt-select', // front-end runtime selection (no network); renders roles in place
     ]);
     expect(acts.length).toBeGreaterThan(5);
     for (const act of acts) expect(known.has(act), act).toBe(true);
