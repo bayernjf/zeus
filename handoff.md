@@ -11,7 +11,7 @@
 | Z-06 | MCP E3.4 OAuth subject 复核 | blocked | p1 | external | 本地出现读 Agent 时复核；拒绝/放行两路测试 | `zeus/docs/z07-matrix-acceptance.md` | 2026-11-24 |
 | P2-01 | 阶段二 2.1 数据层（employee/team/profile 表 + 迁移 0020） | completed | p0 | bayjf | - | 全量 3293/3293 绿、typecheck/build 过 | 2026-12-14 |
 | P2-02 | 阶段二 2.2 参与者投影（只出 human+agent employee） | completed | p0 | bayjf | - | 全量 3298/3298 绿、typecheck/build 过 | 2026-12-14 |
-| P2-03 | 阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent） | pending | p0 | bayjf | - | - | 2026-12-14 |
+| P2-03 | 阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent） | in_progress | p0 | bayjf | employeeId 已进 OrgTask；exec.ts 仍走 Position | - | 2026-12-14 |
 | P2-04 | 阶段二 2.4 并发键 position→employee + concurrency 池 | pending | p0 | bayjf | - | - | 2026-12-14 |
 | P2-05 | 阶段二 2.5 校验（唯一性/reportTo 防环/authority/concurrency） | pending | p0 | bayjf | - | - | 2026-12-14 |
 | P2-06 | 阶段二 2.6 迁移初始化（tst+bay，Position→employee，历史只读） | pending | p0 | bayjf | - | - | 2026-12-14 |
@@ -893,6 +893,7 @@ State of Zeus as of 2026-10-17.
 |---|---|
 | 2026-12-14 | **组织模型阶段二实现与迁移规格（纯文档批，src/tests 零改动）**：新增 `docs/design-org-model-phase2.md` v1.0，定义 employee/profile/team 表结构与唯一约束、JSON→SQLite 迁移映射、HTTP 契约、TaskWorker 并发键 position→employee、分步实施 2.1–2.6 与验收。未落码、未 push。 |
 | 2026-12-14 | **阶段二 2.1 数据层（feat + tests）**：schema 迁移 0020 建 teams/employees/employee_profiles 表、organizations 加 code/employee_seq、org_tasks 加 employee_id、board_tasks 加 organization_id；新增 `src/core/org/roster.ts` 类型。全量 3293/3293 绿，typecheck/build 过。 |
+| 2026-12-14 | **阶段二 2.3a 数据层（feat + tests）**：`OrgTask`/`CreateOrgTaskInput` 增 `employeeId`；`SqliteOrgStore` 读写 `employee_id`（列已在 0020）；`OrgService.createTask` 透传。全量 3299/3299 绿。2.3 剩余：`exec.ts` 的 Position 路径（`ensurePositionForAgent`/`requirePosition`）尚未切 employee。 |
 | 2026-12-14 | **阶段二 2.2 参与者投影（feat + tests + docs）**：`participantsFromEmployees` 替代 `participantsFromPositions`，看板参与者只出 human + agent(employee)（软停用不出现、agent 带 baseAgentId=runtimeId）；BoardService 由 profiles 回调改 employees 回调；serve.ts 装配 SqliteRosterStore（新增 listAllEmployees）；派单引用测试随动为 @agent:<staffId>；文档行号引用 serve.ts 740/849→743/851 重钉。全量 3298/3298 绿，typecheck/build 过。 |
 | 2026-12-14 | **组织模型改为多 org 隔离（纯文档批，src/tests 零改动）**：阶段一/阶段二文档由单 org 改为多 org——org 是隔离边界、orgCode 全局唯一（bay/tst）、owner 每 org 唯一、runtime 全局共享；board_tasks 加 organization_id；迁移修正为 Position→employee；org 初始化 tst+bay、历史任务保留只读、skill registry 后置。未落码、未 push。 |
 | 2026-12-14 | **组织模型重构为 org → team → employee（纯文档批，src/tests 零改动）**：新增 `docs/design-org-model.md` 现行 v1.0，取代 `docs/design-profile-role-model.md`。核心：employee=唯一主体（agent/human 平级）、profile=设定、role=业务职务、runtime=底座、authority=管理权限、reportTo=汇报链；org 内 name/staffId/team 名唯一；staffId `<orgCode><序号>` 已发不改、位宽自适应；agent 默认并行、顺序靠卡片 dependsOn；员工软停用。旧文档改标“已被取代”。未 push。 |
