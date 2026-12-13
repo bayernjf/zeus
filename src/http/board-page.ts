@@ -215,7 +215,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   .assignee-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .assignee-caret { flex: none; color: var(--muted); font-size: 11px; line-height: 1; }
   .assignee-menu {
-    position: fixed; z-index: 80; display: flex; flex-direction: column; gap: 6px;
+    position: fixed; z-index: 90; display: flex; flex-direction: column; gap: 6px;
     padding: 8px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--panel); box-shadow: 0 18px 40px rgba(0,0,0,.55);
   }
@@ -482,7 +482,13 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     list.className = 'assignee-list';
     list.setAttribute('role', 'listbox');
     menu.append(search, list);
-    host.append(button, menu);
+    host.append(button);
+    // The popover lives on <body>, not in the toolbar: header.top carries a
+    // backdrop-filter, which turns it into the containing block for fixed
+    // descendants and clips them to the 84px bar — the menu rendered as a 6px
+    // white sliver. Anchored to the viewport it also escapes the detail dialog's
+    // own stacking context.
+    document.body.append(menu);
 
     var picked = null;
     var visible = [];
@@ -632,8 +638,8 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     document.addEventListener('pointerdown', function (event) {
       if (menu.hidden) return;
       var path = typeof event.composedPath === 'function' ? event.composedPath() : [];
-      if (path.indexOf(host) >= 0) return;
-      if (host.contains(event.target)) return;
+      if (path.indexOf(host) >= 0 || path.indexOf(menu) >= 0) return;
+      if (host.contains(event.target) || menu.contains(event.target)) return;
       close();
     });
     window.addEventListener('resize', close);
@@ -642,7 +648,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     window.addEventListener('scroll', function (event) {
       if (menu.hidden) return;
       var target = event.target;
-      if (target && target.nodeType === 1 && host.contains(target)) return;
+      if (target && target.nodeType === 1 && (host.contains(target) || menu.contains(target))) return;
       close();
     }, true);
 

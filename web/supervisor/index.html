@@ -912,6 +912,7 @@
       "rt.prompt": "系统提示词",
       "rt.createRun": "创建",
       "rt.col.name": "运行时",
+      "rt.col.role": "角色",
       "rt.col.version": "版本",
       "rt.col.status": "状态",
       "rt.col.roles": "角色",
@@ -1649,6 +1650,7 @@
       "rt.prompt": "System prompt",
       "rt.createRun": "Create",
       "rt.col.name": "Runtime",
+      "rt.col.role": "Role",
       "rt.col.version": "Version",
       "rt.col.status": "Status",
       "rt.col.roles": "Roles",
@@ -2860,7 +2862,7 @@
   function renderRuntimeProfiles(profiles) {
     const el = $('rtProfilesBody');
     if (!profiles.length) { el.innerHTML = emptyRow(t('rt.noRoles')); return; }
-    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.name')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.desc')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
+    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.role')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.desc')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
     for (const p of profiles) {
       const prompt = (p.overrides && p.overrides.systemPrompt) || '';
       const shown = prompt ? (prompt.length > 60 ? prompt.slice(0, 60) + '…' : prompt) : '—';
