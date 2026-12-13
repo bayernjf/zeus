@@ -278,7 +278,7 @@ export {
   listGoalTemplates,
   validateGoalTemplate,
 } from './org/index.js';
-export { RosterService, MemoryRosterStore } from './org/index.js';
+export { RosterService, MemoryRosterStore, migrateOrgModelPhase2 } from './org/index.js';
 // T-M7-02 agent-world adapter (first real ToolInvoker/executor).
 export {
   AgentWorldClient,
@@ -341,6 +341,8 @@ export type {
   RoutingToolInvokerOptions,
   RosterServiceDeps,
   RosterStore,
+  Phase2MigrationDeps,
+  Phase2MigrationResult,
   Team,
   Employee,
   EmployeeProfile,

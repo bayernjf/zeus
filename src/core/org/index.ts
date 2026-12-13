@@ -109,6 +109,8 @@ export { RosterService } from './roster-service.js';
 export type { RosterServiceDeps } from './roster-service.js';
 export { MemoryRosterStore } from './roster-store.js';
 export type { RosterStore } from './roster-store.js';
+export { migrateOrgModelPhase2 } from './migrate-phase2.js';
+export type { Phase2MigrationDeps, Phase2MigrationResult } from './migrate-phase2.js';
 export type {
   Team,
   Employee,
