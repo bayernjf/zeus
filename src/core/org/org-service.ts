@@ -452,6 +452,7 @@ export class OrgService {
       payload: input.payload,
       ...(input.requiredSkill ? { requiredSkill: input.requiredSkill } : {}),
       ...(input.positionId ? { positionId: input.positionId } : {}),
+      ...(input.employeeId ? { employeeId: input.employeeId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(dependsOn.length ? { dependsOn } : {}),
       ...(input.reviewRequired ? { reviewRequired: true } : {}),

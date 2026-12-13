@@ -226,6 +226,7 @@ export class SqliteOrgStore implements OrgStore {
       .prepare(
         `INSERT INTO org_tasks (
           id, organization_id, title, payload_json, required_skill, position_id,
+          employee_id,
           assigned_agent_id, run_id, status, decision_id, result_json, error,
           attempts, failed_kind, progress_json, next_attempt_at, deadline_at,
           idempotency_key, unmatched_reason, workspace_path, outcome_json,
@@ -233,6 +234,7 @@ export class SqliteOrgStore implements OrgStore {
           review_required, depends_on_json, transitions_json, created_at, updated_at
         ) VALUES (
           @id, @organization_id, @title, @payload_json, @required_skill, @position_id,
+          @employee_id,
           @assigned_agent_id, @run_id, @status, @decision_id, @result_json, @error,
           @attempts, @failed_kind, @progress_json, @next_attempt_at, @deadline_at,
           @idempotency_key, @unmatched_reason, @workspace_path, @outcome_json,
@@ -241,7 +243,8 @@ export class SqliteOrgStore implements OrgStore {
         )
         ON CONFLICT(id) DO UPDATE SET
           title=@title, payload_json=@payload_json, required_skill=@required_skill,
-          position_id=@position_id, assigned_agent_id=@assigned_agent_id, run_id=@run_id, status=@status,
+          position_id=@position_id, employee_id=@employee_id,
+          assigned_agent_id=@assigned_agent_id, run_id=@run_id, status=@status,
           decision_id=@decision_id, result_json=@result_json, error=@error,
           attempts=@attempts, failed_kind=@failed_kind, progress_json=@progress_json,
           next_attempt_at=@next_attempt_at, deadline_at=@deadline_at,
@@ -259,6 +262,7 @@ export class SqliteOrgStore implements OrgStore {
         payload_json: JSON.stringify(task.payload),
         required_skill: opt(task.requiredSkill),
         position_id: opt(task.positionId),
+        employee_id: opt(task.employeeId),
         assigned_agent_id: opt(task.assignedAgentId),
         run_id: opt(task.runId),
         status: task.status,
@@ -304,6 +308,7 @@ export class SqliteOrgStore implements OrgStore {
           payload: parse(row.payload_json as string),
           ...(row.required_skill ? { requiredSkill: String(row.required_skill) } : {}),
           ...(row.position_id ? { positionId: String(row.position_id) } : {}),
+          ...(row.employee_id ? { employeeId: String(row.employee_id) } : {}),
           ...(row.assigned_agent_id ? { assignedAgentId: String(row.assigned_agent_id) } : {}),
           ...(row.run_id ? { runId: String(row.run_id) } : {}),
           status: row.status as OrgTask['status'],

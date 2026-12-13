@@ -362,10 +362,11 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     const store = new SqliteOrgStore(db);
     const created = sampleTask();
     store.putTask(created); // pending, no position yet
-    store.putTask({ ...created, positionId: 'pos-1', assignedAgentId: 'agent-1', status: 'running' });
+    store.putTask({ ...created, positionId: 'pos-1', employeeId: 'emp-1', assignedAgentId: 'agent-1', status: 'running' });
 
     const reloaded = store.getTask(created.id);
     expect(reloaded?.positionId).toBe('pos-1');
+    expect(reloaded?.employeeId).toBe('emp-1');
     expect(reloaded?.assignedAgentId).toBe('agent-1');
     expect(reloaded?.status).toBe('running');
     db.close();

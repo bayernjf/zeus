@@ -222,6 +222,8 @@ export interface OrgTask {
   /** Skill the dispatcher matches positions by; optional when positionId given. */
   requiredSkill?: string;
   positionId?: string;
+  /** Phase-2: the employee this task runs under (replaces positionId). */
+  employeeId?: string;
   assignedAgentId?: string;
   runId?: string;
   status: OrgTaskStatus;
@@ -305,6 +307,8 @@ export interface CreateOrgTaskInput {
   payload: Json;
   requiredSkill?: string;
   positionId?: string;
+  /** Phase-2: assign to an employee instead of a position. */
+  employeeId?: string;
   /** T-M7-01: idempotency key; a repeat create with the same key returns the
    *  existing task instead of creating a duplicate. */
   idempotencyKey?: string;

@@ -175,6 +175,16 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     expect(after.unmatchedReason).toContain('no bound position');
   });
 
+  it('persists employeeId on a task for the phase-2 roster', () => {
+    const task = service.createTask({
+      organizationId: orgId,
+      title: '员工派单',
+      payload: { x: 1 },
+      employeeId: 'emp-ops-1',
+    });
+    expect(service.getTask(task.id).employeeId).toBe('emp-ops-1');
+  });
+
   it('runs the full pending→dispatched→running→done loop for a bound agent', async () => {
     service.assignAgent(positionId, { agentId: 'agent-ops-1' });
     const task = service.createTask({
