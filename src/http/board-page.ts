@@ -265,6 +265,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   <div class="tools">
     <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
     <div id="assignee-filter" class="assignee filter-assignee"></div>
+    <button id="agent-btn" class="ghost" title="基于一个已安装的 CLI 建执行预设">＋ 新建 Agent</button>
     <button id="new-btn" class="primary">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌">设置令牌</button>
   </div>
@@ -292,6 +293,21 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="actions">
       <button id="c-cancel" class="ghost">取消</button>
       <button id="c-submit" class="primary">创建</button>
+    </div>
+  </div>
+</div>
+
+<div id="agent" class="overlay hidden">
+  <div class="modal">
+    <h2>新建 Agent</h2>
+    <p class="hint">Agent 基于一个已安装的 CLI；卡片选它时用该 CLI 跑，系统提示词会拼在任务前。</p>
+    <div class="field"><label>名称</label><input id="a-name" placeholder="例如：代码审核员"></div>
+    <div class="field"><label>基础 CLI</label><select id="a-base"><option value="">选择 CLI…</option></select></div>
+    <div class="field"><label>描述</label><input id="a-desc" placeholder="这个 Agent 负责什么（可选）"></div>
+    <div class="field"><label>系统提示词</label><textarea id="a-prompt" placeholder="每次运行都会拼在任务描述前（可选）"></textarea></div>
+    <div class="actions">
+      <button id="a-cancel" class="ghost">取消</button>
+      <button id="a-submit" class="primary">创建</button>
     </div>
   </div>
 </div>
@@ -906,6 +922,58 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       return loadAll();
     }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
+
+  // A Profile is an execution preset over an installed CLI, so the base list is
+  // exactly the participants that are adapters (a profile carries baseAgentId).
+  function fillBaseSelect() {
+    var sel = document.getElementById('a-base');
+    sel.innerHTML = '<option value="">选择 CLI…</option>';
+    for (var i = 0; i < state.participants.length; i++) {
+      var p = state.participants[i];
+      if (p.type !== 'agent' || p.baseAgentId) continue;
+      var opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = '@' + p.id;
+      sel.appendChild(opt);
+    }
+  }
+
+  function createAgent() {
+    var name = document.getElementById('a-name').value.trim();
+    var base = document.getElementById('a-base').value;
+    var description = document.getElementById('a-desc').value.trim();
+    var prompt = document.getElementById('a-prompt').value.trim();
+    if (!name) { toast('给 Agent 起个名字', true); return; }
+    if (!base) { toast('选择一个基础 CLI', true); return; }
+    var submit = document.getElementById('a-submit');
+    var body = { name: name, baseAgentId: base };
+    if (description) body.description = description;
+    if (prompt) body.overrides = { systemPrompt: prompt };
+    submit.disabled = true;
+    submit.textContent = '创建中…';
+    api('/api/v1/apollo/profiles', { method: 'POST', body: body })
+      .then(function (res) {
+        document.getElementById('agent').classList.add('hidden');
+        document.getElementById('a-name').value = '';
+        document.getElementById('a-base').value = '';
+        document.getElementById('a-desc').value = '';
+        document.getElementById('a-prompt').value = '';
+        toast('已创建 Agent「' + name + '」，可在负责人里选择');
+        return loadAll();
+      })
+      .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); })
+      .then(function () { submit.disabled = false; submit.textContent = '创建'; });
+  }
+
+  document.getElementById('agent-btn').addEventListener('click', function () {
+    fillBaseSelect();
+    document.getElementById('agent').classList.remove('hidden');
+    document.getElementById('a-name').focus();
+  });
+  document.getElementById('a-cancel').addEventListener('click', function () {
+    document.getElementById('agent').classList.add('hidden');
+  });
+  document.getElementById('a-submit').addEventListener('click', createAgent);
 
   document.getElementById('new-btn').addEventListener('click', function () {
     fillSelect(document.getElementById('c-assignee'), '');
