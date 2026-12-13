@@ -2,6 +2,7 @@
 
 > 状态：**已落码（2026-12-05）** · 对应实现 `src/board/`、`src/http/board-v1.ts`、`src/http/board-page.ts`、迁移 `0014_board_tasks`
 > 关系：apollo 内核已作为 zeus 本机执行臂迁入（`src/execution/apollo/`）；本文只记产品面里**看板 + CLI** 的回归。
+> 角色/岗位/runtime 的边界以 [design-profile-role-model.md](design-profile-role-model.md) 为准；本文的 `@agent` / `@role` 写法是兼容期现状，目标引用见该文 §4.1。
 
 ## 一、范围与反转记录
 
@@ -56,12 +57,12 @@ cancelled                → todo
 |---|---|---|
 | GET | `/board` | 单文件看板页（无构建步骤） |
 | GET | `/api/v1/board/tasks?status=` | 列卡 |
-| POST | `/api/v1/board/tasks` | 建卡（`assignee` 可传 `@agent:x`） |
+| POST | `/api/v1/board/tasks` | 建卡（`assignee` 传角色/岗位引用；runtime 引用拒绝） |
 | GET/PATCH | `/api/v1/board/tasks/:id` | 读 / 改标题、描述、验收、负责人 |
 | POST | `/api/v1/board/tasks/:id/move` | 六态转移（非法转移 409） |
 | POST | `/api/v1/board/tasks/:id/run` | 派发运行（`repo` 必填，`baseRef`/`instruction` 可选） |
 | POST | `/api/v1/board/tasks/:id/sync` | 把 org 任务状态投影回卡片 |
-| GET | `/api/v1/board/participants` | 可选负责人（agent + 岗位） |
+| GET | `/api/v1/board/participants` | 可选负责人（角色 + 岗位） |
 
 页面是深色六列看板：列头色条与计数、搜索、负责人过滤、新建弹窗、详情弹窗（改字段/换列/填仓库与 base ref/派发/同步/看证据）、拖拽换列、8 秒轮询。页面自身不带登录态：首次打开要求输入 operator token，存 `localStorage`，所有请求带 `Authorization: Bearer`。
 
@@ -73,7 +74,7 @@ cancelled                → todo
 
 1. 卡片必须是未完成状态；已有活动运行时拒绝（409）。
 2. 依赖卡必须全部 `done`。
-3. 负责人解析成岗位（`@role:<positionId>` 或绑定该 agent 的岗位）；岗位必须绑 agent，且 `allowedTools` 含 `apollo:run-<agentId>`，否则提前失败，避免到工具闸才拒。
+3. 负责人解析成岗位（`@role:<positionId>` 或绑定该 Profile 的岗位）；岗位必须绑 Profile，且 `allowedTools` 含 `apollo:run-<profileId>`，否则提前失败，避免到工具闸才拒。runtime 不是负责人，直接引用在 HTTP 层 400、执行层 blocked。
 4. 卡片依次推进到 `in_progress`，创建 org task：
    - `payload = {system:'apollo', runtimeId, instruction, roleId}`，`instruction` 由描述 + 验收标准拼成；
    - `workspace = {baseRepo, baseRef?, policy:'archive'}`；
@@ -84,12 +85,14 @@ cancelled                → todo
 
 ## 六、参与者
 
-zeus 没有 apollo 的 `agent-roles.json` / `agent-teams.json`。看板的候选人是**岗位**与**岗位绑定的 agent**：
+zeus 没有 apollo 的 `agent-roles.json` / `agent-teams.json`。看板的候选人只有**角色（Profile）**与**岗位（Position）**，runtime 不再出现：
 
-- `@agent:codex` → 找到 `agentId=codex` 的岗位；
-- `@role:<positionId>` → 岗位本身；
-- 裸 id 先匹配 agent，再匹配岗位；都不中按 human 兜底（看板不维护人名册）；
-- `@team:` 只做语法接受，zeus 尚无 team 模型。
+- `@agent:<profileId>`（兼容期历史写法）→ 角色；目标写法为 `@role:<profileId>`；
+- `@role:<positionId>`（兼容期历史写法）→ 岗位；目标写法为 `@position:<positionId>`；
+- 裸 id 只匹配角色与岗位；若 id 同时是已安装 runtime，明确拒绝，不再按 human 兜底；
+- `@team:` 只做语法接受，zeus 尚无 team 接线。
+
+角色、岗位、runtime 的完整语义与迁移顺序见 [design-profile-role-model.md](design-profile-role-model.md)。
 
 ## 七、CLI
 
