@@ -241,7 +241,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     const executor = new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 });
     const settlement = await runTask({
       task: makeTask({ workflow: 'content', input: '推广香薰蜡烛' }),
-      position: makePosition(ALL_TOOLS),
+      target: makePosition(ALL_TOOLS),
       agentId: 'agent-1',
       credentialRefs: ['agent-world:login'],
       executor,
@@ -273,7 +273,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
 
     // First pass: run halts at the human node -> task suspends awaiting_decision.
     const first = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
       actionStore, retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
     expect(first.outcome).toBe('awaiting_decision');
@@ -289,7 +289,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     };
 
     const second = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
       actionStore, resumed: true, lastDecision: approved,
       retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
@@ -311,7 +311,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     fake.stateOverride = { status: 'halted', haltedNodeId: 'human', haltedReason: 'human review required' };
 
     const first = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
       retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
     expect(first.outcome).toBe('awaiting_decision');
@@ -319,7 +319,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     const rejected = await decisions.approve(first.decision.id, { decision: 'reject', approver: 'ops-lead' });
 
     const second = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
       resumed: true, lastDecision: rejected,
       retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
@@ -335,7 +335,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     const executor = new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 });
     const position = makePosition([]); // no channel tools granted
     const settlement = await runTask({
-      task: makeTask({ workflow: 'content', input: 'x' }), position, agentId: 'agent-1',
+      task: makeTask({ workflow: 'content', input: 'x' }), target: position, agentId: 'agent-1',
       executor, toolInvoker: invoker, decisions: makeDecisions(),
       retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
@@ -350,7 +350,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
 function ctx(position: Position, credentialRefs: string[]) {
   return {
     task: makeTask({ workflow: 'content', input: 'x' }),
-    position,
+    target: position,
     agentId: 'agent-1',
     credentialRefs,
   } as unknown as Parameters<AgentWorldToolInvoker['invoke']>[2];
@@ -371,7 +371,7 @@ describe('org usage attribution on run create', () => {
 
     const settlement = await runTask({
       task,
-      position,
+      target: position,
       agentId: 'agent-1',
       credentialRefs: ['agent-world:login'],
       executor: new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 }),
@@ -397,7 +397,7 @@ describe('org usage attribution on run create', () => {
 
     await runTask({
       task,
-      position,
+      target: position,
       agentId: 'agent-1',
       credentialRefs: ['agent-world:login'],
       executor: new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 }),

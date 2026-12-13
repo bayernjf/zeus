@@ -101,6 +101,7 @@ import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
 import { createAuditGate } from '../core/org/audit-gate.js';
 import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
+import type { EmployeeProfileLookup } from '../execution/apollo/executor.js';
 import { GitWorktreeManager } from '../core/org/index.js';
 import { allowedReposFromEnv } from '../execution/apollo/repo-catalog.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
@@ -139,6 +140,25 @@ function parseIntPositive(name: string, raw: string): number {
     throw new RuntimeBootError(`${name} must be a positive integer, got ${JSON.stringify(raw)}`);
   }
   return value;
+}
+
+/**
+ * Phase-2: read the employee profile field the apollo executor honours. Only
+ * the trimmed, non-empty values are returned so a blank prompt or runtime never
+ * overwrites the payload.
+ */
+function employeeProfileLookup(store: SqliteRosterStore): EmployeeProfileLookup {
+  return async (employeeId: string) => {
+    const employee = store.getEmployee(employeeId);
+    if (!employee) return null;
+    const runtimeId = employee.profile?.runtimeId?.trim();
+    const systemPrompt = employee.profile?.systemPrompt?.trim();
+    return {
+      staffId: employee.staffId,
+      ...(runtimeId ? { runtimeId } : {}),
+      ...(systemPrompt ? { systemPrompt } : {}),
+    };
+  };
 }
 
 /** MemoryPort v1 §7: parse "data-domain:token,dataDomain2:token2" into a lookup map. */
@@ -508,6 +528,8 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      // Phase-2: employee-assigned tasks resolve their profile runtime here.
+      ...(rosterStore ? { roster: rosterStore } : {}),
       // T0-M4: board-card runs feed the same zeus_branches_* families the ops
       // dashboard already reads, so a card run is visible as a branch.
       ...(runtime.metrics ? { metrics: runtime.metrics } : {}),
@@ -622,6 +644,9 @@ async function main(): Promise<void> {
         // Read through the late-bound control plane: the profile store is
         // assembled after the executor, and a run resolves lazily anyway.
         profiles: async (id) => (apolloControlPlane ? apolloControlPlane.profiles.getProfile(id) : null),
+        // Phase-2 employees: the roster supplies the prompt prefix and pins the
+        // runtime the payload must name; no roster means no prefix.
+        ...(rosterStore ? { employeeProfile: employeeProfileLookup(rosterStore) } : {}),
         budget: ({ orgTaskId }) => {
           try {
             return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;

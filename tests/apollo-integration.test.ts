@@ -152,7 +152,7 @@ function apolloParams(opts: ApolloRunOptions): RunTaskParams {
       opts.payload ?? apolloPayload(opts.runtimeId),
       opts.workspacePath === undefined ? '/tmp/w' : opts.workspacePath,
     ),
-    position: makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
+    target: makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
     agentId: 'agent-1',
     executor: new ApolloOrgTaskExecutor(opts.spawn, opts.executorOptions ?? {}),
     decisions: opts.decisions,
@@ -397,7 +397,7 @@ describe('apollo grade gating', () => {
     };
     const r = await runTask({
       task: makeTask({}),
-      position: makePosition([apolloRunTool('codex')], 'D0'),
+      target: makePosition([apolloRunTool('codex')], 'D0'),
       agentId: 'agent-1',
       executor,
       decisions: makeDecisions(),

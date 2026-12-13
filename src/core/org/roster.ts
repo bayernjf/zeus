@@ -6,6 +6,7 @@
  * 1:1 settings; role is a business title inside profile; authority is the
  * management permission; reportTo is the reporting tree.
  */
+import type { Grade } from '../types.js';
 import type { PositionBudget } from './types.js';
 
 /** Who the employee is: a digital employee or a real person. */
@@ -138,4 +139,21 @@ export function normalizeName(name: string): string {
 /** orgCode is a fixed 3-letter prefix, globally unique (design-org-model.md §4.2). */
 export function isValidOrgCode(code: string): boolean {
   return /^[a-z]{3}$/.test(code);
+}
+
+/**
+ * Fail-closed decision scope for an employee (design-org-model.md §6 权限合成,
+ * design-org-model-phase2.md §6). Authority only raises the ceiling — it never
+ * lowers the baseline an agent needs to run its own card: a verified,
+ * worktree-safe apollo write run grades D2 (execution/apollo/authority.ts), and
+ * every active agent employee runs inside an isolated task worktree. So:
+ *   - org `owner` / `admin` → D3 (may also settle external/irreversible runs);
+ *   - everyone else (team `lead`, `member`, no authority) → D2.
+ * The profile tool policy and the adapter's own capability still narrow what
+ * the run can do; this only answers "how far may it decide on its own".
+ */
+export function decisionScopeForEmployee(employee: Employee): Grade {
+  const org = employee.authority?.org;
+  if (org === 'owner' || org === 'admin') return 'D3';
+  return 'D2';
 }

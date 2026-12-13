@@ -119,7 +119,7 @@ describe('grade-scope authority (fail-closed)', () => {
     };
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition('D2'),
+      target: makePosition('D2'),
       agentId: 'agent-1',
       executor: rogue,
       toolInvoker: invoker,
@@ -147,7 +147,7 @@ describe('grade-scope authority (fail-closed)', () => {
     };
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition('D2'),
+      target: makePosition('D2'),
       agentId: 'agent-1',
       executor: autonomous,
       toolInvoker: invoker,
@@ -168,7 +168,7 @@ describe('grade-scope authority (fail-closed)', () => {
     // First pass: halts at the D3 checkpoint; the D2 position cannot proceed.
     const first = await runTask({
       task,
-      position: makePosition('D2'),
+      target: makePosition('D2'),
       agentId: 'agent-1',
       executor: listingExecutor,
       toolInvoker: invoker,
@@ -190,7 +190,7 @@ describe('grade-scope authority (fail-closed)', () => {
     const approved = await decisions.approve(first.decision.id, { decision: 'approve', approver: 'ops-lead' });
     const second = await runTask({
       task,
-      position: makePosition('D2'),
+      target: makePosition('D2'),
       agentId: 'agent-1',
       executor: listingExecutor,
       toolInvoker: invoker,

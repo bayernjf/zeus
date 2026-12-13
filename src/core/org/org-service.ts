@@ -32,6 +32,8 @@ import {
   InMemoryActionStore,
   runTask,
   type ActionResultStore,
+  type CredentialRef,
+  type ExecutionTarget,
   type OrgTaskExecutorV2,
   type RetryPolicy,
   type TaskSettlement,
@@ -71,6 +73,24 @@ import { deriveCandidateDrafts } from './experience/rules.js';
 import { MemoryExperienceStore, type ExperienceStore } from './experience/store.js';
 import { describeAuditGateFailure, type AuditGate, type AuditGateResult } from './audit-gate.js';
 import type { ExperienceCandidate, PositionSopView } from './experience/types.js';
+import { decisionScopeForEmployee, type Employee } from './roster.js';
+
+/**
+ * How one task executes (phase 2): an employee task runs on its
+ * `profile.runtimeId` under the employee's authority ceiling; a legacy task
+ * runs on its bound position. Both collapse into the runner's ExecutionTarget,
+ * so the hardened runner never needs to know which source it came from.
+ */
+interface ExecutionPlan {
+  target: ExecutionTarget;
+  /** The adapter id that will actually be spawned. */
+  agentId: string;
+  /** Set on the legacy position path. */
+  position?: Position;
+  /** Set on the phase-2 employee path. */
+  employee?: Employee;
+  credentialRefs?: readonly CredentialRef[];
+}
 
 const VALID_SCALES: ScaleTier[] = ['single', 'small', 'team', 'division', 'enterprise'];
 const VALID_GOAL_PERIODS: OrgGoalPeriod[] = ['daily', 'weekly', 'once'];
@@ -116,9 +136,23 @@ export function normalizePositionBudget(input: unknown): PositionBudget | undefi
   return out;
 }
 
+/**
+ * Phase-2 roster read port: the org dispatcher only needs to resolve an
+ * employee (and its 1:1 profile) by internal id. `SqliteRosterStore` satisfies
+ * this structurally.
+ */
+export interface RosterReader {
+  getEmployee(id: string): Employee | undefined;
+}
+
 export interface OrgServiceDeps {
   store?: OrgStore;
-  /** Decision integration; when absent, tasks cannot pause at checkpoints. */
+  /**
+   * Phase-2 roster reader: resolves an employee (and its 1:1 profile) when a
+   * task is assigned by `employeeId` instead of a position. Absent → employee
+   * dispatch fails closed (the pre-phase-2 position path is unaffected).
+   */
+  roster?: RosterReader;
   decisions?: DecisionService;
   clock?: () => string;
   /** Id generator (tests inject a deterministic counter). */
@@ -203,6 +237,7 @@ function requireString(v: unknown, field: string): string {
 
 export class OrgService {
   private readonly store: OrgStore;
+  private readonly roster: RosterReader | undefined;
   private readonly decisions: DecisionService | undefined;
   private readonly clock: () => string;
   private readonly newId: (prefix: string) => string;
@@ -232,6 +267,7 @@ export class OrgService {
 
   constructor(deps: OrgServiceDeps = {}) {
     this.store = deps.store ?? new MemoryOrgStore();
+    this.roster = deps.roster;
     this.decisions = deps.decisions;
     this.clock = deps.clock ?? (() => new Date().toISOString());
     this.newId = deps.newId ?? ((prefix: string) => `${prefix}-${Date.now().toString(36)}-${(this.counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`);
@@ -404,15 +440,36 @@ export class OrgService {
     return this.store.listPositions(organizationId);
   }
 
+  /** Phase-2: resolve an employee by internal id (fails closed without a roster). */
+  private resolveEmployee(id: string): Employee {
+    if (!this.roster) {
+      throw new OrgServiceError(
+        EC.EMPLOYEE_NOT_FOUND,
+        `employee ${id} cannot be resolved: no roster reader assembled`,
+      );
+    }
+    const employee = this.roster.getEmployee(id);
+    if (!employee) throw new OrgServiceError(EC.EMPLOYEE_NOT_FOUND, `employee not found: ${id}`);
+    return employee;
+  }
+
   /**
-   * Budget of the position the task is matched to (apollo arm's budget source).
-   * Null when the task is unknown/unmatched or the position has no budget —
-   * either way "no budget configured", so nothing is refused.
+   * Budget of the position (or phase-2 employee) the task is matched to —
+   * the apollo arm's budget source. Null when unknown/unmatched or no budget
+   * is configured; either way "no budget configured", so nothing is refused.
    */
   positionBudgetForTask(taskId: string): PositionBudget | null {
     const task = this.store.getTask(taskId);
-    if (!task?.positionId) return null;
-    return this.store.getPosition(task.positionId)?.budget ?? null;
+    if (!task) return null;
+    if (task.positionId) return this.store.getPosition(task.positionId)?.budget ?? null;
+    if (task.employeeId) {
+      try {
+        return this.resolveEmployee(task.employeeId).profile?.budget ?? null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   assignAgent(positionId: string, input: AssignAgentInput): Position {
@@ -433,6 +490,12 @@ export class OrgService {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'payload is required');
     }
     if (input.positionId !== undefined) this.getPosition(input.positionId);
+    if (input.employeeId !== undefined) {
+      const employee = this.resolveEmployee(input.employeeId);
+      if (employee.organizationId !== input.organizationId) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'employee belongs to another organization');
+      }
+    }
     // Idempotent create: a repeat request with the same key (within the same
     // organization) returns the existing task instead of creating a duplicate.
     const idempotencyKey = input.idempotencyKey?.trim() || undefined;
@@ -766,16 +829,100 @@ export class OrgService {
   }
 
   /**
+   * Phase-2 execution plan for a dispatched task. Fails closed: a disabled
+   * employee, a human employee, a missing runtime, an org mismatch or a missing
+   * position binding are all refused before any worktree is acquired.
+   */
+  private executionPlan(task: OrgTask): ExecutionPlan {
+    if (task.employeeId) return this.employeePlan(task);
+    if (!task.positionId) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `task ${task.id} names neither an employee nor a position`,
+      );
+    }
+    return this.positionPlan(this.getPosition(task.positionId));
+  }
+
+  /** Phase-2: an employee runs on its profile runtime, capped by its authority. */
+  private employeePlan(task: OrgTask): ExecutionPlan {
+    const employee = this.resolveEmployee(task.employeeId!);
+    if (employee.organizationId !== task.organizationId) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `employee ${employee.staffId} belongs to another organization`,
+      );
+    }
+    if (employee.status !== 'active') {
+      throw new OrgServiceError(
+        EC.EMPLOYEE_INACTIVE,
+        `employee ${employee.staffId} (${employee.name}) is disabled and cannot run tasks`,
+      );
+    }
+    if (employee.type !== 'agent') {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `employee ${employee.staffId} (${employee.name}) is human; humans review cards, they do not execute them`,
+      );
+    }
+    const runtimeId = employee.profile?.runtimeId?.trim();
+    if (!runtimeId) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `employee ${employee.staffId} has no profile.runtimeId; set the Agent Harness it runs on`,
+      );
+    }
+    // The apollo arm is the only execution arm that speaks the employee model
+    // today, so its run tool is always granted; the profile policy narrows it.
+    const blocked = employee.profile?.blockedTools ?? [];
+    const allowedTools = [
+      `apollo:run-${runtimeId}`,
+      ...(employee.profile?.allowedTools ?? []),
+    ].filter((tool, index, all) => all.indexOf(tool) === index && !blocked.includes(tool));
+    return {
+      target: {
+        decisionScope: decisionScopeForEmployee(employee),
+        allowedTools,
+        ...(employee.teamId ? { departmentId: employee.teamId } : {}),
+      },
+      agentId: runtimeId,
+      employee,
+    };
+  }
+
+  /** Legacy path: the bound position is the authority surface. */
+  private positionPlan(position: Position): ExecutionPlan {
+    if (!position.agentId) {
+      throw new OrgServiceError(EC.POSITION_UNBOUND, `position ${position.id} has no agent bound`);
+    }
+    return {
+      target: {
+        decisionScope: position.decisionScope,
+        allowedTools: position.allowedTools,
+        departmentId: position.departmentId,
+      },
+      agentId: position.agentId,
+      position,
+      ...(position.credentialRefs && position.credentialRefs.length
+        ? { credentialRefs: position.credentialRefs }
+        : {}),
+    };
+  }
+
+  /**
    * T-M7-03 SOP dispatch gate. A task is SOP-bound when it declares a catalogued
    * skill (`requiredSkill`) or a channel `payload.workflow`:
    *   - a workflow claimed but not in the catalog → SOP_MISSING (never dispatched);
-   *   - the resolved SOP does not fit the matched position (missing tool grants
-   *     or scope below minimumScope) → SOP_INCOMPATIBLE, listing the gaps;
+   *   - the resolved SOP does not fit the run's authority surface (missing tool
+   *     grants or scope below minimumScope) → SOP_INCOMPATIBLE, listing the gaps;
    *   - legacy generic org tasks (no catalogued skill, no workflow) are not
    *     channel-bound and skip this gate entirely.
    * Every failure leaves the task pending with unmatchedReason recorded.
    */
-  private assertSopFits(task: OrgTask, position: Position): void {
+  private assertSopFits(
+    task: OrgTask,
+    subject: { id: string; allowedTools: readonly string[]; decisionScope: Grade },
+  ): void {
     let sop: PositionSop | undefined = task.requiredSkill ? sopBySkill(task.requiredSkill) : undefined;
     if (!sop) {
       const workflow = typeof task.payload === 'object' && task.payload !== null
@@ -795,13 +942,13 @@ export class OrgService {
     }
     if (!sop) return;
 
-    const fit = fitPositionToSop(position, sop);
+    const fit = fitPositionToSop({ allowedTools: [...subject.allowedTools], decisionScope: subject.decisionScope }, sop);
     if (!fit.ok) {
       const gaps = [
         ...(fit.missingTools.length ? [`missing tools [${fit.missingTools.join(', ')}]`] : []),
-        ...(fit.scopeGap ? [`decisionScope ${position.decisionScope} below SOP minimum ${fit.scopeGap}`] : []),
+        ...(fit.scopeGap ? [`decisionScope ${subject.decisionScope} below SOP minimum ${fit.scopeGap}`] : []),
       ];
-      const reason = `position ${position.id} cannot execute SOP ${sop.skillId} (${sop.workflow}): ${gaps.join('; ')}`;
+      const reason = `${subject.id} cannot execute SOP ${sop.skillId} (${sop.workflow}): ${gaps.join('; ')}`;
       this.persistUnmatched(task.id, reason);
       throw new OrgServiceError(EC.SOP_INCOMPATIBLE, reason, {
         retryable: false,
@@ -836,14 +983,16 @@ export class OrgService {
         details: { blockedBy },
       });
     }
-    const position = this.matchPosition(existing);
-    if (!position.agentId) {
-      throw new OrgServiceError(EC.POSITION_UNBOUND, `position ${position.id} has no agent bound`);
-    }
+    const plan = this.dispatchPlan(existing);
+    const subject = plan.position ? `position ${plan.position.id}` : `employee ${plan.employee!.staffId}`;
     // T-M7-03: before the task leaves pending, resolve its SOP and verify the
-    // matched position can run it. Failures persist unmatchedReason and leave
-    // the task pending (never silently dispatched).
-    this.assertSopFits(existing, position);
+    // run's authority surface can execute it. Failures persist unmatchedReason
+    // and leave the task pending (never silently dispatched).
+    this.assertSopFits(existing, {
+      id: subject,
+      allowedTools: plan.target.allowedTools,
+      decisionScope: plan.target.decisionScope ?? 'D2',
+    });
     // F1.2: acquire the isolated worktree before leaving pending so a bad or
     // disallowed repo fails the task instead of running it in place.
     let workspacePath: string | undefined;
@@ -872,14 +1021,27 @@ export class OrgService {
     const now = this.clock();
     const dispatched: OrgTask = {
       ...existing,
-      positionId: position.id,
-      assignedAgentId: position.agentId,
+      ...(plan.position ? { positionId: plan.position.id } : {}),
+      assignedAgentId: plan.agentId,
       ...(workspacePath ? { workspacePath } : {}),
       status: 'dispatched',
       updatedAt: now,
-      transitions: [...existing.transitions, { status: 'dispatched', at: now, note: position.id }],
+      transitions: [
+        ...existing.transitions,
+        { status: 'dispatched', at: now, note: plan.position ? plan.position.id : plan.employee!.staffId },
+      ],
     };
-    return this.transition(dispatched, 'running', `agent ${position.agentId}`);
+    return this.transition(
+      dispatched,
+      'running',
+      plan.position ? `agent ${plan.agentId}` : `employee ${plan.employee!.staffId} · ${plan.agentId}`,
+    );
+  }
+
+  /** Resolve the plan for a pending task: employee by id, else position by id/skill. */
+  private dispatchPlan(task: OrgTask): ExecutionPlan {
+    if (task.employeeId) return this.employeePlan(task);
+    return this.positionPlan(this.matchPosition(task));
   }
 
   /** Fail a pending task because its workspace could not be prepared. */
@@ -1241,7 +1403,7 @@ export class OrgService {
     if (task.status !== 'running') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not running (status=${task.status})`);
     }
-    const position = this.getPosition(task.positionId!);
+    const plan = this.executionPlan(task);
 
     // T0-M4: one org run == one branch on the orchestrator's dashboard
     // vocabulary. The task id is the key, so a resume reuses the same branch
@@ -1278,8 +1440,8 @@ export class OrgService {
     try {
       settlement = await runTask({
         task,
-        position,
-        agentId: position.agentId!,
+        target: plan.target,
+        agentId: plan.agentId,
         executor,
         abort: controller.signal,
         ...(this.decisions ? { decisions: this.decisions } : {}),
@@ -1289,8 +1451,8 @@ export class OrgService {
         retryPolicy: this.retryPolicy,
         deadlineMs: this.taskDeadlineMs,
         maxDecisionHops: this.maxDecisionHops,
-        ...(position.credentialRefs && position.credentialRefs.length
-          ? { credentialRefs: position.credentialRefs }
+        ...(plan.credentialRefs && plan.credentialRefs.length
+          ? { credentialRefs: [...plan.credentialRefs] }
           : {}),
         ...(this.toolInvoker ? { toolInvoker: this.toolInvoker } : {}),
         iso: this.clock,

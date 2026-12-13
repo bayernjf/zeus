@@ -5,7 +5,8 @@
  * terminal settlement. The executor cannot bypass these limits because every
  * effect it produces goes through the context supplied here:
  *
- *   - tool authority: ctx.tool denies anything outside position.allowedTools
+ *   - tool authority: ctx.tool denies anything outside the run's granted tools
+ *     (ExecutionTarget.allowedTools)
  *     (ToolDeniedError → failed/tool_denied, never retried);
  *   - deadline: a single task-level wall-clock budget races the run and is
  *     checked at every context hook; once elapsed, the abort controller fires
@@ -84,7 +85,7 @@ function defaultWait(ms: number): WaitHandle {
 }
 
 export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
-  const { task, position, agentId, executor } = params;
+  const { task, target, agentId, executor } = params;
   const retryPolicy = params.retryPolicy ?? DEFAULT_RETRY_POLICY;
   const policyProblem = validateRetryPolicy(retryPolicy);
   if (policyProblem) throw new Error(`invalid retry policy: ${policyProblem}`);
@@ -96,7 +97,7 @@ export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
   const wait = params.wait ?? defaultWait;
   const rng = params.rng ?? Math.random;
   const actionStore: ActionResultStore = params.actionStore ?? new InMemoryActionStore();
-  const grantedTools = position.allowedTools;
+  const grantedTools = target.allowedTools;
   const credentialRefs = params.credentialRefs ?? [];
 
   const startedAt = nowMs();
@@ -128,7 +129,7 @@ export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
   }
   // Highest decision grade this run is covered by: the resolved (auto-decided
   // or resumed-and-approved) decisions. A tool call whose required grade is
-  // reachable from max(position.decisionScope, approvedCeil) may proceed;
+  // reachable from max(target.decisionScope, approvedCeil) may proceed;
   // otherwise the grade guard fails closed (T-M7-03).
   let approvedCeil: Grade = params.lastDecision?.grade ?? 'D0';
   // Distinct (non-replayed) decision points traversed this run; framework-capped.
@@ -144,7 +145,7 @@ export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
 
     const ctx: ExecutorContext = {
       task,
-      position,
+      target,
       agentId,
       resumed: (params.resumed ?? false) || attempt > 0,
       allowedTools: grantedTools,
@@ -187,7 +188,7 @@ export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
         // Caller-provided dims win; the task id is always this task.
         const usageDimensions = req.usageDimensions ?? {
           ...(task.positionId ? { positionId: task.positionId } : {}),
-          ...(position.departmentId ? { departmentId: position.departmentId } : {}),
+          ...(target.departmentId ? { departmentId: target.departmentId } : {}),
           taskId: task.id,
         };
         const decision = await params.decisions.createDecision({
@@ -213,13 +214,13 @@ export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
         if (!params.toolInvoker) throw new ToolDeniedError(name, grantedTools);
         // Grade-scope authority (T-M7-03): resolve the required grade from the
         // SOP catalog (static default + per-call contextual raise), then fail
-        // closed unless the position scope or this run's approved-decision
+        // closed unless the run's scope or this run's approved-decision
         // coverage reaches it. The raise hint is a runner-internal arg and must
         // never reach the channel.
         const channelArgs = { ...args };
         const required = requiredGradeForTool(name, channelArgs);
         delete channelArgs[GRADE_RAISE_ARG];
-        assertGradeScope(name, required, position.decisionScope ?? 'D2', approvedCeil, grantedTools);
+        assertGradeScope(name, required, target.decisionScope ?? 'D2', approvedCeil, grantedTools);
         const value = await params.toolInvoker.invoke(name, channelArgs, ctx);
         assertLive();
         return value as T;

@@ -116,6 +116,19 @@ export type ApolloSpawn = (
 /** Budget limits for one task; null means no budget is configured. */
 export type ApolloBudgetResolver = (input: { orgTaskId: string; roleId: string | null }) => CostBudget | null;
 
+/**
+ * The slice of a phase-2 employee profile the executor honours: which runtime
+ * the task must run on, and the system-prompt prefix. Structural on purpose —
+ * the executor never imports the roster store.
+ */
+export interface EmployeeExecutionProfile {
+  staffId: string;
+  runtimeId?: string;
+  systemPrompt?: string;
+}
+
+export type EmployeeProfileLookup = (employeeId: string) => Promise<EmployeeExecutionProfile | null>;
+
 export interface ApolloExecutorOptions {
   /** Durable run evidence. Absent means evidence is returned but not persisted. */
   runs?: ApolloRunStore;
@@ -129,6 +142,12 @@ export interface ApolloExecutorOptions {
    * Absent means Profiles do not resolve and only bare Adapter ids run.
    */
   profiles?: AgentProfileLookup;
+  /**
+   * Phase-2 roster employees. When the task names an `employeeId`, the 1:1
+   * profile supplies the prompt prefix and pins the runtime the payload must
+   * name. Absent means employee tasks run without a prefix.
+   */
+  employeeProfile?: EmployeeProfileLookup;
 }
 
 /** apollo's persistence caps, kept so evidence cannot grow without bound. */
@@ -165,6 +184,20 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
       );
     }
 
+    // Phase 2: an employee task pins the runtime through its 1:1 profile. The
+    // payload is written by the org dispatcher, so a mismatch means the task or
+    // the roster changed underneath the run — fail closed instead of spawning
+    // an adapter nobody assigned.
+    const employee = ctx.task.employeeId && this.options.employeeProfile
+      ? await this.options.employeeProfile(ctx.task.employeeId)
+      : null;
+    const employeeRuntime = employee?.runtimeId?.trim();
+    if (employeeRuntime && employeeRuntime !== payload.runtimeId) {
+      throw ExecutorError.business(
+        `apollo executor: employee ${employee!.staffId} runs on "${employeeRuntime}" but the task names "${payload.runtimeId}"`,
+      );
+    }
+
     // A run may name a Profile. Resolve before anything reads the registry, so
     // the grade, the plan and the spawn all key off the Adapter that will run.
     let preset: ExecutionPreset;
@@ -180,10 +213,12 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
       throw ExecutorError.business(`apollo executor: unknown runtime "${preset.agentId}"`);
     }
     // The prefix lives on the instruction, not in the adapter: every runtime
-    // already accepts a prompt, and none of them should learn about Profiles.
-    const instruction = preset.promptPrefix
-      ? `${preset.promptPrefix}\n\n${payload.instruction}`
-      : payload.instruction;
+    // already accepts a prompt, and none of them should learn about Profiles or
+    // employees. An employee's profile prompt is applied before the Profile one.
+    const prefix = [employee?.systemPrompt?.trim(), preset.promptPrefix]
+      .filter((value): value is string => Boolean(value))
+      .join('\n\n');
+    const instruction = prefix ? `${prefix}\n\n${payload.instruction}` : payload.instruction;
 
     // Budget pre-check, ported from apollo's assertBudget: work that would run
     // past an already-exceeded budget is refused before anything is planned or
@@ -217,7 +252,7 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     // checkpoint instead of proceeding; the grade raise on the run tool below is
     // the fail-closed backstop if this checkpoint were ever skipped.
     const authority = requiredGradeForRun(adapter);
-    if (!gradeAtLeast(ctx.position.decisionScope ?? 'D2', authority.grade)) {
+    if (!gradeAtLeast(ctx.target.decisionScope ?? 'D2', authority.grade)) {
       ctx.reportProgress({
         stage: 'apollo:awaiting-decision',
         data: { runtimeId: payload.runtimeId, grade: authority.grade },

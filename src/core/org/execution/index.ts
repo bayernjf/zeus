@@ -15,6 +15,7 @@ export {
   type ToolInvoker,
   type DecisionPort,
   type ExecutorContext,
+  type ExecutionTarget,
   type OrgTaskExecutorV2,
   type ExecutorCompletion,
   type ExecutionProgress,

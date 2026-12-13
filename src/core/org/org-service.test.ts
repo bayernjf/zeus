@@ -15,6 +15,7 @@ import {
   type OrgTaskExecutor,
 } from './index.js';
 import { MemoryDecisionStore } from '../decision-service/store.js';
+import type { Employee } from './roster.js';
 import { DecisionAuditChain } from '../audit/audit-chain.js';
 import { Ed25519MemorySigner } from '../../registry/signing.js';
 import { MemoryPolicyStore } from '../grading/policy-loader.js';
@@ -45,6 +46,46 @@ function makeService(decisions?: DecisionService) {
     taskDeadlineMs: 60_000,
   });
   return { service, store, org: service.createOrganization({ name: '自营电商', scaleTier: 'small' }) };
+}
+
+/** Phase-2 employee fixture; the harness rebinds organizationId to the real org. */
+function employee(overrides: Partial<Employee> = {}): Employee {
+  return {
+    format: 'zeus-employee',
+    version: 1,
+    id: 'emp-ops-1',
+    organizationId: 'org:unset',
+    teamId: 'team-ops',
+    staffId: 'ops001',
+    name: 'Ops',
+    nameNorm: 'ops',
+    type: 'agent',
+    status: 'active',
+    profile: { runtimeId: 'codex' },
+    createdAt: '2026-10-22T00:00:00.000Z',
+    updatedAt: '2026-10-22T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+/**
+ * Phase-2 harness: a service with a roster reader. The org id is only known
+ * after `createOrganization`, so the reader closure resolves it lazily.
+ */
+function makeServiceWithRoster(employees: (orgId: string) => Employee[]) {  let currentOrgId = '';
+  let seq = 0;
+  const store = new MemoryOrgStore();
+  const service = new OrgService({
+    store,
+    roster: { getEmployee: id => employees(currentOrgId).find(e => e.id === id) },
+    clock: () => '2026-10-22T00:00:00.000Z',
+    newId: prefix => `${prefix}-${++seq}`,
+    retryPolicy: { ...FAST_RETRY },
+    taskDeadlineMs: 60_000,
+  });
+  const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+  currentOrgId = org.id;
+  return { service, store, org };
 }
 
 describe('OrgService organizations/departments/positions (T-M2-01/02)', () => {
@@ -176,13 +217,29 @@ describe('OrgService dispatcher (T-M2-03)', () => {
   });
 
   it('persists employeeId on a task for the phase-2 roster', () => {
-    const task = service.createTask({
-      organizationId: orgId,
+    const harness = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })]);
+    const task = harness.service.createTask({
+      organizationId: harness.org.id,
       title: '员工派单',
       payload: { x: 1 },
       employeeId: 'emp-ops-1',
     });
-    expect(service.getTask(task.id).employeeId).toBe('emp-ops-1');
+    expect(harness.service.getTask(task.id).employeeId).toBe('emp-ops-1');
+  });
+
+  it('refuses an employee task that names an employee of another organization', () => {
+    const harness = makeServiceWithRoster(orgId => [
+      employee({ organizationId: orgId }),
+      employee({ id: 'emp-other-org', organizationId: 'org:elsewhere', staffId: 'els001', name: 'Else', nameNorm: 'else' }),
+    ]);
+    expect(() =>
+      harness.service.createTask({
+        organizationId: harness.org.id,
+        title: '跨组织派单',
+        payload: { x: 1 },
+        employeeId: 'emp-other-org',
+      }),
+    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
   });
 
   it('runs the full pending→dispatched→running→done loop for a bound agent', async () => {

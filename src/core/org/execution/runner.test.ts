@@ -83,7 +83,7 @@ function baseParams(
 ): RunTaskParams {
   return {
     task: makeTask(),
-    position: makePosition(),
+    target: makePosition(),
     agentId: 'agent-1',
     executor,
     decisions,
@@ -307,7 +307,7 @@ describe('T-M7-01 execution contract — five settlements', () => {
     };
     const r = await runTask(baseParams(decisions, executor, {
       toolInvoker: invoker,
-      position: makePosition(['listing.publish']),
+      target: makePosition(['listing.publish']),
     }));
     expect(r).toMatchObject({ outcome: 'failed', failureKind: 'tool_denied' });
     expect(runs).toBe(1);
@@ -401,7 +401,7 @@ describe('T-M7-01 execution contract — five settlements', () => {
     };
     const r = await runTask(baseParams(decisions, executor, {
       toolInvoker: invoker,
-      position: makePosition(['runs.create']),
+      target: makePosition(['runs.create']),
       retryPolicy: { maxAttempts: 3, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
     }));
     expect(r).toMatchObject({ outcome: 'failed', failureKind: 'business' });
