@@ -1,7 +1,7 @@
 # Profile 角色模型（Runtime / Profile / Position）
 
-> 状态：**现行 · v1.0（2026-12-14）**
-> 性质：规范性文档。本文定义“谁可以被派单”，不是实现进度快照；实现差距与进度只记 [handoff.md](../handoff.md)。
+> 状态：**已被取代（2026-12-14）**。术语已由 [design-org-model.md](design-org-model.md) 重构：employee=员工、profile=设定、role=业务职务、team=团队、authority=管理权限、reportTo=汇报链。本文仅作历史记录保留，不再作为规范依据。
+> 性质：历史文档。
 > 关系：[design-board.md](design-board.md) 管看板状态机与运行；[design-org.md](design-org.md) 管组织、部门与岗位；[design-executor-protocol.md](design-executor-protocol.md) 管执行握手。
 
 ## 一、结论
