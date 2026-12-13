@@ -244,7 +244,14 @@ export class BoardService {
     if (!assignee) return undefined;
     if (assignee.type === 'role') return this.org?.getPosition(assignee.id);
     if (assignee.type === 'agent') {
-      return this.positions().find((position) => position.agentId === assignee.id);
+      const matches = this.positions().filter((position) => position.agentId === assignee.id);
+      if (matches.length > 1) {
+        throw new BoardError(
+          `profile "${assignee.id}" has ${matches.length} positions; assign @role:<positionId> to choose one`,
+          'BOARD_VALIDATION',
+        );
+      }
+      return matches[0];
     }
     return undefined;
   }

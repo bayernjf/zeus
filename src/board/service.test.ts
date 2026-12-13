@@ -139,6 +139,21 @@ describe('BoardService', () => {
     expect(board.positionForTask(human)).toBeUndefined();
   });
 
+  it('requires an explicit position when a profile occupies several seats', () => {
+    const board = service([position({ id: 'pos-a' }), position({ id: 'pos-b' })]);
+    const byProfile = board.create({
+      title: 'ambiguous seat',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    expect(() => board.positionForTask(byProfile)).toThrow(/has 2 positions; assign @role/);
+
+    const byPosition = board.create({
+      title: 'explicit seat',
+      assignee: { type: 'role', id: 'pos-b', name: 'UI B' },
+    });
+    expect(board.positionForTask(byPosition)?.id).toBe('pos-b');
+  });
+
   it('lists profiles then positions, never a bare runtime', async () => {
     const board = service();
     const participants = await board.participants();
