@@ -43,6 +43,22 @@ const employee: Employee = {
   updatedAt: '2026-12-05T00:00:00.000Z',
 };
 
+const employeeOther: Employee = {
+  format: 'zeus-employee',
+  version: 1,
+  id: 'emp-bay',
+  organizationId: 'org-2',
+  teamId: 'team-2',
+  staffId: 'bay1',
+  name: 'Owner',
+  nameNorm: 'owner',
+  type: 'agent',
+  status: 'active',
+  profile: { role: 'Owner', runtimeId: 'codex' },
+  createdAt: '2026-12-05T00:00:00.000Z',
+  updatedAt: '2026-12-05T00:00:00.000Z',
+};
+
 const org = {
   listPositions: () => [position],
   getPosition: (id: string) => {
@@ -57,7 +73,8 @@ async function assemble(): Promise<FastifyInstance> {
   const board = new BoardService({
     store: new MemoryBoardStore(),
     agents: () => ['codex'],
-    employees: async () => [employee],
+    employees: async (organizationId) =>
+      [employee, employeeOther].filter((e) => !organizationId || e.organizationId === organizationId),
   });
   app = await createHttpServer({
     registry: new ExecutorRegistry(),
@@ -209,6 +226,49 @@ describe('board HTTP face', () => {
     });
     expect(run.statusCode).toBe(503);
     expect((run.json() as { code: string }).code).toBe('BOARD_EXEC_UNCONFIGURED');
+  });
+
+  it('scopes assignees and participants to the card organization', async () => {
+    const server = await assemble();
+
+    const org1 = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/participants?organizationId=org-1',
+      headers: AUTH,
+    });
+    expect((org1.json() as { participants: { id: string }[] }).participants.map((p) => p.id)).toEqual(['tst001']);
+    const org2 = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/participants?organizationId=org-2',
+      headers: AUTH,
+    });
+    expect((org2.json() as { participants: { id: string }[] }).participants.map((p) => p.id)).toEqual(['bay1']);
+
+    const crossOrg = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'cross org', organizationId: 'org-1', assignee: '@agent:bay1' },
+    });
+    expect(crossOrg.statusCode).toBe(400);
+    expect((crossOrg.json() as { message: string }).message).toContain('another organization');
+
+    const sameOrg = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'same org', organizationId: 'org-1', assignee: '@agent:tst001' },
+    });
+    expect(sameOrg.statusCode).toBe(201);
+
+    const repatch = await server.inject({
+      method: 'PATCH',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+      payload: { assignee: '@agent:bay1' },
+    });
+    expect(repatch.statusCode).toBe(400);
+    expect((repatch.json() as { message: string }).message).toContain('another organization');
   });
 
   it('runs with the repo stored on the card', async () => {

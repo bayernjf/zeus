@@ -116,6 +116,37 @@ describe('BoardService', () => {
     await expect(board.resolveAssignable('@agent:missing')).rejects.toThrow(/unknown agent/);
   });
 
+  it('scopes employee lookup to the card organization', async () => {
+    const board = orgAwareService([
+      employee({ id: 'emp-a', staffId: 'tst1', organizationId: 'org-1' }),
+      employee({ id: 'emp-b', staffId: 'bay1', organizationId: 'org-2', name: 'Other', nameNorm: 'other' }),
+    ]);
+
+    await expect(board.resolveAssignable('@agent:bay1', 'org-1')).rejects.toThrow(/another organization/);
+    expect(await board.resolveAssignable('@agent:tst1', 'org-1')).toMatchObject({ id: 'tst1' });
+
+    const crossOrg = board.create({
+      title: 'cross org assignee',
+      organizationId: 'org-1',
+      assignee: { type: 'agent', id: 'bay1', name: 'Other' },
+    });
+    expect(await board.employeeForTask(crossOrg)).toBeUndefined();
+
+    const sameOrg = board.create({
+      title: 'same org assignee',
+      organizationId: 'org-1',
+      assignee: { type: 'agent', id: 'tst1', name: 'Coder' },
+    });
+    expect((await board.employeeForTask(sameOrg))?.staffId).toBe('tst1');
+
+    // Unscoped legacy cards keep the global lookup.
+    const legacy = board.create({
+      title: 'unscoped',
+      assignee: { type: 'agent', id: 'bay1', name: 'Other' },
+    });
+    expect((await board.employeeForTask(legacy))?.staffId).toBe('bay1');
+  });
+
   it('resolves the employee a card runs under', async () => {
     const board = service([
       employee(),

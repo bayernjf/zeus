@@ -71,7 +71,7 @@ async function requireAgentEmployee(
       'BOARD_EXEC_INVALID',
     );
   }
-  const employee = await deps.board.findEmployee(assignee.id);
+  const employee = await deps.board.findEmployee(assignee.id, task.organizationId);
   if (!employee) {
     throw new BoardExecutionError(
       `assignee @agent:${assignee.id} is not a roster employee; reassign the card to an employee`,

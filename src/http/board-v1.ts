@@ -34,10 +34,11 @@ function normalizeAssignee(
   board: BoardService,
   value: unknown,
   mode: 'assignee' | 'origin' = 'assignee',
+  organizationId?: string,
 ): Promise<ParticipantRef | undefined | null> | ParticipantRef | undefined | null {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
-  if (typeof value === 'string') return board.resolveAssignable(value);
+  if (typeof value === 'string') return board.resolveAssignable(value, organizationId);
   if (typeof value === 'object') {
     const ref = value as Partial<ParticipantRef>;
     if (typeof ref.type !== 'string' || typeof ref.id !== 'string') {
@@ -50,7 +51,7 @@ function normalizeAssignee(
       return { type: ref.type as ParticipantRef['type'], id: ref.id, name: ref.name ?? ref.id };
     }
     return board
-      .resolveAssignable(`@${ref.type}:${ref.id}`)
+      .resolveAssignable(`@${ref.type}:${ref.id}`, organizationId)
       .then((resolved) => (typeof ref.name === 'string' && ref.name ? { ...resolved, name: ref.name } : resolved));
   }
   throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
@@ -78,9 +79,10 @@ export async function createBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const assignee = await normalizeAssignee(board, body.assignee);
+    const organizationId =
+      typeof body.organizationId === 'string' && body.organizationId.trim() ? body.organizationId.trim() : undefined;
+    const assignee = await normalizeAssignee(board, body.assignee, 'assignee', organizationId);
     const origin = await normalizeAssignee(board, body.origin, 'origin');
-    const organizationId = typeof body.organizationId === 'string' && body.organizationId.trim() ? body.organizationId : undefined;
     const created = board.create({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
@@ -144,8 +146,10 @@ export async function patchBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const assignee = await normalizeAssignee(board, body.assignee);
-    const updated = board.update((request.params as { id: string }).id, {
+    const id = (request.params as { id: string }).id;
+    const existing = board.get(id);
+    const assignee = await normalizeAssignee(board, body.assignee, 'assignee', existing.organizationId);
+    const updated = board.update(id, {
       ...(typeof body.title === 'string' ? { title: body.title } : {}),
       ...(body.description === null || typeof body.description === 'string'
         ? { description: body.description as string | null }

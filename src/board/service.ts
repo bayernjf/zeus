@@ -208,10 +208,10 @@ export class BoardService {
     return participantsFromEmployees(employees);
   }
 
-  async resolveAssignable(raw: string): Promise<ParticipantRef> {
+  async resolveAssignable(raw: string, organizationId?: string): Promise<ParticipantRef> {
     let participant: ParticipantRef;
     try {
-      participant = resolveParticipant(raw, await this.participants());
+      participant = resolveParticipant(raw, await this.participants(organizationId));
     } catch (error) {
       // A bare adapter is a runtime, not an employee. Point at the fix instead of
       // reporting the id as unknown: "I installed the CLI, why can't I pick it".
@@ -222,7 +222,24 @@ export class BoardService {
           'BOARD_VALIDATION',
         );
       }
-      throw error;
+      // An employee that exists but was filtered out by the org scope belongs
+      // to another organization; say so instead of "unknown".
+      if (organizationId) {
+        let elsewhere: ParticipantRef | undefined;
+        try {
+          elsewhere = resolveParticipant(raw, await this.participants());
+        } catch {
+          elsewhere = undefined;
+        }
+        if (elsewhere) {
+          throw new BoardError(
+            `employee ${elsewhere.id} belongs to another organization; cards may only name employees in ${organizationId}`,
+            'BOARD_VALIDATION',
+          );
+        }
+      }
+      if (error instanceof BoardError) throw error;
+      throw new BoardError(error instanceof Error ? error.message : String(error), 'BOARD_VALIDATION');
     }
     // A bare id that matches no employee falls back to a human. If that is also
     // an installed runtime, the fallback would quietly recreate the runtime
@@ -245,18 +262,19 @@ export class BoardService {
    *
    * Lookup accepts the internal employee id as well as the staffId; the API
    * writes staffIds, while cards created before the roster existed may carry
-   * an internal id.
+   * an internal id. When the card belongs to an organization, resolution is
+   * scoped to it so a card cannot run under another org's employee.
    */
   async employeeForTask(task: BoardTask): Promise<Employee | undefined> {
     const assignee = task.assignee;
     if (!assignee) return undefined;
     if (assignee.type !== 'agent' && assignee.type !== 'human') return undefined;
-    return this.findEmployee(assignee.id);
+    return this.findEmployee(assignee.id, task.organizationId);
   }
 
-  /** Resolve one employee by staffId, then by internal id. */
-  async findEmployee(ref: string): Promise<Employee | undefined> {
-    const employees = this.employees ? await this.employees() : [];
+  /** Resolve one employee by staffId, then by internal id, optionally in one org. */
+  async findEmployee(ref: string, organizationId?: string): Promise<Employee | undefined> {
+    const employees = this.employees ? await this.employees(organizationId) : [];
     return employees.find((employee) => employee.staffId === ref)
       ?? employees.find((employee) => employee.id === ref);
   }
