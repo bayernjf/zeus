@@ -1103,11 +1103,12 @@
       "dag.layer": "层 {n}",
       "dag.overallState": "整体状态：",
       "org.emptyDept": "（空编）",
-      "org.headcountLine": "编制 {n} 人 · lead：",
+      "org.headcountLine": "编制 {n} 人",
       "col.staff": "工号",
       "col.name": "姓名",
       "col.runtime": "运行时",
       "org.emptyTeam": "该团队暂无员工",
+      "org.noTeam": "未分团队",
       "org.profile": "档案",
       "org.loadFailed": "组织视图加载失败：{msg}",
       "org.missionLine": "使命：",
@@ -1644,11 +1645,12 @@
       "dag.layer": "Layer {n}",
       "dag.overallState": "Overall state: ",
       "org.emptyDept": "(no members)",
-      "org.headcountLine": "Headcount {n} · lead: ",
+      "org.headcountLine": "Headcount {n}",
       "col.staff": "Staff ID",
       "col.name": "Name",
       "col.runtime": "Runtime",
       "org.emptyTeam": "No employees in this team",
+      "org.noTeam": "No team",
       "org.profile": "Profile",
       "org.loadFailed": "Failed to load the org view: {msg}",
       "org.missionLine": "Mission: ",
@@ -2720,6 +2722,16 @@
     const el = $('orgBody');
     const orgs = data.organizations || [];
     if (!orgs.length) { el.innerHTML = emptyRow(t('org.noDepartments')); return; }
+    const employeeTable = members => {
+      let rows = '<div style="overflow-x:auto"><table style="min-width:600px"><colgroup><col style="width:64px"><col style="width:110px"><col style="width:112px"><col style="width:96px"><col><col style="width:118px"></colgroup><tr><th>' + esc(t('col.staff')) + '</th><th>' + esc(t('col.name')) + '</th><th>' + esc(t('col.type')) + '</th><th>' + esc(t('col.runtime')) + '</th><th>' + esc(t('col.skill')) + '</th><th>' + esc(t('col.status')) + '</th></tr>';
+      if (!members.length) rows += `<tr><td colspan="6" style="color:var(--text-3)">${esc(t('org.emptyTeam'))}</td></tr>`;
+      for (const e of members) {
+        const p = e.profile || {};
+        const auth = e.authority && e.authority.org ? ' · ' + e.authority.org : '';
+        rows += `<tr><td class="mono">${esc(e.staffId)}</td><td>${esc(e.name)}</td><td style="white-space:nowrap">${esc(e.type)}${esc(auth)}</td><td class="mono">${esc(p.runtimeId || '—')}</td><td style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td style="white-space:nowrap">${esc(e.status || '—')} <button class="btn small" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
+      }
+      return rows + '</table></div>';
+    };
     let html = '';
     for (const o of orgs) {
       const teams = (data.teams || []).filter(x => x.organizationId === o.id);
@@ -2728,16 +2740,13 @@
         <h2 style="border:none;padding:0">${esc(o.name)} <span class="hint mono">${esc(o.id)}</span></h2>
         <div class="body"><div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: emps.length }))}</div>`;
       for (const team of teams) {
-        const members = emps.filter(e => e.teamId === team.id);
         html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px">${esc(team.name)} <span class="hint mono">${esc(team.id)}</span></div>`;
-        html += '<table><colgroup><col style="width:12%"><col style="width:18%"><col style="width:10%"><col style="width:16%"><col style="width:26%"><col style="width:18%"></colgroup><tr><th>' + esc(t('col.staff')) + '</th><th>' + esc(t('col.name')) + '</th><th>' + esc(t('col.type')) + '</th><th>' + esc(t('col.runtime')) + '</th><th>' + esc(t('col.skill')) + '</th><th>' + esc(t('col.status')) + '</th></tr>';
-        if (!members.length) html += `<tr><td colspan="6" style="color:var(--text-3)">${esc(t('org.emptyTeam'))}</td></tr>`;
-        for (const e of members) {
-          const p = e.profile || {};
-          const auth = e.authority && e.authority.org ? ' · ' + e.authority.org : '';
-          html += `<tr><td class="mono">${esc(e.staffId)}</td><td>${esc(e.name)}</td><td>${esc(e.type)}${esc(auth)}</td><td class="mono">${esc(p.runtimeId || '—')}</td><td style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td>${esc(e.status || '—')} <button class="btn small" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
-        }
-        html += '</table>';
+        html += employeeTable(emps.filter(e => e.teamId === team.id));
+      }
+      const unassigned = emps.filter(e => !teams.some(team => team.id === e.teamId));
+      if (unassigned.length) {
+        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px">${esc(t('org.noTeam'))}</div>`;
+        html += employeeTable(unassigned);
       }
       html += '</div></div>';
     }
