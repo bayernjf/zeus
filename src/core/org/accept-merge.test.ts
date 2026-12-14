@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitWorktreeManager } from './workspace/git-worktree.js';
 import { OrgService, type OrgTaskExecutor } from './index.js';
+import type { Employee } from './roster.js';
 
 const created: string[] = [];
 
@@ -41,24 +42,30 @@ function makeRepo(): string {
   return dir;
 }
 
+const MERGE_EMPLOYEE_ID = 'emp-merge-1';
+function mergeEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: MERGE_EMPLOYEE_ID, organizationId,
+    staffId: 'mrg001', name: 'Merge', nameNorm: 'merge', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1' },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
+
 function setupService(workspaces: GitWorktreeManager) {
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     workspaces,
     clock: () => new Date().toISOString(),
     newId: prefix => `${prefix}-${++seq}`,
+    roster: {
+      getEmployee: id => mergeEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => mergeEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '合并', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员',
-    requiredSkills: ['ops'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   return { service, org };
 }
 
@@ -83,7 +90,7 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
       organizationId: org.id,
       title: '写日报',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: MERGE_EMPLOYEE_ID,
       reviewRequired: true,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
@@ -110,7 +117,7 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
       organizationId: org.id,
       title: '无改动',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: MERGE_EMPLOYEE_ID,
       reviewRequired: true,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
@@ -134,7 +141,7 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
       organizationId: org.id,
       title: '冲突',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: MERGE_EMPLOYEE_ID,
       reviewRequired: true,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
@@ -168,7 +175,7 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
       organizationId: org.id,
       title: '脏仓',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: MERGE_EMPLOYEE_ID,
       reviewRequired: true,
       workspace: { baseRepo: repo, policy: 'archive' },
     });

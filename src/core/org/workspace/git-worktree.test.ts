@@ -11,6 +11,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { GitWorktreeManager } from './git-worktree.js';
 import { WorkspaceError } from './manager.js';
 import { OrgService, type OrgTaskExecutor } from '../index.js';
+import type { Employee } from '../roster.js';
+
+const WS_EMPLOYEE_ID = 'emp-ws-1';
+function wsEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: WS_EMPLOYEE_ID, organizationId,
+    staffId: 'ws001', name: 'WS', nameNorm: 'ws', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1' },
+    createdAt: '2026-11-17T00:00:00.000Z', updatedAt: '2026-11-17T00:00:00.000Z',
+  }];
+}
 
 const created: string[] = [];
 
@@ -36,23 +47,19 @@ function makeRepo(): string {
 }
 
 function setupService(workspaces?: GitWorktreeManager) {
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     ...(workspaces ? { workspaces } : {}),
     clock: () => '2026-11-17T00:00:00.000Z',
     newId: prefix => `${prefix}-${++seq}`,
+    roster: {
+      getEmployee: id => wsEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => wsEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '工作区', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员',
-    requiredSkills: ['ops'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   return { service, org };
 }
 
@@ -161,7 +168,7 @@ describe('OrgService workspace wiring (F1.2)', () => {
       organizationId: org.id,
       title: '在隔离区跑',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: WS_EMPLOYEE_ID,
       workspace: { baseRepo: repo, policy: 'discard' },
     });
     const result = await service.dispatch(task.id, completeExecutor);
@@ -180,7 +187,7 @@ describe('OrgService workspace wiring (F1.2)', () => {
       organizationId: org.id,
       title: '归档',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: WS_EMPLOYEE_ID,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
     const result = await service.dispatch(task.id, completeExecutor);
@@ -202,7 +209,7 @@ describe('OrgService workspace wiring (F1.2)', () => {
       organizationId: org.id,
       title: '越界',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: WS_EMPLOYEE_ID,
       workspace: { baseRepo: '/etc' },
     });
     const result = await service.dispatch(task.id, completeExecutor);
@@ -214,7 +221,7 @@ describe('OrgService workspace wiring (F1.2)', () => {
 
   it('runs tasks without a workspace in place (pre-F1.2 behaviour)', async () => {
     const { service, org } = setupService();
-    const task = service.createTask({ organizationId: org.id, title: '原地', payload: {}, requiredSkill: 'ops' });
+    const task = service.createTask({ organizationId: org.id, title: '原地', payload: {}, employeeId: WS_EMPLOYEE_ID });
     const result = await service.dispatch(task.id, completeExecutor);
 
     expect(result.task.status).toBe('done');

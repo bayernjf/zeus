@@ -26,7 +26,7 @@ import {
 } from '../src/core/org/adapters/agent-world/index.js';
 import { runTask, InMemoryActionStore } from '../src/core/org/execution/index.js';
 import { CredentialError } from '../src/core/org/execution/credentials.js';
-import type { OrgTask, Position } from '../src/core/org/types.js';
+import type { OrgTask } from '../src/core/org/types.js';
 
 // ── fake upstream ─────────────────────────────────────────────────────────
 
@@ -174,8 +174,8 @@ function makeTask(payload: Record<string, unknown>, id = 'task-1'): OrgTask {
   } as unknown as OrgTask;
 }
 
-function makePosition(allowedTools: string[], credentialRefs: string[] = ['agent-world:login']): Position {
-  return { id: 'pos-1', allowedTools, credentialRefs } as unknown as Position;
+function makePosition(allowedTools: string[], credentialRefs: string[] = ['agent-world:login']): { allowedTools: string[]; credentialRefs: string[] } {
+  return { allowedTools, credentialRefs };
 }
 
 const ALL_TOOLS = ['agent-world:run-graph', 'agent-world:resume-run', 'agent-world:get-run'];
@@ -347,7 +347,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
 });
 
 /** Build a minimal ExecutorContext-shaped object for direct invoker calls. */
-function ctx(position: Position, credentialRefs: string[]) {
+function ctx(position: { allowedTools: string[]; credentialRefs: string[] }, credentialRefs: string[]) {
   return {
     task: makeTask({ workflow: 'content', input: 'x' }),
     target: position,
@@ -363,10 +363,8 @@ describe('org usage attribution on run create', () => {
   it('stamps task, position and department ids onto the run-create body', async () => {
     fake = await FakeAgentWorld.start();
     const { invoker } = makeInvoker(fake);
-    const position = makePosition(ALL_TOOLS);
-    position.departmentId = 'dep-m3';
+    const position = { ...makePosition(ALL_TOOLS), departmentId: 'dep-m3' };
     const task = makeTask({ workflow: 'content', input: '推广香薰蜡烛' }, 'task-m3');
-    task.positionId = 'pos-m3';
     fake.stateOverride = { status: 'done', haltedNodeId: null, haltedReason: null };
 
     const settlement = await runTask({
@@ -384,7 +382,7 @@ describe('org usage attribution on run create', () => {
     expect(settlement.outcome).toBe('complete');
     expect(fake.startRunBodies).toHaveLength(1);
     expect(fake.startRunBodies[0]).toMatchObject({
-      usageDimensions: { taskId: 'task-m3', positionId: 'pos-m3', departmentId: 'dep-m3' },
+      usageDimensions: { taskId: 'task-m3', departmentId: 'dep-m3' },
     });
   });
 

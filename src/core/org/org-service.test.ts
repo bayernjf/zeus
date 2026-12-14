@@ -72,11 +72,12 @@ function employee(overrides: Partial<Employee> = {}): Employee {
  * Phase-2 harness: a service with a roster reader. The org id is only known
  * after `createOrganization`, so the reader closure resolves it lazily.
  */
-function makeServiceWithRoster(employees: (orgId: string) => Employee[]) {  let currentOrgId = '';
+function makeServiceWithRoster(employees: (orgId: string) => Employee[], decisions?: DecisionService) {  let currentOrgId = '';
   let seq = 0;
   const store = new MemoryOrgStore();
   const service = new OrgService({
     store,
+    ...(decisions ? { decisions } : {}),
     roster: {
       getEmployee: id => employees(currentOrgId).find(e => e.id === id),
       listEmployees: orgId => employees(orgId),
@@ -91,7 +92,7 @@ function makeServiceWithRoster(employees: (orgId: string) => Employee[]) {  let 
   return { service, store, org };
 }
 
-describe('OrgService organizations/departments/positions (T-M2-01/02)', () => {
+describe('OrgService organizations (T-M2-01)', () => {
   it('creates an organization with slug id, stable across non-Latin fallback digest', () => {
     let seq = 0;
     const service = new OrgService({
@@ -124,99 +125,21 @@ describe('OrgService organizations/departments/positions (T-M2-01/02)', () => {
       expect.objectContaining({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }),
     );
   });
-
-  it('builds a department tree and rejects cycles', () => {
-    const { service, org } = makeService();
-    const root = service.createDepartment({ organizationId: org.id, name: '运营中心', mission: 'm' });
-    const child = service.createDepartment({
-      organizationId: org.id,
-      name: '客服组',
-      mission: 'm',
-      parentId: root.id,
-    });
-    expect(child.parentId).toBe(root.id);
-
-    // a department that tried to parent into another org is rejected
-    const other = service.createOrganization({ name: '别家', scaleTier: 'single' });
-    expect(() =>
-      service.createDepartment({ organizationId: other.id, name: '组', mission: 'm', parentId: root.id }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
-
-    // cycle: a new node cannot point into a chain that leads back — the new
-    // node is not in the store yet, so simulate a chain: root → child → grand,
-    // then attempt to re-create a node whose parent chain revisits itself is
-    // impossible by construction; instead assert a missing parent errors.
-    expect(() =>
-      service.createDepartment({ organizationId: org.id, name: '幽灵组', mission: 'm', parentId: 'dept:nope' }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.DEPARTMENT_NOT_FOUND }));
-  });
-
-  it('binds an agent to a position; unbound positions never dispatch', () => {
-    const { service, org } = makeService();
-    const dept = service.createDepartment({ organizationId: org.id, name: '客服组', mission: 'm' });
-    const pos = service.createPosition({
-      organizationId: org.id,
-      departmentId: dept.id,
-      name: '客服专员',
-      requiredSkills: ['support'],
-      decisionScope: 'D1',
-    });
-    expect(pos.id).toMatch(/^pos:/);
-    expect(pos.decisionScope).toBe('D1');
-    const bound = service.assignAgent(pos.id, { agentId: 'agent-1' });
-    expect(bound.agentId).toBe('agent-1');
-    expect(service.getPosition(pos.id).agentId).toBe('agent-1');
-  });
-
-  it('rejects positions in unknown departments and invalid scopes', () => {
-    const { service, org } = makeService();
-    expect(() =>
-      service.createPosition({ organizationId: org.id, departmentId: 'dept:x', name: 'p' }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.DEPARTMENT_NOT_FOUND }));
-    const dept = service.createDepartment({ organizationId: org.id, name: 'd', mission: 'm' });
-    expect(() =>
-      service.createPosition({ organizationId: org.id, departmentId: dept.id, name: 'p', decisionScope: 'D9' as never }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
-  });
 });
 
 describe('OrgService dispatcher (T-M2-03)', () => {
   let service: OrgService;
   let store: MemoryOrgStore;
   let orgId: string;
-  let positionId: string;
+  let employeeId: string;
 
   beforeEach(() => {
     const decisions = makeDecisionService();
-    const built = makeService(decisions);
+    const built = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })], decisions);
     service = built.service;
     store = built.store;
     orgId = built.org.id;
-    const dept = service.createDepartment({ organizationId: orgId, name: '运营', mission: 'm' });
-    positionId = service.createPosition({
-      organizationId: orgId,
-      departmentId: dept.id,
-      name: '运营专员',
-      requiredSkills: ['ops'],
-      decisionScope: 'D2',
-    }).id;
-  });
-
-  it('reports no matching position explicitly and keeps the task pending', async () => {
-    const task = service.createTask({
-      organizationId: orgId,
-      title: '无岗任务',
-      payload: { x: 1 },
-      requiredSkill: 'ops',
-    });
-    // position exists but is unbound → no match
-    const executor: OrgTaskExecutor = { run: async () => ({ outcome: 'complete' }) };
-    await expect(service.dispatch(task.id, executor)).rejects.toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.NO_MATCHING_POSITION }),
-    );
-    const after = service.getTask(task.id);
-    expect(after.status).toBe('pending');
-    expect(after.unmatchedReason).toContain('no bound position');
+    employeeId = 'emp-ops-1';
   });
 
   it('persists employeeId on a task for the phase-2 roster', () => {
@@ -245,45 +168,38 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
   });
 
-  it('runs the full pending→dispatched→running→done loop for a bound agent', async () => {
-    service.assignAgent(positionId, { agentId: 'agent-ops-1' });
+  it('runs the full pending→dispatched→running→done loop for an employee', async () => {
     const task = service.createTask({
       organizationId: orgId,
       title: '上架商品',
       payload: { sku: 'sku-1' },
-      requiredSkill: 'ops',
+      employeeId,
     });
     const executor: OrgTaskExecutor = {
       run: async ctx => {
-        expect(ctx.agentId).toBe('agent-ops-1');
+        expect(ctx.agentId).toBe('codex');
         return { outcome: 'complete', result: { listed: true } };
       },
     };
     const res = await service.dispatch(task.id, executor);
     expect(res.task.status).toBe('done');
     expect(res.task.result).toEqual({ listed: true });
-    expect(res.task.assignedAgentId).toBe('agent-ops-1');
+    expect(res.task.assignedAgentId).toBe('codex');
     expect(res.task.transitions.map(t => t.status)).toEqual(['pending', 'dispatched', 'running', 'done']);
   });
 
-  it('flows the position credential references into the run context (never secret values)', async () => {
-    const dept = service.createDepartment({ organizationId: orgId, name: '渠道', mission: 'm' });
-    const refPosition = service.createPosition({
-      organizationId: orgId,
-      departmentId: dept.id,
-      name: '渠道执行',
-      requiredSkills: ['channel'],
-      allowedTools: ['runs.create'],
-      credentialRefs: ['agent-world:service-token', 'commerce:oauth'],
-      decisionScope: 'D0',
-    });
-    expect(refPosition.credentialRefs).toEqual(['agent-world:service-token', 'commerce:oauth']);
-    service.assignAgent(refPosition.id, { agentId: 'agent-ref-1' });
-    const task = service.createTask({
-      organizationId: orgId,
+  it('flows the employee credential references into the run context (never secret values)', async () => {
+    const harness = makeServiceWithRoster(orgId => [
+      employee({
+        organizationId: orgId,
+        profile: { runtimeId: 'codex', credentialRefs: ['agent-world:service-token', 'commerce:oauth'] },
+      }),
+    ]);
+    const task = harness.service.createTask({
+      organizationId: harness.org.id,
       title: '起 graph',
       payload: {},
-      requiredSkill: 'channel',
+      employeeId: 'emp-ops-1',
     });
     let seen: readonly string[] | undefined;
     const executor: OrgTaskExecutor = {
@@ -292,7 +208,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
         return { outcome: 'complete', result: { grantedRefs: [...ctx.credentialRefs] } };
       },
     };
-    const res = await service.dispatch(task.id, executor);
+    const res = await harness.service.dispatch(task.id, executor);
     expect(seen).toEqual(['agent-world:service-token', 'commerce:oauth']);
     expect(res.task.result).toEqual({
       grantedRefs: ['agent-world:service-token', 'commerce:oauth'],
@@ -301,22 +217,13 @@ describe('OrgService dispatcher (T-M2-03)', () => {
 
   it('pauses at a D2 checkpoint and resumes to done after approval', async () => {
     const decisions = makeDecisionService();
-    const built = makeService(decisions);
+    const built = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })], decisions);
     const svc = built.service;
-    const dept = svc.createDepartment({ organizationId: built.org.id, name: '运营', mission: 'm' });
-    const pos = svc.createPosition({
-      organizationId: built.org.id,
-      departmentId: dept.id,
-      name: '运营专员',
-      requiredSkills: ['ops'],
-      decisionScope: 'D2',
-    });
-    svc.assignAgent(pos.id, { agentId: 'agent-ops-2' });
     const task = svc.createTask({
       organizationId: built.org.id,
       title: '退款 1200',
       payload: { amount: 1200 },
-      requiredSkill: 'ops',
+      employeeId: 'emp-ops-1',
     });
 
     const refundReq: Omit<DecisionRequest, 'domain'> = {
@@ -450,24 +357,29 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     await expect(svc.claimResume('task-archived')).rejects.toThrow(/archived/);
   });
 
+  it('refuses to review an archived legacy task (P3-05)', () => {
+    const built = makeService(makeDecisionService());
+    const svc = built.service;
+    built.store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: 'task-archived-review', organizationId: built.org.id, title: '旧岗位任务',
+      payload: {}, status: 'review', archived: true,
+      transitions: [{ status: 'review', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    });
+    expect(() => svc.acceptTaskReview('task-archived-review')).toThrow(/archived/);
+    expect(() => svc.rejectTaskReview('task-archived-review', 'no')).toThrow(/archived/);
+  });
+
   it('auto-decides a D0 checkpoint without pausing', async () => {
     const decisions = makeDecisionService();
-    const built = makeService(decisions);
+    const built = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })], decisions);
     const svc = built.service;
-    const dept = svc.createDepartment({ organizationId: built.org.id, name: '运营', mission: 'm' });
-    const pos = svc.createPosition({
-      organizationId: built.org.id,
-      departmentId: dept.id,
-      name: '自助岗',
-      requiredSkills: ['ops'],
-      decisionScope: 'D0',
-    });
-    svc.assignAgent(pos.id, { agentId: 'agent-self' });
     const task = svc.createTask({
       organizationId: built.org.id,
       title: '改标题',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: 'emp-ops-1',
     });
     const executor: OrgTaskExecutor = {
       run: async ctx => {
@@ -487,8 +399,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
   });
 
   it('retries an unknown error then records failedKind when attempts are exhausted', async () => {
-    service.assignAgent(positionId, { agentId: 'agent-ops-1' });
-    const task = service.createTask({ organizationId: orgId, title: '炸', payload: {}, requiredSkill: 'ops' });
+    const task = service.createTask({ organizationId: orgId, title: '炸', payload: {}, employeeId });
     const executor: OrgTaskExecutor = {
       run: async () => {
         throw new Error('boom');
@@ -503,8 +414,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
   });
 
   it('fails immediately on a business error without consuming retries', async () => {
-    service.assignAgent(positionId, { agentId: 'agent-ops-1' });
-    const task = service.createTask({ organizationId: orgId, title: '业务失败', payload: {}, requiredSkill: 'ops' });
+    const task = service.createTask({ organizationId: orgId, title: '业务失败', payload: {}, employeeId });
     const executor: OrgTaskExecutor = {
       run: async () => {
         throw ExecutorError.business('invalid order');
@@ -533,10 +443,10 @@ describe('OrgService dispatcher (T-M2-03)', () => {
 
   it('gates claim on dependencies and rejects malformed dependency declarations', () => {
     const first = service.createTask({
-      organizationId: orgId, title: '采集', payload: {}, requiredSkill: 'ops',
+      organizationId: orgId, title: '采集', payload: {}, employeeId,
     });
     const second = service.createTask({
-      organizationId: orgId, title: '汇总', payload: {}, requiredSkill: 'ops', dependsOn: [first.id],
+      organizationId: orgId, title: '汇总', payload: {}, employeeId, dependsOn: [first.id],
     });
     expect(second.dependsOn).toEqual([first.id]);
 
@@ -569,14 +479,13 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     );
     expect(service.getTask(second.id).status).toBe('pending');
 
-    // Mark the dependency done, bind the position, then the same task claims.
+    // Mark the dependency done, then the same task claims.
     const firstNow = service.getTask(first.id);
     store.putTask({
       ...firstNow,
       status: 'done',
       transitions: [...firstNow.transitions, { status: 'done', at: firstNow.createdAt }],
     });
-    service.assignAgent(positionId, { agentId: 'agent-ops-1' });
     expect(service.claim(second.id).status).toBe('running');
   });
 });
@@ -836,16 +745,8 @@ describe('OrgService goals (F5.1)', () => {
 });
 
 describe('OrgService snapshots', () => {
-  it('round-trips organizations/departments/positions through a snapshot', () => {
+  it('round-trips organizations/tasks/goals through a snapshot', () => {
     const { service, org } = makeService();
-    const dept = service.createDepartment({ organizationId: org.id, name: 'd', mission: 'm' });
-    const pos = service.createPosition({
-      organizationId: org.id,
-      departmentId: dept.id,
-      name: 'p',
-      requiredSkills: ['ops'],
-    });
-    service.assignAgent(pos.id, { agentId: 'a1' });
     const goal = service.createGoal({ organizationId: org.id, title: '每周复盘', period: 'weekly' });
     const snapshot = service.exportSnapshot();
 
@@ -858,36 +759,22 @@ describe('OrgService snapshots', () => {
     });
     restored.importSnapshot(snapshot);
     expect(restored.listOrganizations()).toHaveLength(1);
-    expect(restored.listDepartments(org.id)).toHaveLength(1);
-    const pos2 = restored.listPositions(org.id)[0]!;
-    expect(pos2.agentId).toBe('a1');
-    expect(pos2.requiredSkills).toEqual(['ops']);
     expect(restored.listGoals(org.id)).toHaveLength(1);
     expect(restored.getGoal(goal.id)).toMatchObject({ title: '每周复盘', period: 'weekly', status: 'active' });
   });
 });
 
-describe('OrgService cancelled state and position budgets (Phase 2 increment five)', () => {
+describe('OrgService cancelled state and employee budgets (Phase 2 increment five)', () => {
   let service: OrgService;
   let orgId: string;
-  let deptId: string;
-  let positionId: string;
+  let employeeId: string;
 
   beforeEach(() => {
     const decisions = makeDecisionService();
-    const built = makeService(decisions);
+    const built = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })], decisions);
     service = built.service;
     orgId = built.org.id;
-    const dept = service.createDepartment({ organizationId: orgId, name: '运营', mission: 'm' });
-    deptId = dept.id;
-    positionId = service.createPosition({
-      organizationId: orgId,
-      departmentId: dept.id,
-      name: '运营专员',
-      requiredSkills: ['ops'],
-      decisionScope: 'D2',
-    }).id;
-    service.assignAgent(positionId, { agentId: 'agent-ops-1' });
+    employeeId = 'emp-ops-1';
   });
 
   const opsTask = () =>
@@ -895,7 +782,7 @@ describe('OrgService cancelled state and position budgets (Phase 2 increment fiv
       organizationId: orgId,
       title: '上架商品',
       payload: { sku: 'sku-1' },
-      requiredSkill: 'ops',
+      employeeId,
     });
 
   it('cancels a pending task, records the note, and stays idempotent', () => {
@@ -947,50 +834,21 @@ describe('OrgService cancelled state and position budgets (Phase 2 increment fiv
     expect(signal?.aborted).toBe(true);
   });
 
-  it('validates position budgets, persists them, and exposes them per task', () => {
+  it('exposes an employee budget per task', () => {
     const budget = { maxCostUsd: 5, maxInputTokens: 10_000, maxOutputTokens: 2_000 };
-    const pos = service.createPosition({
-      organizationId: orgId,
-      departmentId: deptId,
-      name: '预算岗',
-      requiredSkills: ['ops'],
-      budget,
-    });
-    expect(service.getPosition(pos.id).budget).toEqual(budget);
-    service.assignAgent(pos.id, { agentId: 'agent-budget' });
+    const harness = makeServiceWithRoster(orgId => [
+      employee({ organizationId: orgId, profile: { runtimeId: 'codex', budget } }),
+    ]);
+    // A task without an employee reports "no budget".
+    const unmatched = harness.service.createTask({ organizationId: harness.org.id, title: '待派发', payload: {} });
+    expect(harness.service.positionBudgetForTask(unmatched.id)).toBeNull();
 
-    // A task without a matched position reports "no budget" rather than
-    // guessing one; once it names the position the budget is readable.
-    const unmatched = service.createTask({ organizationId: orgId, title: '待派发', payload: {} });
-    expect(service.positionBudgetForTask(unmatched.id)).toBeNull();
-
-    const task = service.createTask({
-      organizationId: orgId,
+    const task = harness.service.createTask({
+      organizationId: harness.org.id,
       title: '预算任务',
       payload: {},
-      positionId: pos.id,
+      employeeId: 'emp-ops-1',
     });
-    expect(service.positionBudgetForTask(task.id)).toEqual(budget);
-    expect(service.claim(task.id).status).toBe('running');
-    expect(service.positionBudgetForTask(task.id)).toEqual(budget);
-
-    const badBudgets = [
-      {},
-      { maxCostUsd: 0 },
-      { maxCostUsd: -1 },
-      { maxInputTokens: 1.5 },
-      { maxOutputTokens: 1_000_000_001 },
-      { maxCostUsd: '5' },
-    ];
-    for (const bad of badBudgets) {
-      expect(() =>
-        service.createPosition({
-          organizationId: orgId,
-          departmentId: deptId,
-          name: 'bad',
-          budget: bad as never,
-        }),
-      ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
-    }
+    expect(harness.service.positionBudgetForTask(task.id)).toEqual(budget);
   });
 });

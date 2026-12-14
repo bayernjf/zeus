@@ -128,7 +128,6 @@ describe('runBoardTask', () => {
     expect(instruction).toContain('drag works');
     expect(created.employeeId).toBe('emp-ui');
     expect(created.organizationId).toBe('org-1');
-    expect(created.positionId).toBeUndefined();
     expect((created as unknown as { workspace: unknown }).workspace).toEqual({
       baseRepo: '/Users/me/repo',
       baseRef: 'dev',

@@ -26,7 +26,7 @@ interface MigrationReport {
   boardCardsBackfilled?: number;
 }
 
-/** Seed a pre-phase-2 database: one uncoded org, a department, positions, a card. */
+/** Seed a pre-phase-2 database: one uncoded org and a card (P3-07b: no dept/positions). */
 function seedLegacyDb(file: string): void {
   const db = openSqlite(file);
   try {
@@ -41,32 +41,6 @@ function seedLegacyDb(file: string): void {
       scaleTier: 'small',
       createdAt: at,
     });
-    orgs.putDepartment({
-      format: 'zeus-department-v1',
-      version: 1,
-      id: 'dept:a',
-      organizationId: 'org:legacy',
-      name: 'Engineering',
-      mission: 'build',
-      createdAt: at,
-    });
-    const position = (id: string, agentId: string) => ({
-      format: 'zeus-position' as const,
-      version: 1 as const,
-      id,
-      organizationId: 'org:legacy',
-      departmentId: 'dept:a',
-      name: id,
-      responsibilities: [],
-      requiredSkills: [],
-      allowedTools: [],
-      decisionScope: 'D2' as const,
-      agentId,
-      createdAt: at,
-    });
-    orgs.putPosition(position('pos:1', 'claude-code'));
-    orgs.putPosition(position('pos:2', 'claude-code'));
-    orgs.putPosition(position('pos:3', 'codex'));
     db.prepare(
       `INSERT INTO board_tasks (id, title, status, depends_on_json, created_at, updated_at)
        VALUES ('card:legacy', 'legacy', 'todo', '[]', ?, ?)`
@@ -93,8 +67,8 @@ describe('migrate-org-phase2 script', () => {
 
     const first = runScript(file);
     expect(first.upgradedOrgs).toEqual(['org:legacy']);
-    expect(first.teamsCreated).toBe(1);
-    expect(first.employeesCreated).toBe(2);
+    expect(first.teamsCreated).toBe(0);
+    expect(first.employeesCreated).toBe(0);
     expect(first.bayCreated).toBe(true);
     expect(first.bayOwnerCreated).toBe(true);
     expect(first.boardCardsBackfilled).toBe(1);
@@ -109,8 +83,10 @@ describe('migrate-org-phase2 script', () => {
 
     const db = openSqlite(file);
     try {
-      expect(db.prepare('SELECT COUNT(*) AS n FROM employees').get()).toEqual({ n: 3 });
-      expect(db.prepare('SELECT COUNT(*) AS n FROM teams').get()).toEqual({ n: 1 });
+      // P3-07b: the migration only codes the org + seeds bay's owner; no teams
+      // or agent employees are derived from the removed position schema.
+      expect(db.prepare('SELECT COUNT(*) AS n FROM employees').get()).toEqual({ n: 1 });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM teams').get()).toEqual({ n: 0 });
       expect(
         db.prepare(`SELECT organization_id FROM board_tasks WHERE id = 'card:legacy'`).get()
       ).toEqual({ organization_id: 'org:legacy' });

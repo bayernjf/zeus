@@ -5,25 +5,32 @@
 import { describe, expect, it } from 'vitest';
 import { ConcurrencyMetrics } from '../orchestrator/metrics.js';
 import { OrgService, type OrgTaskExecutor } from './index.js';
+import type { Employee } from './roster.js';
+
+const OPS_EMPLOYEE_ID = 'emp-ops-1';
+function opsEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: OPS_EMPLOYEE_ID, organizationId,
+    staffId: 'ops001', name: 'Ops', nameNorm: 'ops', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1' },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
 
 function setup(metrics: ConcurrencyMetrics) {
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     metrics,
     clock: () => new Date().toISOString(),
     newId: prefix => `${prefix}-${++seq}`,
+    roster: {
+      getEmployee: id => opsEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => opsEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '指标', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员',
-    requiredSkills: ['ops'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   return { service, org };
 }
 
@@ -37,7 +44,7 @@ describe('org run metrics (T0-M4)', () => {
       organizationId: org.id,
       title: '跑一单',
       payload: { runtimeId: 'auriga' },
-      requiredSkill: 'ops',
+      employeeId: OPS_EMPLOYEE_ID,
     });
 
     await service.dispatch(task.id, complete);
@@ -58,7 +65,7 @@ describe('org run metrics (T0-M4)', () => {
       organizationId: org.id,
       title: '待审',
       payload: { runtimeId: 'auriga' },
-      requiredSkill: 'ops',
+      employeeId: OPS_EMPLOYEE_ID,
       reviewRequired: true,
     });
 
@@ -76,7 +83,7 @@ describe('org run metrics (T0-M4)', () => {
       organizationId: org.id,
       title: '无运行时',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: OPS_EMPLOYEE_ID,
     });
 
     await service.dispatch(task.id, complete);

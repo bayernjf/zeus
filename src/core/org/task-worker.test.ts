@@ -26,8 +26,19 @@ function makeDecisionService(): DecisionService {
 
 const FAST_RETRY = { maxAttempts: 3, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 } as const;
 
-function setup(scope: 'D0' | 'D2' = 'D0') {
+const WORKER_EMPLOYEE_ID = 'emp-worker-1';
+function workerEmployee(organizationId: string, id = WORKER_EMPLOYEE_ID): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id, organizationId,
+    staffId: 'wkr001', name: 'Worker', nameNorm: 'worker', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1', allowedTools: ['refund.issue'] },
+    createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+  }];
+}
+
+function setup(_scope: 'D0' | 'D2' = 'D0') {
   const decisions = makeDecisionService();
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     decisions,
@@ -35,20 +46,15 @@ function setup(scope: 'D0' | 'D2' = 'D0') {
     newId: prefix => `${prefix}-${++seq}`,
     retryPolicy: { ...FAST_RETRY },
     taskDeadlineMs: 60_000,
+    roster: {
+      getEmployee: id => workerEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => workerEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '自营', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '运营专员',
-    requiredSkills: ['ops'],
-    allowedTools: ['refund.issue'],
-    decisionScope: scope,
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   const newTask = () =>
-    service.createTask({ organizationId: org.id, title: '任务', payload: { amount: 1200 }, requiredSkill: 'ops' });
+    service.createTask({ organizationId: org.id, title: '任务', payload: { amount: 1200 }, employeeId: WORKER_EMPLOYEE_ID });
   return { service, decisions, org, newTask };
 }
 
@@ -183,9 +189,12 @@ describe('TaskWorker (T-M7-01/#11 async execution)', () => {
   });
 });
 
-/** F1.1: two bound positions in one org, optional concurrency limit. */
+/** F1.1: two employees in one org, optional concurrency limit. */
+const EMP_A = 'emp-parallel-a';
+const EMP_B = 'emp-parallel-b';
 function parallelSetup(concurrencyLimit?: number) {
   const decisions = makeDecisionService();
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     decisions,
@@ -193,32 +202,18 @@ function parallelSetup(concurrencyLimit?: number) {
     newId: prefix => `${prefix}-${++seq}`,
     retryPolicy: { ...FAST_RETRY },
     taskDeadlineMs: 60_000,
+    roster: {
+      getEmployee: id => [...workerEmployee(currentOrgId, EMP_A), ...workerEmployee(currentOrgId, EMP_B)].find(e => e.id === id),
+      listEmployees: orgId => [...workerEmployee(orgId, EMP_A), ...workerEmployee(orgId, EMP_B)],
+    },
   });
   const org = service.createOrganization({
     name: '并行',
     scaleTier: 'small',
     ...(concurrencyLimit !== undefined ? { concurrencyLimit } : {}),
   });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const positionA = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员A',
-    requiredSkills: ['s-a'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  const positionB = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员B',
-    requiredSkills: ['s-b'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(positionA.id, { agentId: 'agent-a' });
-  service.assignAgent(positionB.id, { agentId: 'agent-b' });
-  return { service, org, positionA, positionB };
+  currentOrgId = org.id;
+  return { service, org, employeeA: EMP_A, employeeB: EMP_B };
 }
 
 function timelineExecutor(holdMs: number) {
@@ -260,15 +255,15 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 
 describe('TaskWorker (F1.1 bounded per-position concurrency)', () => {
   it('overlaps different positions while keeping same-position order', async () => {
-    const { service, org } = parallelSetup();
+    const { service, org, employeeA, employeeB } = parallelSetup();
     const { log, executor } = timelineExecutor(25);
     const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
     worker.start();
 
-    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, requiredSkill: 's-a' });
-    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, requiredSkill: 's-b' });
-    const a2 = service.createTask({ organizationId: org.id, title: 'A2', payload: {}, requiredSkill: 's-a' });
-    const b2 = service.createTask({ organizationId: org.id, title: 'B2', payload: {}, requiredSkill: 's-b' });
+    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, employeeId: employeeA });
+    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, employeeId: employeeB });
+    const a2 = service.createTask({ organizationId: org.id, title: 'A2', payload: {}, employeeId: employeeA });
+    const b2 = service.createTask({ organizationId: org.id, title: 'B2', payload: {}, employeeId: employeeB });
     for (const task of [a1, b1, a2, b2]) {
       service.claim(task.id);
       worker.enqueue(task.id);
@@ -290,13 +285,13 @@ describe('TaskWorker (F1.1 bounded per-position concurrency)', () => {
   });
 
   it('concurrencyLimit=1 reproduces the serial drain', async () => {
-    const { service, org } = parallelSetup(1);
+    const { service, org, employeeA, employeeB } = parallelSetup(1);
     const { log, executor } = timelineExecutor(20);
     const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
     worker.start();
 
-    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, requiredSkill: 's-a' });
-    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, requiredSkill: 's-b' });
+    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, employeeId: employeeA });
+    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, employeeId: employeeB });
     for (const task of [a1, b1]) {
       service.claim(task.id);
       worker.enqueue(task.id);

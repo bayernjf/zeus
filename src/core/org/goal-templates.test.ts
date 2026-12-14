@@ -101,7 +101,6 @@ describe('goal template catalog (F5.3)', () => {
           title: '巡检',
           payload: { kind: 'inventory-check' },
           requiredSkill: 'ops',
-          positionId: 'pos-1',
         },
       }),
     );
@@ -110,7 +109,6 @@ describe('goal template catalog (F5.3)', () => {
         title: '巡检',
         payload: { kind: 'inventory-check' },
         requiredSkill: 'ops',
-        positionId: 'pos-1',
         dependsOn: [],
       },
     ]);

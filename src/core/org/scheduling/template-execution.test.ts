@@ -23,8 +23,19 @@ import { MemoryOrgStore } from '../store.js';
 import { TaskWorker } from '../task-worker.js';
 import { TemplateOrgTaskExecutor } from '../execution/template-executor.js';
 import type { Json, OrgTask } from '../types.js';
+import type { Employee } from '../roster.js';
 import { CronOrgScheduler } from './cron-scheduler.js';
 import { goalRunKey } from './scheduler.js';
+
+const GOAL_EMPLOYEE_ID = 'emp-goal-1';
+function goalEmployee(organizationId: string, runtimeId = 'agent:template-exec', allowedTools: string[] = []): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: GOAL_EMPLOYEE_ID, organizationId,
+    staffId: 'goal001', name: 'Goal', nameNorm: 'goal', type: 'agent', status: 'active',
+    profile: { runtimeId, allowedTools },
+    createdAt: '2026-11-16T00:00:00.000Z', updatedAt: '2026-11-16T00:00:00.000Z',
+  }];
+}
 
 function makeDecisionService(): DecisionService {
   const policyStore = new MemoryPolicyStore();
@@ -51,12 +62,17 @@ describe('goal template execution (F5.3 + P0)', () => {
     const db = openSqlite(join(dir, 'zeus.db'));
     migrate(db);
     const store = new SqliteOrgStore(db);
+    let currentOrgId = '';
     let seq = 0;
     const service = new OrgService({
       store,
       decisions: makeDecisionService(),
       clock: () => '2026-11-16T00:00:00.000Z',
       newId: prefix => `${prefix}-${++seq}`,
+      roster: {
+        getEmployee: id => goalEmployee(currentOrgId).find(e => e.id === id),
+        listEmployees: orgId => goalEmployee(orgId),
+      },
     });
     const worker = new TaskWorker({
       org: service,
@@ -69,17 +85,7 @@ describe('goal template execution (F5.3 + P0)', () => {
     });
     try {
       const org = service.createOrganization({ name: '模板执行验收', scaleTier: 'small' });
-      const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: '模板执行' });
-      const position = service.createPosition({
-        organizationId: org.id,
-        departmentId: dept.id,
-        name: '模板执行岗',
-        responsibilities: ['执行模板步骤'],
-        requiredSkills: [],
-        allowedTools: [],
-        decisionScope: 'D0',
-      });
-      service.assignAgent(position.id, { agentId: 'agent:template-exec' });
+      currentOrgId = org.id;
 
       const goal = service.createGoal({
         organizationId: org.id,
@@ -93,6 +99,7 @@ describe('goal template execution (F5.3 + P0)', () => {
       worker.start();
       const scheduler = new CronOrgScheduler({
         org: service,
+        resolveEmployee: orgId => goalEmployee(orgId)[0]?.id,
         deliver: ({ taskId }) => {
           // Mirrors src/http/serve.ts: claim synchronously, then enqueue the
           // task that actually reached `running`.
@@ -175,12 +182,17 @@ describe('goal template execution (F5.3 + P0)', () => {
   });
 
   it('runs content-review draft through the delegated content arm, then D2 review', async () => {
+    let currentOrgId = '';
     let seq = 0;
     const service = new OrgService({
       store: new MemoryOrgStore(),
       decisions: makeDecisionService(),
       clock: () => '2026-11-16T00:00:00.000Z',
       newId: prefix => `${prefix}-${++seq}`,
+      roster: {
+        getEmployee: id => goalEmployee(currentOrgId, 'agent:content-review', ['agent-world:run-graph', 'agent-world:get-run']).find(e => e.id === id),
+        listEmployees: orgId => goalEmployee(orgId, 'agent:content-review', ['agent-world:run-graph', 'agent-world:get-run']),
+      },
     });
     const delegated: Json[] = [];
     const worker = new TaskWorker({
@@ -199,17 +211,7 @@ describe('goal template execution (F5.3 + P0)', () => {
     });
     try {
       const org = service.createOrganization({ name: '内容评审', scaleTier: 'small' });
-      const dept = service.createDepartment({ organizationId: org.id, name: '内容', mission: '内容评审' });
-      const position = service.createPosition({
-        organizationId: org.id,
-        departmentId: dept.id,
-        name: '内容岗',
-        responsibilities: ['撰写与评审内容'],
-        requiredSkills: ['content-production'],
-        allowedTools: ['agent-world:run-graph', 'agent-world:get-run'],
-        decisionScope: 'D2',
-      });
-      service.assignAgent(position.id, { agentId: 'agent:content-review' });
+      currentOrgId = org.id;
       const goal = service.createGoal({
         organizationId: org.id,
         title: '内容评审流水线',
@@ -222,6 +224,7 @@ describe('goal template execution (F5.3 + P0)', () => {
       worker.start();
       const scheduler = new CronOrgScheduler({
         org: service,
+        resolveEmployee: orgId => goalEmployee(orgId, 'agent:content-review')[0]?.id,
         deliver: ({ taskId }) => {
           const claimed = service.claim(taskId);
           if (claimed.status === 'running') worker.enqueue(taskId);

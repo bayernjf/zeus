@@ -74,7 +74,6 @@ describe('employee dispatch', () => {
     expect(claimed.status).toBe('running');
     expect(claimed.assignedAgentId).toBe('codex');
     expect(claimed.employeeId).toBe('emp-ops-1');
-    expect(claimed.positionId).toBeUndefined();
     const transitions = claimed.transitions ?? [];
     expect(transitions.at(-2)?.note).toBe('acm001');
     expect(transitions.at(-1)?.note).toBe('employee acm001 · codex');

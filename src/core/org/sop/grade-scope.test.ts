@@ -27,8 +27,9 @@ import {
   type EffectResult,
   type OrgTaskExecutorV2,
   type ToolInvoker,
+  type ExecutionTarget,
 } from '../execution/index.js';
-import type { OrgTask, Position } from '../types.js';
+import type { OrgTask } from '../types.js';
 
 function makeDecisions(): DecisionService {
   const policyStore = new MemoryPolicyStore();
@@ -40,21 +41,11 @@ function makeDecisions(): DecisionService {
   });
 }
 
-function makePosition(scope: Position['decisionScope']): Position {
-  const now = '2026-10-24T00:00:00.000Z';
+function makePosition(scope: NonNullable<ExecutionTarget['decisionScope']>): ExecutionTarget {
   return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos:ops',
-    organizationId: 'org:test',
-    departmentId: 'dept:ops',
-    name: '运营专员',
-    responsibilities: [],
-    requiredSkills: ['listing-publish'],
     allowedTools: ['aw:start', 'aw:resume'],
     decisionScope: scope,
-    agentId: 'agent-1',
-    createdAt: now,
+    departmentId: 'dept:ops',
   };
 }
 
@@ -67,7 +58,6 @@ function makeTask(): OrgTask {
     organizationId: 'org:test',
     title: 'listing publish',
     payload: { workflow: 'listing', input: 'x' },
-    positionId: 'pos:ops',
     assignedAgentId: 'agent-1',
     status: 'running',
     transitions: [],

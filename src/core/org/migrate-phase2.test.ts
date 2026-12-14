@@ -22,34 +22,27 @@ function setup() {
 }
 
 function seedLegacyOrg(service: OrgService) {
+  // P3-07b: departments/positions are gone; the migration only codes uncoded
+  // orgs and seeds `bay` + its owner.
   const org = service.createOrganization({ name: 'tier0-daily', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '文档部', mission: 'docs' });
-  const positions = ['文档工程师', '后端实现', '代码审核员', '发布助手'];
-  for (const name of positions) {
-    const pos = service.createPosition({ organizationId: org.id, departmentId: dept.id, name });
-    service.assignAgent(pos.id, { agentId: ['auriga', 'codebuddy', 'doubao', 'doubao'][positions.indexOf(name)]! });
-  }
-  return { org, dept };
+  return { org };
 }
 
 describe('migrateOrgModelPhase2', () => {
-  it('upgrades the legacy org, merges positions by runtime, and creates bay', () => {
+  it('codes the legacy org and creates bay with its owner', () => {
     const { orgs, roster, service } = setup();
     const { org } = seedLegacyOrg(service);
 
     const result = migrateOrgModelPhase2({ orgs, roster });
 
     expect(result.upgradedOrgs).toEqual([org.id]);
-    expect(result.teamsCreated).toBe(1);
-    expect(result.employeesCreated).toBe(3); // auriga / codebuddy / doubao
+    expect(result.teamsCreated).toBe(0);
+    expect(result.employeesCreated).toBe(0);
     expect(result.bayCreated).toBe(true);
     expect(result.bayOwnerCreated).toBe(true);
 
     expect(orgs.getOrganization(org.id)?.code).toBe('tst');
-    const employees = roster.listEmployees(org.id);
-    expect(employees.map((e) => e.name)).toEqual(['auriga', 'codebuddy', 'doubao']);
-    expect(employees.map((e) => e.staffId)).toEqual(['tst1', 'tst2', 'tst3']);
-    expect(employees.every((e) => e.teamId !== undefined)).toBe(true);
+    expect(roster.listEmployees(org.id)).toHaveLength(0);
 
     const bay = orgs.getOrganization('org:bay')!;
     expect(bay.code).toBe('bay');
@@ -61,7 +54,7 @@ describe('migrateOrgModelPhase2', () => {
 
   it('is idempotent', () => {
     const { orgs, roster, service } = setup();
-    const { org } = seedLegacyOrg(service);
+    seedLegacyOrg(service);
 
     migrateOrgModelPhase2({ orgs, roster });
     const second = migrateOrgModelPhase2({ orgs, roster });
@@ -71,7 +64,6 @@ describe('migrateOrgModelPhase2', () => {
     expect(second.employeesCreated).toBe(0);
     expect(second.bayCreated).toBe(false);
     expect(second.bayOwnerCreated).toBe(false);
-    expect(roster.listEmployees(org.id)).toHaveLength(3);
     expect(roster.listEmployees('org:bay')).toHaveLength(1);
   });
 

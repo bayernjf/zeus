@@ -6,26 +6,10 @@ import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import type { OrgService } from '../src/core/org/org-service.js';
-import type { Position } from '../src/core/org/types.js';
 import type { Employee } from '../src/core/org/roster.js';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
-
-const position: Position = {
-  format: 'zeus-position',
-  version: 1,
-  id: 'pos-ui',
-  organizationId: 'org-1',
-  departmentId: 'dep-1',
-  name: 'UI Engineer',
-  responsibilities: [],
-  requiredSkills: [],
-  allowedTools: ['apollo:run-codex'],
-  decisionScope: 'D1',
-  agentId: 'codex',
-  createdAt: '2026-12-05T00:00:00.000Z',
-};
 
 const employee: Employee = {
   format: 'zeus-employee',
@@ -60,11 +44,6 @@ const employeeOther: Employee = {
 };
 
 const org = {
-  listPositions: () => [position],
-  getPosition: (id: string) => {
-    if (id !== position.id) throw new Error('missing');
-    return position;
-  },
   listOrganizations: () => [
     { id: 'org-1', name: 'Org One', code: 'o1', createdAt: '2026-12-05T00:00:00.000Z' },
   ],

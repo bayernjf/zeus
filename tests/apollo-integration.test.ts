@@ -45,7 +45,8 @@ import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import { MemoryPolicyStore } from '../src/core/grading/policy-loader.js';
 import { DEFAULT_POLICY_V1 } from '../src/core/grading/default-policy.js';
 import type { DecisionRecord } from '../src/core/decision-service/types.js';
-import type { Json, OrgTask, Position } from '../src/core/org/types.js';
+import type { Json, OrgTask } from '../src/core/org/types.js';
+import type { ExecutionTarget } from '../src/core/org/execution/contract.js';
 import type { Grade } from '../src/core/types.js';
 
 const ROOT = new URL('../src/execution/apollo/', import.meta.url).pathname;
@@ -75,21 +76,8 @@ function countingDecisions(): { port: DecisionPort; created: number } {
   return counter;
 }
 
-function makePosition(allowedTools: string[], decisionScope: Grade = 'D2'): Position {
-  return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos:apollo',
-    organizationId: 'org:test',
-    departmentId: 'dept:eng',
-    name: 'apollo runner',
-    responsibilities: [],
-    requiredSkills: ['eng'],
-    allowedTools,
-    decisionScope,
-    agentId: 'agent-1',
-    createdAt: NOW,
-  };
+function makePosition(allowedTools: string[], decisionScope: Grade = 'D2'): ExecutionTarget {
+  return { allowedTools, decisionScope, departmentId: 'dept:eng' };
 }
 
 function makeTask(payload: Json, workspacePath?: string | null): OrgTask {
@@ -100,7 +88,6 @@ function makeTask(payload: Json, workspacePath?: string | null): OrgTask {
     organizationId: 'org:test',
     title: 'apollo run',
     payload,
-    positionId: 'pos:apollo',
     assignedAgentId: 'agent-1',
     status: 'running',
     transitions: [],
