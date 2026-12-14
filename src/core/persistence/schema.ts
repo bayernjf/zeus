@@ -38,6 +38,7 @@ export const MIGRATION_0024_ORG_TASKS_ARCHIVE = '0024_org_tasks_archive';
 export const MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME = '0025_snapshot_position_runtime';
 export const MIGRATION_0026_DROP_POSITION_SCHEMA = '0026_drop_position_schema';
 export const MIGRATION_0027_SCHEDULED_PROMPTS = '0027_scheduled_prompts';
+export const MIGRATION_0028_SCHEDULED_PROMPT_RUNS = '0028_scheduled_prompt_runs';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -193,6 +194,19 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_prompts_enabled
   ON scheduled_prompts(enabled, hour_local, minute_local);
+
+CREATE TABLE IF NOT EXISTS scheduled_prompt_runs (
+  id TEXT PRIMARY KEY,
+  prompt_id TEXT NOT NULL,
+  fired_at TEXT NOT NULL,
+  window_key TEXT,
+  card_id TEXT,
+  error TEXT,
+  trigger TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_prompt
+  ON scheduled_prompt_runs(prompt_id, fired_at DESC);
 
 CREATE TABLE IF NOT EXISTS org_tasks (
   id TEXT PRIMARY KEY,
@@ -802,6 +816,24 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_prompts_enabled
         ON scheduled_prompts(enabled, hour_local, minute_local);`);
+    },
+  },
+  {
+    // One row per fire, scheduled or manual. The card id is the result; the row
+    // is what gives a prompt a history instead of just a "last run" pointer.
+    id: MIGRATION_0028_SCHEDULED_PROMPT_RUNS,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS scheduled_prompt_runs (
+        id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL,
+        fired_at TEXT NOT NULL,
+        window_key TEXT,
+        card_id TEXT,
+        error TEXT,
+        trigger TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_prompt
+        ON scheduled_prompt_runs(prompt_id, fired_at DESC);`);
     },
   },
 ];

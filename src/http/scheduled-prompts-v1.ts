@@ -13,7 +13,7 @@ import type {
   ScheduledPrompt,
   UpdateScheduledPromptInput,
 } from '../core/org/scheduled-prompts.js';
-import { nextRunAt } from '../core/org/scheduled-prompts.js';
+import { nextRunAt, parseScheduleText } from '../core/org/scheduled-prompts.js';
 
 export interface ScheduledPromptDeps {
   store: ScheduledPromptStore;
@@ -135,10 +135,48 @@ export async function runScheduledPromptRoute(
     const cardId = await deps.fire(prompt);
     const firedAt = new Date().toISOString();
     deps.store.recordManualRun(prompt.id, { at: firedAt, cardId });
+    deps.store.recordRun({ promptId: prompt.id, firedAt, cardId, trigger: 'manual' });
     return reply.code(202).send({ id: prompt.id, cardId, firedAt });
   } catch (thrown) {
     const message = thrown instanceof Error ? thrown.message : String(thrown);
-    deps.store.recordManualRun(prompt.id, { at: new Date().toISOString(), error: message });
+    const firedAt = new Date().toISOString();
+    deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
+    deps.store.recordRun({ promptId: prompt.id, firedAt, error: message, trigger: 'manual' });
     return reply.code(400).send({ code: 'SCHEDULED_PROMPT_FIRE_FAILED', message });
   }
+}
+
+/** Newest-first run history; the UI opens it as a drawer per prompt. */
+export function listScheduledPromptRunsRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  if (!deps.store.get(id)) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  const { limit } = (request.query ?? {}) as { limit?: string };
+  const parsed = Number(limit);
+  const bounded = Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 100) : 20;
+  return reply.send({ runs: deps.store.listRuns(id, bounded) });
+}
+/**
+ * Preview-only parse of "每天晚上八点" into the same fields the form submits.
+ * The browser never re-implements this, so the server stays the only reader.
+ */
+export function parseScheduledPromptTextRoute(
+  _deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const body = (request.body ?? {}) as { text?: string };
+  const parsed = parseScheduleText(String(body.text ?? ''));
+  if (!parsed) {
+    return reply.code(422).send({
+      code: 'SCHEDULE_NOT_PARSED',
+      message: '没从这句话里认出时间，请写成「每天晚上八点」或「工作日早上 9:00」',
+    });
+  }
+  return reply.send(parsed);
 }

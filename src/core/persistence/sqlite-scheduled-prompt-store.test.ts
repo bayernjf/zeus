@@ -42,3 +42,36 @@ describe('scheduled prompt run bookkeeping', () => {
     expect(store.get(created.id)?.lastError).toBeUndefined();
   });
 });
+describe('scheduled prompt run history', () => {
+  it('keeps runs newest-first and scoped to one prompt', () => {
+    const store = new MemoryScheduledPromptStore();
+    const a = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    const b = store.create({ ...input, name: '第二份' }, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({ promptId: a.id, firedAt: '2026-12-15T12:00:00Z', windowKey: '2026-12-15T20:00', cardId: 'b-1', trigger: 'schedule' });
+    store.recordRun({ promptId: a.id, firedAt: '2026-12-15T13:00:00Z', cardId: 'b-2', trigger: 'manual' });
+    store.recordRun({ promptId: b.id, firedAt: '2026-12-15T14:00:00Z', cardId: 'b-3', trigger: 'manual' });
+    const runs = store.listRuns(a.id);
+    expect(runs).toHaveLength(2);
+    expect(runs.map(run => run.cardId)).toEqual(['b-2', 'b-1']);
+    expect(runs[0]?.trigger).toBe('manual');
+    expect(runs[1]?.trigger).toBe('schedule');
+  });
+
+  it('keeps failures in the history with no card', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({ promptId: created.id, firedAt: '2026-12-15T12:00:00Z', windowKey: '2026-12-15T20:00', error: 'unknown agent', trigger: 'schedule' });
+    const [run] = store.listRuns(created.id);
+    expect(run?.error).toBe('unknown agent');
+    expect(run?.cardId).toBeUndefined();
+  });
+
+  it('honours the limit', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    for (let i = 0; i < 5; i += 1) {
+      store.recordRun({ promptId: created.id, firedAt: `2026-12-15T1${i}:00:00Z`, trigger: 'schedule' });
+    }
+    expect(store.listRuns(created.id, 2)).toHaveLength(2);
+  });
+});

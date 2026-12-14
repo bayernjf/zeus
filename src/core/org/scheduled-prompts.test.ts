@@ -7,6 +7,7 @@ import {
   nextRunAt,
   normalizeTimezone,
   normalizeWeekdays,
+  parseScheduleText,
   type ScheduledPrompt,
 } from './scheduled-prompts.js';
 
@@ -115,5 +116,39 @@ describe('nextRunAt', () => {
 
   it('has no next run while paused', () => {
     expect(nextRunAt(prompt({ enabled: false }), at2000)).toBeUndefined();
+  });
+});
+
+describe('parseScheduleText', () => {
+  it('reads a bare evening hour', () => {
+    expect(parseScheduleText('每天晚上八点列出十个职场英语单词')).toMatchObject({ hourLocal: 20, minuteLocal: 0, weekdays: undefined });
+    expect(parseScheduleText('每晚8点')).toMatchObject({ hourLocal: 20, minuteLocal: 0 });
+  });
+
+  it('reads 24-hour clock notation and half hours', () => {
+    expect(parseScheduleText('每天 20:00 跑一次')).toMatchObject({ hourLocal: 20, minuteLocal: 0 });
+    expect(parseScheduleText('每天 7:30')).toMatchObject({ hourLocal: 7, minuteLocal: 30 });
+    expect(parseScheduleText('早上七点半')).toMatchObject({ hourLocal: 7, minuteLocal: 30 });
+  });
+
+  it('applies the period word in front of the number', () => {
+    expect(parseScheduleText('下午三点')?.hourLocal).toBe(15);
+    expect(parseScheduleText('中午十二点')?.hourLocal).toBe(12);
+    expect(parseScheduleText('凌晨十二点')?.hourLocal).toBe(0);
+    expect(parseScheduleText('上午十点')?.hourLocal).toBe(10);
+  });
+
+  it('reads weekday sets', () => {
+    expect(parseScheduleText('工作日早上 9:00')?.weekdays).toEqual([1, 2, 3, 4, 5]);
+    expect(parseScheduleText('周末上午十点')?.weekdays).toEqual([6, 7]);
+    expect(parseScheduleText('每周一三五 9点')?.weekdays).toEqual([1, 3, 5]);
+    expect(parseScheduleText('每周日晚上八点')?.weekdays).toEqual([7]);
+    expect(parseScheduleText('每星期三下午三点半')).toMatchObject({ hourLocal: 15, minuteLocal: 30, weekdays: [3] });
+  });
+
+  it('does not invent a time when the sentence has none', () => {
+    expect(parseScheduleText('列出十个职场英语单词')).toBeUndefined();
+    expect(parseScheduleText('')).toBeUndefined();
+    expect(parseScheduleText('25:00')).toBeUndefined();
   });
 });
