@@ -83,7 +83,7 @@ export async function createBoardTaskRoute(
       typeof body.organizationId === 'string' && body.organizationId.trim() ? body.organizationId.trim() : undefined;
     const assignee = await normalizeAssignee(board, body.assignee, 'assignee', organizationId);
     const origin = await normalizeAssignee(board, body.origin, 'origin');
-    const created = board.create({
+    const created = await board.create({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
       ...(typeof body.acceptance === 'string' ? { acceptance: body.acceptance } : {}),

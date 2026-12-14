@@ -101,7 +101,7 @@ describe('runBoardTask', () => {
   it('creates an apollo org task on the employee runtime and enqueues it', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({
+    const card = await cards.create({
       title: 'Ship the board',
       description: 'six columns',
       acceptance: 'drag works',
@@ -142,7 +142,7 @@ describe('runBoardTask', () => {
   it('executes inline and lands the terminal state when no worker is assembled', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({
+    const card = await cards.create({
       title: 'Inline',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
@@ -158,7 +158,7 @@ describe('runBoardTask', () => {
   it('parks the run for review when asked', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({
+    const card = await cards.create({
       title: 'Needs review',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
@@ -172,7 +172,7 @@ describe('runBoardTask', () => {
   it('refuses when no arm is assembled', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({ title: 'x' });
+    const card = await cards.create({ title: 'x' });
     await expect(
       runBoardTask({ board: cards, org: fake.org }, card.id, { repo: '/tmp/repo' }),
     ).rejects.toBeInstanceOf(BoardExecutionError);
@@ -185,15 +185,15 @@ describe('runBoardTask', () => {
       employee(),
       employee({ id: 'emp-qa', staffId: 'tst002', name: 'QA', nameNorm: 'qa', type: 'human', profile: {} }),
     ]);
-    const human = cards.create({
+    const human = await cards.create({
       title: 'human card',
       assignee: { type: 'human', id: 'tst002', name: 'QA' },
     });
-    const legacy = cards.create({
+    const legacy = await cards.create({
       title: 'legacy card',
       assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
     });
-    const bare = cards.create({ title: 'no assignee' });
+    const bare = await cards.create({ title: 'no assignee' });
 
     await expect(
       runBoardTask({ board: cards, org: fake.org, worker: worker() }, human.id, { repo: '/tmp/repo' }),
@@ -217,18 +217,18 @@ describe('runBoardTask', () => {
       employee({ id: 'emp-nort', staffId: 'tst003', name: 'NoRt', nameNorm: 'nort', profile: {} }),
     ]);
 
-    const off = cards.create({ title: 'off', assignee: { type: 'agent', id: 'tst002', name: 'Off' } });
+    const off = await cards.create({ title: 'off', assignee: { type: 'agent', id: 'tst002', name: 'Off' } });
     await expect(
       runBoardTask({ board: cards, org: fake.org, worker: worker() }, off.id, { repo: '/tmp/repo' }),
     ).rejects.toThrow(/disabled/);
 
-    const noRt = cards.create({ title: 'no runtime', assignee: { type: 'agent', id: 'tst003', name: 'NoRt' } });
+    const noRt = await cards.create({ title: 'no runtime', assignee: { type: 'agent', id: 'tst003', name: 'NoRt' } });
     await expect(
       runBoardTask({ board: cards, org: fake.org, worker: worker() }, noRt.id, { repo: '/tmp/repo' }),
     ).rejects.toThrow(/no profile\.runtimeId/);
 
     // Cards written before the roster existed may still name a non-employee.
-    const ghost = cards.create({ title: 'ghost', assignee: { type: 'agent', id: 'codex', name: 'codex' } });
+    const ghost = await cards.create({ title: 'ghost', assignee: { type: 'agent', id: 'codex', name: 'codex' } });
     await expect(
       runBoardTask({ board: cards, org: fake.org, worker: worker() }, ghost.id, { repo: '/tmp/repo' }),
     ).rejects.toThrow(/not a roster employee/);
@@ -238,8 +238,8 @@ describe('runBoardTask', () => {
   it('refuses when a dependency is not done', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const dep = cards.create({ title: 'dep' });
-    const card = cards.create({
+    const dep = await cards.create({ title: 'dep' });
+    const card = await cards.create({
       title: 'blocked by dep',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
       dependsOn: [dep.id],
@@ -252,7 +252,7 @@ describe('runBoardTask', () => {
   it('blocks the card when dispatch throws', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({
+    const card = await cards.create({
       title: 'boom',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
@@ -273,7 +273,7 @@ describe('syncBoardTask', () => {
   it('projects awaiting_decision into in_review with evidence', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({
+    const card = await cards.create({
       title: 'needs a decision',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
@@ -286,10 +286,10 @@ describe('syncBoardTask', () => {
     expect(synced.task.evidence).toContain('awaiting_decision');
   });
 
-  it('refuses a card with no run', () => {
+  it('refuses a card with no run', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const card = cards.create({ title: 'no run' });
+    const card = await cards.create({ title: 'no run' });
     expect(() => syncBoardTask({ board: cards, org: fake.org }, card.id)).toThrow(/no linked run/);
   });
 });

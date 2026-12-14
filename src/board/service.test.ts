@@ -42,15 +42,15 @@ function orgAwareService(employees: Employee[]): BoardService {
 }
 
 describe('BoardService', () => {
-  it('creates cards in backlog and moves assigned cards to todo', () => {
+  it('creates cards in backlog and moves assigned cards to todo', async () => {
     const board = service();
-    const plain = board.create({ title: '  Write the page  ' });
+    const plain = await board.create({ title: '  Write the page  ' });
     expect(plain.id).toBe('b-001');
     expect(plain.title).toBe('Write the page');
     expect(plain.status).toBe('backlog');
     expect(plain.format).toBe('zeus-board-task');
 
-    const assigned = board.create({
+    const assigned = await board.create({
       title: 'Assigned',
       assignee: { type: 'agent', id: 'codex', name: 'codex' },
     });
@@ -58,23 +58,23 @@ describe('BoardService', () => {
     expect(assigned.status).toBe('todo');
   });
 
-  it('does not reuse a deleted card id', () => {
+  it('does not reuse a deleted card id', async () => {
     const board = service();
-    const first = board.create({ title: 'First' });
+    const first = await board.create({ title: 'First' });
     board.delete(first.id);
-    const second = board.create({ title: 'Second' });
+    const second = await board.create({ title: 'Second' });
     expect(second.id).toBe('b-002');
   });
 
-  it('rejects empty titles and unknown statuses', () => {
+  it('rejects empty titles and unknown statuses', async () => {
     const board = service();
-    expect(() => board.create({ title: '   ' })).toThrow(BoardError);
-    expect(() => board.create({ title: 'x', status: 'nope' as never })).toThrow(/unknown board status/);
+    await expect(board.create({ title: '   ' })).rejects.toThrow(BoardError);
+    await expect(board.create({ title: 'x', status: 'nope' as never })).rejects.toThrow(/unknown board status/);
   });
 
-  it('enforces the six-state transitions on move but lets sync jump', () => {
+  it('enforces the six-state transitions on move but lets sync jump', async () => {
     const board = service();
-    const task = board.create({ title: 'Do it' });
+    const task = await board.create({ title: 'Do it' });
     expect(() => board.move(task.id, 'in_progress')).toThrow(/illegal board transition/);
     board.move(task.id, 'todo');
     board.move(task.id, 'in_progress');
@@ -82,14 +82,14 @@ describe('BoardService', () => {
     board.move(task.id, 'done');
     expect(() => board.move(task.id, 'todo')).toThrow(/illegal/);
 
-    const other = board.create({ title: 'Sync me' });
+    const other = await board.create({ title: 'Sync me' });
     board.setStatus(other.id, 'done');
     expect(board.get(other.id).status).toBe('done');
   });
 
-  it('patches metadata and clears fields with null', () => {
+  it('patches metadata and clears fields with null', async () => {
     const board = service();
-    const task = board.create({ title: 'Old', description: 'body', acceptance: 'green' });
+    const task = await board.create({ title: 'Old', description: 'body', acceptance: 'green' });
     const updated = board.update(task.id, {
       title: 'New',
       description: null,
@@ -135,14 +135,15 @@ describe('BoardService', () => {
     await expect(board.resolveAssignable('@human:bay2', 'org-1')).rejects.toThrow(/another organization/);
     expect(await board.resolveAssignable('@agent:tst1', 'org-1')).toMatchObject({ id: 'tst1' });
 
-    const crossOrg = board.create({
-      title: 'cross org assignee',
-      organizationId: 'org-1',
-      assignee: { type: 'agent', id: 'bay1', name: 'Other' },
-    });
-    expect(await board.employeeForTask(crossOrg)).toBeUndefined();
+    await expect(
+      board.create({
+        title: 'cross org assignee',
+        organizationId: 'org-1',
+        assignee: { type: 'agent', id: 'bay1', name: 'Other' },
+      }),
+    ).rejects.toThrow(/another organization/);
 
-    const sameOrg = board.create({
+    const sameOrg = await board.create({
       title: 'same org assignee',
       organizationId: 'org-1',
       assignee: { type: 'agent', id: 'tst1', name: 'Coder' },
@@ -150,11 +151,34 @@ describe('BoardService', () => {
     expect((await board.employeeForTask(sameOrg))?.staffId).toBe('tst1');
 
     // Unscoped legacy cards keep the global lookup.
-    const legacy = board.create({
+    const legacy = await board.create({
       title: 'unscoped',
       assignee: { type: 'agent', id: 'bay1', name: 'Other' },
     });
     expect((await board.employeeForTask(legacy))?.staffId).toBe('bay1');
+
+    // A direct create cannot bypass the HTTP layer's org check.
+    await expect(
+      board.create({
+        title: 'unknown employee',
+        organizationId: 'org-1',
+        assignee: { type: 'agent', id: 'ghost', name: 'Ghost' },
+      }),
+    ).rejects.toThrow(/unknown agent/);
+    await expect(
+      board.create({
+        title: 'human in another org',
+        organizationId: 'org-1',
+        assignee: { type: 'human', id: 'bay2', name: 'Reviewer' },
+      }),
+    ).rejects.toThrow(/another organization/);
+    await expect(
+      board.create({
+        title: 'bare runtime',
+        organizationId: 'org-1',
+        assignee: { type: 'agent', id: 'codex', name: 'codex' },
+      }),
+    ).rejects.toThrow(/runtime .* cannot be assigned directly/);
   });
 
   it('resolves the employee a card runs under', async () => {
@@ -162,19 +186,19 @@ describe('BoardService', () => {
       employee(),
       employee({ id: 'emp-qa', staffId: 'tst002', name: 'QA', nameNorm: 'qa', type: 'human', profile: {} }),
     ]);
-    const byStaff = board.create({
+    const byStaff = await board.create({
       title: 'agent',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
     });
-    const human = board.create({
+    const human = await board.create({
       title: 'human',
       assignee: { type: 'human', id: 'tst002', name: 'QA' },
     });
-    const legacy = board.create({
+    const legacy = await board.create({
       title: 'legacy role',
       assignee: { type: 'role', id: 'pos-ui', name: 'UI' },
     });
-    const unassigned = board.create({ title: 'no assignee' });
+    const unassigned = await board.create({ title: 'no assignee' });
 
     expect((await board.employeeForTask(byStaff))?.id).toBe('emp-ui');
     expect((await board.employeeForTask(human))?.staffId).toBe('tst002');
@@ -184,7 +208,7 @@ describe('BoardService', () => {
 
   it('resolves a card by internal employee id as well as staffId', async () => {
     const board = service();
-    const card = board.create({
+    const card = await board.create({
       title: 'internal id',
       assignee: { type: 'agent', id: 'emp-ui', name: 'Coder' },
     });
@@ -200,9 +224,9 @@ describe('BoardService', () => {
     expect(participants.some((p) => p.id === 'codex')).toBe(false);
   });
 
-  it('links execution and promotes a backlog card to todo', () => {
+  it('links execution and promotes a backlog card to todo', async () => {
     const board = service();
-    const task = board.create({ title: 'linked' });
+    const task = await board.create({ title: 'linked' });
     const linked = board.linkExecution(task.id, {
       orgTaskId: 'org-t-1',
       repo: '/tmp/repo',
@@ -220,10 +244,11 @@ describe('BoardService org isolation (phase 2.6)', () => {
     const bob = employee({ id: 'emp-b', organizationId: 'org-b', staffId: 'bbb001', name: 'Bob', nameNorm: 'bob' });
     const board = orgAwareService([alice, bob]);
 
-    const cardA = board.create({ title: 'A', organizationId: 'org-a' });
-    const cardB = board.create({ title: 'B', organizationId: 'org-b' });
+    const cardA = await board.create({ title: 'A', organizationId: 'org-a' });
+    const cardB = await board.create({ title: 'B', organizationId: 'org-b', dependsOn: [cardA.id] });
 
     expect(cardA.organizationId).toBe('org-a');
+    expect(cardB.dependsOn).toBeUndefined(); // cross-org dependencies never link
     expect(board.list({}, 'org-a').map((t) => t.id)).toEqual([cardA.id]);
     expect(board.list({}, 'org-b').map((t) => t.id)).toEqual([cardB.id]);
 

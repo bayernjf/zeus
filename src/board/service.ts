@@ -99,22 +99,30 @@ export class BoardService {
     return task;
   }
 
-  create(input: CreateBoardTaskInput): BoardTask {
+  async create(input: CreateBoardTaskInput): Promise<BoardTask> {
     const title = requireString(input.title, 'title');
     if (input.status !== undefined && !isBoardStatus(input.status)) {
       throw new BoardError(`unknown board status: ${input.status}`, 'BOARD_VALIDATION');
     }
+    const organizationId = input.organizationId?.trim() || undefined;
+    if (input.organizationId !== undefined && !organizationId) {
+      throw new BoardError('organizationId must be a non-empty string', 'BOARD_VALIDATION');
+    }
     const assignee = input.assignee;
-    if (assignee) this.assertParticipant(assignee);
+    if (assignee) {
+      this.assertParticipant(assignee);
+      await this.assertParticipantInOrg(assignee, organizationId);
+    }
+    if (input.origin) this.assertParticipant(input.origin);
     const status = input.status ?? (assignee ? 'todo' : 'backlog');
-    const existing = this.store.list();
+    const existing = this.store.list(organizationId);
     const dependsOn = input.dependsOn?.filter((id) => existing.some((task) => task.id === id));
     const at = this.now();
     const task: BoardTask = {
       format: 'zeus-board-task',
       version: 1,
       id: this.store.allocateTaskId(),
-      ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+      ...(organizationId ? { organizationId } : {}),
       title,
       status,
       createdAt: at,
@@ -288,6 +296,46 @@ export class BoardService {
     const employees = this.employees ? await this.employees(organizationId) : [];
     return employees.find((employee) => employee.staffId === ref)
       ?? employees.find((employee) => employee.id === ref);
+  }
+
+  /**
+   * Service-level guard for cards created by direct callers, not only HTTP:
+   * an org-scoped card may only name a human/agent employee in that org.
+   * Legacy `role`/`team` refs stay readable and are not checked here.
+   */
+  private async assertParticipantInOrg(
+    participant: ParticipantRef,
+    organizationId?: string,
+  ): Promise<void> {
+    if (!organizationId) return;
+    if (participant.type !== 'agent' && participant.type !== 'human') return;
+    const scoped = await this.participants(organizationId);
+    if (scoped.some((p) => p.type === participant.type && p.id === participant.id)) return;
+    // Cards created before the roster used the internal employee id; accept it
+    // as long as the employee itself lives in this org and has the right type.
+    const employee = await this.findEmployee(participant.id, organizationId);
+    if (employee) {
+      if (employee.type === participant.type) return;
+      throw new BoardError(
+        `employee ${employee.staffId} is ${employee.type}, not ${participant.type}`,
+        'BOARD_VALIDATION',
+      );
+    }
+    if (this.agents?.().includes(participant.id)) {
+      throw new BoardError(
+        `runtime "${participant.id}" cannot be assigned directly; create an agent employee with that runtime first`,
+        'BOARD_VALIDATION',
+      );
+    }
+    const elsewhere = await this.findEmployee(participant.id);
+    const global = await this.participants();
+    if (elsewhere || global.some((p) => p.type === participant.type && p.id === participant.id)) {
+      throw new BoardError(
+        `employee ${participant.id} belongs to another organization; cards may only name employees in ${organizationId}`,
+        'BOARD_VALIDATION',
+      );
+    }
+    throw new BoardError(`unknown ${participant.type}: ${participant.id}`, 'BOARD_VALIDATION');
   }
 
   private assertParticipant(participant: ParticipantRef): void {
