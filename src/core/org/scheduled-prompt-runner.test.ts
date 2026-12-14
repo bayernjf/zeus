@@ -12,7 +12,6 @@ function seed(store: MemoryScheduledPromptStore) {
       organizationId: 'org:test',
       name: '每日英语单词',
       prompt: '列出十个计算机行业职场英语单词并给例句',
-      assignee: 'agent:emp-test',
       hourLocal: 20,
       minuteLocal: 0,
       timezone: 'Asia/Shanghai',
@@ -21,25 +20,33 @@ function seed(store: MemoryScheduledPromptStore) {
   );
 }
 
+const answer = { output: '1. deploy — 部署 …', runtime: 'doubao', durationMs: 1200 };
+
 describe('ScheduledPromptRunner', () => {
-  it('fires a due prompt once and records the card id', async () => {
+  it('fires a due prompt once and records the answer', async () => {
     const store = makeStore();
     const created = seed(store);
-    const fire = vi.fn(async () => 'b-100');
+    const fire = vi.fn(async () => answer);
     const runner = new ScheduledPromptRunner({ store, fire });
 
     const result = await runner.tick(new Date('2026-12-15T12:00:00Z'));
 
-    expect(result.fired).toEqual([{ id: created.id, name: '每日英语单词', cardId: 'b-100' }]);
+    expect(result.fired).toEqual([
+      { id: created.id, name: '每日英语单词', runtime: 'doubao', chars: answer.output.length },
+    ]);
     expect(fire).toHaveBeenCalledTimes(1);
     expect(store.get(created.id)?.lastFiredKey).toBe('2026-12-15T20:00');
-    expect(store.get(created.id)?.lastCardId).toBe('b-100');
+    const [run] = store.listRuns(created.id);
+    expect(run?.output).toBe(answer.output);
+    expect(run?.runtime).toBe('doubao');
+    expect(run?.durationMs).toBe(1200);
+    expect(run?.trigger).toBe('schedule');
   });
 
   it('does not fire twice in the same window', async () => {
     const store = makeStore();
     seed(store);
-    const fire = vi.fn(async () => 'b-100');
+    const fire = vi.fn(async () => answer);
     const runner = new ScheduledPromptRunner({ store, fire });
 
     await runner.tick(new Date('2026-12-15T12:00:30Z'));
@@ -53,7 +60,7 @@ describe('ScheduledPromptRunner', () => {
     const store = makeStore();
     const created = seed(store);
     const fire = vi.fn(async () => {
-      throw new Error('auriga is not assembled');
+      throw new Error('runtime "doubao" exited 1: quota exhausted');
     });
     const onError = vi.fn();
     const runner = new ScheduledPromptRunner({ store, fire, onError });
@@ -62,18 +69,22 @@ describe('ScheduledPromptRunner', () => {
     const second = await runner.tick(new Date('2026-12-15T12:00:30Z'));
 
     expect(first.failed).toEqual([
-      { id: created.id, name: '每日英语单词', error: 'auriga is not assembled' },
+      { id: created.id, name: '每日英语单词', error: 'runtime "doubao" exited 1: quota exhausted' },
     ]);
     expect(second.failed).toEqual([]);
     expect(fire).toHaveBeenCalledTimes(1);
-    expect(store.get(created.id)?.lastError).toBe('auriga is not assembled');
+    expect(store.get(created.id)?.lastError).toBe('runtime "doubao" exited 1: quota exhausted');
     expect(onError).toHaveBeenCalledTimes(1);
+    // The failure is still a run row, so the history shows what went wrong.
+    const [run] = store.listRuns(created.id);
+    expect(run?.error).toContain('quota exhausted');
+    expect(run?.output).toBeUndefined();
   });
 
   it('leaves prompts outside their window alone', async () => {
     const store = makeStore();
     seed(store);
-    const fire = vi.fn(async () => 'b-100');
+    const fire = vi.fn(async () => answer);
     const runner = new ScheduledPromptRunner({ store, fire });
 
     const result = await runner.tick(new Date('2026-12-15T11:59:00Z'));
@@ -82,14 +93,14 @@ describe('ScheduledPromptRunner', () => {
     expect(fire).not.toHaveBeenCalled();
   });
 
-  it('skips overlapping ticks instead of firing twice on a slow dispatch', async () => {
+  it('skips overlapping ticks instead of firing twice on a slow runtime', async () => {
     const store = makeStore();
     seed(store);
     let release: (() => void) | undefined;
     const fire = vi.fn(
       () =>
-        new Promise<string>(resolve => {
-          release = () => resolve('b-100');
+        new Promise<typeof answer>(resolve => {
+          release = () => resolve(answer);
         }),
     );
     const runner = new ScheduledPromptRunner({ store, fire });

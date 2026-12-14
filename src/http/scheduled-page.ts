@@ -118,7 +118,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     width: min(680px, 100%); background: var(--panel); border: 1px solid var(--line);
     border-radius: 18px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.55);
   }
-  .modal.wide { width: min(860px, 100%); }
+  .modal.wide { width: min(1180px, 100%); }
   .modal h2 { margin: 0 0 6px; font-size: 17px; }
   .hint { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
   .field { margin-bottom: 14px; }
@@ -138,6 +138,14 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     padding: 12px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
     white-space: pre-wrap; word-break: break-word; max-height: 46vh; overflow: auto;
   }
+  #r-body { font: 13px/1.75 -apple-system, "PingFang SC", system-ui, sans-serif; white-space: normal; }
+  #r-body p { margin: 0 0 10px; }
+  #r-body h1, #r-body h2, #r-body h3 { font-size: 14px; margin: 14px 0 8px; }
+  #r-body table { border-collapse: collapse; width: max-content; min-width: 100%; margin: 6px 0 12px; }
+  #r-body th, #r-body td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+  #r-body th { background: rgba(96,165,250,.12); font-weight: 600; }
+  #r-body code { background: #0b1220; border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  #r-body ul, #r-body ol { margin: 0 0 10px; padding-left: 20px; }
   .toast {
     position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px);
     background: #14203a; border: 1px solid var(--line); border-radius: 12px;
@@ -165,7 +173,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     <span class="dot"></span>
     <div>
       <h1>zeus · 定时任务</h1>
-      <p class="sub">到点自动建卡并派给 Agent · 结果落在看板可审</p>
+      <p class="sub">到点让运行时回答 · 答案存在这里，随点随看</p>
     </div>
   </div>
   <nav class="nav">
@@ -181,8 +189,8 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
 
 <main>
   <p class="lede">
-    每条定时任务 = 一个时间 + 一段指令。到点后 zeus 会用它建一张看板卡并派给所选负责人，
-    和手工点的「派发运行」走同一条链路，跑完仍停在待审，不会自己判自己完成。
+    每条定时任务 = 一个时间 + 一段指令 + 一个运行时。到点后 zeus 直接让运行时回答这条指令，
+    答案就存在这里，点开即可读全文。不建看板卡、不进审批、不占仓库。
   </p>
   <section id="list"></section>
   <div id="empty" class="empty hidden">
@@ -206,7 +214,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   <div class="modal">
     <h2 id="e-heading">新建定时任务</h2>
     <p class="hint">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
-    <div class="field"><label>名称（同时是卡片标题）</label><input id="e-name" placeholder="每日职场英语单词"></div>
+    <div class="field"><label>名称</label><input id="e-name" placeholder="每日职场英语单词"></div>
     <div class="field"><label>给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…"></textarea></div>
     <div class="field">
       <label>用一句话说时间（可选，会回填下面的时间与重复）</label>
@@ -242,9 +250,9 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
         <button type="button" class="day" data-day="7">日</button>
       </div>
     </div>
-    <div class="grid2">
-      <div class="field"><label>负责人</label><select id="e-assignee"></select></div>
-      <div class="field"><label>仓库</label><select id="e-repo"></select></div>
+    <div class="field">
+      <label>运行时（谁来回答）</label>
+      <select id="e-runtime"></select>
     </div>
     <div class="error" id="e-error"></div>
     <div class="actions">
@@ -260,7 +268,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     <p class="hint" id="r-meta"></p>
     <div class="pre" id="r-body">加载中…</div>
     <div class="actions">
-      <a id="r-open" class="hint" href="/board" style="margin-right:auto;align-self:center">在看板中查看 ↗</a>
+      <button id="r-copy" class="ghost" style="margin-right:auto">复制全文</button>
       <button id="r-close" class="ghost">关闭</button>
     </div>
   </div>
@@ -280,15 +288,16 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var state = {
     prompts: [],
-    participants: [],
-    repos: [],
+    runtimes: [],
+    runs: [],
     orgs: Array.isArray(window.__ZEUS_BOARD_ORGS__) ? window.__ZEUS_BOARD_ORGS__ : [],
     orgId: '',
     editingId: null,
     days: [],
     daily: true,
     seen: {},
-    historyId: null
+    historyId: null,
+    currentOutput: ''
   };
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
@@ -425,11 +434,9 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       var last = '';
       if (p.lastError) {
         last = '<span class="err">上次触发失败：' + esc(p.lastError) + '</span>';
-      } else if (p.lastCardId || p.lastFiredAt) {
+      } else if (p.lastFiredAt || p.lastCardId) {
         var when = p.lastFiredAt ? fmtInZone(p.lastFiredAt, p.timezone) : (p.lastFiredKey || '').replace('T', ' ');
-        last = '上次 ' + esc(when) + (p.lastCardId
-          ? ' → <a data-open="' + esc(p.lastCardId) + '">' + esc(p.lastCardId) + '</a>'
-          : '');
+        last = '上次 ' + esc(when) + ' · <a data-open="' + esc(p.id) + '">查看结果</a>';
       } else {
         last = '还没跑过';
       }
@@ -444,8 +451,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
             '<span><b>' + esc(timeLabel(p)) + '</b></span>' +
             '<span>' + esc(p.timezone) + '</span>' +
             '<span>' + (p.nextRunAt ? '下次 <b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : '已暂停') + '</span>' +
-            '<span>负责人 ' + esc(shortRef(p.assignee)) + '</span>' +
-            '<span>' + esc(p.repo || '默认仓库') + '</span>' +
+            '<span>运行时 ' + esc(p.runtime || '默认') + '</span>' +
           '</div>' +
           '<div class="row-last">' + last + '</div>' +
         '</div>' +
@@ -467,67 +473,33 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   function loadPrompts() {
     return api('/api/v1/scheduled-prompts' + orgQuery()).then(function (body) {
       state.prompts = (body && body.prompts) || [];
+      if (body && body.runtimes && body.runtimes.length) state.runtimes = body.runtimes;
       render();
     });
   }
-  function loadParticipants() {
-    return api('/api/v1/board/participants' + orgQuery()).then(function (body) {
-      state.participants = ((body && body.participants) || []).filter(function (p) { return p.type === 'agent'; });
-      fillAssigneeOptions();
-    }).catch(function (error) {
-      state.participants = [];
-      fillAssigneeOptions();
-      if (error.message !== 'unauthorized') toast('负责人列表读取失败：' + error.message, true);
-    });
-  }
-  function loadRepos() {
-    return api('/api/v1/apollo/repos').then(function (body) {
-      state.repos = (body && body.repos) || [];
-      fillRepoOptions();
-    }).catch(function () {
-      state.repos = [];
-      fillRepoOptions();
-    });
-  }
-  function boot() {
-    return Promise.all([loadPrompts(), loadParticipants(), loadRepos()]).then(function () {
-      render();
-    });
-  }
+  function boot() { return loadPrompts(); }
 
-  function fillAssigneeOptions() {
-    var select = document.getElementById('e-assignee');
+  // The registry is the source of truth for what can answer; the list route
+  // ships its ids so the editor never invents a runtime the server cannot spawn.
+  function fillRuntimeOptions(selected) {
+    var select = document.getElementById('e-runtime');
     select.textContent = '';
-    if (!state.participants.length) {
+    if (!state.runtimes.length) {
       var none = document.createElement('option');
       none.value = '';
-      none.textContent = '（当前组织没有 Agent 员工）';
+      none.textContent = '（还没读到运行时列表）';
       select.append(none);
       return;
     }
-    state.participants.forEach(function (p) {
+    state.runtimes.forEach(function (id) {
       var option = document.createElement('option');
-      option.value = 'agent:' + p.id;
-      option.textContent = p.name + (p.baseAgentId ? ' · ' + p.baseAgentId : '') + '（' + p.id + '）';
+      option.value = id;
+      option.textContent = id;
       select.append(option);
     });
-  }
-  function fillRepoOptions() {
-    var select = document.getElementById('e-repo');
-    select.textContent = '';
-    var blank = document.createElement('option');
-    blank.value = '';
-    blank.textContent = '（用默认仓库）';
-    select.append(blank);
-    state.repos.forEach(function (repo) {
-      var option = document.createElement('option');
-      option.value = repo.path;
-      var label = repo.name + (repo.branch ? ' · ' + repo.branch : '');
-      if (!repo.exists) label += ' · 路径不存在';
-      option.textContent = label;
-      option.disabled = !repo.exists;
-      select.append(option);
-    });
+    // doubao is the cheapest everyday answerer; keep it the default pick.
+    var fallback = state.runtimes.indexOf('doubao') >= 0 ? 'doubao' : state.runtimes[0];
+    select.value = selected && state.runtimes.indexOf(selected) >= 0 ? selected : fallback;
   }
 
   function syncDayButtons() {
@@ -553,10 +525,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     state.days = prompt && prompt.weekdays ? prompt.weekdays.slice() : [];
     state.daily = state.days.length === 0;
     syncDayButtons();
-    fillAssigneeOptions();
-    if (prompt && prompt.assignee) document.getElementById('e-assignee').value = prompt.assignee;
-    fillRepoOptions();
-    document.getElementById('e-repo').value = prompt && prompt.repo ? prompt.repo : '';
+    fillRuntimeOptions(prompt && prompt.runtime ? prompt.runtime : '');
     document.getElementById('e-nl').value = '';
     document.getElementById('e-error').textContent = '';
     document.getElementById('editor').classList.remove('hidden');
@@ -573,8 +542,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       organizationId: state.orgId || undefined,
       name: name,
       prompt: prompt,
-      assignee: document.getElementById('e-assignee').value,
-      repo: document.getElementById('e-repo').value || undefined,
+      runtime: document.getElementById('e-runtime').value || undefined,
       hourLocal: Number(parts[0]),
       minuteLocal: Number(parts[1]),
       timezone: document.getElementById('e-tz').value,
@@ -584,7 +552,6 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     error.textContent = '';
     if (!name) { error.textContent = '名称不能为空'; return; }
     if (!prompt) { error.textContent = '指令不能为空'; return; }
-    if (!body.assignee) { error.textContent = '请选择一个 Agent 负责人'; return; }
     if (!state.daily && !body.weekdays.length) { error.textContent = '选了「指定星期」就至少选一天'; return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
@@ -615,10 +582,12 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   }
 
   function runNow(id, button) {
-    if (button) { button.disabled = true; button.textContent = '派发中…'; }
+    if (button) { button.disabled = true; button.textContent = '运行中…'; }
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {} })
       .then(function (body) {
-        toast('已派发：卡片 ' + body.cardId);
+        var chars = body && body.run && body.run.output ? body.run.output.length : 0;
+        toast(chars ? '已生成 ' + chars + ' 字，点「查看结果」' : '已运行');
+        state.runs = [];
         return boot();
       })
       .catch(function (error) { toast('触发失败：' + error.message, true); })
@@ -630,7 +599,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   function remove(id) {
     var prompt = findPrompt(id);
     if (!prompt) return;
-    if (!window.confirm('删除「' + prompt.name + '」？已跑出来的卡片不会删。')) return;
+    if (!window.confirm('删除「' + prompt.name + '」？它的运行历史会一起删掉。')) return;
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'DELETE' })
       .then(function () { toast('已删除'); return boot(); })
       .catch(function (error) { toast(error.message, true); });
@@ -648,6 +617,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs')
       .then(function (body) {
         var runs = (body && body.runs) || [];
+        state.runs = runs;
         var host = document.getElementById('h-body');
         host.textContent = '';
         if (!runs.length) {
@@ -667,10 +637,10 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
           tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : '');
           tag.textContent = run.trigger === 'manual' ? '手动' : '定时';
           row.append(when, tag);
-          if (run.cardId) {
+          if (run.output) {
             var link = document.createElement('a');
-            link.textContent = run.cardId;
-            link.setAttribute('data-open', run.cardId);
+            link.textContent = '查看 ' + run.output.length + ' 字' + (run.runtime ? ' · ' + run.runtime : '');
+            link.setAttribute('data-run', run.id);
             row.append(link);
           }
           if (run.error) {
@@ -679,7 +649,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
             err.textContent = run.error;
             row.append(err);
           }
-          if (!run.cardId && !run.error) {
+          if (!run.output && !run.error) {
             var blank = document.createElement('span');
             blank.className = 'none';
             blank.textContent = '无输出';
@@ -697,29 +667,112 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     state.historyId = null;
   }
 
-  function openResult(cardId) {
-    // Opening the card counts as reading the run it came from.
-    var owner = state.prompts.filter(function (p) { return p.lastCardId === cardId; })[0];
-    if (owner) { markSeen(owner); render(); }
+  // Runtimes answer in Markdown. Rendering headings and tables makes the text
+  // readable at a glance; every cell is escaped first, so an answer can never
+  // inject markup into this console.
+  function splitRow(line) {
+    var text = String(line).trim();
+    if (!text || text.charAt(0) !== '|') return null;
+    var cells = text.replace(/^\\|/, '').replace(/\\|$/, '').split('|').map(function (cell) { return cell.trim(); });
+    return cells.length > 1 ? cells : null;
+  }
+  function isDivider(line) {
+    return /^\\s*\\|?[\\s:-]*-[\\s|:-]*\\|?\\s*$/.test(String(line));
+  }
+  function inlineMd(text) {
+    return esc(text)
+      .replace(/\\*\\*([^*]+)\\*\\*/g, '<b>$1</b>')
+      .replace(/\`([^\`]+)\`/g, '<code>$1</code>');
+  }
+  function renderMarkdownLite(text) {
+    var lines = String(text).split('\\n');
+    var html = '';
+    var para = [];
+    function flush() {
+      if (!para.length) return;
+      html += '<p>' + para.map(inlineMd).join('<br>') + '</p>';
+      para = [];
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var cells = splitRow(lines[i]);
+      if (cells && i + 1 < lines.length && isDivider(lines[i + 1])) {
+        flush();
+        html += '<table><thead><tr>' + cells.map(function (cell) {
+          return '<th>' + inlineMd(cell) + '</th>';
+        }).join('') + '</tr></thead><tbody>';
+        i += 2;
+        while (i < lines.length) {
+          var row = splitRow(lines[i]);
+          if (!row) break;
+          html += '<tr>' + row.map(function (cell) { return '<td>' + inlineMd(cell) + '</td>'; }).join('') + '</tr>';
+          i += 1;
+        }
+        html += '</tbody></table>';
+        i -= 1;
+        continue;
+      }
+      var head = /^(#{1,6})\\s+(.*)$/.exec(String(lines[i]).trim());
+      if (head) { flush(); html += '<h3>' + inlineMd(head[2]) + '</h3>'; continue; }
+      if (!String(lines[i]).trim()) { flush(); continue; }
+      var bullet = /^\\s*[-*]\\s+(.*)$/.exec(lines[i]);
+      if (bullet) {
+        flush();
+        var items = [];
+        while (i < lines.length) {
+          var hit = /^\\s*[-*]\\s+(.*)$/.exec(lines[i]);
+          if (!hit) break;
+          items.push('<li>' + inlineMd(hit[1]) + '</li>');
+          i += 1;
+        }
+        html += '<ul>' + items.join('') + '</ul>';
+        i -= 1;
+        continue;
+      }
+      para.push(lines[i]);
+    }
+    flush();
+    return html || '<p>（无输出）</p>';
+  }
+
+  // A run's answer lives on the run row, so reading it needs no board round-trip:
+  // open the newest run, or the one the history row named.
+  function openRunOutput(promptId, runId) {
+    var prompt = findPrompt(promptId);
+    if (!prompt) return;
+    markSeen(prompt);
+    render();
     document.getElementById('result').classList.remove('hidden');
-    document.getElementById('r-heading').textContent = '卡片 ' + cardId;
+    document.getElementById('r-heading').textContent = prompt.name;
     document.getElementById('r-meta').textContent = '';
     document.getElementById('r-body').textContent = '加载中…';
-    var link = document.getElementById('r-open');
-    link.href = '/board' + (state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : '');
-    // A card fired in the background keeps the status it had when the trigger
-    // returned; syncing first is what turns "in_progress" into the real result.
-    api('/api/v1/board/tasks/' + encodeURIComponent(cardId) + '/sync', { method: 'POST', body: {} })
-      .catch(function () { return null; })
-      .then(function () { return api('/api/v1/board/tasks/' + encodeURIComponent(cardId)); })
-      .then(function (task) {
-      document.getElementById('r-heading').textContent = task.title || ('卡片 ' + cardId);
+    function pick(runs) {
+      var run = runId
+        ? runs.filter(function (r) { return r.id === runId; })[0]
+        : runs[0];
+      if (!run) {
+        document.getElementById('r-body').textContent = '还没有跑过。';
+        return;
+      }
       document.getElementById('r-meta').textContent =
-        '状态 ' + task.status + ' · 编号 ' + task.id + (task.assignee && task.assignee.name ? ' · 负责人 ' + task.assignee.name : '');
-      document.getElementById('r-body').textContent = task.evidence || '（还没有运行摘要）';
-    }).catch(function (error) {
-      document.getElementById('r-body').textContent = '读取失败：' + error.message;
-    });
+        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? '手动' : '定时') +
+        (run.runtime ? ' · ' + run.runtime : '') +
+        (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + ' 秒' : '');
+      state.currentOutput = run.output || '';
+      document.getElementById('r-body').innerHTML = run.error
+        ? '<p>运行失败：' + esc(run.error) + '</p>'
+        : renderMarkdownLite(state.currentOutput);
+    }
+    var cached = state.runs.filter(function (r) { return r.promptId === promptId; });
+    if (cached.length) { pick(cached); return; }
+    api('/api/v1/scheduled-prompts/' + encodeURIComponent(promptId) + '/runs')
+      .then(function (body) {
+        var runs = (body && body.runs) || [];
+        state.runs = runs;
+        pick(runs);
+      })
+      .catch(function (error) {
+        document.getElementById('r-body').textContent = '读取失败：' + error.message;
+      });
   }
 
   function wire() {
@@ -729,12 +782,21 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     document.getElementById('r-close').addEventListener('click', function () {
       document.getElementById('result').classList.add('hidden');
     });
+    document.getElementById('r-copy').addEventListener('click', function () {
+      var text = state.currentOutput || '';
+      if (!text) return;
+      var done = function () { toast('已复制 ' + text.length + ' 字'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(function () { toast('复制失败，请手动选中', true); });
+      } else {
+        toast('当前浏览器不支持自动复制', true);
+      }
+    });
     document.getElementById('h-close').addEventListener('click', closeHistory);
-    // The drawer reuses the card link handler: a click inside it opens the same
-    // result modal the row would.
+    // A history row opens that exact run's answer.
     document.getElementById('h-body').addEventListener('click', function (event) {
-      var open = event.target && event.target.getAttribute && event.target.getAttribute('data-open');
-      if (open) openResult(open);
+      var run = event.target && event.target.getAttribute && event.target.getAttribute('data-run');
+      if (run && state.historyId) openRunOutput(state.historyId, run);
     });
     document.getElementById('e-nl-parse').addEventListener('click', function () {
       var text = document.getElementById('e-nl').value.trim();
@@ -777,7 +839,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       var target = event.target;
       if (!target) return;
       var open = target.getAttribute && target.getAttribute('data-open');
-      if (open) { openResult(open); return; }
+      if (open) { openRunOutput(open); return; }
       var act = target.getAttribute && target.getAttribute('data-act');
       if (!act) return;
       var id = target.getAttribute('data-id');

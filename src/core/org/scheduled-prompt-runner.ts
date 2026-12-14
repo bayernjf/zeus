@@ -2,9 +2,9 @@
  * Drives scheduled prompts: every tick it looks for prompts whose local window
  * is now and fires them once.
  *
- * The runner owns no policy beyond "one fire per local window". Card creation
- * and dispatch are injected, so this class stays testable and the HTTP layer
- * owns the executor wiring.
+ * The runner owns no policy beyond "one fire per local window". The fire action
+ * (spawn a runtime, read its answer) is injected, so this class stays testable
+ * and the HTTP layer owns the runtime wiring.
  */
 import {
   fireKey,
@@ -13,10 +13,17 @@ import {
 } from './scheduled-prompts.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
-export type ScheduledPromptFire = (prompt: ScheduledPrompt) => Promise<string>;
+/** What one fire produced: the runtime's answer, not a card. */
+export interface ScheduledPromptFireResult {
+  output: string;
+  runtime?: string | undefined;
+  durationMs?: number | undefined;
+}
+
+export type ScheduledPromptFire = (prompt: ScheduledPrompt) => Promise<ScheduledPromptFireResult>;
 
 export interface ScheduledPromptTickResult {
-  fired: { id: string; name: string; cardId: string }[];
+  fired: { id: string; name: string; runtime?: string | undefined; chars: number }[];
   failed: { id: string; name: string; error: string }[];
 }
 
@@ -87,11 +94,24 @@ export class ScheduledPromptRunner {
       for (const prompt of due) {
         const key = fireKey(prompt, now);
         try {
-          const cardId = await this.fire(prompt);
+          const fired = await this.fire(prompt);
           const at = now.toISOString();
-          this.store.markFired(prompt.id, { key, at, cardId });
-          this.store.recordRun({ promptId: prompt.id, firedAt: at, windowKey: key, cardId, trigger: 'schedule' });
-          result.fired.push({ id: prompt.id, name: prompt.name, cardId });
+          this.store.markFired(prompt.id, { key, at });
+          this.store.recordRun({
+            promptId: prompt.id,
+            firedAt: at,
+            windowKey: key,
+            output: fired.output,
+            ...(fired.runtime ? { runtime: fired.runtime } : {}),
+            ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
+            trigger: 'schedule',
+          });
+          result.fired.push({
+            id: prompt.id,
+            name: prompt.name,
+            ...(fired.runtime ? { runtime: fired.runtime } : {}),
+            chars: fired.output.length,
+          });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           // Record the failure so a broken task does not retry every tick and

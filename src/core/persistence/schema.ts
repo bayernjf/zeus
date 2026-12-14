@@ -39,6 +39,7 @@ export const MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME = '0025_snapshot_position_
 export const MIGRATION_0026_DROP_POSITION_SCHEMA = '0026_drop_position_schema';
 export const MIGRATION_0027_SCHEDULED_PROMPTS = '0027_scheduled_prompts';
 export const MIGRATION_0028_SCHEDULED_PROMPT_RUNS = '0028_scheduled_prompt_runs';
+export const MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT = '0029_scheduled_prompt_output';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -188,6 +189,7 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   last_fired_at TEXT,
   last_card_id TEXT,
   last_error TEXT,
+  runtime TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -202,6 +204,9 @@ CREATE TABLE IF NOT EXISTS scheduled_prompt_runs (
   window_key TEXT,
   card_id TEXT,
   error TEXT,
+  output TEXT,
+  runtime TEXT,
+  duration_ms INTEGER,
   trigger TEXT NOT NULL
 );
 
@@ -834,6 +839,18 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_prompt
         ON scheduled_prompt_runs(prompt_id, fired_at DESC);`);
+    },
+  },
+  {
+    id: MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
+    up: (db) => {
+      // Scheduled runs now produce their own text instead of a board card, so
+      // the prompt names the runtime that answers it and each run keeps the
+      // answer plus how long the runtime took.
+      addColumnIfMissing(db, 'scheduled_prompts', 'runtime', 'TEXT');
+      addColumnIfMissing(db, 'scheduled_prompt_runs', 'output', 'TEXT');
+      addColumnIfMissing(db, 'scheduled_prompt_runs', 'runtime', 'TEXT');
+      addColumnIfMissing(db, 'scheduled_prompt_runs', 'duration_ms', 'INTEGER');
     },
   },
 ];
