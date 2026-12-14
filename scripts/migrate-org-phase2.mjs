@@ -14,7 +14,8 @@
  *   ZEUS_DB_FILE=/path/to/zeus.sqlite node scripts/migrate-org-phase2.mjs
  */
 import { openSqlite, migrate, SqliteOrgStore, SqliteRosterStore } from '../dist/core/persistence/index.js';
-import { RosterService, migrateOrgModelPhase2 } from '../dist/index.js';
+import { RosterService } from '../dist/core/org/roster-service.js';
+import { migrateOrgModelPhase2 } from '../dist/core/org/migrate-phase2.js';
 
 const dbFile = process.env.ZEUS_DB_FILE?.trim();
 if (!dbFile) {
