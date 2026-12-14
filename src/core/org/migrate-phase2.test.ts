@@ -75,6 +75,16 @@ describe('migrateOrgModelPhase2', () => {
     expect(roster.listEmployees('org:bay')).toHaveLength(1);
   });
 
+  it('refuses to migrate when more than one org is uncoded', () => {
+    const { orgs, roster, service } = setup();
+    const first = service.createOrganization({ name: 'legacy-one', scaleTier: 'small' });
+    service.createOrganization({ name: 'legacy-two', scaleTier: 'small' });
+
+    expect(() => migrateOrgModelPhase2({ orgs, roster })).toThrow(/uncoded organizations/);
+    // Fails before writing: the first org keeps its uncoded state.
+    expect(orgs.getOrganization(first.id)?.code).toBeUndefined();
+  });
+
   it('keeps historical org tasks untouched', () => {
     const { orgs, roster, service } = setup();
     const { org } = seedLegacyOrg(service);

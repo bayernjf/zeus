@@ -43,9 +43,16 @@ export function migrateOrgModelPhase2(deps: Phase2MigrationDeps): Phase2Migratio
     bayOwnerCreated: false,
   };
 
-  // 1. Upgrade every uncoded org (the legacy test org) and migrate its
-  //    departments/positions into teams/employees.
+  // 1. Upgrade the single legacy org (the test org) and migrate its
+  //    departments/positions into teams/employees. More than one uncoded org
+  //    cannot be mapped: every one of them would take `code=tst`, breaking the
+  //    global org-code (and therefore staffId) uniqueness invariant.
   const legacyOrgs = deps.orgs.listOrganizations().filter((org) => !org.code);
+  if (legacyOrgs.length > 1) {
+    throw new Error(
+      `cannot migrate ${legacyOrgs.length} uncoded organizations: expected at most one legacy org`
+    );
+  }
   for (const org of legacyOrgs) {
     deps.orgs.putOrganization({ ...org, code: TEST_CODE });
     result.upgradedOrgs.push(org.id);

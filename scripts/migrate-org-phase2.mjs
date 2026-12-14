@@ -8,7 +8,9 @@
  *   - backfills legacy board cards to the `tst` org.
  *
  * Idempotent: re-running finds the orgs already coded and no-ops. Historical
- * `org_tasks` are never touched (`position_id` stays read-only).
+ * `org_tasks` are never touched (`position_id` stays read-only). The data
+ * rewrite runs in one transaction, so a crash cannot leave `code=tst` written
+ * without its teams/employees.
  *
  * Build first (`npm run build`), then:
  *   ZEUS_DB_FILE=/path/to/zeus.sqlite node scripts/migrate-org-phase2.mjs
@@ -30,17 +32,27 @@ try {
   const rosterStore = new SqliteRosterStore(db);
   const roster = new RosterService({ store: rosterStore, orgs });
 
-  const result = migrateOrgModelPhase2({ orgs, roster });
+  // One transaction for the data rewrite: a crash halfway through must not
+  // leave an org coded `tst` without its teams/employees (a re-run would skip
+  // it). Schema changes above are idempotent DDL and stay outside.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = migrateOrgModelPhase2({ orgs, roster });
 
-  const tst = orgs.listOrganizations().find((org) => org.code === 'tst');
-  if (tst) {
-    const backfill = db
-      .prepare('UPDATE board_tasks SET organization_id = ? WHERE organization_id IS NULL')
-      .run(tst.id);
-    result.boardCardsBackfilled = Number(backfill.changes ?? 0);
+    const tst = orgs.listOrganizations().find((org) => org.code === 'tst');
+    if (tst) {
+      const backfill = db
+        .prepare('UPDATE board_tasks SET organization_id = ? WHERE organization_id IS NULL')
+        .run(tst.id);
+      result.boardCardsBackfilled = Number(backfill.changes ?? 0);
+    }
+
+    db.exec('COMMIT');
+    console.log(JSON.stringify(result, null, 2));
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
   }
-
-  console.log(JSON.stringify(result, null, 2));
 } finally {
   db.close();
 }
