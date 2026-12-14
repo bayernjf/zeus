@@ -4,32 +4,33 @@
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
 > 最近同步：2026-12-14
+> blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
 |---|---|---|---|---|---|---|---|
 | Z-06 | MCP E3.4 OAuth subject 复核 | blocked | p1 | external | 本地出现读 Agent 时复核；拒绝/放行两路测试 | `zeus/docs/z07-matrix-acceptance.md` | 2026-11-24 |
-| P2-01 | 阶段二 2.1 数据层（employee/team/profile 表 + 迁移 0020） | completed | p0 | bayjf | - | 全量 3293/3293 绿、typecheck/build 过 | 2026-12-14 |
-| P2-02 | 阶段二 2.2 参与者投影（只出 human+agent employee） | completed | p0 | bayjf | - | 全量 3298/3298 绿、typecheck/build 过 | 2026-12-14 |
-| P2-03 | 阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent） | completed | p0 | bayjf | - | 全量 3309/3309 绿、typecheck/build 过 | 2026-12-14 |
-| P2-04 | 阶段二 2.4 并发键 position→employee + concurrency 池 | completed | p0 | bayjf | - | 全量 3315/3315 绿、typecheck/build 过 | 2026-12-14 |
-| P2-05 | 阶段二 2.5 校验（唯一性/reportTo 防环/authority/concurrency） | completed | p0 | bayjf | - | 全量 3330/3330 绿、typecheck/build 过 | 2026-12-14 |
-| P2-06 | 阶段二 2.6 迁移初始化（tst+bay，Position→employee，历史只读） | completed | p0 | bayjf | - | 全量 3335/3335 绿、typecheck/build 过 | 2026-12-14 |
-| P2-07 | 阶段二真实库迁移执行（tst+bay） | completed | p0 | bayjf | - | integrity ok；1 team/3 agent employee/bay owner；31 任务保留 position_id；17 卡归 tst | 2026-12-14 |
-| P2-08 | employee 执行面真实 CLI 冒烟 | completed | p1 | bayjf | - | `b-029` 走 tst1/auriga，gate fast 1/1，commit `05c42a5` | 2026-12-14 |
-| P3-01 | 阶段三设计文档（四个决策点 + 现状盘点 + 实施顺序） | completed | p0 | bayjf | - | `docs/design-org-model-phase3.md` v0.3（含 §二.0 消费者盘点） | 2026-12-14 |
-| P3-02 | skill registry MVP（目录扫描 + registry 表 + skills_json 校验/注入） | completed | p0 | bayjf | - | 启动扫描（ZEUS_SKILLS_DIR）+ RosterService 写入校验 + ExecutionTarget.skillInstructions（apollo 前缀注入）；全量见下方批次记录 | 2026-12-14 |
-| P3-03 | authority/reportTo 执行化（review 权限 + D3 升级） | completed | p1 | bayjf | - | reviewPermission 接 board 审卡（显式 reviewer → 唯一 owner/admin 回落 → 无 owner 时开放路径）；escalateForDecision 接 claimResume（超 ceiling 必须 owner/admin 签，fail-closed）；tier0 补 human owner `tst4` | 2026-12-14 |
-| P3-04 | 第一批清旧（消费者迁移；路由删除顺延 P3-07） | completed | p1 | bayjf | - | 每日卡摘下 dept/pos 残留调用；e2e-m7/监督台读者已盘点并写入设计文档 §二.0 | 2026-12-14 |
-| P3-05 | 历史归档（31 条 position_id 任务 → 只读归档） | completed | p1 | bayjf | - | 迁移 0024：org_tasks 加 archived 标记；31 条 position_id 任务归档为只读（列表过滤、resume/cancel fail-closed、按 id 可打开）；备份+重启+真机验证 | 2026-12-14 |
-| E2.5 | 带教台账（Mentor 传授 Skill 给新 Agent） | frozen | p3 | bayjf | 不投入、不修 bug（除非挡住技能 provider 注册）；4 条路由与面板保留、不再扩展 | 原消费者（E9.2 上岗四闸、E9.1 首日简报）已随 P3-10 退役；认证仍写 `providedBy` 进派发候选池，但该字段可经 `POST /api/skills` 直写 → 认证并非唯一入口（deferred #47） | 2026-12-14 |
-| P3-06 | team pipeline 决策 + 第二批清旧（apollo roles/profiles 面） | frozen | p2 | bayjf | 决策：**冻结，不删不迁**。实测活库 `GET /api/v1/apollo/roles · teams · profiles` 全为 `[]`，唯一 apollo 任务 `pipeline:null, roleId:null, teamId:null`——这套 2629 行 DAG/审批内核一次没被真实用过，但它是「每步不同 Profile 的串行流水线」唯一现成实现，删无收益、迁要 3–5 天且给新模型硬塞「步骤」概念 | 不投入、不修 bug（除非挡住员工链）；文档已标 dormant；真要做流水线时再回来评估 | 2026-12-14 |
-| P3-07 | 缩窄版：下线 position 路由（已做）／drop 旧表（转 P3-07b） | completed | p1 | bayjf | P3-07b 已完成 | 五条 v1 路由与 handler 已删，路由普查 221；契约测试改 employee 口径 | 2026-12-14 |
-| P3-07b | drop 旧 schema 与执行分支 | completed | p2 | bayjf | 已落码：迁移 0025（legacy runtime snapshot）+ 0026（drop `positions`/`departments`/`position_id`）；`positionPlan`/`matchPosition` 及 `getPosition`/`listPositions`/`putPosition`/`assignAgent` 已从 OrgService 删；`createTask` 保留 positionId fail-closed（404 `POSITION_NOT_FOUND`）；14 个测试文件 32 处岗位夹具全改 employee 口径；真实库 0025/0026 已执行 | 全量 **3401/3401**（node 24 复跑全绿；期间一次 `agent-dev-adapter` 并发超时抖动，单跑 8/8 绿，非回归）、typecheck/build 过、doc-consistency 18/18；真实库 `positions`/`departments` 表与 `position_id` 列已 drop，31 条归档卡带 `legacyPositionRuntime` 仍按 id 可读 | 2026-12-14 |
-| P3-08 | employee 执行面 E2E（apollo + 假 CLI） | completed | p1 | bayjf | - | `npm run e2e:employee`（`scripts/e2e-employee.mjs`）真 serve + SQLite + worktree，26 条断言全过；`e2e:m7` 退役后的执行面空白由此补上 | 2026-12-14 |
-| P3-09 | 退役旧 `/api/org/*` 面 + 组织页改读 v1 | completed | p1 | bayjf | - | 13 条路由整块删（chart/accountability/部门建编·成员·lead/seatGrants×4/briefing/first-task），路由 221 → **208**（6 公开 + 202 bearer）；监督台组织页改只读消费 v1 organizations/teams/employees + 员工档案展开；作战室责任链面板删除（读空部门表恒 unassigned）；删 3 个旧测试文件（3378/3378） | 2026-12-14 |
-| P3-10 | 清 onboarding 模块与 seatGrant 装配 | completed | p3 | bayjf | - | 删 `src/onboarding/`（3 文件 728 行）+ `tests/onboarding.test.ts`；拆掉 boot/serve/server/runtime-state/stats 的 seatGrantLedger 接线与快照字段；`src/index.ts` 撤 6 条导出（148 → 142），历史审计引用改写；全量 3358/3358 | 2026-12-14 |
-| P3-11 | 清 `OrgRegistry` 部门模型（`src/org/` 313 行） | completed | p3 | bayjf | - | 删 `src/org/`（department/registry/chart/accountability/types 5 文件）+ `tests/org.test.ts`、`tests/org-registry.test.ts`；`classifyOrgError`/`mapOrgError`（与 runtime 版重复的纯别名）一并删；`/api/state` 去 departments 计数、快照去 `org` 段、serve 去注入、`src/index.ts` 撤 7 条导出（142 → 135）；全量 3333/3333 | 2026-12-14 |
+| P2-01 | 阶段二 2.1 数据层（employee/team/profile 表 + 迁移 0020） | done | p0 | self | - | 全量 3293/3293 绿、typecheck/build 过 | 2026-12-14 |
+| P2-02 | 阶段二 2.2 参与者投影（只出 human+agent employee） | done | p0 | self | - | 全量 3298/3298 绿、typecheck/build 过 | 2026-12-14 |
+| P2-03 | 阶段二 2.3 派单/执行（employee + profile.runtime，删 ensurePositionForAgent） | done | p0 | self | - | 全量 3309/3309 绿、typecheck/build 过 | 2026-12-14 |
+| P2-04 | 阶段二 2.4 并发键 position→employee + concurrency 池 | done | p0 | self | - | 全量 3315/3315 绿、typecheck/build 过 | 2026-12-14 |
+| P2-05 | 阶段二 2.5 校验（唯一性/reportTo 防环/authority/concurrency） | done | p0 | self | - | 全量 3330/3330 绿、typecheck/build 过 | 2026-12-14 |
+| P2-06 | 阶段二 2.6 迁移初始化（tst+bay，Position→employee，历史只读） | done | p0 | self | - | 全量 3335/3335 绿、typecheck/build 过 | 2026-12-14 |
+| P2-07 | 阶段二真实库迁移执行（tst+bay） | done | p0 | self | - | integrity ok；1 team/3 agent employee/bay owner；31 任务保留 position_id；17 卡归 tst | 2026-12-14 |
+| P2-08 | employee 执行面真实 CLI 冒烟 | done | p1 | self | - | `b-029` 走 tst1/auriga，gate fast 1/1，commit `05c42a5` | 2026-12-14 |
+| P3-01 | 阶段三设计文档（四个决策点 + 现状盘点 + 实施顺序） | done | p0 | self | - | `docs/design-org-model-phase3.md` v0.3（含 §二.0 消费者盘点） | 2026-12-14 |
+| P3-02 | skill registry MVP（目录扫描 + registry 表 + skills_json 校验/注入） | done | p0 | self | - | 启动扫描（ZEUS_SKILLS_DIR）+ RosterService 写入校验 + ExecutionTarget.skillInstructions（apollo 前缀注入）；全量见下方批次记录 | 2026-12-14 |
+| P3-03 | authority/reportTo 执行化（review 权限 + D3 升级） | done | p1 | self | - | reviewPermission 接 board 审卡（显式 reviewer → 唯一 owner/admin 回落 → 无 owner 时开放路径）；escalateForDecision 接 claimResume（超 ceiling 必须 owner/admin 签，fail-closed）；tier0 补 human owner `tst4` | 2026-12-14 |
+| P3-04 | 第一批清旧（消费者迁移；路由删除顺延 P3-07） | done | p1 | self | - | 每日卡摘下 dept/pos 残留调用；e2e-m7/监督台读者已盘点并写入设计文档 §二.0 | 2026-12-14 |
+| P3-05 | 历史归档（31 条 position_id 任务 → 只读归档） | done | p1 | self | - | 迁移 0024：org_tasks 加 archived 标记；31 条 position_id 任务归档为只读（列表过滤、resume/cancel fail-closed、按 id 可打开）；备份+重启+真机验证 | 2026-12-14 |
+| E2.5 | 带教台账（Mentor 传授 Skill 给新 Agent） | planned | p3 | owner | 不投入、不修 bug（除非挡住技能 provider 注册）；4 条路由与面板保留、不再扩展 | 原消费者（E9.2 上岗四闸、E9.1 首日简报）已随 P3-10 退役；认证仍写 `providedBy` 进派发候选池，但该字段可经 `POST /api/skills` 直写 → 认证并非唯一入口（deferred #47） | 2026-12-14 |
+| P3-06 | team pipeline 决策 + 第二批清旧（apollo roles/profiles 面） | planned | p2 | owner | 决策：**冻结，不删不迁**。实测活库 `GET /api/v1/apollo/roles · teams · profiles` 全为 `[]`，唯一 apollo 任务 `pipeline:null, roleId:null, teamId:null`——这套 2629 行 DAG/审批内核一次没被真实用过，但它是「每步不同 Profile 的串行流水线」唯一现成实现，删无收益、迁要 3–5 天且给新模型硬塞「步骤」概念 | 不投入、不修 bug（除非挡住员工链）；文档已标 dormant；真要做流水线时再回来评估 | 2026-12-14 |
+| P3-07 | 缩窄版：下线 position 路由（已做）／drop 旧表（转 P3-07b） | done | p1 | self | P3-07b 已完成 | 五条 v1 路由与 handler 已删，路由普查 221；契约测试改 employee 口径 | 2026-12-14 |
+| P3-07b | drop 旧 schema 与执行分支 | done | p2 | self | 已落码：迁移 0025（legacy runtime snapshot）+ 0026（drop `positions`/`departments`/`position_id`）；`positionPlan`/`matchPosition` 及 `getPosition`/`listPositions`/`putPosition`/`assignAgent` 已从 OrgService 删；`createTask` 保留 positionId fail-closed（404 `POSITION_NOT_FOUND`）；14 个测试文件 32 处岗位夹具全改 employee 口径；真实库 0025/0026 已执行 | 全量 **3401/3401**（node 24 复跑全绿；期间一次 `agent-dev-adapter` 并发超时抖动，单跑 8/8 绿，非回归）、typecheck/build 过、doc-consistency 18/18；真实库 `positions`/`departments` 表与 `position_id` 列已 drop，31 条归档卡带 `legacyPositionRuntime` 仍按 id 可读 | 2026-12-14 |
+| P3-08 | employee 执行面 E2E（apollo + 假 CLI） | done | p1 | self | - | `npm run e2e:employee`（`scripts/e2e-employee.mjs`）真 serve + SQLite + worktree，26 条断言全过；`e2e:m7` 退役后的执行面空白由此补上 | 2026-12-14 |
+| P3-09 | 退役旧 `/api/org/*` 面 + 组织页改读 v1 | done | p1 | self | - | 13 条路由整块删（chart/accountability/部门建编·成员·lead/seatGrants×4/briefing/first-task），路由 221 → **208**（6 公开 + 202 bearer）；监督台组织页改只读消费 v1 organizations/teams/employees + 员工档案展开；作战室责任链面板删除（读空部门表恒 unassigned）；删 3 个旧测试文件（3378/3378） | 2026-12-14 |
+| P3-10 | 清 onboarding 模块与 seatGrant 装配 | done | p3 | self | - | 删 `src/onboarding/`（3 文件 728 行）+ `tests/onboarding.test.ts`；拆掉 boot/serve/server/runtime-state/stats 的 seatGrantLedger 接线与快照字段；`src/index.ts` 撤 6 条导出（148 → 142），历史审计引用改写；全量 3358/3358 | 2026-12-14 |
+| P3-11 | 清 `OrgRegistry` 部门模型（`src/org/` 313 行） | done | p3 | self | - | 删 `src/org/`（department/registry/chart/accountability/types 5 文件）+ `tests/org.test.ts`、`tests/org-registry.test.ts`；`classifyOrgError`/`mapOrgError`（与 runtime 版重复的纯别名）一并删；`/api/state` 去 departments 计数、快照去 `org` 段、serve 去注入、`src/index.ts` 撤 7 条导出（142 → 135）；全量 3333/3333 | 2026-12-14 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
