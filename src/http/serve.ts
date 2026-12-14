@@ -802,6 +802,10 @@ async function main(): Promise<void> {
     orgScheduler = new CronOrgScheduler({
       intervalMs: orgSchedulerIntervalMs,
       org: service,
+      // P3-07b: goal tasks name no assignee; resolve the org's first active
+      // agent employee (same roster the board dispatches through).
+      resolveEmployee: (organizationId) =>
+        rosterStore?.listEmployees(organizationId).find(e => e.type === 'agent' && e.status === 'active')?.id,
       ...(orgExecutor && orgTaskWorker
         ? {
             deliver: ({ taskId }: { taskId: string }) => {

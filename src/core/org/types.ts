@@ -1,14 +1,11 @@
 /**
- * Org v1 (Tier0 M2, design §4.4/§5.1): organization / department / position /
- * org-task contract. Pure types and validation; no I/O and no framework types.
+ * Org v1 (Tier0 M2, design §4.4/§5.1): organization / org-task contract.
+ * Pure types and validation; no I/O and no framework types.
  *
- * An organization owns a department tree (parentId references, cycles are
- * rejected). Positions sit in a department and may be bound to an agent; the
- * position's decisionScope is the highest grade the bound agent may handle
- * autonomously. Org tasks enter through the dispatcher and flow through an
- * explicit state machine.
+ * P3-07b: the department/position hierarchy was dropped — the org → team →
+ * employee model replaced it. Tasks dispatch to an employee; goals expand from
+ * a task template. Org tasks flow through an explicit state machine.
  */
-import type { Grade } from '../types.js';
 import { DecisionError } from '../grading/errors.js';
 
 export type Json =
@@ -61,7 +58,6 @@ export interface OrgGoalTaskTemplate {
   title?: string;
   payload?: Json;
   requiredSkill?: string;
-  positionId?: string;
 }
 
 /** One step of a built-in F5.3 goal template. `dependsOn` names earlier step ids. */
@@ -71,7 +67,6 @@ export interface OrgGoalTemplateStep {
   title?: string;
   payload?: Json;
   requiredSkill?: string;
-  positionId?: string;
   dependsOn?: string[];
 }
 
@@ -106,55 +101,15 @@ export interface OrgGoal {
   updatedAt: string;
 }
 
-export interface Department {
-  format: 'zeus-department-v1';
-  version: 1;
-  id: string;
-  organizationId: string;
-  name: string;
-  mission: string;
-  /** Parent department within the same organization; cycles rejected. */
-  parentId?: string;
-  createdAt: string;
-}
-
 /**
- * Per-run cost limits inherited from apollo's `CostBudget` (Role ↔ Position
- * mapping). At least one limit must be set; an absent budget means "no budget
- * is configured" and the apollo arm refuses nothing.
+ * Per-run cost limits inherited from apollo's `CostBudget`. At least one limit
+ * must be set; an absent budget means "no budget is configured" and the apollo
+ * arm refuses nothing.
  */
 export interface PositionBudget {
   maxCostUsd?: number;
   maxInputTokens?: number;
   maxOutputTokens?: number;
-}
-
-export interface Position {
-  format: 'zeus-position';
-  version: 1;
-  id: string;
-  organizationId: string;
-  departmentId: string;
-  name: string;
-  responsibilities: string[];
-  requiredSkills: string[];
-  allowedTools: string[];
-  /**
-   * Opaque credential references the bound position may resolve at call time
-   * (e.g. 'agent-world:service-token'). Never secret values; secrets stay behind
-   * the SecretBackend. Absent/empty means no credentials are granted.
-   */
-  credentialRefs?: string[];
-  /** Highest grade the bound agent may decide autonomously. */
-  decisionScope: Grade;
-  /**
-   * Per-run cost limits enforced by the apollo execution arm before a run is
-   * planned or spawned. Absent means no budget is configured (nothing refused).
-   */
-  budget?: PositionBudget;
-  /** Agent bound to this position; unbound positions are never dispatched. */
-  agentId?: string;
-  createdAt: string;
 }
 
 /**
@@ -221,10 +176,9 @@ export interface OrgTask {
   organizationId: string;
   title: string;
   payload: Json;
-  /** Skill the dispatcher matches positions by; optional when positionId given. */
+  /** Skill the SOP dispatch gate matches by. */
   requiredSkill?: string;
-  positionId?: string;
-  /** Phase-2: the employee this task runs under (replaces positionId). */
+  /** Phase-2: the employee this task runs under. */
   employeeId?: string;
   assignedAgentId?: string;
   runId?: string;
@@ -286,38 +240,12 @@ export interface CreateOrganizationInput {
   code?: string;
 }
 
-export interface CreateDepartmentInput {
-  id?: string;
-  organizationId: string;
-  name: string;
-  mission: string;
-  parentId?: string;
-}
-
-export interface CreatePositionInput {
-  id?: string;
-  organizationId: string;
-  departmentId: string;
-  name: string;
-  responsibilities?: string[];
-  requiredSkills?: string[];
-  allowedTools?: string[];
-  credentialRefs?: string[];
-  decisionScope?: Grade;
-  budget?: PositionBudget;
-}
-
-export interface AssignAgentInput {
-  agentId: string;
-}
-
 export interface CreateOrgTaskInput {
   organizationId: string;
   title: string;
   payload: Json;
   requiredSkill?: string;
-  positionId?: string;
-  /** Phase-2: assign to an employee instead of a position. */
+  /** Phase-2: assign to an employee. */
   employeeId?: string;
   /** T-M7-01: idempotency key; a repeat create with the same key returns the
    *  existing task instead of creating a duplicate. */

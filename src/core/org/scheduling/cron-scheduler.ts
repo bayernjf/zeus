@@ -24,6 +24,12 @@ import {
 
 export interface CronOrgSchedulerDeps {
   org: OrgService;
+  /**
+   * P3-07b: resolve the agent employee a scheduled goal task runs under. Goals
+   * name no assignee, so the host supplies one (daily card resolves auriga by
+   * baseAgentId). Absent → goal tasks stay pending with no execution subject.
+   */
+  resolveEmployee?: (organizationId: string) => string | undefined;
   /** Scan cadence; default 60000 ms. */
   intervalMs?: number;
   /** Injectable clock, primarily for tests. */
@@ -62,6 +68,7 @@ export function resolveOrgSchedulerIntervalMs(raw: string | undefined): number {
 
 export class CronOrgScheduler implements OrgScheduler {
   private readonly org: OrgService;
+  private readonly resolveEmployee: ((organizationId: string) => string | undefined) | undefined;
   private readonly intervalMs: number;
   private readonly clock: () => Date;
   private readonly deliver: ((delivery: OrgScheduleDelivery) => void) | undefined;
@@ -73,6 +80,7 @@ export class CronOrgScheduler implements OrgScheduler {
 
   constructor(deps: CronOrgSchedulerDeps) {
     this.org = deps.org;
+    this.resolveEmployee = deps.resolveEmployee;
     this.intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.clock = deps.clock ?? (() => new Date());
     this.deliver = deps.deliver;
@@ -231,7 +239,10 @@ export class CronOrgScheduler implements OrgScheduler {
       title: step.title,
       payload,
       ...(step.requiredSkill ? { requiredSkill: step.requiredSkill } : {}),
-      ...(step.positionId ? { positionId: step.positionId } : {}),
+      ...(() => {
+        const employeeId = this.resolveEmployee?.(goal.organizationId);
+        return employeeId ? { employeeId } : {};
+      })(),
       ...(dependsOn.length ? { dependsOn } : {}),
       idempotencyKey,
     };

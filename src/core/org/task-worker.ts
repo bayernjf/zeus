@@ -150,8 +150,8 @@ export class TaskWorker {
     }
     const orgLimit = this.org.getOrganization(task.organizationId).concurrencyLimit ?? this.defaultLimit;
 
-    // Phase-2 concurrency key: employee first, then the legacy position path.
-    const bucket = task.employeeId ?? task.positionId ?? this.unassignedBucket(taskId);
+    // Phase-2 concurrency key: the employee.
+    const bucket = task.employeeId ?? this.unassignedBucket(taskId);
     if (task.employeeId) {
       const employee = this.org.getEmployee(task.employeeId);
       if (!employee) {
@@ -165,11 +165,6 @@ export class TaskWorker {
       // never above the organization's own ceiling.
       const profileLimit = employee.profile?.concurrency ?? DEFAULT_AGENT_CONCURRENCY;
       this.enqueueInto(bucket, taskId, orgLimit, Math.min(orgLimit, profileLimit));
-      return;
-    }
-    if (task.positionId) {
-      // Legacy position path: strict FIFO order within a position (bucket = 1).
-      this.enqueueInto(bucket, taskId, orgLimit, 1);
       return;
     }
     this.enqueueInto(this.unassignedBucket(taskId), taskId, orgLimit, this.defaultLimit);

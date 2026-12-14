@@ -219,7 +219,8 @@ export type CreateApolloTaskInput = {
   baseRef?: string;
   baseCommit?: string;
   requiredSkill?: string;
-  positionId?: string;
+  /** P3-07b: the employee this task runs under (positionId was removed). */
+  employeeId?: string;
   idempotencyKey?: string;
   workspace?: { baseRepo: string; baseRef?: string; policy?: 'archive' | 'discard' };
 };
@@ -574,7 +575,7 @@ export class TaskLifecycleService {
       title: input.title,
       payload,
       ...(input.requiredSkill ? { requiredSkill: input.requiredSkill } : {}),
-      ...(input.positionId ? { positionId: input.positionId } : {}),
+      ...(input.employeeId ? { employeeId: input.employeeId } : {}),
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       ...(workspace ? { workspace } : {}),
       reviewRequired: true,
@@ -1608,6 +1609,7 @@ export class TaskLifecycleService {
       const laneTask = this.deps.org.createTask({
         organizationId: task.organizationId,
         title: `${task.title} · DAG ${step.name}`,
+        ...(task.employeeId ? { employeeId: task.employeeId } : {}),
         payload: {
           ...(task.payload as Record<string, unknown>),
           system: 'apollo',
@@ -1914,6 +1916,7 @@ export class TaskLifecycleService {
       const laneTask = this.deps.org.createTask({
         organizationId: task.organizationId,
         title: `${task.title} · lane ${role.name}`,
+        ...(task.employeeId ? { employeeId: task.employeeId } : {}),
         payload: {
           ...(task.payload as Record<string, unknown>),
           system: 'apollo',

@@ -187,7 +187,6 @@ export async function runTask(params: RunTaskParams): Promise<TaskSettlement> {
         // made downstream of this decision carries position/department/task.
         // Caller-provided dims win; the task id is always this task.
         const usageDimensions = req.usageDimensions ?? {
-          ...(task.positionId ? { positionId: task.positionId } : {}),
           ...(target.departmentId ? { departmentId: target.departmentId } : {}),
           taskId: task.id,
         };

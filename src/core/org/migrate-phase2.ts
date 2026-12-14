@@ -56,32 +56,6 @@ export function migrateOrgModelPhase2(deps: Phase2MigrationDeps): Phase2Migratio
   for (const org of legacyOrgs) {
     deps.orgs.putOrganization({ ...org, code: TEST_CODE });
     result.upgradedOrgs.push(org.id);
-
-    const teamsByDepartment = new Map<string, string>();
-    for (const department of deps.orgs.listDepartments(org.id)) {
-      const team = deps.roster.createTeam({ organizationId: org.id, name: department.name });
-      teamsByDepartment.set(department.id, team.id);
-      result.teamsCreated += 1;
-    }
-
-    // One agent employee per distinct runtime (agentId); the employee runs on
-    // that runtime and belongs to the team derived from its department.
-    const byRuntime = new Map<string, string>();
-    for (const position of deps.orgs.listPositions(org.id)) {
-      if (!position.agentId || byRuntime.has(position.agentId)) continue;
-      byRuntime.set(position.agentId, position.departmentId);
-    }
-    for (const [runtimeId, departmentId] of byRuntime) {
-      const teamId = teamsByDepartment.get(departmentId);
-      deps.roster.createEmployee({
-        organizationId: org.id,
-        name: runtimeId,
-        type: 'agent',
-        ...(teamId ? { teamId } : {}),
-        profile: { runtimeId, skills: [], concurrency: 2 },
-      });
-      result.employeesCreated += 1;
-    }
   }
 
   // 2. Ensure the production `bay` org and its single human owner.

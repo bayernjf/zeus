@@ -42,13 +42,9 @@ import {
 import {
   ORG_ERROR_CODES as EC,
   OrgServiceError,
-  type AssignAgentInput,
-  type CreateDepartmentInput,
   type CreateOrgGoalInput,
   type CreateOrganizationInput,
   type CreateOrgTaskInput,
-  type CreatePositionInput,
-  type Department,
   type Json,
   type Organization,
   type OrgGoal,
@@ -60,7 +56,6 @@ import {
   type OrgTaskFailureKind,
   type OrgTaskOutcome,
   type OrgTaskProgress,
-  type Position,
   type PositionBudget,
   type ScaleTier,
   type UpdateOrgGoalInput,
@@ -87,9 +82,7 @@ interface ExecutionPlan {
   target: ExecutionTarget;
   /** The adapter id that will actually be spawned. */
   agentId: string;
-  /** Set on the legacy position path. */
-  position?: Position;
-  /** Set on the phase-2 employee path. */
+  /** The phase-2 employee the task runs under. */
   employee?: Employee;
   credentialRefs?: readonly CredentialRef[];
 }
@@ -100,43 +93,6 @@ const VALID_GOAL_STATUSES: OrgGoalStatus[] = ['active', 'paused', 'done', 'archi
 const VALID_GRADES: Grade[] = ['D0', 'D1', 'D2', 'D3'];
 /** Default cap on distinct decision points a task may traverse. */
 const DEFAULT_MAX_DECISION_HOPS = 10;
-
-/**
- * Validate a position budget. Limits mirror apollo's `CostBudget` zod schema:
- * at least one limit, positive numbers, integer token counts, hard upper
- * bounds. Unknown keys are ignored (forward-compatible HTTP input).
- */
-export function normalizePositionBudget(input: unknown): PositionBudget | undefined {
-  if (input === undefined || input === null) return undefined;
-  if (typeof input !== 'object' || Array.isArray(input)) {
-    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget must be an object');
-  }
-  const src = input as Record<string, unknown>;
-  const maxByKey = {
-    maxCostUsd: 100_000,
-    maxInputTokens: 1_000_000_000,
-    maxOutputTokens: 1_000_000_000,
-  } as const;
-  const out: PositionBudget = {};
-  for (const key of Object.keys(maxByKey) as (keyof typeof maxByKey)[]) {
-    const value = src[key];
-    if (value === undefined) continue;
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > maxByKey[key]) {
-      throw new OrgServiceError(
-        EC.VALIDATION_FAILED,
-        `budget.${key} must be a positive number no greater than ${maxByKey[key]}`,
-      );
-    }
-    if (key !== 'maxCostUsd' && !Number.isInteger(value)) {
-      throw new OrgServiceError(EC.VALIDATION_FAILED, `budget.${key} must be an integer`);
-    }
-    out[key] = value;
-  }
-  if (Object.keys(out).length === 0) {
-    throw new OrgServiceError(EC.VALIDATION_FAILED, 'budget needs at least one limit');
-  }
-  return out;
-}
 
 /**
  * Phase-2 roster read port: the org dispatcher only needs to resolve an
@@ -235,11 +191,6 @@ function asciiSlug(name: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-}
-
-function idFromName(prefix: string, scope: string, name: string, fallbackSalt: string): string {
-  const s = asciiSlug(name);
-  return `${prefix}:${scope}:${s || sha256Hex(`${scope}:${name}:${fallbackSalt}`).slice(0, 8)}`;
 }
 
 function requireString(v: unknown, field: string): string {
@@ -357,113 +308,6 @@ export class OrgService {
     return this.store.listOrganizations();
   }
 
-  // ── Departments ─────────────────────────────────────────────────────────
-
-  createDepartment(input: CreateDepartmentInput): Department {
-    const org = this.getOrganization(input.organizationId);
-    const name = requireString(input.name, 'name');
-    const mission = requireString(input.mission, 'mission');
-    if (input.parentId !== undefined) {
-      const parent = this.store.getDepartment(input.parentId);
-      if (!parent) {
-        throw new OrgServiceError(EC.DEPARTMENT_NOT_FOUND, `parent department not found: ${input.parentId}`);
-      }
-      if (parent.organizationId !== org.id) {
-        throw new OrgServiceError(EC.VALIDATION_FAILED, 'parent department belongs to another organization');
-      }
-    }
-    const now = this.clock();
-    const id = input.id?.trim() || idFromName('dept', org.id, name, now);
-    if (this.store.getDepartment(id)) {
-      throw new OrgServiceError(EC.DEPARTMENT_CONFLICT, `department already exists: ${id}`);
-    }
-    const dept: Department = {
-      format: 'zeus-department-v1',
-      version: 1,
-      id,
-      organizationId: org.id,
-      name,
-      mission,
-      ...(input.parentId ? { parentId: input.parentId } : {}),
-      createdAt: now,
-    };
-    // Provisional cycle check against the new edge (parent → new node).
-    this.assertNoCycle(dept.id, dept.parentId);
-    this.store.putDepartment(dept);
-    return this.store.getDepartment(id)!;
-  }
-
-  listDepartments(organizationId?: string): Department[] {
-    return this.store.listDepartments(organizationId);
-  }
-
-  getDepartment(id: string): Department {
-    const dept = this.store.getDepartment(id);
-    if (!dept) throw new OrgServiceError(EC.DEPARTMENT_NOT_FOUND, `department not found: ${id}`);
-    return dept;
-  }
-
-  /** Walk parentId links from `start`; appending `start → parentId` must not lead back to start. */
-  private assertNoCycle(newNodeId: string, parentId?: string): void {
-    let cur = parentId;
-    const seen = new Set<string>([newNodeId]);
-    while (cur !== undefined) {
-      if (seen.has(cur)) {
-        throw new OrgServiceError(EC.HIERARCHY_CYCLE, `department hierarchy cycle at ${cur}`);
-      }
-      seen.add(cur);
-      const dept = this.store.getDepartment(cur);
-      if (!dept) throw new OrgServiceError(EC.DEPARTMENT_NOT_FOUND, `department not found: ${cur}`);
-      cur = dept.parentId;
-    }
-  }
-
-  // ── Positions ───────────────────────────────────────────────────────────
-
-  createPosition(input: CreatePositionInput): Position {
-    const dept = this.getDepartment(input.departmentId);
-    const name = requireString(input.name, 'name');
-    const decisionScope = input.decisionScope ?? 'D2';
-    if (!VALID_GRADES.includes(decisionScope)) {
-      throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid decisionScope: ${decisionScope}`);
-    }
-    const budget = normalizePositionBudget(input.budget);
-    const now = this.clock();
-    const id = input.id?.trim() || idFromName('pos', dept.organizationId, name, now);
-    if (this.store.getPosition(id)) {
-      throw new OrgServiceError(EC.POSITION_CONFLICT, `position already exists: ${id}`);
-    }
-    const pos: Position = {
-      format: 'zeus-position',
-      version: 1,
-      id,
-      organizationId: dept.organizationId,
-      departmentId: dept.id,
-      name,
-      responsibilities: [...(input.responsibilities ?? [])],
-      requiredSkills: [...(input.requiredSkills ?? [])],
-      allowedTools: [...(input.allowedTools ?? [])],
-      ...(input.credentialRefs && input.credentialRefs.length
-        ? { credentialRefs: [...new Set(input.credentialRefs.filter((r) => typeof r === 'string' && r.trim() !== ''))] }
-        : {}),
-      decisionScope,
-      ...(budget ? { budget } : {}),
-      createdAt: now,
-    };
-    this.store.putPosition(pos);
-    return this.store.getPosition(id)!;
-  }
-
-  getPosition(id: string): Position {
-    const pos = this.store.getPosition(id);
-    if (!pos) throw new OrgServiceError(EC.POSITION_NOT_FOUND, `position not found: ${id}`);
-    return pos;
-  }
-
-  listPositions(organizationId?: string): Position[] {
-    return this.store.listPositions(organizationId);
-  }
-
   /** Phase-2: resolve an employee by internal id (fails closed without a roster). */
   private resolveEmployee(id: string): Employee {
     if (!this.roster) {
@@ -494,7 +338,6 @@ export class OrgService {
   positionBudgetForTask(taskId: string): PositionBudget | null {
     const task = this.store.getTask(taskId);
     if (!task) return null;
-    if (task.positionId) return this.store.getPosition(task.positionId)?.budget ?? null;
     if (task.employeeId) {
       try {
         return this.resolveEmployee(task.employeeId).profile?.budget ?? null;
@@ -505,15 +348,6 @@ export class OrgService {
     return null;
   }
 
-  assignAgent(positionId: string, input: AssignAgentInput): Position {
-    const agentId = requireString(input.agentId, 'agentId');
-    const pos = this.getPosition(positionId);
-    if (pos.agentId === agentId) return pos;
-    const next: Position = { ...pos, agentId };
-    this.store.putPosition(next);
-    return this.store.getPosition(positionId)!;
-  }
-
   // ── Tasks ───────────────────────────────────────────────────────────────
 
   createTask(input: CreateOrgTaskInput): OrgTask {
@@ -522,7 +356,14 @@ export class OrgService {
     if (input.payload === undefined) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'payload is required');
     }
-    if (input.positionId !== undefined) this.getPosition(input.positionId);
+    // P3-07: the position dispatch surface is retired; reject any legacy positionId
+    // so a caller that still sends one gets a 404 instead of a silent 201.
+    if ((input as unknown as Record<string, unknown>).positionId !== undefined) {
+      throw new OrgServiceError(
+        EC.POSITION_NOT_FOUND,
+        'position dispatch was removed in P3-07; use employeeId instead',
+      );
+    }
     if (input.employeeId !== undefined) {
       const employee = this.resolveEmployee(input.employeeId);
       if (employee.organizationId !== input.organizationId) {
@@ -547,7 +388,6 @@ export class OrgService {
       title,
       payload: input.payload,
       ...(input.requiredSkill ? { requiredSkill: input.requiredSkill } : {}),
-      ...(input.positionId ? { positionId: input.positionId } : {}),
       ...(input.employeeId ? { employeeId: input.employeeId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(dependsOn.length ? { dependsOn } : {}),
@@ -631,7 +471,7 @@ export class OrgService {
     }
     const projectId = input.projectId?.trim() || undefined;
     const schedule = this.normalizeGoalSchedule(input.schedule, period);
-    const taskTemplate = this.normalizeGoalTaskTemplate(input.taskTemplate, input.organizationId);
+    const taskTemplate = this.normalizeGoalTaskTemplate(input.taskTemplate);
     const templateRef = this.normalizeGoalTemplateRef(input.templateRef);
     this.assertGoalTemplateSource(taskTemplate, templateRef);
     const now = this.clock();
@@ -701,7 +541,7 @@ export class OrgService {
         ? goal.taskTemplate
         : patch.taskTemplate === null
           ? undefined
-          : this.normalizeGoalTaskTemplate(patch.taskTemplate, goal.organizationId);
+          : this.normalizeGoalTaskTemplate(patch.taskTemplate);
     const templateRef =
       patch.templateRef === undefined
         ? goal.templateRef
@@ -773,26 +613,14 @@ export class OrgService {
   /** F5.2: a minimal one-task template; F5.3 adds the templateRef branch above. */
   private normalizeGoalTaskTemplate(
     template: OrgGoalTaskTemplate | undefined,
-    organizationId: string,
   ): OrgGoalTaskTemplate | undefined {
     if (template === undefined) return undefined;
     const title = template.title !== undefined ? requireString(template.title, 'taskTemplate.title') : undefined;
     const requiredSkill = template.requiredSkill?.trim() || undefined;
-    const positionId = template.positionId?.trim() || undefined;
-    if (positionId) {
-      const position = this.getPosition(positionId);
-      if (position.organizationId !== organizationId) {
-        throw new OrgServiceError(
-          EC.VALIDATION_FAILED,
-          `taskTemplate.positionId belongs to another organization: ${positionId}`,
-        );
-      }
-    }
     return {
       ...(title ? { title } : {}),
       ...(template.payload !== undefined ? { payload: template.payload } : {}),
       ...(requiredSkill ? { requiredSkill } : {}),
-      ...(positionId ? { positionId } : {}),
     };
   }
 
@@ -828,32 +656,6 @@ export class OrgService {
     this.store.deleteGoal(id);
   }
 
-  /** Match the position the task should dispatch to: explicit id, else skill. */
-  private matchPosition(task: OrgTask): Position {
-    if (task.positionId) {
-      const pos = this.getPosition(task.positionId);
-      if (pos.organizationId !== task.organizationId) {
-        throw new OrgServiceError(EC.VALIDATION_FAILED, 'position belongs to another organization');
-      }
-      return pos;
-    }
-    const candidates = this.store
-      .listPositions(task.organizationId)
-      .filter(p => p.agentId !== undefined)
-      .filter(p => !task.requiredSkill || p.requiredSkills.includes(task.requiredSkill))
-      .sort((a, b) => a.id.localeCompare(b.id));
-    if (candidates.length === 0) {
-      const reason = task.requiredSkill
-        ? `no bound position in organization ${task.organizationId} offers skill ${task.requiredSkill}`
-        : `no bound position in organization ${task.organizationId}`;
-      const now = this.clock();
-      const pending = this.store.getTask(task.id)!;
-      this.store.putTask({ ...pending, unmatchedReason: reason, updatedAt: now });
-      throw new OrgServiceError(EC.NO_MATCHING_POSITION, reason);
-    }
-    return candidates[0]!;
-  }
-
   /** Persist an unmatched reason on a task without changing its status. */
   private persistUnmatched(taskId: string, reason: string): void {
     const task = this.store.getTask(taskId);
@@ -863,18 +665,15 @@ export class OrgService {
 
   /**
    * Phase-2 execution plan for a dispatched task. Fails closed: a disabled
-   * employee, a human employee, a missing runtime, an org mismatch or a missing
-   * position binding are all refused before any worktree is acquired.
+   * employee, a human employee, a missing runtime or an org mismatch are all
+   * refused before any worktree is acquired.
    */
   private executionPlan(task: OrgTask): ExecutionPlan {
     if (task.employeeId) return this.employeePlan(task);
-    if (!task.positionId) {
-      throw new OrgServiceError(
-        EC.VALIDATION_FAILED,
-        `task ${task.id} names neither an employee nor a position`,
-      );
-    }
-    return this.positionPlan(this.getPosition(task.positionId));
+    throw new OrgServiceError(
+      EC.VALIDATION_FAILED,
+      `task ${task.id} names no employee (position dispatch was removed)`,
+    );
   }
 
   /** Phase-2: an employee runs on its profile runtime, capped by its authority. */
@@ -962,25 +761,6 @@ export class OrgService {
     return instructions;
   }
 
-  /** Legacy path: the bound position is the authority surface. */
-  private positionPlan(position: Position): ExecutionPlan {
-    if (!position.agentId) {
-      throw new OrgServiceError(EC.POSITION_UNBOUND, `position ${position.id} has no agent bound`);
-    }
-    return {
-      target: {
-        decisionScope: position.decisionScope,
-        allowedTools: position.allowedTools,
-        departmentId: position.departmentId,
-      },
-      agentId: position.agentId,
-      position,
-      ...(position.credentialRefs && position.credentialRefs.length
-        ? { credentialRefs: position.credentialRefs }
-        : {}),
-    };
-  }
-
   /**
    * T-M7-03 SOP dispatch gate. A task is SOP-bound when it declares a catalogued
    * skill (`requiredSkill`) or a channel `payload.workflow`:
@@ -1058,7 +838,7 @@ export class OrgService {
     const plan = this.dispatchPlan(existing);
     const staffId = plan.employee?.staffId;
     const employeeLabel = staffId ? `employee ${staffId}` : undefined;
-    const subject = plan.position ? `position ${plan.position.id}` : employeeLabel;
+    const subject = employeeLabel;
     if (!subject) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `task ${existing.id} resolved no execution subject`);
     }
@@ -1098,27 +878,25 @@ export class OrgService {
     const now = this.clock();
     const dispatched: OrgTask = {
       ...existing,
-      ...(plan.position ? { positionId: plan.position.id } : {}),
       assignedAgentId: plan.agentId,
       ...(workspacePath ? { workspacePath } : {}),
       status: 'dispatched',
       updatedAt: now,
       transitions: [
         ...existing.transitions,
-        { status: 'dispatched', at: now, note: plan.position ? plan.position.id : (staffId ?? 'employee') },
+        { status: 'dispatched', at: now, note: staffId ?? 'employee' },
       ],
     };
     return this.transition(
       dispatched,
       'running',
-      plan.position ? `agent ${plan.agentId}` : `${employeeLabel ?? 'employee'} · ${plan.agentId}`,
+      `${employeeLabel ?? 'employee'} · ${plan.agentId}`,
     );
   }
 
-  /** Resolve the plan for a pending task: employee by id, else position by id/skill. */
+  /** Resolve the plan for a pending task: always its employee. */
   private dispatchPlan(task: OrgTask): ExecutionPlan {
-    if (task.employeeId) return this.employeePlan(task);
-    return this.positionPlan(this.matchPosition(task));
+    return this.employeePlan(task);
   }
 
   /** Fail a pending task because its workspace could not be prepared. */
@@ -1315,6 +1093,9 @@ export class OrgService {
    */
   acceptTaskReview(taskId: string): OrgTask {
     const task = this.getTask(taskId);
+    if (task.archived) {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is archived and cannot be reviewed`);
+    }
     if (task.status !== 'review') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
@@ -1379,6 +1160,9 @@ export class OrgService {
    */
   rejectTaskReview(taskId: string, note?: string): OrgTask {
     const task = this.getTask(taskId);
+    if (task.archived) {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is archived and cannot be reviewed`);
+    }
     if (task.status !== 'review') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
