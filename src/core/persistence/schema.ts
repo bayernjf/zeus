@@ -32,6 +32,7 @@ export const MIGRATION_0018_BOARD_TASK_SEQUENCE = '0018_board_task_sequence';
 export const MIGRATION_0019_BOARD_TASK_REPO = '0019_board_task_repo';
 export const MIGRATION_0020_ORG_EMPLOYEE_MODEL = '0020_org_employee_model';
 export const MIGRATION_0021_ORG_CODE_UNIQUE = '0021_org_code_unique';
+export const MIGRATION_0022_SKILL_REGISTRY = '0022_skill_registry';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -175,6 +176,20 @@ CREATE TABLE IF NOT EXISTS employee_profiles (
   bio TEXT,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+
+CREATE TABLE IF NOT EXISTS skill_registry (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  version TEXT NOT NULL DEFAULT '0.1.0',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  source_dir TEXT NOT NULL,
+  content_sha TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  discovered_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS org_tasks (
@@ -654,6 +669,28 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     up: (db) => {
       db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_organizations_code
         ON organizations(code) WHERE code IS NOT NULL;`);
+    },
+  },
+  {
+    // Employee skill catalogue (design-org-model-phase3 §3): a discovered,
+    // validated SKILL.md mirrors its spec here so employee_profiles.skills_json
+    // can reference a stable skill id and execution resolves the id to its
+    // Instructions. Idempotent: a fresh DB already has it from SCHEMA_SQL.
+    id: MIGRATION_0022_SKILL_REGISTRY,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS skill_registry (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '0.1.0',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        source_dir TEXT NOT NULL,
+        content_sha TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        discovered_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`);
     },
   },
 ];

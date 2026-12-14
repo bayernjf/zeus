@@ -111,6 +111,8 @@ export { MemoryRosterStore } from './roster-store.js';
 export type { RosterStore } from './roster-store.js';
 export { migrateOrgModelPhase2 } from './migrate-phase2.js';
 export type { Phase2MigrationDeps, Phase2MigrationResult } from './migrate-phase2.js';
+export { parseSkillDoc, scanSkillDirectory } from './skill-catalog.js';
+export type { SkillSourceSpec, SkillCatalogScanResult, SkillStatus } from './skill-catalog.js';
 export type {
   Team,
   Employee,
