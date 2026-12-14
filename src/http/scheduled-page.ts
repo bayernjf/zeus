@@ -269,6 +269,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     <div class="pre" id="r-body">加载中…</div>
     <div class="actions">
       <button id="r-copy" class="ghost" style="margin-right:auto">复制全文</button>
+      <button id="r-retry" class="ghost" hidden>换 doubao 重跑</button>
       <button id="r-close" class="ghost">关闭</button>
     </div>
   </div>
@@ -297,7 +298,8 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     daily: true,
     seen: {},
     historyId: null,
-    currentOutput: ''
+    currentOutput: '',
+    currentPromptId: null
   };
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
@@ -581,17 +583,45 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       .then(function () { state.editingId = null; render(); });
   }
 
+  // The route answers 202 immediately; a runtime may think for minutes, and a
+  // closed tab must not lose the answer. Poll the run history, then open it.
+  function waitForRun(id, clickedAt, button) {
+    var deadline = Date.now() + 11 * 60 * 1000;
+    function tick() {
+      return api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs').then(function (body) {
+        var runs = (body && body.runs) || [];
+        var fresh = runs.filter(function (run) { return Date.parse(run.firedAt) >= clickedAt - 2000; })[0];
+        if (!fresh) {
+          if (Date.now() > deadline) {
+            toast('超过 11 分钟还没结果，去历史里看看', true);
+            if (button) { button.disabled = false; button.textContent = '立即运行'; }
+            return null;
+          }
+          return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(tick);
+        }
+        state.runs = runs;
+        if (button) { button.disabled = false; button.textContent = '立即运行'; }
+        return boot().then(function () {
+          if (fresh.error) toast('运行失败：' + fresh.error, true);
+          else toast('已生成 ' + (fresh.output || '').length + ' 字');
+          openRunOutput(id, fresh.id);
+          return null;
+        });
+      });
+    }
+    return tick();
+  }
+
   function runNow(id, button) {
+    var clickedAt = Date.now();
     if (button) { button.disabled = true; button.textContent = '运行中…'; }
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {} })
-      .then(function (body) {
-        var chars = body && body.run && body.run.output ? body.run.output.length : 0;
-        toast(chars ? '已生成 ' + chars + ' 字，点「查看结果」' : '已运行');
-        state.runs = [];
-        return boot();
-      })
-      .catch(function (error) { toast('触发失败：' + error.message, true); })
       .then(function () {
+        toast('已开始运行，完成后自动打开');
+        return waitForRun(id, clickedAt, button);
+      })
+      .catch(function (error) {
+        toast('触发失败：' + error.message, true);
         if (button) { button.disabled = false; button.textContent = '立即运行'; }
       });
   }
@@ -652,7 +682,8 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
           if (!run.output && !run.error) {
             var blank = document.createElement('span');
             blank.className = 'none';
-            blank.textContent = '无输出';
+            // Rows written before 0029 only carry the card they used to create.
+            blank.textContent = run.cardId ? '旧版卡片运行 · ' + run.cardId : '无输出';
             row.append(blank);
           }
           host.append(row);
@@ -758,9 +789,14 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
         (run.runtime ? ' · ' + run.runtime : '') +
         (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + ' 秒' : '');
       state.currentOutput = run.output || '';
+      state.currentPromptId = promptId;
       document.getElementById('r-body').innerHTML = run.error
         ? '<p>运行失败：' + esc(run.error) + '</p>'
         : renderMarkdownLite(state.currentOutput);
+      var retry = document.getElementById('r-retry');
+      var canSwap = !!run.error && (prompt.runtime || 'doubao') !== 'doubao';
+      retry.hidden = !canSwap;
+      retry.textContent = '换 doubao 重跑';
     }
     var cached = state.runs.filter(function (r) { return r.promptId === promptId; });
     if (cached.length) { pick(cached); return; }
@@ -781,6 +817,15 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     document.getElementById('e-save').addEventListener('click', save);
     document.getElementById('r-close').addEventListener('click', function () {
       document.getElementById('result').classList.add('hidden');
+    });
+    document.getElementById('r-retry').addEventListener('click', function () {
+      var id = state.currentPromptId;
+      if (!id) return;
+      document.getElementById('result').classList.add('hidden');
+      api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'PATCH', body: { runtime: 'doubao' } })
+        .then(function () { toast('已切到 doubao，开始重跑'); return loadPrompts(); })
+        .then(function () { runNow(id, null); })
+        .catch(function (error) { toast(error.message, true); });
     });
     document.getElementById('r-copy').addEventListener('click', function () {
       var text = state.currentOutput || '';
