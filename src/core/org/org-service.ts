@@ -1001,7 +1001,12 @@ export class OrgService {
       });
     }
     const plan = this.dispatchPlan(existing);
-    const subject = plan.position ? `position ${plan.position.id}` : `employee ${plan.employee!.staffId}`;
+    const staffId = plan.employee?.staffId;
+    const employeeLabel = staffId ? `employee ${staffId}` : undefined;
+    const subject = plan.position ? `position ${plan.position.id}` : employeeLabel;
+    if (!subject) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, `task ${existing.id} resolved no execution subject`);
+    }
     // T-M7-03: before the task leaves pending, resolve its SOP and verify the
     // run's authority surface can execute it. Failures persist unmatchedReason
     // and leave the task pending (never silently dispatched).
@@ -1045,13 +1050,13 @@ export class OrgService {
       updatedAt: now,
       transitions: [
         ...existing.transitions,
-        { status: 'dispatched', at: now, note: plan.position ? plan.position.id : plan.employee!.staffId },
+        { status: 'dispatched', at: now, note: plan.position ? plan.position.id : (staffId ?? 'employee') },
       ],
     };
     return this.transition(
       dispatched,
       'running',
-      plan.position ? `agent ${plan.agentId}` : `employee ${plan.employee!.staffId} · ${plan.agentId}`,
+      plan.position ? `agent ${plan.agentId}` : `${employeeLabel ?? 'employee'} · ${plan.agentId}`,
     );
   }
 
@@ -1420,6 +1425,9 @@ export class OrgService {
     if (task.status !== 'running') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not running (status=${task.status})`);
     }
+    // Re-resolve instead of carrying the claim-time plan: an employee can be
+    // disabled or lose its runtime between claim and the async worker run, and
+    // that must fail the run rather than execute a stale profile.
     const plan = this.executionPlan(task);
 
     // T0-M4: one org run == one branch on the orchestrator's dashboard
