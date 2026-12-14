@@ -29,6 +29,7 @@ import {
   MIGRATION_0018_BOARD_TASK_SEQUENCE,
   MIGRATION_0019_BOARD_TASK_REPO,
   MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+  MIGRATION_0021_ORG_CODE_UNIQUE,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -134,6 +135,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0018_BOARD_TASK_SEQUENCE,
       MIGRATION_0019_BOARD_TASK_REPO,
       MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+      MIGRATION_0021_ORG_CODE_UNIQUE,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -157,6 +159,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0018_BOARD_TASK_SEQUENCE,
       MIGRATION_0019_BOARD_TASK_REPO,
       MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+      MIGRATION_0021_ORG_CODE_UNIQUE,
     ]);
     db.close();
   });
@@ -303,6 +306,14 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
 
     // The pre-existing organization survives with the new default sequence.
     expect(new SqliteOrgStore(db).getOrganization('org-1')?.name).toBe('自营');
+
+    expect(appliedMigrations(db)).toContain(MIGRATION_0021_ORG_CODE_UNIQUE);
+    const insertOrg = (id: string, code: string) =>
+      db
+        .prepare('INSERT INTO organizations (id, name, scale_tier, code, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, id, 'single', code, TS);
+    insertOrg('org-code-a', 'tst');
+    expect(() => insertOrg('org-code-b', 'tst')).toThrow(/UNIQUE/);
     db.close();
   });
 

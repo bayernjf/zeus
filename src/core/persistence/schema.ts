@@ -31,6 +31,7 @@ export const MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED = '0017_org_task_review_req
 export const MIGRATION_0018_BOARD_TASK_SEQUENCE = '0018_board_task_sequence';
 export const MIGRATION_0019_BOARD_TASK_REPO = '0019_board_task_repo';
 export const MIGRATION_0020_ORG_EMPLOYEE_MODEL = '0020_org_employee_model';
+export const MIGRATION_0021_ORG_CODE_UNIQUE = '0021_org_code_unique';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -644,6 +645,15 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_org_name ON teams(organization_id, name_norm);`);
       db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_staff ON employees(organization_id, staff_id);`);
       db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_name ON employees(organization_id, name_norm);`);
+    },
+  },
+  {
+    // Org codes prefix staffIds, so a duplicate code would let two orgs mint
+    // the same staffId. Enforce the service-level rule at the database too.
+    id: MIGRATION_0021_ORG_CODE_UNIQUE,
+    up: (db) => {
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_organizations_code
+        ON organizations(code) WHERE code IS NOT NULL;`);
     },
   },
 ];
