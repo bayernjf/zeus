@@ -6,11 +6,12 @@
  * Review rules (§4.1):
  *  - org `owner` / `admin`: any card in the org;
  *  - team `lead`: only cards executed by a member of their own team;
- *  - `member` / no authority: never reviews.
+ *  - `member` / no authority: never reviews;
+ *  - a disabled employee never reviews, whatever its former seat.
  *
  * Escalation (§4.2): a decision beyond an executor's ceiling must be settled by
- * the first org owner/admin on the executor's `reportTo` chain; a chain that
- * never reaches one fails closed. This file ships the lookup; wiring the D3
+ * the first active org owner/admin on the executor's `reportTo` chain; a chain
+ * that never reaches one fails closed. This file ships the lookup; wiring the D3
  * grade-guard path through it is a separate slice.
  */
 import type { Employee } from './roster.js';
@@ -28,12 +29,19 @@ export type ReviewSubject = {
 const isOrgDecider = (employee: Employee): boolean =>
   employee.authority?.org === 'owner' || employee.authority?.org === 'admin';
 
+const isActive = (employee: Employee): boolean => employee.status === 'active';
+
 /**
- * Decide whether `reviewer` may review the subject.
+ * Decide whether `reviewer` may review the subject. A disabled employee loses
+ * every review right, including an owner/admin seat: authority follows the
+ * active roster, not a stale record.
  */
 export function reviewPermission(reviewer: Employee, subject: ReviewSubject): ReviewVerdict {
   if (reviewer.organizationId !== subject.organizationId) {
     return { allowed: false, reason: `reviewer ${reviewer.staffId} belongs to another organization` };
+  }
+  if (!isActive(reviewer)) {
+    return { allowed: false, reason: `reviewer ${reviewer.staffId} is disabled and may not review` };
   }
   if (isOrgDecider(reviewer)) {
     return { allowed: true };
@@ -67,9 +75,9 @@ export function escalateForDecision(
   const seen = new Set<string>([employee.id]);
   let cursor: Employee | undefined = employee.reportTo ? byId.get(employee.reportTo) : undefined;
   while (cursor) {
-    if (isOrgDecider(cursor)) return cursor;
     if (seen.has(cursor.id)) return undefined;
     seen.add(cursor.id);
+    if (isActive(cursor) && isOrgDecider(cursor)) return cursor;
     cursor = cursor.reportTo ? byId.get(cursor.reportTo) : undefined;
   }
   return undefined;

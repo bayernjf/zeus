@@ -50,6 +50,14 @@ describe('reviewPermission', () => {
     expect(verdict.allowed).toBe(false);
   });
 
+  it('refuses a disabled owner: authority follows the active roster', () => {
+    const disabled = emp({ id: 'e-off', staffId: 'off1', authority: { org: 'owner' }, status: 'disabled' });
+    const verdict = reviewPermission(disabled, { organizationId: 'org-1', executor: agentA });
+    expect(verdict.allowed).toBe(false);
+    if (verdict.allowed) return;
+    expect(verdict.reason).toContain('disabled');
+  });
+
   it('refuses a reviewer from another organization', () => {
     const outsider = emp({ id: 'e-out', staffId: 'out1', authority: { org: 'owner' }, organizationId: 'org-2' });
     const verdict = reviewPermission(outsider, { organizationId: 'org-1', executor: agentA });
@@ -75,6 +83,11 @@ describe('escalateForDecision', () => {
   it('returns undefined when the chain never reaches an owner/admin', () => {
     const agent = emp({ id: 'e-ag', staffId: 'agv1', type: 'agent', reportTo: member.id });
     expect(escalateForDecision(agent, [member, agent])).toBeUndefined();
+  });
+
+  it('skips a disabled owner instead of escalating to it', () => {
+    const off = emp({ id: 'e-off', staffId: 'off1', authority: { org: 'owner' }, status: 'disabled' });
+    expect(escalateForDecision(agentA, [agentA, off])).toBeUndefined();
   });
 
   it('returns undefined on a cycle', () => {
