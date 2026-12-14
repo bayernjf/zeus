@@ -1,6 +1,6 @@
 # 组织模型 · 阶段三清旧收尾与授权落地规格
 
-> 状态：**草案 · v0.1（2026-12-14）** —— 四个决策点待 owner 拍板，拍板后再开切片落码。
+> 状态：**草案 · v0.2（2026-12-14）** —— 决策点 2/3 已按推荐方案落码（P3-02 基础 + P3-03 权限）；决策点 1 的第一批在消费者盘点后**缩窄**（见 §二.0），position 创建面与旧 `/api/org` 面留到 P3-07；决策点 4 未动。
 > 性质：实现规格。本文只定方案（删除清单、兼容窗口、skill registry 形态、authority/reportTo 语义、历史退役顺序），**不落码**；语义模型见 [design-org-model.md](design-org-model.md)（阶段一），阶段二落码见 [design-org-model-phase2.md](design-org-model-phase2.md)，实施进度只记 [handoff.md](../handoff.md)。
 > 前置状态：阶段二 2.1–2.8 已落码并实测，`typecheck` / `build` 通过、全量 3337/3337 绿；真实库已完成 `tst` / `bay` 初始化。
 
@@ -93,15 +93,28 @@ task.employeeId ? employeePlan(task)          // 新：employee + profile.runtim
 
 ## 二、删除清单与兼容窗口（决策点 1）
 
+### 二.0 消费者盘点（2026-12-14 实测，先于删除）
+
+删除清单里的每一条都不是死代码，盘点结果如下：
+
+| 面 | 实际消费者 | 结论 |
+|---|---|---|
+| `POST/GET /api/v1/org/departments`、`/positions`、`assign-agent` | `scripts/tier0-daily-card.mjs`（launchd `com.bayjf.zeus.tier0.daily` 每日调用）、`scripts/e2e-m7.mjs`（建 org + 5 岗位 + `positionId` 任务）、`tests/org-contract-v1.test.ts` | 每日卡的 dept/pos 调用**已被证明是阶段二后的残留**（board 派单走 employee），本批已摘除；e2e-m7 仍以 position 兼容路径为被测对象，删除前必须迁移或退役 |
+| 旧 `/api/org/departments/...` 遗留块 | `web/supervisor/index.html` 组织视图（chart / 建部门 / 成员 / lead / seatGrants / briefing / first-task，v1.10–v1.18 已交付）、`src/state/stats.ts` | 有前端读者，不是死面；删前要先把监督台组织视图迁到 teams/employees |
+| `/api/v1/apollo/roles`、`/api/v1/apollo/profiles` 与三个 JSON store | `task-lifecycle.ts`（2626 行）+ `serve.ts` 装配（§1.2） | 活跃 team pipeline，须先拍板 A/B |
+
+因此「第一批可先删」的原判断不成立：position 创建面是 `positionPlan()` 兼容路径的唯一黑盒入口，而 `e2e-m7` 正是在测这条兼容路径；旧 `/api/org` 面则有监督台读者。**本批只做消费者迁移（每日卡已摘除 dept/pos 调用），路由删除顺延到 P3-07（与 `position_id`/`departments`/`positions` drop 同批）**，避免删掉仍被使用的面。
+
 ### 推荐方案：分两批删，批次与 team pipeline 去留解耦
 
-**第一批（不依赖 team pipeline 决策，可先删）**
+**第一批（消费者迁移，P3-04 本批）**
 
-- 旧 `/api/org/departments/...` 遗留块（`server.ts:1816–2022`：departments/members/lead/seatGrants/briefing/first-task）。删除前 grep 确认无前端入口与内部调用方。
-- `/api/v1/org/departments`、`/api/v1/org/positions`、`/api/v1/org/positions/:id/assign-agent`（`org-v1.ts` + `server.ts:3510–3518`）。
-- `MemoryOrgStore` 的 departments/positions 内存 Map（若生产已不依赖）；`OrgService.listDepartments` / `listPositions` 出口。
+- ✅ `scripts/tier0-daily-card.mjs`：摘除 `POST /departments`、`POST /positions`、`assign-agent` 三处阶段二后残留的调用；board 派单本来就只认 employee，组织仍保留。
+- ⏳ `scripts/e2e-m7.mjs`：迁到 teams/employees 或明确退役。阻塞点：employee profile 目前不携带 `credentialRefs`（`employeePlan` 不透传），listing/after-sales 的凭证链在 employee 路径上还不等价，迁移前要先补 profile 凭证面。
+- ⏳ 旧 `/api/org/departments/...` 块：先把监督台组织视图迁到 teams/employees（chart/members/lead/seatGrants 全有读者），再删块。
+- ⏳ `MemoryOrgStore` 的 departments/positions 内存 Map、`OrgService.listDepartments`/`listPositions` 出口：`migrate-phase2.ts` 与 `matchPosition()` 仍用，随 P3-07 一起删。
 
-这一批对应「Department / Position 旧组织层级」概念，已被 teams/employees 取代。它们与 apollo team pipeline 无耦合，删完不影响 `/api/v1/apollo/*`。
+原先计划的 `/api/v1/org/departments`、`/positions`、`assign-agent` 删除**顺延到 P3-07**：届时 `positionPlan()`/`matchPosition()` 兼容路径已随历史数据退役，`e2e-m7` 已迁移或退役，删除才有意义。
 
 **第二批（须先定 team pipeline 去留）**
 
@@ -167,6 +180,7 @@ skill_registry(
 ```
 
 - `employee_profiles.skills_json` 只存 skill id 列表；写入时校验 id 在 registry 中 active；执行时按 id 解析 instruction 注入。
+- **接线状态（2026-12-14）**：启动扫描 + `skills_json` 写入校验 + 执行期解析已落码——`syncSkillCatalog` 在 `serve.ts` 启动时扫描 `ZEUS_SKILLS_DIR`（默认 `data/skills`）并 upsert；`RosterService` 写 profile 时按 registry 校验（未知/已废弃 id 拒绝，无 catalog 时非空列表 fail-closed）；`OrgService.employeePlan` 把 id 解析成 Instructions 放进 `ExecutionTarget.skillInstructions`，apollo 执行器将其前置到 instruction（employee `systemPrompt` → skill Instructions → Profile preset）；声明了 skill 但注册表漂移时 claim 阶段 fail-closed。
 - 迁移 `0022` 建表（或并入 3.1 的第一个迁移）。
 
 **与现有 `SkillRegistry` 的关系（关键）**
@@ -242,7 +256,7 @@ skill_registry(
 1. **P3-01 设计文档**（本文档）——纯文档，src/tests 零改动。
 2. **P3-02 skill registry MVP**（决策点 2）：迁移建 `skill_registry` 表 + `SkillCatalog` 目录扫描 + 校验 + `skills_json` 写入校验。不依赖删除。
 3. **P3-03 authority / reportTo 执行化**（决策点 3）：review 权限判定 + D3 升级 + 看板按钮判定。不依赖删除。
-4. **P3-04 第一批清旧**（决策点 1 第一批）：删 `/api/org/departments/...` 遗留块 + `/api/v1/org/departments|positions|assign-agent` + `MemoryOrgStore` 旧映射。同步 route census / 锚点 / doc-consistency。
+4. **P3-04 第一批清旧（消费者迁移，决策点 1 第一批）**：摘除每日卡的 dept/pos 残留调用（✅ 本批）；`e2e-m7` 迁移/退役、监督台组织视图迁移后置；`/api/v1/org/departments|positions|assign-agent` 与旧 `/api/org` 块的**删除顺延到 P3-07**。同步 route census / 锚点 / doc-consistency。
 5. **P3-05 历史归档**（决策点 4 第一步）：归档 31 条历史任务，保留只读打开。
 6. **P3-06 team pipeline 决策 + 第二批清旧**（决策点 1 第二批）：owner 拍板迁移或 sunset，再删 roles/profiles 面与旧 JSON store。
 7. **P3-07 drop 旧 schema**（决策点 4 第二步）：满足前置条件后 drop `position_id` / `departments` / `positions`。
@@ -251,7 +265,7 @@ skill_registry(
 
 ## 七、验收标准
 
-1. 第一批清旧后，`GET /api/v1/org/departments` / `positions` / `assign-agent` 与旧 `/api/org/departments/...` 返回 404；路由 census、`doc-consistency` 18/18、operator-surface 覆盖同步绿。
+1. 第一批清旧：每日卡不再依赖 departments/positions 路由（P3-04 已达成）；`/api/v1/org/departments|positions|assign-agent` 与旧 `/api/org/departments/...` 在 P3-07 前保持可用，删除后返回 404；路由 census、`doc-consistency` 18/18、operator-surface 覆盖同步绿。
 2. skill registry：目录扫描能发现 + 校验 SKILL.md；frontmatter 缺失 / 重复 name / 引用不存在 skill 分别报错；`skills_json` 写入校验 id 存在；执行时能按 id 解析 instruction 注入。
 3. authority：member 审卡 403；team lead 只能审本 team；owner/admin 可审全 org；D3 请求沿 reportTo 升级到 owner/admin，树顶非 owner 时 fail-closed。
 4. 历史退役：31 条历史任务归档后仍只读可打开；drop 前 `positionPlan()` 兼容路径已移除；归档与 drop 分两个迁移，各自幂等。

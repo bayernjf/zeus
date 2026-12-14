@@ -17,13 +17,13 @@
 | P2-06 | 阶段二 2.6 迁移初始化（tst+bay，Position→employee，历史只读） | completed | p0 | bayjf | - | 全量 3335/3335 绿、typecheck/build 过 | 2026-12-14 |
 | P2-07 | 阶段二真实库迁移执行（tst+bay） | completed | p0 | bayjf | - | integrity ok；1 team/3 agent employee/bay owner；31 任务保留 position_id；17 卡归 tst | 2026-12-14 |
 | P2-08 | employee 执行面真实 CLI 冒烟 | completed | p1 | bayjf | - | `b-029` 走 tst1/auriga，gate fast 1/1，commit `05c42a5` | 2026-12-14 |
-| P3-01 | 阶段三设计文档（四个决策点 + 现状盘点 + 实施顺序） | completed | p0 | bayjf | - | `docs/design-org-model-phase3.md` 草案 v0.1 | 2026-12-14 |
-| P3-02 | skill registry MVP（目录扫描 + registry 表，迁移 0022） | in_progress | p0 | bayjf | 已落 catalog/store/迁移；待接 skills_json 写入校验、启动扫描、执行注入 | skill-catalog + sqlite store 16 例；全量 3353 绿 | 2026-12-14 |
+| P3-01 | 阶段三设计文档（四个决策点 + 现状盘点 + 实施顺序） | completed | p0 | bayjf | - | `docs/design-org-model-phase3.md` v0.2（含 §二.0 消费者盘点） | 2026-12-14 |
+| P3-02 | skill registry MVP（目录扫描 + registry 表 + skills_json 校验/注入） | completed | p0 | bayjf | - | 启动扫描（ZEUS_SKILLS_DIR）+ RosterService 写入校验 + ExecutionTarget.skillInstructions（apollo 前缀注入）；全量见下方批次记录 | 2026-12-14 |
 | P3-03 | authority/reportTo 执行化（review 权限 + D3 升级） | completed | p1 | bayjf | - | reviewPermission + escalateForDecision；全量 3367 绿 | 2026-12-14 |
-| P3-04 | 第一批清旧（org departments/positions 面 + 旧 `/api/org` 遗留块） | pending | p1 | bayjf | 拍板决策点 1 后开工 | - | 2026-12-14 |
+| P3-04 | 第一批清旧（消费者迁移；路由删除顺延 P3-07） | completed | p1 | bayjf | - | 每日卡摘下 dept/pos 残留调用；e2e-m7/监督台读者已盘点并写入设计文档 §二.0 | 2026-12-14 |
 | P3-05 | 历史归档（31 条 position_id 任务 → 只读归档） | pending | p1 | bayjf | 拍板决策点 4 后开工 | - | 2026-12-14 |
 | P3-06 | team pipeline 决策 + 第二批清旧（apollo roles/profiles 面） | pending | p2 | bayjf | 拍板决策点 1 第二批（迁移 vs sunset） | - | 2026-12-14 |
-| P3-07 | drop 旧 schema（position_id/departments/positions） | pending | p2 | bayjf | 前置 P3-04~P3-06 完成 | - | 2026-12-14 |
+| P3-07 | drop 旧 schema（position_id/departments/positions + 旧 org 路由） | pending | p2 | bayjf | 前置 P3-04~P3-06：e2e-m7 迁移/退役、监督台组织视图迁移、employee profile 补 credentialRefs | - | 2026-12-14 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -32,6 +32,9 @@
 
 ### 已完成（历史）
 
+- [x] **P3-02 收尾：skill registry 接线（2026-12-14）** — 已落码：`syncSkillCatalog` 在启动时扫描 `ZEUS_SKILLS_DIR`（默认 `data/skills`）并 upsert `skill_registry`，扫描问题只告警不拒启；`RosterService` 写 agent profile 时按 registry 校验 `profile.skills`（未知 id / 已废弃 id 拒绝，列表归一化去重，未接 catalog 时非空列表 fail-closed，空列表放行）；`OrgService.employeePlan` 把 id 解析为 SKILL.md Instructions 放进 `ExecutionTarget.skillInstructions`，apollo 执行器按「employee systemPrompt → skill Instructions → Profile preset」拼进 instruction，声明了 skill 但注册表漂移则在 claim 阶段 fail-closed。`.env.example` 补 `ZEUS_SKILLS_DIR`。新增/扩展：`skill-catalog` +2、`roster-service` +5、`employee-execution` +3、`apollo-integration` +1（H7 断言 argv 前缀顺序）；`typecheck` / 全量 / `build` 见批次门禁。
+- [x] **P3-04 第一批：消费者迁移（2026-12-14）** — 已落码：`scripts/tier0-daily-card.mjs` 摘除阶段二后残留的 `POST /api/v1/org/departments`、`POST /positions`、`assign-agent` 三处调用（board 派单只认 employee，组织仍保留）；设计文档 §二.0 记录实测消费者：`e2e-m7`（position 兼容路径的被测对象）、监督台组织视图（旧 `/api/org` 块的读者）、`src/state/stats.ts`。结论：`/api/v1/org/departments|positions|assign-agent` 与旧 `/api/org` 块的删除**顺延到 P3-07**，先决条件是 e2e-m7 迁移/退役、监督台组织视图迁移、employee profile 补 `credentialRefs`。`node --check` 通过；daily 真跑下次调度验证。
+- [x] **P3-03 边界补强（2026-12-14）** — `reviewPermission` 拒绝停用员工（含 owner/admin 席位）；`escalateForDecision` 跳过停用 owner/admin，链上没有活跃 owner/admin 时仍 fail-closed；`authority.test.ts` +2 例。
 - [x] **阶段二真实库迁移执行（2026-12-14）** — 已执行：先备份到 `~/000mycodes-backups/zeus/zeus-pre-phase2-20261214.sqlite`（`integrity_check` ok），停 launchd `com.bayjf.zeus.tier0.serve` 后对 `data/zeus.sqlite` 跑迁移，再重启。结果：`org:tier0-daily → code=tst`、1 个 team、3 个 agent employee（`tst1` auriga / `tst2` codebuddy / `tst3` doubao，同属「文档部」迁出的 team）、新建 `org:bay` + human owner `bay1`；31 条 org_tasks 全部保留 `position_id`、`employee_id` 为空；17 张无 org 卡回填 `org:tier0-daily`；服务重启后 `/healthz` ok，`GET /board/participants` 按 org 分别返回 3 agent / 1 human，`GET /board/tasks?organizationId=org:tier0-daily` 返回 17 张。迁移脚本先修 import（`937c560`），再补单事务与「多于一个无 code org 直接拒绝」护栏（`6756729`）；全量 **3337/3337** 绿。
 - [x] **employee 执行面真实 CLI 冒烟（2026-12-14）** — 建卡 `b-029`（`repo=git-e2e-test`，`assignee=@agent:tst1`）并 run：org task `task-mxmmft4e-0057h` 落 `review`，transition note `employee tst1 · auriga`，`employee_id=emp-mxmmeq7z-0gtr`、`position_id` 为空；auriga exit 0，在隔离 worktree 提交 `05c42a5`（`phase2-smoke.txt`），themis fast 门 1/1；`POST /sync` 后卡片 `in_review`。执行记录同时含 staffId、runtime、adapter 三要素（验收 §8.6）。卡片留 owner 审，未代审。
 
@@ -840,7 +843,7 @@ State of Zeus as of 2026-10-17.
 * [docs/design-board.md](docs/design-board.md) — 交付看板设计（2026-12-05）：apollo 产品面 P-1 反转后仅回归六列看板 + CLI；六态与 org 七态投影表、`board_tasks`（迁移 0014）、`/api/v1/board/*` 与 `/board` 页面、岗位/agent 委派与 `apollo:run-*` 工具闸、CLI 命令面与真实 e2e 证据；webapp-delivery/Studio/Blueprint 维持不迁
 * [docs/design-org-model.md](docs/design-org-model.md) — **组织模型（现行 v1.0，2026-12-14）**：org → team → employee 三层层级；employee 是唯一主体（agent/human 平级）；profile 是设定（role/skills，agent 另有 runtime/concurrency）；role 是业务职务；authority 管权限（owner/admin/lead/member）；reportTo 管汇报链（树，根 owner）；org 内 name/staffId/team 名唯一；staffId `<orgCode><序号>` 已发不改；agent 默认并行、顺序靠卡片 dependsOn；**多 org 隔离**（team/employee/看板/任务按 org 隔离，orgCode 全局唯一，runtime 全局共享）
 * [docs/design-org-model-phase2.md](docs/design-org-model-phase2.md) — **组织模型阶段二实现与迁移规格（现行 v1.0，2026-12-14）**：employee/profile/team 表结构与唯一约束；多 org 隔离（board_tasks 加 org 归属、org 初始化 tst/bay）；Position→employee 迁移映射（JSON store 实测为空）；HTTP 契约（新增 employees/teams 面、参与者只出 human+agent、派单用 name/staffId）；执行路径（employee + profile.runtime）；TaskWorker 并发键 position→employee；实施步骤 2.1–2.6 与验收
-* [docs/design-org-model-phase3.md](docs/design-org-model-phase3.md) — **组织模型阶段三清旧收尾与授权落地规格（草案 v0.1，2026-12-14）**：四个决策点待拍板——① 删除清单与兼容窗口（apollo roles/profiles 面仍背靠活跃 team pipeline，不能盲删）；② skill registry MVP（目录扫描 + registry 表，独立于运行时 SkillRegistry，instructions 存表）；③ authority/reportTo 执行语义（review 权限 + D3 沿 reportTo 升级到 owner）；④ 历史 position_id/departments/positions 归档与 drop 顺序（先归档再 drop，拆两个迁移）。含现状盘点、实施顺序 P3-01~P3-07 与验收
+* [docs/design-org-model-phase3.md](docs/design-org-model-phase3.md) — **组织模型阶段三清旧收尾与授权落地规格（v0.2，2026-12-14）**：决策点 2/3 已落码；① 删除清单缩窄（§二.0 消费者盘点：route 删除顺延 P3-07；apollo roles/profiles 面仍背靠活跃 team pipeline）；② skill registry MVP（目录扫描 + registry 表，独立于运行时 SkillRegistry，instructions 存表）；③ authority/reportTo 执行语义（review 权限 + D3 沿 reportTo 升级到 owner）；④ 历史 position_id/departments/positions 归档与 drop 顺序（先归档再 drop，拆两个迁移）。含现状盘点、实施顺序 P3-01~P3-07 与验收
 * [docs/design-profile-role-model.md](docs/design-profile-role-model.md) — **Profile 角色模型（已被 design-org-model.md 取代，2026-12-14）**：历史文档，Runtime / Profile / Position / Team 的旧语义；Profile 曾视为“角色”，已重构为 employee/profile/role 新语义
 * [docs/ui-ux-review-2026-12-01.md](docs/ui-ux-review-2026-12-01.md) — Tier 0 UI/UX 评审（2026-12-01）：portal ZP-01–ZP-05、supervisor ZS-01–ZS-05，共 10 条（P1 5 / P2 5），含证据、修复建议与验收判据；本轮已修复 ZP-01–ZP-05、ZS-01–ZS-04，ZS-05 共享令牌抽取保留（单文件自包含契约）
 * [docs/review-2026-11-23-original-gap.md](docs/review-2026-11-23-original-gap.md) — 立项 vs 当前差距与待办（2026-11-23，本地自用口径）：决策平台→组织执行 runtime、A2A 口径冲突、真实组织 dogfood、compaction/writeback、P0 Z-01–Z-03；Z-05/Z-07 已 ✅
