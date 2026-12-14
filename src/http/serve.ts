@@ -115,10 +115,10 @@ import {
   MemoryDecisionWebhookStore,
   type DecisionWebhookStore,
 } from '../core/decision-service/webhook.js';
-import { runBoardTask } from '../board/exec.js';
 import { SqliteScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { MemoryScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
+import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
 import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 
@@ -857,45 +857,29 @@ async function main(): Promise<void> {
       page: '/board',
     });
 
-    // Operator-defined scheduled prompts. The trigger is local-time; a fire goes
-    // through the same create + dispatch path as a hand-made card, so the answer
-    // lands on the board and still needs a human accept. Registered here because
-    // this scope owns the DB handle and the board service it dispatches through.
-    if (orgService && boardService) {
-      const schedulerBoard = boardService;
+    // Operator-defined scheduled prompts. A fire answers the prompt directly:
+    // the runtime is spawned in a scratch directory and its text is the product.
+    // Nothing here touches the board, the org task queue or a git worktree — a
+    // "list ten words every evening" job has no reviewer and no repository.
+    if (orgService) {
       const scheduledStore = db ? new SqliteScheduledPromptStore(db) : new MemoryScheduledPromptStore();
-      const boardRunDeps = {
-        board: schedulerBoard,
-        org: orgService,
-        ...(orgExecutor ? { executor: orgExecutor } : {}),
-        ...(orgTaskWorker ? { worker: orgTaskWorker } : {}),
-        ...(apolloRunsStore ? { runs: apolloRunsStore } : {}),
-      };
-      const fallbackRepo = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
-        .split(',')
-        .map(repo => repo.trim())
-        .filter(repo => repo.length > 0)[0];
       const defaultOrganizationId =
         process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
       if (defaultOrganizationId) {
-        const fire = async (prompt: ScheduledPrompt): Promise<string> => {
-          const assignee = await schedulerBoard.resolveAssignable(prompt.assignee, prompt.organizationId);
-          const repo = (prompt.repo ?? fallbackRepo ?? '').trim();
-          if (!repo) {
-            throw new Error('scheduled prompt needs a repo; set one on the prompt or ZEUS_WORKSPACE_ALLOWED_REPOS');
-          }
-          const card = await schedulerBoard.create({
-            title: prompt.name,
-            description: prompt.prompt,
-            status: 'todo',
-            organizationId: prompt.organizationId,
-            assignee,
-            repo,
-          });
-          await runBoardTask(boardRunDeps, card.id, { repo, review: true });
-          return card.id;
+        const promptExecutor = createPromptExecutor({
+          spawn: hostSpawn,
+          resolveAdapter: id => runtimeRegistry.get(id),
+          runsRoot: process.env.ZEUS_PROMPT_RUNS_DIR?.trim()
+            || join(dbFile ? dirname(dbFile) : process.cwd(), 'prompt-runs'),
+          defaultRuntime: process.env.ZEUS_SCHEDULED_RUNTIME?.trim() || 'doubao',
+        });
+        const fire = (prompt: ScheduledPrompt) => promptExecutor.run(prompt);
+        scheduledPrompts = {
+          store: scheduledStore,
+          fire,
+          defaultOrganizationId,
+          runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
         };
-        scheduledPrompts = { store: scheduledStore, fire, defaultOrganizationId };
         scheduledPromptRunner = new ScheduledPromptRunner({
           store: scheduledStore,
           fire,

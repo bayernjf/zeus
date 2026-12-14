@@ -15,10 +15,15 @@ export interface ScheduledPrompt {
   name: string;
   /** Instruction handed to the agent as the card description. */
   prompt: string;
-  /** `agent:<employeeId>`; resolved against the roster on every fire. */
+  /**
+   * Legacy card-assignee. Scheduled runs answer the prompt directly now, so the
+   * field survives only for rows written before 0029 and is never read.
+   */
   assignee: string;
-  /** Workspace repo. Required by the executor; defaults to the org default. */
+  /** Legacy card repo, kept for the same reason as `assignee`. */
   repo?: string | undefined;
+  /** Runtime id (auriga / doubao / codebuddy …). Absent means the server default. */
+  runtime?: string | undefined;
   hourLocal: number;
   minuteLocal: number;
   /** IANA zone the hour/minute are expressed in. */
@@ -39,8 +44,10 @@ export interface CreateScheduledPromptInput {
   organizationId: string;
   name: string;
   prompt: string;
-  assignee: string;
+  /** Legacy; optional. A scheduled prompt is answered by a runtime, not a card. */
+  assignee?: string | undefined;
   repo?: string | undefined;
+  runtime?: string | undefined;
   hourLocal: number;
   minuteLocal: number;
   timezone?: string | undefined;
@@ -53,6 +60,7 @@ export interface UpdateScheduledPromptInput {
   prompt?: string | undefined;
   assignee?: string | undefined;
   repo?: string | null | undefined;
+  runtime?: string | null | undefined;
   hourLocal?: number | undefined;
   minuteLocal?: number | undefined;
   timezone?: string | undefined;
@@ -306,6 +314,17 @@ function requireIntInRange(value: unknown, field: string, min: number, max: numb
   return parsed;
 }
 
+/** Runtime ids are registry keys: lowercase words joined by `-`. */
+export function normalizeRuntime(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const text = String(value).trim();
+  if (!text) return undefined;
+  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(text)) {
+    throw new Error('runtime must be a lowercase runtime id such as auriga, doubao or codebuddy');
+  }
+  return text;
+}
+
 export function normalizeTimezone(value: unknown): string {
   const timezone = typeof value === 'string' && value.trim() ? value.trim() : DEFAULT_TIMEZONE;
   try {
@@ -329,8 +348,9 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
     organizationId: requireText(input.organizationId, 'organizationId'),
     name: requireText(input.name, 'name'),
     prompt: requireText(input.prompt, 'prompt'),
-    assignee: requireText(input.assignee, 'assignee'),
+    assignee: typeof input.assignee === 'string' && input.assignee.trim() ? input.assignee.trim() : '',
     repo: typeof input.repo === 'string' && input.repo.trim() ? input.repo.trim() : undefined,
+    runtime: normalizeRuntime(input.runtime),
     hourLocal: requireIntInRange(input.hourLocal, 'hourLocal', 0, 23),
     minuteLocal: requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59),
     timezone: normalizeTimezone(input.timezone),

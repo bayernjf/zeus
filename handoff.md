@@ -33,6 +33,8 @@
 | P3-11 | 清 `OrgRegistry` 部门模型（`src/org/` 313 行） | done | p3 | self | - | 删 `src/org/`（department/registry/chart/accountability/types 5 文件）+ `tests/org.test.ts`、`tests/org-registry.test.ts`；`classifyOrgError`/`mapOrgError`（与 runtime 版重复的纯别名）一并删；`/api/state` 去 departments 计数、快照去 `org` 段、serve 去注入、`src/index.ts` 撤 7 条导出（142 → 135）；全量 3333/3333 | 2026-12-14 |
 | P4-01 | 通用定时任务（`scheduled_prompts` + `/scheduled` 控制台） | done | p1 | self | - | 迁移 0027 建表；6 条路由（list/get/create/patch/delete/run）；30s runner（本地分钟窗口幂等、错窗不补跑）；`/scheduled` 页面含新建/编辑/启停/立即运行/结果回看，看板头部加菜单入口；新增 21 条单测；全量 **3355/3355**、doc-consistency 18/18、operator-surface-coverage 10/10、typecheck/build 过；真机 `sp-mxnizbj5-0001`（每天 20:00 Asia/Shanghai，@tst1）手动 fire 出 `b-032`/`b-033`，均 in_review、gate fast 1/1，模型按指令产出英语单词表格 | 2026-12-15 |
 | P4-02 | 定时任务补三条行业标配（运行历史 / 跑完通知 / 自然语言时间） | done | p1 | self | - | 迁移 0028 `scheduled_prompt_runs`；`GET /:id/runs` + `POST /parse` 两条路由（路由 215 → **217**：7 公开 + 210 bearer，定时任务分组 6 → 8）；runner 与手动 run 都写 run 行（含失败，带 windowKey/trigger）；页面行加「历史」抽屉、未读红点（localStorage `zeus_sched_seen`，看过即消）、新建/编辑表单加「用一句话说时间」解析回填；`parseScheduleText` 纯规则解析（中文数字/时段修正/工作日·周末·周X集合），新增 8 条单测；全量 **3363/3363**、doc-consistency 18/18、operator-surface 10/10；真机：0028 已进运行库、parse 返回 `每周一三五 20:00`、手动 run 写 `spr-mxnk5dr3-0001`（`b-034`）、页面实测未读点→点历史→消点→点卡片开结果 | 2026-12-15 |
+| P4-03 | 定时任务不再建卡：到点直接让运行时回答（`P4-01`/`P4-02` 的链路返工） | done | p1 | self | - | 迁移 0029（`scheduled_prompts.runtime`、`scheduled_prompt_runs.output/runtime/duration_ms`）；新 `core/org/scheduled-prompt-exec.ts`（直接 spawn 运行时，10 分钟超时、64KB 上限、剥掉 CLI 开头的 `{\"type\":\"session\"}` 横幅、每次跑在 `data/prompt-runs/<id>/<ts>/` 临时目录）；runner 的 fire 契约从「回卡片号」改成「回答案正文」；页面去掉「负责人/仓库」，换成「运行时」下拉，行内「上次 … 查看结果」，历史行显示「查看 N 字 · 运行时」，结果弹窗把 Markdown 表格渲染成真表格并可一键复制全文；`GET /api/v1/scheduled-prompts` 顺手带上 `runtimes`（不新增路由，路由仍 217）；新增 `scheduled-prompt-exec.test.ts` 6 例 + 重写 runner 测试；全量 **3370/3370**、config-surface / doc-consistency 绿；真机 `sp-mxnizbj5-0001` 设 `runtime=doubao`，`spr-mxnlcdny-0001` 13 秒跑出 10 个单词表格 | 2026-12-15 |
+| P4-04 | 定时任务收尾与验收（P4-03 已落码，功能未算结束） | planned | p1 | owner | P4-03 | ① **待 operator 验收**：`/scheduled` 只看过截图，没在真浏览器点过新建/编辑/暂停/立即运行/复制全文；② **第一次定时触发未验证**：至今所有 run 都是 `trigger:'manual'`，20:00 自动触发需确认 run 行自动写入、`trigger:'schedule'`、未读点出现、失败不重试；③ **`POST /:id/run` 是同步的**：最长等 10 分钟，按钮一直「运行中…」，浏览器断开就看不到结果——应改 202 + 轮询/SSE，或至少给进度提示与超时兜底；④ **旧 run 行无 output**（0029 之前只有 `card_id`），历史里显示「无输出」，需兜底成「旧版卡片运行，见 b-0xx」或直接隐藏；⑤ 「立即运行」成功后只弹 toast，不自动打开结果，验收时确认这个手感是否够；⑥ 运行时失败文案（如 auriga 没额度）是否讲得清、要不要一键换运行时重跑（落点：本节 P4-03 章节、真机 `scheduled_prompt_runs` 表） | 2026-12-15 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -168,8 +170,32 @@
 - 暂停/启停只影响后续触发，不中断已在跑的卡。
 - 定时卡在后台跑完不会自己回写卡状态，要等看板页或结果弹窗 sync；若长期不开看板，卡片会滞留 in_progress（org task 本身是 review，数据没丢）。
 - 失败不重试：窗口过了就等下次；失败原因写 `last_error` 显示在列表行。
-- 纯问答类任务仍会为一张卡切 worktree（约 60MB 归档），是否给定时任务开「无 repo 纯生成」模式未定。
+- ~~纯问答类任务仍会为一张卡切 worktree（约 60MB 归档），是否给定时任务开「无 repo 纯生成」模式未定。~~ **P4-03 已改**：定时任务不再建卡、不切 worktree。
 
+
+### 定时任务改为直接出答案（2026-12-15 02:2x，P4-03）
+
+operator 验收 P4-02 的 UI 时直接质问：**「定时任务为什么要建卡？我说的这个例子和卡片有任何关系吗？」** 他说得对，前两版的设计是错的。
+
+**错在哪**：只抄了行业实现的界面（列表 + 新建 + 开关、时间 + 自然语言指令、Run now、下次时间、暂停不删、历史、未读），内核却接在 zeus 现成的看板链路 `board.create → runBoardTask → org task → apollo → git worktree → 人审 accept` 上；`fire` 的返回值定义成 `cardId`，等于把「给我十个单词」变成「新建一个待审任务 + 切一个 60MB worktree」。
+
+**改法**：定时任务 = 时间 + 一段 prompt + 一个运行时；到点直接 `spawn` 运行时，产物是 stdout 文本，存进 run 行，页面里点开读。
+
+- 数据：迁移 `0029_scheduled_prompt_output`——`scheduled_prompts.runtime`，`scheduled_prompt_runs.output/runtime/duration_ms`。`assignee`/`repo`/`card_id` 留列不再使用（历史行仍可读）。
+- 执行：`src/core/org/scheduled-prompt-exec.ts` 的 `createPromptExecutor`，用 `runtimeRegistry` 的 adapter `buildCommand` 生成 argv，在 `data/prompt-runs/<promptId>/<ISO>/` 里 spawn，超时 10 分钟，空输出/非零退出都算失败并带尾部 400 字；`stripRuntimeBanner` 去掉 doubao CLI 开头的 `{"type":"session",…}` 行。**不碰 board、org task、worktree。**
+- 契约：`ScheduledPromptFire` 返回 `{ output, runtime?, durationMs? }`；tick 结果从 `cardId` 改成 `chars`；失败仍写 `last_error` 且不重试。
+- 页面：去「负责人/仓库」，换「运行时」下拉（默认 doubao，列表由 `GET /scheduled-prompts` 的 `runtimes` 提供）；行内「上次 … · 查看结果」；历史行「查看 N 字 · doubao」；结果弹窗按 Markdown 渲染表格/标题/列表（全部先 escape）并带「复制全文」。
+- 环境变量：`ZEUS_SCHEDULED_RUNTIME`（默认运行时，缺省 doubao）、`ZEUS_PROMPT_RUNS_DIR`（默认 `<db 目录>/prompt-runs`），已进 `.env.example`。
+
+门禁随批：`persistence.test.ts` 迁移期望补 0029；`.env.example` 补两个变量；`docs/deferred-items.md` 里 serve 的 `#internalToken` 锚点随删行从第 985 行改到第 969 行。
+
+真机：`sp-mxnizbj5-0001` 显式设 `runtime=doubao`；02:12:33 手动 run 得 `spr-mxnlber7-0001`（答案前带 session 横幅，13s），修完重跑 02:13:18 得 `spr-mxnlcdny-0001`，正文直接是 10 行单词表格。
+
+**这次之后仍然存在的边界**
+
+- `POST /:id/run` 是同步的：浏览器要等运行时跑完（上限 10 分钟）才拿到响应；长任务建议看历史而不是死等。
+- 0029 之前的 run 行只有 `card_id`、没有 `output`，历史里点开显示「无输出」。
+- 运行时额度不在 zeus 控制内：doubao 可用、auriga 之前报过没额度；换运行时只改下拉，不改代码。
 
 ### 补三条行业标配（2026-12-15 01:3x，P4-02）
 

@@ -1,9 +1,9 @@
 /**
  * HTTP face for scheduled prompts.
  *
- * These routes only manage the saved instruction and its trigger. Firing goes
- * through the same board path as a hand-made card, so nothing here can bypass
- * the executor guards or the review step.
+ * These routes manage the saved instruction and its trigger. A fire spawns the
+ * named runtime and answers with text; nothing here creates board cards, org
+ * tasks or worktrees, because a scheduled question has nobody to review it.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
@@ -19,6 +19,8 @@ export interface ScheduledPromptDeps {
   store: ScheduledPromptStore;
   fire: ScheduledPromptFire;
   defaultOrganizationId: string;
+  /** Runtime ids the editor offers; the registry is the source of truth. */
+  runtimes?: (() => string[]) | undefined;
 }
 
 /**
@@ -47,7 +49,10 @@ export function listScheduledPromptsRoute(
 ): unknown {
   const { organizationId } = (request.query ?? {}) as { organizationId?: string };
   const now = new Date();
-  return reply.send({ prompts: deps.store.list(organizationId).map(prompt => view(prompt, now)) });
+  return reply.send({
+    prompts: deps.store.list(organizationId).map(prompt => view(prompt, now)),
+    runtimes: deps.runtimes?.() ?? [],
+  });
 }
 
 export function getScheduledPromptRoute(
@@ -118,8 +123,8 @@ export function deleteScheduledPromptRoute(
 }
 
 /**
- * Fire once, now. The window key is left untouched so an ad-hoc run does not
- * swallow the scheduled one later the same day.
+ * Fire once, now: spawn the runtime, keep the answer. The window key is left
+ * untouched so an ad-hoc run does not swallow the scheduled one later the same day.
  */
 export async function runScheduledPromptRoute(
   deps: ScheduledPromptDeps,
@@ -132,11 +137,18 @@ export async function runScheduledPromptRoute(
     return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
   }
   try {
-    const cardId = await deps.fire(prompt);
+    const fired = await deps.fire(prompt);
     const firedAt = new Date().toISOString();
-    deps.store.recordManualRun(prompt.id, { at: firedAt, cardId });
-    deps.store.recordRun({ promptId: prompt.id, firedAt, cardId, trigger: 'manual' });
-    return reply.code(202).send({ id: prompt.id, cardId, firedAt });
+    deps.store.recordManualRun(prompt.id, { at: firedAt });
+    const run = deps.store.recordRun({
+      promptId: prompt.id,
+      firedAt,
+      output: fired.output,
+      ...(fired.runtime ? { runtime: fired.runtime } : {}),
+      ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
+      trigger: 'manual',
+    });
+    return reply.code(202).send({ id: prompt.id, firedAt, run });
   } catch (thrown) {
     const message = thrown instanceof Error ? thrown.message : String(thrown);
     const firedAt = new Date().toISOString();

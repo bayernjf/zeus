@@ -8,6 +8,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
   normalizeCreateInput,
+  normalizeRuntime,
   normalizeTimezone,
   normalizeWeekdays,
   type CreateScheduledPromptInput,
@@ -40,6 +41,7 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     prompt: String(row.prompt),
     assignee: String(row.assignee),
     repo: optionalText(row.repo),
+    runtime: optionalText(row.runtime),
     hourLocal: Number(row.hour_local),
     minuteLocal: Number(row.minute_local),
     timezone: String(row.timezone),
@@ -60,8 +62,13 @@ export interface ScheduledPromptRun {
   promptId: string;
   firedAt: string;
   windowKey?: string | undefined;
+  /** Legacy card id from before 0029; scheduled runs answer with text now. */
   cardId?: string | undefined;
   error?: string | undefined;
+  /** The answer the runtime printed. Empty for failures and legacy card runs. */
+  output?: string | undefined;
+  runtime?: string | undefined;
+  durationMs?: number | undefined;
   trigger: 'schedule' | 'manual';
 }
 
@@ -71,6 +78,9 @@ export interface RecordRunInput {
   windowKey?: string | undefined;
   cardId?: string | undefined;
   error?: string | undefined;
+  output?: string | undefined;
+  runtime?: string | undefined;
+  durationMs?: number | undefined;
   trigger: 'schedule' | 'manual';
 }
 
@@ -108,7 +118,12 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
   const prompt = patch.prompt === undefined ? current.prompt : String(patch.prompt).trim();
   if (prompt === '') throw new Error('prompt is required');
   const assignee = patch.assignee === undefined ? current.assignee : String(patch.assignee).trim();
-  if (assignee === '') throw new Error('assignee is required');
+
+  const runtime = patch.runtime === undefined
+    ? current.runtime
+    : patch.runtime === null || String(patch.runtime).trim() === ''
+      ? undefined
+      : normalizeRuntime(patch.runtime);
 
   const repo = patch.repo === undefined
     ? current.repo
@@ -131,6 +146,7 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     prompt,
     assignee,
     repo,
+    runtime,
     hourLocal,
     minuteLocal,
     timezone: patch.timezone === undefined ? current.timezone : normalizeTimezone(patch.timezone),
@@ -174,11 +190,11 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     this.db
       .prepare(
         `INSERT INTO scheduled_prompts (
-          id, organization_id, name, prompt, assignee, repo,
+          id, organization_id, name, prompt, assignee, repo, runtime,
           hour_local, minute_local, timezone, weekdays_json, enabled,
           last_fired_key, last_fired_at, last_card_id, last_error,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
       )
       .run(
         prompt.id,
@@ -187,6 +203,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         prompt.prompt,
         prompt.assignee,
         prompt.repo ?? null,
+        prompt.runtime ?? null,
         prompt.hourLocal,
         prompt.minuteLocal,
         prompt.timezone,
@@ -206,7 +223,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     this.db
       .prepare(
         `UPDATE scheduled_prompts SET
-          name = ?, prompt = ?, assignee = ?, repo = ?,
+          name = ?, prompt = ?, assignee = ?, repo = ?, runtime = ?,
           hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?,
           enabled = ?, last_fired_key = ?, last_fired_at = ?, last_card_id = ?,
           last_error = ?, updated_at = ?
@@ -217,6 +234,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         next.prompt,
         next.assignee,
         next.repo ?? null,
+        next.runtime ?? null,
         next.hourLocal,
         next.minuteLocal,
         next.timezone,
@@ -272,8 +290,8 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     this.db
       .prepare(
         `INSERT INTO scheduled_prompt_runs
-          (id, prompt_id, fired_at, window_key, card_id, error, trigger)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          (id, prompt_id, fired_at, window_key, card_id, error, output, runtime, duration_ms, trigger)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -282,6 +300,9 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         run.windowKey ?? null,
         run.cardId ?? null,
         run.error ?? null,
+        run.output ?? null,
+        run.runtime ?? null,
+        run.durationMs ?? null,
         run.trigger,
       );
     return { id, ...run };
@@ -303,6 +324,9 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
       windowKey: optionalText(row.window_key),
       cardId: optionalText(row.card_id),
       error: optionalText(row.error),
+      output: optionalText(row.output),
+      runtime: optionalText(row.runtime),
+      durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
       trigger: row.trigger === 'manual' ? 'manual' : 'schedule',
     }));
   }
