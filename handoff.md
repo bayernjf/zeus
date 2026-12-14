@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-14
+> 最近同步：2026-12-15
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -31,6 +31,7 @@
 | P3-09 | 退役旧 `/api/org/*` 面 + 组织页改读 v1 | done | p1 | self | - | 13 条路由整块删（chart/accountability/部门建编·成员·lead/seatGrants×4/briefing/first-task），路由 221 → **208**（6 公开 + 202 bearer）；监督台组织页改只读消费 v1 organizations/teams/employees + 员工档案展开；作战室责任链面板删除（读空部门表恒 unassigned）；删 3 个旧测试文件（3378/3378） | 2026-12-14 |
 | P3-10 | 清 onboarding 模块与 seatGrant 装配 | done | p3 | self | - | 删 `src/onboarding/`（3 文件 728 行）+ `tests/onboarding.test.ts`；拆掉 boot/serve/server/runtime-state/stats 的 seatGrantLedger 接线与快照字段；`src/index.ts` 撤 6 条导出（148 → 142），历史审计引用改写；全量 3358/3358 | 2026-12-14 |
 | P3-11 | 清 `OrgRegistry` 部门模型（`src/org/` 313 行） | done | p3 | self | - | 删 `src/org/`（department/registry/chart/accountability/types 5 文件）+ `tests/org.test.ts`、`tests/org-registry.test.ts`；`classifyOrgError`/`mapOrgError`（与 runtime 版重复的纯别名）一并删；`/api/state` 去 departments 计数、快照去 `org` 段、serve 去注入、`src/index.ts` 撤 7 条导出（142 → 135）；全量 3333/3333 | 2026-12-14 |
+| P4-01 | 通用定时任务（`scheduled_prompts` + `/scheduled` 控制台） | done | p1 | self | - | 迁移 0027 建表；6 条路由（list/get/create/patch/delete/run）；30s runner（本地分钟窗口幂等、错窗不补跑）；`/scheduled` 页面含新建/编辑/启停/立即运行/结果回看，看板头部加菜单入口；新增 21 条单测；全量 **3355/3355**、doc-consistency 18/18、operator-surface-coverage 10/10、typecheck/build 过；真机 `sp-mxnizbj5-0001`（每天 20:00 Asia/Shanghai，@tst1）手动 fire 出 `b-032`/`b-033`，均 in_review、gate fast 1/1，模型按指令产出英语单词表格 | 2026-12-15 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -128,6 +129,45 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-15 通用定时任务（MVP4 第一部分 · zeus）：后端 + 控制台页面落地
+
+需求来自用户：定时任务应当是 zeus 的一个功能菜单，点进去能自己建、自己配，能立即跑也能暂停；
+样例是「每天晚上八点列出计算机行业职场常见的十个英语单词及例句」。定位为通用底层能力，不做成每日卡的旁支。
+
+### 设计取舍
+
+- **不复用 `org_goals`/`CronOrgScheduler`**：goal 派的是无卡片、无审批的 org task；定时任务要产出**可读可审的看板卡**，所以另立 `scheduled_prompts` 表。
+- **触发后与手工建卡同路**：`board.create` + `runBoardTask`，不绕过执行器守卫，也不自动 accept。
+- **幂等粒度是本地分钟窗口**：键 `YYYY-MM-DDTHH:mm` 按任务自己的时区算；错过窗口不补跑（本地优先调度器的诚实行为），失败也写 `last_fired_key` 防每 30 秒重试刷屏。
+- **"立即运行"不吞窗口**：手动 fire 只写 `last_fired_at`/`last_card_id`/`last_error`（`recordManualRun`），不碰 `last_fired_key`，当天 20:00 的定时照常。
+- **页面独立于看板**：`/scheduled` 是操作台（建/改/启停），`/board` 是结果面；两者共用同一套凭证（hub session 或粘贴的 operator token），看板头部加「项目看板 | 定时任务」菜单。
+- **结果回看先 sync**：定时卡在后台跑完时卡状态还停在 in_progress，页面打开结果前先 `POST /tasks/:id/sync`，否则用户看到的是空 evidence。
+
+### 已落地
+
+- `src/core/persistence/schema.ts`：`MIGRATION_0027_SCHEDULED_PROMPTS` + 表/索引 + 增量迁移项。
+- `src/core/org/scheduled-prompts.ts`：类型、`localParts`/`fireKey`/`isDue`、`zonedInstant`/`nextRunAt`、`normalize*`。
+- `src/core/org/scheduled-prompt-runner.ts`：30s tick、running 互斥、失败记账不重试。
+- `src/core/persistence/sqlite-scheduled-prompt-store.ts`：Sqlite/Memory 双实现 + `markFired` / `recordManualRun`。
+- `src/http/scheduled-prompts-v1.ts`：6 条路由，响应附 `nextRunAt`（UI 不用在浏览器重算时区）。
+- `src/http/scheduled-page.ts`：`/scheduled` 控制台（列表、新建/编辑表单、星期多选、启停、立即运行、结果弹窗）。
+- `src/http/server.ts`：`/scheduled` 路由 + 组织列表脚本抽成 `orgListScript()` 两页共用。
+- `src/http/board-page.ts`：头部加导航菜单（项目看板 / 定时任务）。
+- 测试：`scheduled-prompts.test.ts` 13 例、`scheduled-prompt-runner.test.ts` 5 例、`sqlite-scheduled-prompt-store.test.ts` 3 例。
+
+### 真机验证（2026-12-15 01:0x）
+
+- 建任务 `sp-mxnizbj5-0001`：每天 20:00 `Asia/Shanghai`，负责人 `agent:tst1`（auriga），仓库回落 bayjf，`nextRunAt=2026-12-15T12:00:00Z`。
+- 手动 fire 两次：`b-032`（第一次）与 `b-033`（页面点「立即运行」），org task 均 `review`、gate fast 1/1，模型输出为 10 个单词的 Markdown 表格（deploy / commit / refactor …）。
+- 页面交互实测：立即运行 → toast「已派发：卡片 b-033」+ 行内出现「上次 … → b-033」；暂停 → badge「已暂停」、下次显示「已暂停」、按钮变「启用」；启用复原；点卡片号打开结果弹窗（自动 sync 后 `in_review` + evidence 全文）。看板头部菜单双向可达。
+
+### 已知边界
+
+- 暂停/启停只影响后续触发，不中断已在跑的卡。
+- 定时卡在后台跑完不会自己回写卡状态，要等看板页或结果弹窗 sync；若长期不开看板，卡片会滞留 in_progress（org task 本身是 review，数据没丢）。
+- 失败不重试：窗口过了就等下次；失败原因写 `last_error` 显示在列表行。
+- 纯问答类任务仍会为一张卡切 worktree（约 60MB 归档），是否给定时任务开「无 repo 纯生成」模式未定。
 
 ## 文档地图
 

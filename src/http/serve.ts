@@ -115,6 +115,12 @@ import {
   MemoryDecisionWebhookStore,
   type DecisionWebhookStore,
 } from '../core/decision-service/webhook.js';
+import { runBoardTask } from '../board/exec.js';
+import { SqliteScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
+import { MemoryScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
+import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
+import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
+import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../../package.json') as { version: string };
@@ -436,6 +442,9 @@ async function main(): Promise<void> {
   // apollo delivery board: durable SQLite cards when a DB is open, in-memory
   // otherwise. Mounted with the org face so a card always has a run arm.
   let boardService: BoardService | undefined;
+  /** Scheduled prompts face, mounted only when an org and board were assembled. */
+  let scheduledPrompts: ScheduledPromptDeps | undefined;
+  let scheduledPromptRunner: ScheduledPromptRunner | undefined;
   let apolloTaskLifecycle: TaskLifecycleService | undefined;
   let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
   let apolloRunsStore: ApolloRunStore | undefined;
@@ -848,6 +857,66 @@ async function main(): Promise<void> {
       page: '/board',
     });
 
+    // Operator-defined scheduled prompts. The trigger is local-time; a fire goes
+    // through the same create + dispatch path as a hand-made card, so the answer
+    // lands on the board and still needs a human accept. Registered here because
+    // this scope owns the DB handle and the board service it dispatches through.
+    if (orgService && boardService) {
+      const schedulerBoard = boardService;
+      const scheduledStore = db ? new SqliteScheduledPromptStore(db) : new MemoryScheduledPromptStore();
+      const boardRunDeps = {
+        board: schedulerBoard,
+        org: orgService,
+        ...(orgExecutor ? { executor: orgExecutor } : {}),
+        ...(orgTaskWorker ? { worker: orgTaskWorker } : {}),
+        ...(apolloRunsStore ? { runs: apolloRunsStore } : {}),
+      };
+      const fallbackRepo = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
+        .split(',')
+        .map(repo => repo.trim())
+        .filter(repo => repo.length > 0)[0];
+      const defaultOrganizationId =
+        process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
+      if (defaultOrganizationId) {
+        const fire = async (prompt: ScheduledPrompt): Promise<string> => {
+          const assignee = await schedulerBoard.resolveAssignable(prompt.assignee, prompt.organizationId);
+          const repo = (prompt.repo ?? fallbackRepo ?? '').trim();
+          if (!repo) {
+            throw new Error('scheduled prompt needs a repo; set one on the prompt or ZEUS_WORKSPACE_ALLOWED_REPOS');
+          }
+          const card = await schedulerBoard.create({
+            title: prompt.name,
+            description: prompt.prompt,
+            status: 'todo',
+            organizationId: prompt.organizationId,
+            assignee,
+            repo,
+          });
+          await runBoardTask(boardRunDeps, card.id, { repo, review: true });
+          return card.id;
+        };
+        scheduledPrompts = { store: scheduledStore, fire, defaultOrganizationId };
+        scheduledPromptRunner = new ScheduledPromptRunner({
+          store: scheduledStore,
+          fire,
+          onError: (prompt, error) =>
+            log.error('scheduled-prompt', 'fire failed', {
+              id: prompt.id,
+              name: prompt.name,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        });
+        scheduledPromptRunner.start();
+        log.info('scheduled-prompt', 'runner started', {
+          prompts: scheduledStore.list().length,
+          organization: defaultOrganizationId,
+          store: db ? 'sqlite' : 'memory',
+        });
+      } else {
+        log.warn('scheduled-prompt', 'no organization assembled; the face stays unmounted');
+      }
+    }
+
     // Apollo control plane: task projection/audit/export/budget over the same
     // org task model. Roles/teams live beside the SQLite file as user-level
     // JSON stores; without a DB there is no durable run evidence, so the API
@@ -1059,6 +1128,7 @@ async function main(): Promise<void> {
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
     ...(rosterService ? { rosterService } : {}),
     ...(boardService ? { boardService } : {}),
+    ...(scheduledPrompts ? { scheduledPrompts } : {}),
     ...(apolloRunsStore ? { apolloRunsStore } : {}),
     ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
     ...(apolloControlPlane ? { apolloControlPlane } : {}),
