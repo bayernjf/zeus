@@ -168,12 +168,8 @@ const HTTP_ONLY: Record<string, string> = {
     'Tier0 组织层五缺口方案 M5 / F5.1: goal status/period/project updates are deliberate operator edits; the bearer API is their only face',
   'DELETE /api/v1/org/goals/:id':
     'Tier0 组织层五缺口方案 M5 / F5.1: removing a goal registration is a deliberate operator action; archival remains available as a non-destructive status update',
-  'POST /api/v1/org/teams':
-    'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；建 team（org 内名唯一）走 bearer API，supervisor 组织视图为后续批次',
   'PATCH /api/v1/org/teams/:id':
     'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；改 team（改名查重）走 bearer API',
-  'POST /api/v1/org/employees':
-    'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；建 employee（staffId 自增 + 唯一性/authority/concurrency 校验）走 bearer API',
   'PATCH /api/v1/org/employees/:id':
     'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；改 employee（reportTo 防环等校验）走 bearer API',
   'POST /api/v1/org/tasks/:id/cancel':
