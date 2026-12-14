@@ -262,6 +262,12 @@ export interface OrgTask {
   workspacePath?: string;
   /** Set when no position matches; task remains pending for human handling. */
   unmatchedReason?: string;
+  /**
+   * P3-05: legacy `positionId` tasks are archived (read-only) ahead of the
+   * P3-07 drop. Archived tasks stay openable by id but never enter dispatch,
+   * resume, cancel or the active list.
+   */
+  archived?: boolean;
   /** F4.1: settlement record written when the task reaches done/failed. */
   outcome?: OrgTaskOutcome;
   transitions: OrgTaskTransition[];

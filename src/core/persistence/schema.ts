@@ -34,6 +34,7 @@ export const MIGRATION_0020_ORG_EMPLOYEE_MODEL = '0020_org_employee_model';
 export const MIGRATION_0021_ORG_CODE_UNIQUE = '0021_org_code_unique';
 export const MIGRATION_0022_SKILL_REGISTRY = '0022_skill_registry';
 export const MIGRATION_0023_EMPLOYEE_CREDENTIALS = '0023_employee_credentials';
+export const MIGRATION_0024_ORG_TASKS_ARCHIVE = '0024_org_tasks_archive';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -222,6 +223,7 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   review_required INTEGER,
   outcome_json TEXT,
   transitions_json TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES organizations(id)
@@ -702,6 +704,18 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0023_EMPLOYEE_CREDENTIALS,
     up: (db) => {
       addColumnIfMissing(db, 'employee_profiles', 'credential_refs_json', 'TEXT');
+    },
+  },
+  {
+    // P3-05: archive legacy `positionId` tasks read-only ahead of the P3-07
+    // drop. The column is additive and the mark is idempotent (re-running it
+    // only re-marks rows that already hold a legacy position reference, never
+    // an employee task). Archived rows stay openable by id but are filtered
+    // out of the active list and refused by resume/cancel.
+    id: MIGRATION_0024_ORG_TASKS_ARCHIVE,
+    up: (db) => {
+      addColumnIfMissing(db, 'org_tasks', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+      db.prepare('UPDATE org_tasks SET archived = 1 WHERE position_id IS NOT NULL').run();
     },
   },
 ];

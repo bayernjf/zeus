@@ -328,6 +328,7 @@ export class SqliteOrgStore implements OrgStore {
           ...(row.unmatched_reason
             ? { unmatchedReason: String(row.unmatched_reason) }
             : {}),
+          ...(row.archived ? { archived: true } : {}),
           ...(row.workspace_path ? { workspacePath: String(row.workspace_path) } : {}),
           ...(row.workspace_base_repo
             ? { workspaceBaseRepo: String(row.workspace_base_repo) }
@@ -359,8 +360,8 @@ export class SqliteOrgStore implements OrgStore {
 
   listTasks(organizationId?: string): OrgTask[] {
     const rows = (organizationId === undefined
-      ? this.db.prepare('SELECT id FROM org_tasks').all()
-      : this.db.prepare('SELECT id FROM org_tasks WHERE organization_id = ?').all(
+      ? this.db.prepare('SELECT id FROM org_tasks WHERE archived = 0').all()
+      : this.db.prepare('SELECT id FROM org_tasks WHERE organization_id = ? AND archived = 0').all(
           organizationId,
         )) as { id: string }[];
     return rows.map((r) => this.getTask(r.id)!);

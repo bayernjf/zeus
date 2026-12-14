@@ -349,6 +349,19 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     ]);
   });
 
+  it('refuses to resume an archived legacy task (P3-05)', async () => {
+    const built = makeService(makeDecisionService());
+    const svc = built.service;
+    built.store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: 'task-archived', organizationId: built.org.id, title: '旧岗位任务',
+      payload: {}, status: 'awaiting_decision', decisionId: 'dec-archived', archived: true,
+      transitions: [{ status: 'awaiting_decision', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    });
+    await expect(svc.claimResume('task-archived')).rejects.toThrow(/archived/);
+  });
+
   it('auto-decides a D0 checkpoint without pausing', async () => {
     const decisions = makeDecisionService();
     const built = makeService(decisions);

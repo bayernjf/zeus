@@ -1138,6 +1138,9 @@ export class OrgService {
    */
   async claimResume(taskId: string, approval?: ApprovalRequest): Promise<{ task: OrgTask; decision?: DecisionRecord }> {
     const task0 = this.getTask(taskId);
+    if (task0.archived) {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is archived and cannot be resumed`);
+    }
     if (task0.status !== 'awaiting_decision' || !task0.decisionId) {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not awaiting_decision`);
     }
@@ -1185,6 +1188,9 @@ export class OrgService {
    */
   cancel(taskId: string, note?: string): OrgTask {
     const task = this.getTask(taskId);
+    if (task.archived) {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is archived and cannot be cancelled`);
+    }
     if (task.status === 'cancelled') return task;
     if (task.status === 'done' || task.status === 'failed') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is already ${task.status}`);

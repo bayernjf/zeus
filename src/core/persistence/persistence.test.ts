@@ -32,6 +32,7 @@ import {
   MIGRATION_0021_ORG_CODE_UNIQUE,
   MIGRATION_0022_SKILL_REGISTRY,
   MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+  MIGRATION_0024_ORG_TASKS_ARCHIVE,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -140,6 +141,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0021_ORG_CODE_UNIQUE,
       MIGRATION_0022_SKILL_REGISTRY,
       MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+      MIGRATION_0024_ORG_TASKS_ARCHIVE,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -166,7 +168,33 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0021_ORG_CODE_UNIQUE,
       MIGRATION_0022_SKILL_REGISTRY,
       MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+      MIGRATION_0024_ORG_TASKS_ARCHIVE,
     ]);
+    db.close();
+  });
+
+  it('archives legacy positionId tasks read-only on upgrade (0024)', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    expect(migrate(db)).toBe(true);
+    const store = new SqliteOrgStore(db);
+    store.putOrganization(sampleOrg());
+    const { positionId: _pos, ...withoutPosition } = sampleTask();
+    store.putTask({ ...sampleTask(), id: 'task-pos', positionId: 'pos-1', status: 'done' });
+    store.putTask({ ...withoutPosition, id: 'task-emp', employeeId: 'emp-1', status: 'done' });
+    // Replay the 0024 upgrade on an already-populated store.
+    db.prepare(`DELETE FROM schema_migrations WHERE id = '${MIGRATION_0024_ORG_TASKS_ARCHIVE}'`).run();
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0024_ORG_TASKS_ARCHIVE);
+    const pos = store.getTask('task-pos');
+    expect(pos?.archived).toBe(true);
+    expect(pos?.positionId).toBe('pos-1');
+    const emp = store.getTask('task-emp');
+    expect(emp?.archived).toBeUndefined();
+    expect(emp?.employeeId).toBe('emp-1');
+    // Active list excludes archived rows; archived rows stay openable by id.
+    expect(store.listTasks('org-1').map((t) => t.id)).toEqual(['task-emp']);
+    expect(store.getTask('task-pos')?.id).toBe('task-pos');
     db.close();
   });
 
