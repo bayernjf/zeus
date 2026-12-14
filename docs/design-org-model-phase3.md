@@ -112,7 +112,7 @@ task.employeeId ? employeePlan(task)          // 新：employee + profile.runtim
 **第一批（消费者迁移，P3-04 本批）**
 
 - ✅ `scripts/tier0-daily-card.mjs`：摘除 `POST /departments`、`POST /positions`、`assign-agent` 三处阶段二后残留的调用；board 派单本来就只认 employee，组织仍保留。
-- ✅ `scripts/e2e-m7.mjs`：**判定退役，不迁移**（已 tombstone：脚本只剩说明 + `exit 2`，`npm run e2e:m7` 会直接讲明原因；最后可用版本留在 P3-07 之前的 git 历史里）。它端到端验证的是 position → agent-world **直连**路径（spawn agent-world 真进程 + `WORKER=fake`，工具面是 `agent-world:run-graph` 等），而 employee 面走 apollo 执行器（`apollo:run-<runtime>` + Agent Harness），是另一套执行机制；把 e2e-m7 改 employee 等于换掉被测对象，产出伪覆盖。employee 面的 E2E 需另起（apollo runtime + fake worker），不属于本阶段清旧范围。原阻塞点「employee profile 不携带 `credentialRefs`」已由 0023 解除，但该阻塞只影响凭证链等价性，不改变「执行机制不同、不可迁移」的结论。
+- ✅ `scripts/e2e-m7.mjs`：**判定退役，不迁移**（已 tombstone：脚本只剩说明 + `exit 2`，`npm run e2e:m7` 会直接讲明原因；最后可用版本留在 P3-07 之前的 git 历史里）。它端到端验证的是 position → agent-world **直连**路径（spawn agent-world 真进程 + `WORKER=fake`，工具面是 `agent-world:run-graph` 等），而 employee 面走 apollo 执行器（`apollo:run-<runtime>` + Agent Harness），是另一套执行机制；把 e2e-m7 改 employee 等于换掉被测对象，产出伪覆盖。employee 面的 E2E 已另起（不属于本阶段清旧范围，见 P3-08）：`npm run e2e:employee` = `scripts/e2e-employee.mjs`（2026-12-14）——真实 `dist/http/serve.js` + 真 SQLite + 真 git worktree，PATH 上放一个假 `codebuddy` 只替代模型调用，其余（技能目录扫描、员工派单、tool/grade 双闸、run 证据、review 结算、看板同步）都真跑。原阻塞点「employee profile 不携带 `credentialRefs`」已由 0023 解除，但该阻塞只影响凭证链等价性，不改变「执行机制不同、不可迁移」的结论。
 - ⏳ 旧 `/api/org/departments/...` 块：先把监督台组织视图迁到 teams/employees（chart/members/lead/seatGrants 全有读者），再删块。
 - ⏳ `MemoryOrgStore` 的 departments/positions 内存 Map、`OrgService.listDepartments`/`listPositions` 出口：`migrate-phase2.ts` 与 `matchPosition()` 仍用，随 P3-07 一起删。
 
