@@ -2436,6 +2436,7 @@
     timer: null,
     escPending: 0,
     orgEmployees: [],
+    expandedEmployee: null,
     lastRefresh: null,
     recent: loadRecent(),
     sseAbort: null,
@@ -2751,6 +2752,7 @@
       html += '</div></div>';
     }
     el.innerHTML = html;
+    restoreEmployeeProfile();
   }
 
   async function loadOrg() {
@@ -4562,18 +4564,31 @@
     }
   }
 
-  function toggleEmployeeProfile(btn) {
-    const id = btn.getAttribute('data-id') || '';
-    const row = btn.closest('tr');
-    if (!row || !id) return;
-    const open = row.nextElementSibling && row.nextElementSibling.classList.contains('emp-row');
-    if (open) { row.nextElementSibling.remove(); return; }
-    row.parentNode.querySelectorAll('.emp-row').forEach(el => el.remove());
+  function employeeProfileDetail(row, id) {
     const emp = (state.orgEmployees || []).find(e => e.id === id);
     const detail = document.createElement('tr');
     detail.className = 'emp-row';
     detail.innerHTML = '<td colspan="6"><pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:11.5px;line-height:1.55">' + esc(JSON.stringify(emp || {}, null, 2)) + '</pre></td>';
     row.parentNode.insertBefore(detail, row.nextSibling);
+  }
+
+  function toggleEmployeeProfile(btn) {
+    const id = btn.getAttribute('data-id') || '';
+    const row = btn.closest('tr');
+    if (!row || !id) return;
+    row.parentNode.querySelectorAll('.emp-row').forEach(el => el.remove());
+    if (state.expandedEmployee === id) { state.expandedEmployee = null; return; }
+    state.expandedEmployee = id;
+    employeeProfileDetail(row, id);
+  }
+
+  // The view re-renders on every poll; a detail the operator opened must not
+  // collapse under them just because the clock ticked.
+  function restoreEmployeeProfile() {
+    if (!state.expandedEmployee) return;
+    const btn = document.querySelector('[data-read="employee-profile"][data-id="' + state.expandedEmployee + '"]');
+    const row = btn && btn.closest('tr');
+    if (row) employeeProfileDetail(row, state.expandedEmployee);
   }
 
   document.addEventListener('click', function (ev) {
