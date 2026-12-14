@@ -19,7 +19,7 @@
 | P2-08 | employee 执行面真实 CLI 冒烟 | completed | p1 | bayjf | - | `b-029` 走 tst1/auriga，gate fast 1/1，commit `05c42a5` | 2026-12-14 |
 | P3-01 | 阶段三设计文档（四个决策点 + 现状盘点 + 实施顺序） | completed | p0 | bayjf | - | `docs/design-org-model-phase3.md` 草案 v0.1 | 2026-12-14 |
 | P3-02 | skill registry MVP（目录扫描 + registry 表，迁移 0022） | in_progress | p0 | bayjf | 已落 catalog/store/迁移；待接 skills_json 写入校验、启动扫描、执行注入 | skill-catalog + sqlite store 16 例；全量 3353 绿 | 2026-12-14 |
-| P3-03 | authority/reportTo 执行化（review 权限 + D3 升级） | pending | p1 | bayjf | 拍板决策点 3 后开工 | - | 2026-12-14 |
+| P3-03 | authority/reportTo 执行化（review 权限 + D3 升级） | completed | p1 | bayjf | - | reviewPermission + escalateForDecision；全量 3367 绿 | 2026-12-14 |
 | P3-04 | 第一批清旧（org departments/positions 面 + 旧 `/api/org` 遗留块） | pending | p1 | bayjf | 拍板决策点 1 后开工 | - | 2026-12-14 |
 | P3-05 | 历史归档（31 条 position_id 任务 → 只读归档） | pending | p1 | bayjf | 拍板决策点 4 后开工 | - | 2026-12-14 |
 | P3-06 | team pipeline 决策 + 第二批清旧（apollo roles/profiles 面） | pending | p2 | bayjf | 拍板决策点 1 第二批（迁移 vs sunset） | - | 2026-12-14 |
@@ -918,6 +918,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-14 | **阶段三 P3-03 review 权限 + D3 升级（feat + tests）**：新增 `src/core/org/authority.ts`——`reviewPermission`（org owner/admin 审全 org、team lead 只审本 team、member/无 authority 不能审、跨 org 拒绝）+ `escalateForDecision`（沿 reportTo 链向上找第一个 owner/admin，断链/环 fail-closed）。HTTP 层 accept/reject 接受可选 `reviewer` staffId 并按 authority 判定（新增 `BOARD_FORBIDDEN`→403），缺省保留单操作者开放路径（human 登录关系未接，operator 即 owner）。`BoardService` 补 `listEmployees`。新增 14 例测试（`authority.test.ts` 10 + `board-review-auth.test.ts` 4）。全量 3353 → **3367** 绿、doc-consistency 18/18、typecheck/build 过。未 push。 |
 | 2026-12-14 | **阶段三 P3-02 skill registry 基础（feat + tests + docs，迁移 0022；未完成接线）**：新增 `skill_registry` 表（迁移 `0022_skill_registry`，SCHEMA_SQL + 增量双写）；`src/core/org/skill-catalog.ts`（SKILL.md frontmatter 解析 + 目录扫描 + 校验：frontmatter 缺失 name/description、重复 name、空正文分别报错）；`SqliteSkillCatalogStore`（upsert/list/get，ON CONFLICT 覆盖 + content_sha 变更检测）。独立于运行时 `SkillRegistry`（能力目录）。当前只落了 catalog/store/迁移，`skills_json` 写入校验、启动扫描与执行 instruction 注入仍未接，待办保持 in_progress。新增 16 例测试（skill-catalog 12 + store 4）。全量 3337 → **3353** 绿、doc-consistency 18/18、typecheck/build 过。未 push。 |
 | 2026-12-14 | **看板 sync 带 run output 尾部（feat + tests，两个 p2 待办销账）**：`syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符追加进卡片 evidence（标注 `output (tail):`、截断加 `…`），失败根因不再只有 `exited with code N`。装配链路：`serve` SQLite 模式 new `apolloRunsStore`（`SqliteApolloRunStore`）→ `HttpDeps.apolloRunsStore` → boardDeps `runs`。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。同批补登记 `docs/design-org-model-phase3.md`（doc-consistency「docs 全索引」与「代码引文解析」两处红）+ `fix-anchors.mjs` 重钉 6 处锚点。全量 **3337/3337** 绿、doc-consistency 18/18、typecheck 过。未 push。 |
 | 2026-12-14 | **组织模型阶段二实现与迁移规格（纯文档批，src/tests 零改动）**：新增 `docs/design-org-model-phase2.md` v1.0，定义 employee/profile/team 表结构与唯一约束、JSON→SQLite 迁移映射、HTTP 契约、TaskWorker 并发键 position→employee、分步实施 2.1–2.6 与验收。未落码、未 push。 |
