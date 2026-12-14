@@ -3586,11 +3586,33 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // /api/auth/me first and never prompts for the operator token. The flag
       // is injected rather than baked into BOARD_PAGE_HTML so a build without
       // hub auth keeps the token-paste behaviour it documents.
-      const boardHtml = deps.hubAuth
-        ? BOARD_PAGE_HTML.replace('</head>', '<script>window.__ZEUS_HUB_AUTH__=true;</script></head>')
-        : BOARD_PAGE_HTML;
-      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) =>
-        reply.type('text/html; charset=utf-8').send(boardHtml));
+      const boardAuthScript = deps.hubAuth
+        ? '<script>window.__ZEUS_HUB_AUTH__=true;</script>'
+        : '';
+      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
+        // Inject the org list so the page can scope every board call without
+        // holding an org-read credential. Read per request so an org created
+        // after boot appears on the next page load. Oldest first: a fresh
+        // browser lands on the primary org instead of an empty helper org.
+        const orgs =
+          typeof deps.orgService!.listOrganizations === 'function'
+            ? deps.orgService!.listOrganizations()
+                .slice()
+                .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+                .map((org) => ({
+                  id: org.id,
+                  name: org.name,
+                  ...(org.code ? { code: org.code } : {}),
+                }))
+            : [];
+        // `<` is escaped so an org name can never close the script tag.
+        const orgScript = `<script>window.__ZEUS_BOARD_ORGS__=${JSON.stringify(orgs).replace(
+          /</g,
+          '\\u003c',
+        )};</script>`;
+        const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgScript}</head>`);
+        return reply.type('text/html; charset=utf-8').send(html);
+      });
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardParticipantsRoute(board, request, reply));
       app.get('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>

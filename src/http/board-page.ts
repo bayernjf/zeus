@@ -275,6 +275,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     </div>
   </div>
   <div class="tools">
+    <select id="org-select" title="组织" hidden></select>
     <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
     <div id="assignee-filter" class="assignee filter-assignee"></div>
     <button id="new-btn" class="primary">＋ 新建任务</button>
@@ -363,7 +364,13 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     blocked: ['todo', 'in_progress'],
     done: []
   };
-  var state = { tasks: [], participants: [], search: '', assignee: '', detailId: null };
+  var state = {
+    tasks: [], participants: [], search: '', assignee: '', detailId: null,
+    // Organizations are injected by the server; the page always talks to one
+    // org at a time so cards from different orgs never share a column.
+    orgs: Array.isArray(window.__ZEUS_BOARD_ORGS__) ? window.__ZEUS_BOARD_ORGS__ : [],
+    orgId: ''
+  };
   var boardEl = document.getElementById('board');
   var toastTimer = null;
   // Hub mode: the cookie is the credential and /api/auth/me hands over the
@@ -372,6 +379,50 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   var hubCsrf = '';
 
   function token() { return localStorage.getItem('zeus_board_token') || ''; }
+
+  function orgQuery() {
+    return state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : '';
+  }
+
+  // Scope the page to one organization. Resolution order: explicit
+  // ?organizationId= link, then the last org this browser used, then the
+  // first org the server injected. With no injected orgs (memory mode) the
+  // page keeps the historical global view.
+  function initOrgScope() {
+    var select = document.getElementById('org-select');
+    var params = new URLSearchParams(location.search);
+    var asked = params.get('organizationId') || '';
+    if (!state.orgs.length) {
+      select.hidden = true;
+      state.orgId = asked;
+      return;
+    }
+    var known = state.orgs.some(function (org) { return org.id === asked; });
+    var remembered = localStorage.getItem('zeus_board_org') || '';
+    var valid = state.orgs.some(function (org) { return org.id === remembered; });
+    state.orgId = known ? asked : (valid ? remembered : state.orgs[0].id);
+    state.orgs.forEach(function (org) {
+      var option = document.createElement('option');
+      option.value = org.id;
+      option.textContent = org.name + (org.code ? ' · ' + org.code : '');
+      select.append(option);
+    });
+    select.value = state.orgId;
+    select.hidden = false;
+    select.addEventListener('change', function () {
+      if (!select.value || select.value === state.orgId) return;
+      state.orgId = select.value;
+      localStorage.setItem('zeus_board_org', state.orgId);
+      var target = new URL(location.href);
+      target.searchParams.set('organizationId', state.orgId);
+      history.replaceState(null, '', target);
+      state.detailId = null;
+      closeDetail();
+      loadAll().catch(function (error) {
+        if (error.message !== 'unauthorized') toast(error.message, true);
+      });
+    });
+  }
 
   // The way back is carried in the query string by whoever linked here. Only
   // http and https are honoured: a javascript: href would run in this origin.
@@ -748,13 +799,16 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   }
 
   function loadAll() {
-    return Promise.all([api('/api/v1/board/tasks'), api('/api/v1/board/participants')]).then(function (res) {
+    return Promise.all([
+      api('/api/v1/board/tasks' + orgQuery()),
+      api('/api/v1/board/participants' + orgQuery())
+    ]).then(function (res) {
       var tasks = res[0].tasks || [];
       var participants = res[1].participants || [];
       return syncLiveCards(tasks).then(function (moved) {
         if (!moved) { paint(tasks, participants); return; }
         // Re-read so the columns show the settled statuses the sync just wrote.
-        return api('/api/v1/board/tasks').then(function (again) {
+        return api('/api/v1/board/tasks' + orgQuery()).then(function (again) {
           paint(again.tasks || tasks, participants);
         });
       });
@@ -988,6 +1042,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
         ? '@' + createCombo.selected().type + ':' + createCombo.selected().id
         : undefined
     };
+    if (state.orgId) body.organizationId = state.orgId;
     if (repo) body.repo = repo;
     api('/api/v1/board/tasks', { method: 'POST', body: body }).then(function () {
       if (repo) localStorage.setItem('zeus_board_repo', repo);
@@ -1071,6 +1126,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     loadAll().catch(function () {});
   }, 8000);
 
+  initOrgScope();
   wireBackLink();
 
   if (hubAuth) {

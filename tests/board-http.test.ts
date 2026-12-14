@@ -65,6 +65,9 @@ const org = {
     if (id !== position.id) throw new Error('missing');
     return position;
   },
+  listOrganizations: () => [
+    { id: 'org-1', name: 'Org One', code: 'o1', createdAt: '2026-12-05T00:00:00.000Z' },
+  ],
 } as unknown as OrgService;
 
 let app: FastifyInstance | undefined;
@@ -99,6 +102,13 @@ describe('board HTTP face', () => {
     expect(page.headers['content-type']).toContain('text/html');
     expect(page.body).toContain('Apollo · 项目看板');
     expect(page.body).toContain('/api/v1/board');
+    // The page is org-scoped: the server injects the org list, every board
+    // call carries ?organizationId=, and new cards are stamped with it.
+    expect(page.body).toContain('id="org-select"');
+    expect(page.body).toContain('window.__ZEUS_BOARD_ORGS__=');
+    expect(page.body).toContain('"id":"org-1"');
+    expect(page.body).toContain("api('/api/v1/board/tasks' + orgQuery())");
+    expect(page.body).toContain('body.organizationId = state.orgId');
 
     // Dispatching from the page must default to human review: an agent result
     // may never land in Done without a person accepting it.
