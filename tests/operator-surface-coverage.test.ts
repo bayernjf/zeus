@@ -126,8 +126,6 @@ const HTTP_ONLY: Record<string, string> = {
     'PRD F1 / design-meeting S4: the console convenes round 1 from operator-written drafts; a model-backed proposal source feeds the same route later',
   'POST /api/v1/meetings/:id/decision':
     'PRD F1 / design-meeting S4: the decision is the one action only a human can take; console posts it, CLI `decide` is the offline twin',
-  'POST /api/org/departments/:id/first-task':
-    'PRD E9.2 / v0.29: onboarding flow-internal dispatch after the seatGrant gate; driven by the seatGranting flow over the bearer API',
   'POST /api/memory/retract':
     'PRD E8.5 / v0.23: memory erasure face, documented as HTTP operator API (read + retract only, no fact write entry)',
   'POST /api/memory/forget-subject':
@@ -234,8 +232,7 @@ describe('operator surface coverage (every write route is drivable or explicitly
   it('drives known TUI and Web write routes (normalization positive control)', () => {
     expect(drivenIn('/api/executors/:name')).toContain('tui'); // d<n> revoke
     expect(drivenIn('/api/skills/:id/install')).toContain('web');
-    expect(drivenIn('/api/org/departments/:id/seatGrants/:agentId/waive')).toContain('web'); // dynamic + verb
-    expect(drivenIn('/api/org/departments/:id/members/:agentId')).toContain('web'); // member removal
+    expect(drivenIn('/api/escalations/:id/approve-resume')).toContain('web'); // dynamic + verb
     expect(drivenIn('/api/connectors/:id/connect')).toContain('tui'); // m<n>
     expect(drivenIn('/api/connectors/:id/connect')).toContain('web');
   });
@@ -435,7 +432,6 @@ describe('operator surface coverage - read routes', () => {
     // removal from the table would be the only thing keeping the gate green.
     expect(readIn('/api/intents/:id/trace'), 'trace tree lost its reader').toContain('web');
     expect(readIn('/api/skills/:id/versions'), 'skill versions lost their reader').toContain('web');
-    expect(readIn('/api/org/departments/:id/briefing/:agentId'), 'briefing lost its reader').toContain('web');
     expect(readIn('/api/domains/access'), 'access probe lost its reader').toContain('web');
     // M7 slice 4 second batch (2026-10-14, supervisor v1.21): the memory face.
     // The six endpoints that emptied READ_API_ONLY must stay read on a real
@@ -463,7 +459,6 @@ describe('operator surface coverage - read routes', () => {
     // loop above is vacuous while the table is empty.
     const CLOSED_2026_10_14 = [
       'GET /api/intents/:id/trace',
-      'GET /api/org/departments/:id/briefing/:agentId',
       'GET /api/memory/events',
       'GET /api/memory/facts',
       'GET /api/memory/replay',
