@@ -43,7 +43,7 @@ const USAGE = `usage: zeus board <command> [options]
   task sync <id>         project the run state back onto the card
   task status <id>       sync and print the card
   message <text>         create a card on behalf of an agent (--from)
-  participants           list assignable agents and positions
+  participants           list assignable employees (board_v1)
   ui                     print the board URL
 
 env: ZEUS_BOARD_URL (default ${DEFAULT_BASE_URL}), ZEUS_BOARD_TOKEN / ZEUS_INTERNAL_TOKEN
