@@ -32,6 +32,7 @@
 | P3-10 | 清 onboarding 模块与 seatGrant 装配 | done | p3 | self | - | 删 `src/onboarding/`（3 文件 728 行）+ `tests/onboarding.test.ts`；拆掉 boot/serve/server/runtime-state/stats 的 seatGrantLedger 接线与快照字段；`src/index.ts` 撤 6 条导出（148 → 142），历史审计引用改写；全量 3358/3358 | 2026-12-14 |
 | P3-11 | 清 `OrgRegistry` 部门模型（`src/org/` 313 行） | done | p3 | self | - | 删 `src/org/`（department/registry/chart/accountability/types 5 文件）+ `tests/org.test.ts`、`tests/org-registry.test.ts`；`classifyOrgError`/`mapOrgError`（与 runtime 版重复的纯别名）一并删；`/api/state` 去 departments 计数、快照去 `org` 段、serve 去注入、`src/index.ts` 撤 7 条导出（142 → 135）；全量 3333/3333 | 2026-12-14 |
 | P4-01 | 通用定时任务（`scheduled_prompts` + `/scheduled` 控制台） | done | p1 | self | - | 迁移 0027 建表；6 条路由（list/get/create/patch/delete/run）；30s runner（本地分钟窗口幂等、错窗不补跑）；`/scheduled` 页面含新建/编辑/启停/立即运行/结果回看，看板头部加菜单入口；新增 21 条单测；全量 **3355/3355**、doc-consistency 18/18、operator-surface-coverage 10/10、typecheck/build 过；真机 `sp-mxnizbj5-0001`（每天 20:00 Asia/Shanghai，@tst1）手动 fire 出 `b-032`/`b-033`，均 in_review、gate fast 1/1，模型按指令产出英语单词表格 | 2026-12-15 |
+| P4-02 | 定时任务补三条行业标配（运行历史 / 跑完通知 / 自然语言时间） | done | p1 | self | - | 迁移 0028 `scheduled_prompt_runs`；`GET /:id/runs` + `POST /parse` 两条路由（路由 215 → **217**：7 公开 + 210 bearer，定时任务分组 6 → 8）；runner 与手动 run 都写 run 行（含失败，带 windowKey/trigger）；页面行加「历史」抽屉、未读红点（localStorage `zeus_sched_seen`，看过即消）、新建/编辑表单加「用一句话说时间」解析回填；`parseScheduleText` 纯规则解析（中文数字/时段修正/工作日·周末·周X集合），新增 8 条单测；全量 **3363/3363**、doc-consistency 18/18、operator-surface 10/10；真机：0028 已进运行库、parse 返回 `每周一三五 20:00`、手动 run 写 `spr-mxnk5dr3-0001`（`b-034`）、页面实测未读点→点历史→消点→点卡片开结果 | 2026-12-15 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -168,6 +169,25 @@
 - 定时卡在后台跑完不会自己回写卡状态，要等看板页或结果弹窗 sync；若长期不开看板，卡片会滞留 in_progress（org task 本身是 review，数据没丢）。
 - 失败不重试：窗口过了就等下次；失败原因写 `last_error` 显示在列表行。
 - 纯问答类任务仍会为一张卡切 worktree（约 60MB 归档），是否给定时任务开「无 repo 纯生成」模式未定。
+
+
+### 补三条行业标配（2026-12-15 01:3x，P4-02）
+
+上一条落地后对照 Claude/ChatGPT 桌面端、豆包工作、Trae、WorkBuddy 的定时任务，逐条点出缺的三样并补齐：
+
+- **运行历史**（原来只留「上一次」一条）：新表 `scheduled_prompt_runs`（id/prompt_id/fired_at/window_key/card_id/error/trigger），迁移 `0028_scheduled_prompt_runs`；runner 触发成功与失败都 `recordRun`（失败行无 card，带 error），手动 run 路由也写一行 `trigger:'manual'`。`GET /api/v1/scheduled-prompts/:id/runs?limit=`（默认 20，上限 100，newest-first）。页面每行加「历史」按钮开抽屉，行内卡片号可点开同一个结果弹窗。
+- **跑完通知**（原来没有任何未读标记）：行标题前未读点，判据是 `lastFiredAt !== localStorage['zeus_sched_seen'][id]`；打开历史或点开该卡即写回并 `render()`，点随即消失。选择读标记而非桌面通知：不新增系统权限、不依赖常驻进程推送，跨浏览器/无痕会重报但不丢信息。
+- **自然语言时间**（原来只能表单填 HH:mm）：`parseScheduleText(text)` 纯规则解析（中文数字含「十/十一/二十三」、`HH:MM` 与 `X点[半|一刻|三刻|Y分]`、时段前缀修正 下午/傍晚/晚上+12、中午+12、凌晨 12→0、`工作日`/`周末`/`每周X` 及「一三五」多字），`POST /api/v1/scheduled-prompts/parse` 只回试算结果不落库，表单「解析」按钮回填时间与星期 chips并 toast 确认。解析留在服务端只有一份实现，浏览器不重算。
+
+门禁随批：`persistence.test.ts` 迁移期望补 0028；`feature-inventory.md` 217/7/210 与「定时任务 | 8」行；5 处代码锚点随 server.ts 增行重钉（`#internalToken` 640-641、`#setTimeout` 4190、`#content` 199）。
+
+真机：`http://127.0.0.1:8790/scheduled` 列表 1 行、动作五个（立即运行/暂停/历史/编辑/删除）；点历史得「12/15周二 01:39 手动 b-034」；点 b-034 得 `in_review` + evidence 全文；`每周一三五 晚上八点` 解析为 20:00 + 周一/三/五。
+
+### 已知边界（本次新暴露）
+
+- 0028 之前的触发不会补录进历史（表是新的），所以真机历史现在只有手动那一行；下一次 20:00 定时触发后才会出现 `trigger:schedule` 行。
+- 未读点只看「最近一次触发」，不累计条数；要看全部靠历史抽屉。
+- 解析器是规则不是模型：认不出「每隔两小时」「每月 1 号」这类频率，返回 422 并在 UI 提示改成「每天/工作日/周X + 时间」。
 
 ## 文档地图
 

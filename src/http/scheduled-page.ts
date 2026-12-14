@@ -84,6 +84,11 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   .row-main { flex: 1; min-width: 0; }
   .row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .row-title { font-size: 15px; font-weight: 600; }
+  .unread {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent); margin-right: 7px; vertical-align: 2px;
+    box-shadow: 0 0 0 3px rgba(96,165,250,.16);
+  }
   .badge {
     font-size: 11px; padding: 2px 8px; border-radius: 999px;
     border: 1px solid var(--line); color: var(--muted);
@@ -140,6 +145,17 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     transition: all .18s ease; z-index: 90; max-width: 80vw;
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .nl { display: flex; gap: 8px; }
+  .nl input { flex: 1; }
+  .nl button { flex: none; white-space: nowrap; }
+  .runs { display: flex; flex-direction: column; gap: 8px; max-height: 54vh; overflow: auto; }
+  .run { display: flex; gap: 10px; align-items: baseline; font-size: 13px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
+  .run .when { color: var(--muted); flex: none; width: 156px; }
+  .run .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); flex: none; }
+  .run .tag.manual { color: var(--accent); border-color: rgba(96,165,250,.45); }
+  .run a { color: var(--accent); cursor: pointer; }
+  .run .err { color: var(--bad); }
+  .runs .none { color: var(--muted); font-size: 13px; }
   .toast.err { border-color: rgba(251,113,133,.6); color: #ffd7de; }
 </style>
 </head>
@@ -192,6 +208,13 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     <p class="hint">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
     <div class="field"><label>名称（同时是卡片标题）</label><input id="e-name" placeholder="每日职场英语单词"></div>
     <div class="field"><label>给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…"></textarea></div>
+    <div class="field">
+      <label>用一句话说时间（可选，会回填下面的时间与重复）</label>
+      <div class="nl">
+        <input id="e-nl" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00">
+        <button type="button" id="e-nl-parse">解析</button>
+      </div>
+    </div>
     <div class="grid2">
       <div class="field"><label>时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
       <div class="field">
@@ -243,6 +266,15 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   </div>
 </div>
 
+<div id="history" class="overlay hidden">
+  <div class="modal wide">
+    <h2 id="h-heading">运行历史</h2>
+    <p class="hint" id="h-meta">最近 20 次触发 · 定时与手动都记在这里</p>
+    <div class="runs" id="h-body">加载中…</div>
+    <div class="actions"><button id="h-close" class="ghost">关闭</button></div>
+  </div>
+</div>
+
 <script>
 (function () {
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -254,11 +286,30 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     orgId: '',
     editingId: null,
     days: [],
-    daily: true
+    daily: true,
+    seen: {},
+    historyId: null
   };
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
   var toastTimer = null;
+
+  var SEEN_KEY = 'zeus_sched_seen';
+  function loadSeen() {
+    try {
+      var raw = localStorage.getItem(SEEN_KEY);
+      state.seen = raw ? (JSON.parse(raw) || {}) : {};
+    } catch (e) { state.seen = {}; }
+  }
+  function markSeen(prompt) {
+    if (!prompt || !prompt.lastFiredAt) return;
+    if (state.seen[prompt.id] === prompt.lastFiredAt) return;
+    state.seen[prompt.id] = prompt.lastFiredAt;
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(state.seen)); } catch (e) { /* private mode */ }
+  }
+  function hasUnread(prompt) {
+    return !!(prompt.lastFiredAt && state.seen[prompt.id] !== prompt.lastFiredAt);
+  }
 
   function token() { return localStorage.getItem('zeus_board_token') || ''; }
   function authed() { return hubAuth ? !!hubCsrf : !!token(); }
@@ -384,7 +435,8 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       }
       row.innerHTML =
         '<div class="row-main">' +
-          '<div class="row-head"><span class="row-title">' + esc(p.name) + '</span>' +
+          '<div class="row-head">' + (hasUnread(p) ? '<span class="unread" title="上次跑完还没看"></span>' : '') +
+            '<span class="row-title">' + esc(p.name) + '</span>' +
             '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? '运行中' : '已暂停') + '</span>' +
           '</div>' +
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
@@ -400,6 +452,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
         '<div class="row-actions">' +
           '<button data-act="run" data-id="' + esc(p.id) + '">立即运行</button>' +
           '<button data-act="toggle" data-id="' + esc(p.id) + '"' + (state.editingId === p.id ? ' disabled' : '') + '>' + (p.enabled ? '暂停' : '启用') + '</button>' +
+          '<button data-act="history" data-id="' + esc(p.id) + '">历史</button>' +
           '<button data-act="edit" data-id="' + esc(p.id) + '">编辑</button>' +
           '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">删除</button>' +
         '</div>';
@@ -504,6 +557,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     if (prompt && prompt.assignee) document.getElementById('e-assignee').value = prompt.assignee;
     fillRepoOptions();
     document.getElementById('e-repo').value = prompt && prompt.repo ? prompt.repo : '';
+    document.getElementById('e-nl').value = '';
     document.getElementById('e-error').textContent = '';
     document.getElementById('editor').classList.remove('hidden');
     document.getElementById('e-name').focus();
@@ -582,7 +636,71 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       .catch(function (error) { toast(error.message, true); });
   }
 
+  function openHistory(id) {
+    var prompt = findPrompt(id);
+    if (!prompt) return;
+    state.historyId = id;
+    document.getElementById('history').classList.remove('hidden');
+    document.getElementById('h-heading').textContent = prompt.name + ' · 运行历史';
+    document.getElementById('h-body').textContent = '加载中…';
+    markSeen(prompt);
+    render();
+    api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs')
+      .then(function (body) {
+        var runs = (body && body.runs) || [];
+        var host = document.getElementById('h-body');
+        host.textContent = '';
+        if (!runs.length) {
+          var none = document.createElement('div');
+          none.className = 'none';
+          none.textContent = '还没有跑过。';
+          host.append(none);
+          return;
+        }
+        runs.forEach(function (run) {
+          var row = document.createElement('div');
+          row.className = 'run';
+          var when = document.createElement('span');
+          when.className = 'when';
+          when.textContent = fmtInZone(run.firedAt, prompt.timezone);
+          var tag = document.createElement('span');
+          tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : '');
+          tag.textContent = run.trigger === 'manual' ? '手动' : '定时';
+          row.append(when, tag);
+          if (run.cardId) {
+            var link = document.createElement('a');
+            link.textContent = run.cardId;
+            link.setAttribute('data-open', run.cardId);
+            row.append(link);
+          }
+          if (run.error) {
+            var err = document.createElement('span');
+            err.className = 'err';
+            err.textContent = run.error;
+            row.append(err);
+          }
+          if (!run.cardId && !run.error) {
+            var blank = document.createElement('span');
+            blank.className = 'none';
+            blank.textContent = '无输出';
+            row.append(blank);
+          }
+          host.append(row);
+        });
+      })
+      .catch(function (error) {
+        document.getElementById('h-body').textContent = '读取失败：' + error.message;
+      });
+  }
+  function closeHistory() {
+    document.getElementById('history').classList.add('hidden');
+    state.historyId = null;
+  }
+
   function openResult(cardId) {
+    // Opening the card counts as reading the run it came from.
+    var owner = state.prompts.filter(function (p) { return p.lastCardId === cardId; })[0];
+    if (owner) { markSeen(owner); render(); }
     document.getElementById('result').classList.remove('hidden');
     document.getElementById('r-heading').textContent = '卡片 ' + cardId;
     document.getElementById('r-meta').textContent = '';
@@ -611,6 +729,35 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     document.getElementById('r-close').addEventListener('click', function () {
       document.getElementById('result').classList.add('hidden');
     });
+    document.getElementById('h-close').addEventListener('click', closeHistory);
+    // The drawer reuses the card link handler: a click inside it opens the same
+    // result modal the row would.
+    document.getElementById('h-body').addEventListener('click', function (event) {
+      var open = event.target && event.target.getAttribute && event.target.getAttribute('data-open');
+      if (open) openResult(open);
+    });
+    document.getElementById('e-nl-parse').addEventListener('click', function () {
+      var text = document.getElementById('e-nl').value.trim();
+      if (!text) return;
+      api('/api/v1/scheduled-prompts/parse', { method: 'POST', body: { text: text } })
+        .then(function (parsed) {
+          var hh = String(parsed.hourLocal).padStart(2, '0');
+          var mm = String(parsed.minuteLocal).padStart(2, '0');
+          document.getElementById('e-time').value = hh + ':' + mm;
+          if (parsed.weekdays && parsed.weekdays.length) {
+            state.daily = false;
+            state.days = parsed.weekdays.slice();
+          } else {
+            state.daily = true;
+            state.days = [];
+          }
+          syncDayButtons();
+          toast('已识别：每' + (parsed.weekdays && parsed.weekdays.length
+            ? parsed.weekdays.map(function (d) { return WEEK[d]; }).join('/')
+            : '天') + ' ' + hh + ':' + mm);
+        })
+        .catch(function (error) { toast(error.message, true); });
+    });
     document.getElementById('e-daily').addEventListener('click', function () {
       state.daily = true; state.days = []; syncDayButtons();
     });
@@ -635,6 +782,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       if (!act) return;
       var id = target.getAttribute('data-id');
       if (act === 'run') runNow(id, target);
+      else if (act === 'history') openHistory(id);
       else if (act === 'toggle') toggle(id);
       else if (act === 'edit') openEditor(findPrompt(id));
       else if (act === 'delete') remove(id);
@@ -648,10 +796,12 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape') return;
       closeEditor();
+      closeHistory();
       document.getElementById('result').classList.add('hidden');
     });
   }
 
+  loadSeen();
   wire();
   initOrgScope();
   if (hubAuth) {

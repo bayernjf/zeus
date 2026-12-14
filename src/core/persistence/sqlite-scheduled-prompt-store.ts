@@ -54,6 +54,26 @@ function rowToPrompt(row: Row): ScheduledPrompt {
   };
 }
 
+/** One fire of a prompt, scheduled or manual. The card is the result. */
+export interface ScheduledPromptRun {
+  id: string;
+  promptId: string;
+  firedAt: string;
+  windowKey?: string | undefined;
+  cardId?: string | undefined;
+  error?: string | undefined;
+  trigger: 'schedule' | 'manual';
+}
+
+export interface RecordRunInput {
+  promptId: string;
+  firedAt: string;
+  windowKey?: string | undefined;
+  cardId?: string | undefined;
+  error?: string | undefined;
+  trigger: 'schedule' | 'manual';
+}
+
 export interface ScheduledPromptStore {
   list(organizationId?: string): ScheduledPrompt[];
   get(id: string): ScheduledPrompt | undefined;
@@ -69,6 +89,10 @@ export interface ScheduledPromptStore {
    * pressing "run now" must not swallow the scheduled window later that day.
    */
   recordManualRun(id: string, ran: { at: string; cardId?: string; error?: string }): void;
+  /** Append to the prompt's run history. Never throws on a missing prompt. */
+  recordRun(run: RecordRunInput): ScheduledPromptRun;
+  /** Newest first. */
+  listRuns(promptId: string, limit?: number): ScheduledPromptRun[];
 }
 
 let counter = 0;
@@ -242,10 +266,51 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
       )
       .run(ran.at, ran.cardId ?? null, ran.error ?? null, ran.at, id);
   }
+
+  recordRun(run: RecordRunInput): ScheduledPromptRun {
+    const id = `spr-${Date.parse(run.firedAt).toString(36)}-${String(++counter).padStart(4, '0')}`;
+    this.db
+      .prepare(
+        `INSERT INTO scheduled_prompt_runs
+          (id, prompt_id, fired_at, window_key, card_id, error, trigger)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        run.promptId,
+        run.firedAt,
+        run.windowKey ?? null,
+        run.cardId ?? null,
+        run.error ?? null,
+        run.trigger,
+      );
+    return { id, ...run };
+  }
+
+  listRuns(promptId: string, limit = 20): ScheduledPromptRun[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM scheduled_prompt_runs
+        WHERE prompt_id = ?
+        ORDER BY fired_at DESC
+        LIMIT ?`,
+      )
+      .all(promptId, limit) as Row[];
+    return rows.map(row => ({
+      id: String(row.id),
+      promptId: String(row.prompt_id),
+      firedAt: String(row.fired_at),
+      windowKey: optionalText(row.window_key),
+      cardId: optionalText(row.card_id),
+      error: optionalText(row.error),
+      trigger: row.trigger === 'manual' ? 'manual' : 'schedule',
+    }));
+  }
 }
 
 export class MemoryScheduledPromptStore implements ScheduledPromptStore {
   private readonly prompts = new Map<string, ScheduledPrompt>();
+  private readonly runs: ScheduledPromptRun[] = [];
 
   list(organizationId?: string): ScheduledPrompt[] {
     const all = [...this.prompts.values()];
@@ -311,5 +376,17 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
       lastError: ran.error ?? undefined,
       updatedAt: ran.at,
     });
+  }
+
+  recordRun(run: RecordRunInput): ScheduledPromptRun {
+    const id = `spr-${Date.parse(run.firedAt).toString(36)}-${String(++counter).padStart(4, '0')}`;
+    const record: ScheduledPromptRun = { id, ...run };
+    this.runs.unshift(record);
+    if (this.runs.length > 500) this.runs.length = 500;
+    return record;
+  }
+
+  listRuns(promptId: string, limit = 20): ScheduledPromptRun[] {
+    return this.runs.filter(run => run.promptId === promptId).slice(0, limit);
   }
 }

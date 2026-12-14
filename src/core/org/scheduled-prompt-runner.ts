@@ -88,13 +88,17 @@ export class ScheduledPromptRunner {
         const key = fireKey(prompt, now);
         try {
           const cardId = await this.fire(prompt);
-          this.store.markFired(prompt.id, { key, at: now.toISOString(), cardId });
+          const at = now.toISOString();
+          this.store.markFired(prompt.id, { key, at, cardId });
+          this.store.recordRun({ promptId: prompt.id, firedAt: at, windowKey: key, cardId, trigger: 'schedule' });
           result.fired.push({ id: prompt.id, name: prompt.name, cardId });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           // Record the failure so a broken task does not retry every tick and
           // flood the board; the operator sees it on the row and next window.
-          this.store.markFired(prompt.id, { key, at: now.toISOString(), error: message });
+          const at = now.toISOString();
+          this.store.markFired(prompt.id, { key, at, error: message });
+          this.store.recordRun({ promptId: prompt.id, firedAt: at, windowKey: key, error: message, trigger: 'schedule' });
           result.failed.push({ id: prompt.id, name: prompt.name, error: message });
           this.onError?.(prompt, error);
         }

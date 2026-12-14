@@ -177,6 +177,120 @@ export function nextRunAt(
   return undefined;
 }
 
+const CN_DIGITS: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+
+/** `8` / `08` / `八` / `十` / `二十三` → number; undefined when unreadable. */
+function readNumber(raw: string): number | undefined {
+  if (/^\d+$/.test(raw)) return Number(raw);
+  if (raw.includes('十')) {
+    const [head = '', tail = ''] = raw.split('十');
+    const tens = head === '' ? 1 : CN_DIGITS[head];
+    const ones = tail === '' ? 0 : CN_DIGITS[tail];
+    if (tens === undefined || ones === undefined) return undefined;
+    return tens * 10 + ones;
+  }
+  return raw.length === 1 ? CN_DIGITS[raw] : undefined;
+}
+
+const NUM = '(\\d{1,2}|[零〇一二两三四五六七八九十]{1,3})';
+const WEEKDAY_CHARS: Record<string, number> = {
+  一: 1,
+  二: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  日: 7,
+  天: 7,
+  七: 7,
+};
+
+export interface ParsedSchedule {
+  hourLocal: number;
+  minuteLocal: number;
+  /** 1=Monday … 7=Sunday; undefined means every day. */
+  weekdays?: number[] | undefined;
+  /** The fragment the time came from, so the console can echo it back. */
+  matched: string;
+}
+
+/**
+ * Read a local time (and optionally a weekday set) out of one sentence.
+ *
+ * Deliberately rule-based, not model-backed: the operator types "每天晚上八点"
+ * or "工作日早上 9:00" far more often than anything a parser has to be clever
+ * about, and a wrong guess about *when* to run is worse than saying no.
+ * Returns undefined when no time is recognisable — the form then keeps whatever
+ * the operator picked by hand.
+ */
+export function parseScheduleText(input: string): ParsedSchedule | undefined {
+  const text = String(input ?? '').replace(/\s+/g, '');
+  if (!text) return undefined;
+
+  let hour: number | undefined;
+  let minute = 0;
+  let matched = '';
+
+  const clock = new RegExp(`${NUM}[：:](\\d{1,2})`).exec(text);
+  if (clock) {
+    hour = readNumber(clock[1] ?? '');
+    minute = Number(clock[2]);
+    matched = clock[0];
+  } else {
+    const dot = new RegExp(`${NUM}[点时](半|一刻|三刻|(\\d{1,2})分?)?`).exec(text);
+    if (dot) {
+      hour = readNumber(dot[1] ?? '');
+      const tail = dot[2];
+      minute = tail === '半' ? 30 : tail === '一刻' ? 15 : tail === '三刻' ? 45 : Number(dot[3] ?? 0);
+      matched = dot[0];
+      if (!Number.isFinite(minute)) minute = 0;
+    }
+  }
+  if (hour === undefined || !Number.isFinite(hour)) return undefined;
+
+  // A period word in front of the number carries the 12-hour half of the clock.
+  const at = matched ? text.indexOf(matched) : -1;
+  const lead = at >= 0 ? text.slice(Math.max(0, at - 4), at) : '';
+  if (hour < 12) {
+    if (/下午|傍晚|晚上|晚间|夜间|夜里|晚/.test(lead)) hour += 12;
+    else if (/中午/.test(lead)) hour = hour === 12 ? 12 : hour + 12;
+  }
+  if (/凌晨/.test(lead) && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return undefined;
+
+  let weekdays: number[] | undefined;
+  if (/工作日|weekday/i.test(text)) weekdays = [1, 2, 3, 4, 5];
+  else if (/周末|weekend/i.test(text)) weekdays = [6, 7];
+  else {
+    const pick = new Set<number>();
+    const groupRes = /(?:每周|每星期|每礼拜|周|星期|礼拜)([一二三四五六日天七]+)/g;
+    let hit = groupRes.exec(text);
+    while (hit) {
+      for (const char of hit[1] ?? '') {
+        const day = WEEKDAY_CHARS[char];
+        if (day) pick.add(day);
+      }
+      hit = groupRes.exec(text);
+    }
+    if (pick.size > 0) weekdays = [...pick].sort((a, b) => a - b);
+  }
+
+  return { hourLocal: hour, minuteLocal: minute, weekdays, matched };
+}
+
 function requireText(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`${field} is required`);
