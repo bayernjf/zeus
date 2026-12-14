@@ -209,9 +209,10 @@ export class BoardService {
   }
 
   async resolveAssignable(raw: string, organizationId?: string): Promise<ParticipantRef> {
+    const scoped = await this.participants(organizationId);
     let participant: ParticipantRef;
     try {
-      participant = resolveParticipant(raw, await this.participants(organizationId));
+      participant = resolveParticipant(raw, scoped);
     } catch (error) {
       // A bare adapter is a runtime, not an employee. Point at the fix instead of
       // reporting the id as unknown: "I installed the CLI, why can't I pick it".
@@ -249,6 +250,16 @@ export class BoardService {
         `runtime "${participant.id}" cannot be assigned directly; create an agent employee with that runtime first`,
         'BOARD_VALIDATION',
       );
+    }
+    if (organizationId && !scoped.some((p) => p.type === participant.type && p.id === participant.id)) {
+      const global = await this.participants();
+      if (global.some((p) => p.type === participant.type && p.id === participant.id)) {
+        throw new BoardError(
+          `employee ${participant.id} belongs to another organization; cards may only name employees in ${organizationId}`,
+          'BOARD_VALIDATION',
+        );
+      }
+      throw new BoardError(`unknown ${participant.type}: ${participant.id}`, 'BOARD_VALIDATION');
     }
     this.assertParticipant(participant);
     return participant;

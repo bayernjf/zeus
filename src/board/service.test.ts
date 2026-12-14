@@ -120,9 +120,19 @@ describe('BoardService', () => {
     const board = orgAwareService([
       employee({ id: 'emp-a', staffId: 'tst1', organizationId: 'org-1' }),
       employee({ id: 'emp-b', staffId: 'bay1', organizationId: 'org-2', name: 'Other', nameNorm: 'other' }),
+      employee({
+        id: 'emp-c',
+        staffId: 'bay2',
+        organizationId: 'org-2',
+        name: 'Reviewer',
+        nameNorm: 'reviewer',
+        type: 'human',
+        profile: {},
+      }),
     ]);
 
     await expect(board.resolveAssignable('@agent:bay1', 'org-1')).rejects.toThrow(/another organization/);
+    await expect(board.resolveAssignable('@human:bay2', 'org-1')).rejects.toThrow(/another organization/);
     expect(await board.resolveAssignable('@agent:tst1', 'org-1')).toMatchObject({ id: 'tst1' });
 
     const crossOrg = board.create({
