@@ -99,7 +99,7 @@ task.employeeId ? employeePlan(task)          // 新：employee + profile.runtim
 
 | 面 | 实际消费者 | 结论 |
 |---|---|---|
-| `POST/GET /api/v1/org/departments`、`/positions`、`assign-agent` | `scripts/tier0-daily-card.mjs`（launchd `com.bayjf.zeus.tier0.daily` 每日调用）、`scripts/e2e-m7.mjs`（建 org + 5 岗位 + `positionId` 任务）、`tests/org-contract-v1.test.ts` | 每日卡的 dept/pos 调用**已被证明是阶段二后的残留**（board 派单走 employee），本批已摘除；e2e-m7 仍以 position 兼容路径为被测对象，删除前必须迁移或退役 |
+| `POST/GET /api/v1/org/departments`、`/positions`、`assign-agent` | `scripts/tier0-daily-card.mjs`（launchd `com.bayjf.zeus.tier0.daily` 每日调用）、`scripts/e2e-m7.mjs`（建 org + 5 岗位 + `positionId` 任务）、`tests/org-contract-v1.test.ts` | 每日卡的 dept/pos 调用**已被证明是阶段二后的残留**（board 派单走 employee），本批已摘除；e2e-m7 以 position→agent-world 直连路径为被测对象，**判定退役不迁移**（employee 走 apollo 执行器，机制不同），随 P3-07 删路由同批退役 |
 | 旧 `/api/org/departments/...` 遗留块 | `web/supervisor/index.html` 组织视图（chart / 建部门 / 成员 / lead / seatGrants / briefing / first-task，v1.10–v1.18 已交付）、`src/state/stats.ts` | 有前端读者，不是死面；删前要先把监督台组织视图迁到 teams/employees |
 | `/api/v1/apollo/roles`、`/api/v1/apollo/profiles` 与三个 JSON store | `task-lifecycle.ts`（2626 行）+ `serve.ts` 装配（§1.2） | 活跃 team pipeline，须先拍板 A/B |
 
@@ -110,11 +110,11 @@ task.employeeId ? employeePlan(task)          // 新：employee + profile.runtim
 **第一批（消费者迁移，P3-04 本批）**
 
 - ✅ `scripts/tier0-daily-card.mjs`：摘除 `POST /departments`、`POST /positions`、`assign-agent` 三处阶段二后残留的调用；board 派单本来就只认 employee，组织仍保留。
-- ⏳ `scripts/e2e-m7.mjs`：迁到 teams/employees 或明确退役。阻塞点：employee profile 目前不携带 `credentialRefs`（`employeePlan` 不透传），listing/after-sales 的凭证链在 employee 路径上还不等价，迁移前要先补 profile 凭证面。
+- ✅ `scripts/e2e-m7.mjs`：**判定退役，不迁移**（随 P3-07 删路由同批）。它端到端验证的是 position → agent-world **直连**路径（spawn agent-world 真进程 + `WORKER=fake`，工具面是 `agent-world:run-graph` 等），而 employee 面走 apollo 执行器（`apollo:run-<runtime>` + Agent Harness），是另一套执行机制；把 e2e-m7 改 employee 等于换掉被测对象，产出伪覆盖。employee 面的 E2E 需另起（apollo runtime + fake worker），不属于本阶段清旧范围。原阻塞点「employee profile 不携带 `credentialRefs`」已由 0023 解除，但该阻塞只影响凭证链等价性，不改变「执行机制不同、不可迁移」的结论。
 - ⏳ 旧 `/api/org/departments/...` 块：先把监督台组织视图迁到 teams/employees（chart/members/lead/seatGrants 全有读者），再删块。
 - ⏳ `MemoryOrgStore` 的 departments/positions 内存 Map、`OrgService.listDepartments`/`listPositions` 出口：`migrate-phase2.ts` 与 `matchPosition()` 仍用，随 P3-07 一起删。
 
-原先计划的 `/api/v1/org/departments`、`/positions`、`assign-agent` 删除**顺延到 P3-07**：届时 `positionPlan()`/`matchPosition()` 兼容路径已随历史数据退役，`e2e-m7` 已迁移或退役，删除才有意义。
+原先计划的 `/api/v1/org/departments`、`/positions`、`assign-agent` 删除**顺延到 P3-07**：届时 `positionPlan()`/`matchPosition()` 兼容路径已随历史数据退役，`e2e-m7` 已随删路由退役，删除才有意义。
 
 **第二批（须先定 team pipeline 去留）**
 
