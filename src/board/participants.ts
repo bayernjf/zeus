@@ -1,27 +1,15 @@
 /**
  * Participant resolution for the board.
  *
- * The board does not keep its own roster: agents come from the runtime
- * registry, roles/positions come from the org service, teams are not modelled
- * in zeus yet. Bare ids resolve agent → role, then fall back to a human.
+ * The board does not keep its own roster: candidates come from the org roster
+ * (human and agent employees). Bare ids resolve employee first, then fall back
+ * to a human so legacy free-text assignees stay readable.
  */
 
-import type { Position } from '../core/org/types.js';
 import type { Employee } from '../core/org/roster.js';
 import type { ParticipantRef, ParticipantType } from './model.js';
 
 const PREFIXED_TYPES = new Set<ParticipantType>(['human', 'agent', 'role', 'team']);
-
-/**
- * The shape the board needs from an Agent Profile. Structural on purpose: the
- * board never imports the profile store, so any provider that can answer these
- * three fields is usable.
- */
-export interface ParticipantProfile {
-  id: string;
-  name: string;
-  baseAgentId: string;
-}
 
 export interface ParsedAtRef {
   type: ParticipantType | null;
@@ -59,43 +47,6 @@ export function resolveParticipant(
   if (found) return found;
   // Unknown bare id falls back to a human — the board keeps no human roster.
   return { type: 'human', id, name: id };
-}
-
-/**
- * Build the candidate list from bound positions: each position contributes a
- * `role` entry (the position itself). Agent Profiles contribute an `agent`
- * entry because a profile is the only way a runtime becomes assignable.
- *
- * Bare adapters are deliberately absent. A runtime is not a person or a role:
- * the board may only assign a position or a profile built on a runtime, so an
- * installed CLI cannot be dispatched by name without someone naming the role
- * first. `BoardService.resolveAssignable` turns a bare adapter id into a
- * targeted error instead of a generic "unknown agent".
- */
-export function participantsFromPositions(
-  positions: readonly Position[],
-  extraProfiles: readonly ParticipantProfile[] = [],
-): ParticipantRef[] {
-  const agents = new Map<string, ParticipantRef>();
-  const roles: ParticipantRef[] = [];
-  for (const position of positions) {
-    const agent = position.agentId;
-    roles.push({
-      type: 'role',
-      id: position.id,
-      name: agent ? `${position.name} · ${agent}` : position.name,
-    });
-  }
-  for (const profile of extraProfiles) {
-    if (!profile.id) continue;
-    agents.set(profile.id, {
-      type: 'agent',
-      id: profile.id,
-      name: profile.name,
-      baseAgentId: profile.baseAgentId,
-    });
-  }
-  return [...agents.values(), ...roles];
 }
 
 /**

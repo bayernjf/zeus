@@ -6,8 +6,7 @@ import {
   nextBoardTaskId,
   type BoardTask,
 } from './model.js';
-import { parseAtRef, participantsFromPositions, resolveParticipant } from './participants.js';
-import type { Position } from '../core/org/types.js';
+import { parseAtRef, resolveParticipant } from './participants.js';
 
 function task(id: string): BoardTask {
   return {
@@ -18,23 +17,6 @@ function task(id: string): BoardTask {
     status: 'backlog',
     createdAt: '2026-12-05T00:00:00.000Z',
     updatedAt: '2026-12-05T00:00:00.000Z',
-  };
-}
-
-function position(overrides: Partial<Position> = {}): Position {
-  return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos-ui',
-    organizationId: 'org-1',
-    departmentId: 'dep-1',
-    name: 'UI Engineer',
-    responsibilities: [],
-    requiredSkills: [],
-    allowedTools: [],
-    decisionScope: 'D1',
-    createdAt: '2026-12-05T00:00:00.000Z',
-    ...overrides,
   };
 }
 
@@ -87,16 +69,5 @@ describe('board participants', () => {
 
   it('falls back to a human for unknown bare ids', () => {
     expect(resolveParticipant('@alice', [])).toEqual({ type: 'human', id: 'alice', name: 'alice' });
-  });
-
-  it('derives roles from positions without promoting their agents', () => {
-    const participants = participantsFromPositions([
-      position({ id: 'pos-a', name: 'A', agentId: 'codex' }),
-      position({ id: 'pos-b', name: 'B', agentId: 'codex' }),
-      position({ id: 'pos-c', name: 'C' }),
-    ]);
-    expect(participants.filter((p) => p.type === 'agent')).toEqual([]);
-    expect(participants.filter((p) => p.type === 'role')).toHaveLength(3);
-    expect(participants[0]?.name).toBe('A · codex');
   });
 });
