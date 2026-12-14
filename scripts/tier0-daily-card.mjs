@@ -24,8 +24,6 @@ const REPO = process.env.TIER0_DAILY_REPO || '/Users/jiangfeng/000mycodes/bayjf'
 const OUT = process.env.TIER0_DAILY_OUT || '/Users/jiangfeng/000mycodes/zeus/data/daily';
 const TIMEOUT_MS = Number(process.env.TIER0_DAILY_TIMEOUT_MS || 900000);
 const ORG = 'org:tier0-daily';
-const DEPT = 'dept:tier0-daily';
-const POS = 'pos:tier0-daily-auriga';
 
 if (!TOKEN) {
   console.error('ZEUS_INTERNAL_TOKEN is required');
@@ -72,23 +70,12 @@ async function main() {
   if (!up) { log('boot', { ok: false }); save(); process.exit(1); }
   log('boot', { ok: true });
 
+  // Phase 2 moved board dispatch onto employee + profile.runtime, so the card
+  // run no longer resolves a department/position. The org is still ensured so a
+  // fresh demo DB has somewhere to put the card's org task; the employee
+  // (`tst1`, auriga) is a roster record, not a position binding.
   await api('/api/v1/org/organizations', { method: 'POST', body: { id: ORG, name: 'Tier 0 每日卡', scaleTier: 'single' } });
-  await api('/api/v1/org/departments', { method: 'POST', body: { id: DEPT, organizationId: ORG, name: '文档部', mission: '每日文档索引刷新' } });
-  await api('/api/v1/org/positions', {
-    method: 'POST',
-    body: {
-      id: POS,
-      organizationId: ORG,
-      departmentId: DEPT,
-      name: 'auriga 文档执行岗',
-      responsibilities: ['在 bayjf 刷新文档索引并提交'],
-      requiredSkills: ['docs'],
-      allowedTools: ['apollo:run-auriga'],
-      decisionScope: 'D2',
-    },
-  });
-  const assigned = await api(`/api/v1/org/positions/${POS}/assign-agent`, { method: 'POST', body: { agentId: 'auriga' } });
-  log('setup', { assignAgent: assigned.status });
+  log('setup', { organization: ORG });
 
   // One card per day. A same-day rerun reuses an open/reviewed card; a blocked
   // card is never re-run in place (its run stays bound to the failed org task),
