@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import type { Employee } from './roster.js';
+import { escalateForDecision, reviewPermission } from './authority.js';
+
+function emp(overrides: Partial<Employee> & { id: string; staffId: string }): Employee {
+  return {
+    format: 'zeus-employee',
+    version: 1,
+    organizationId: 'org-1',
+    name: overrides.staffId,
+    nameNorm: overrides.staffId,
+    type: 'human',
+    status: 'active',
+    createdAt: '2026-12-14T00:00:00.000Z',
+    updatedAt: '2026-12-14T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const owner = emp({ id: 'e-owner', staffId: 'own1', authority: { org: 'owner' } });
+const admin = emp({ id: 'e-admin', staffId: 'adm1', authority: { org: 'admin' } });
+const leadA = emp({ id: 'e-lead-a', staffId: 'lda1', authority: { team: 'lead' }, teamId: 'team-a' });
+const leadB = emp({ id: 'e-lead-b', staffId: 'ldb1', authority: { team: 'lead' }, teamId: 'team-b' });
+const member = emp({ id: 'e-mem', staffId: 'mem1', teamId: 'team-a' });
+const agentA = emp({ id: 'e-ag-a', staffId: 'aga1', type: 'agent', teamId: 'team-a', authority: { team: 'member' } });
+
+describe('reviewPermission', () => {
+  it('lets an org owner review any card in the org', () => {
+    expect(reviewPermission(owner, { organizationId: 'org-1', executor: agentA })).toEqual({ allowed: true });
+    expect(reviewPermission(owner, { organizationId: 'org-1' })).toEqual({ allowed: true });
+  });
+
+  it('lets an org admin review any card in the org', () => {
+    expect(reviewPermission(admin, { organizationId: 'org-1', executor: agentA })).toEqual({ allowed: true });
+  });
+
+  it('lets a team lead review a card executed by their own team', () => {
+    expect(reviewPermission(leadA, { organizationId: 'org-1', executor: agentA })).toEqual({ allowed: true });
+  });
+
+  it('refuses a team lead reviewing another team\'s card', () => {
+    const verdict = reviewPermission(leadB, { organizationId: 'org-1', executor: agentA });
+    expect(verdict.allowed).toBe(false);
+    if (verdict.allowed) return;
+    expect(verdict.reason).toContain('own team');
+  });
+
+  it('refuses a member or authority-less reviewer', () => {
+    const verdict = reviewPermission(member, { organizationId: 'org-1', executor: agentA });
+    expect(verdict.allowed).toBe(false);
+  });
+
+  it('refuses a reviewer from another organization', () => {
+    const outsider = emp({ id: 'e-out', staffId: 'out1', authority: { org: 'owner' }, organizationId: 'org-2' });
+    const verdict = reviewPermission(outsider, { organizationId: 'org-1', executor: agentA });
+    expect(verdict.allowed).toBe(false);
+    if (verdict.allowed) return;
+    expect(verdict.reason).toContain('another organization');
+  });
+});
+
+describe('escalateForDecision', () => {
+  it('walks reportTo upward to the first owner/admin', () => {
+    const agent = emp({ id: 'e-ag', staffId: 'agz1', type: 'agent', reportTo: leadA.id });
+    const lead = { ...leadA, reportTo: owner.id };
+    const employees = [owner, lead, agent];
+    expect(escalateForDecision(agent, employees)?.staffId).toBe('own1');
+  });
+
+  it('returns an admin found on the chain', () => {
+    const agent = emp({ id: 'e-ag', staffId: 'agw1', type: 'agent', reportTo: admin.id });
+    expect(escalateForDecision(agent, [admin, agent])?.staffId).toBe('adm1');
+  });
+
+  it('returns undefined when the chain never reaches an owner/admin', () => {
+    const agent = emp({ id: 'e-ag', staffId: 'agv1', type: 'agent', reportTo: member.id });
+    expect(escalateForDecision(agent, [member, agent])).toBeUndefined();
+  });
+
+  it('returns undefined on a cycle', () => {
+    const a = emp({ id: 'e-a', staffId: 'a', reportTo: 'e-b' });
+    const b = emp({ id: 'e-b', staffId: 'b', reportTo: 'e-a' });
+    expect(escalateForDecision(a, [a, b])).toBeUndefined();
+  });
+});

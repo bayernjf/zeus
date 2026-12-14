@@ -15,12 +15,16 @@ import {
 } from '../board/exec.js';
 import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
 import type { OrgTask } from '../core/org/types.js';
+import { reviewPermission } from '../core/org/authority.js';
 import { BoardError, type BoardService } from '../board/service.js';
 
 function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
   if (thrown instanceof BoardError) {
     const status =
-      thrown.code === 'BOARD_NOT_FOUND' ? 404 : thrown.code === 'BOARD_CONFLICT' ? 409 : 400;
+      thrown.code === 'BOARD_NOT_FOUND' ? 404
+        : thrown.code === 'BOARD_CONFLICT' ? 409
+          : thrown.code === 'BOARD_FORBIDDEN' ? 403
+            : 400;
     return reply.code(status).send({ code: thrown.code, message: thrown.message });
   }
   if (thrown instanceof BoardExecutionError) {
@@ -314,6 +318,36 @@ function executionTaskId(deps: BoardRunDeps, cardId: string): string {
   return card.execution.orgTaskId;
 }
 
+/**
+ * Review authorization (design-org-model-phase3 §4.1/§4.2). The reviewer is an
+ * explicit staffId for now — the human-login relationship that would derive it
+ * automatically is still deferred, so a request without `reviewer` keeps the
+ * legacy single-operator open path. When a reviewer is named, owner/admin may
+ * review any card in the org, a team lead only their own team's cards, and a
+ * D3 decision escalates to the executor's org owner/admin.
+ */
+async function authorizeReview(
+  deps: BoardRunDeps,
+  cardId: string,
+  reviewerRef: string | undefined,
+): Promise<void> {
+  if (!reviewerRef) return;
+  const card = deps.board.get(cardId);
+  const orgTask = deps.org.getTask(card.execution!.orgTaskId);
+  const organizationId = card.organizationId ?? orgTask.organizationId;
+  const reviewer = await deps.board.findEmployee(reviewerRef, organizationId);
+  if (!reviewer) {
+    throw new BoardError(`reviewer ${reviewerRef} is not a roster employee`, 'BOARD_VALIDATION');
+  }
+  const executor = orgTask.employeeId
+    ? await deps.board.findEmployee(orgTask.employeeId, organizationId)
+    : undefined;
+  const verdict = reviewPermission(reviewer, { organizationId, executor });
+  if (!verdict.allowed) {
+    throw new BoardError(verdict.reason, 'BOARD_FORBIDDEN');
+  }
+}
+
 /** Accept a reviewed run: task → done (worktree archived), card → done. */
 export async function acceptBoardReviewRoute(
   deps: BoardRunDeps,
@@ -322,6 +356,12 @@ export async function acceptBoardReviewRoute(
 ): Promise<unknown> {
   try {
     const id = (request.params as { id: string }).id;
+    const body = (request.body ?? {}) as { reviewer?: unknown };
+    await authorizeReview(
+      deps,
+      id,
+      typeof body.reviewer === 'string' && body.reviewer.trim() ? body.reviewer.trim() : undefined,
+    );
     deps.org.acceptTaskReview(executionTaskId(deps, id));
     return reply.send(syncBoardTask(deps, id));
   } catch (thrown) {
@@ -337,7 +377,12 @@ export async function rejectBoardReviewRoute(
 ): Promise<unknown> {
   try {
     const id = (request.params as { id: string }).id;
-    const body = (request.body ?? {}) as { note?: unknown };
+    const body = (request.body ?? {}) as { note?: unknown; reviewer?: unknown };
+    await authorizeReview(
+      deps,
+      id,
+      typeof body.reviewer === 'string' && body.reviewer.trim() ? body.reviewer.trim() : undefined,
+    );
     deps.org.rejectTaskReview(executionTaskId(deps, id), typeof body.note === 'string' ? body.note : undefined);
     return reply.send(syncBoardTask(deps, id));
   } catch (thrown) {

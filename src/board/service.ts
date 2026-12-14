@@ -23,7 +23,7 @@ import type { BoardStore } from './store.js';
 export class BoardError extends Error {
   constructor(
     message: string,
-    readonly code: 'BOARD_NOT_FOUND' | 'BOARD_VALIDATION' | 'BOARD_CONFLICT',
+    readonly code: 'BOARD_NOT_FOUND' | 'BOARD_VALIDATION' | 'BOARD_CONFLICT' | 'BOARD_FORBIDDEN',
   ) {
     super(message);
     this.name = 'BoardError';
@@ -289,6 +289,11 @@ export class BoardService {
     if (!assignee) return undefined;
     if (assignee.type !== 'agent' && assignee.type !== 'human') return undefined;
     return this.findEmployee(assignee.id, task.organizationId);
+  }
+
+  /** Full roster employees for an org, backing reportTo escalation walks. */
+  async listEmployees(organizationId?: string): Promise<readonly Employee[]> {
+    return this.employees ? await this.employees(organizationId) : [];
   }
 
   /** Resolve one employee by staffId, then by internal id, optionally in one org. */
