@@ -1,6 +1,6 @@
 # 组织模型 · 阶段三清旧收尾与授权落地规格
 
-> 状态：**草案 · v0.2（2026-12-14）** —— 决策点 2/3 已按推荐方案落码（P3-02 基础 + P3-03 权限）；决策点 1 的第一批在消费者盘点后**缩窄**（见 §二.0），position 创建面与旧 `/api/org` 面留到 P3-07；决策点 4 未动。
+> 状态：**草案 · v0.3（2026-12-14）** —— 决策点 2/3 已落码（P3-02 基础 + P3-03 权限）；决策点 1：position 创建面已随 P3-07 下线，`positions`/`departments`/`position_id` 已随 P3-07b drop，旧 `/api/org` 面因读的是 `OrgRegistry` 内存部门（与 SQLite 表无关）而保留待决；决策点 4 已完成：31 条历史任务归档只读（P3-05）+ 旧 schema drop（P3-07b）；P3-06 team pipeline 仍待拍板。
 > 性质：实现规格。本文只定方案（删除清单、兼容窗口、skill registry 形态、authority/reportTo 语义、历史退役顺序），**不落码**；语义模型见 [design-org-model.md](design-org-model.md)（阶段一），阶段二落码见 [design-org-model-phase2.md](design-org-model-phase2.md)，实施进度只记 [handoff.md](../handoff.md)。
 > 前置状态：阶段二 2.1–2.8 已落码并实测，`typecheck` / `build` 通过、全量 3337/3337 绿；真实库已完成 `tst` / `bay` 初始化。
 
