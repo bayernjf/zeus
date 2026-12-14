@@ -15,8 +15,10 @@ import {
 } from '../board/exec.js';
 import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
 import type { OrgTask } from '../core/org/types.js';
+import { OrgServiceError } from '../core/org/types.js';
 import { defaultReviewer, reviewPermission } from '../core/org/authority.js';
 import { BoardError, type BoardService } from '../board/service.js';
+import { statusForOrgError } from './org-v1.js';
 
 function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
   if (thrown instanceof BoardError) {
@@ -30,6 +32,17 @@ function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
   if (thrown instanceof BoardExecutionError) {
     const status = thrown.code === 'BOARD_EXEC_UNCONFIGURED' ? 503 : thrown.code === 'BOARD_EXEC_CONFLICT' ? 409 : 400;
     return reply.code(status).send({ code: thrown.code, message: thrown.message });
+  }
+  // Review/reject go through the org layer, so a card that cannot be settled
+  // surfaces as TASK_CONFLICT (archived, wrong state). Without this branch it
+  // fell through to Fastify as a 500 and read like the service was down.
+  if (thrown instanceof OrgServiceError) {
+    return reply.code(statusForOrgError(thrown.code)).send({
+      code: thrown.code,
+      message: thrown.message,
+      retryable: thrown.retryable,
+      ...(thrown.details !== undefined ? { details: thrown.details } : {}),
+    });
   }
   throw thrown;
 }

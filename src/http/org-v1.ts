@@ -30,7 +30,8 @@ import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
 
-function statusForOrgError(code: string): number {
+/** Shared by every HTTP face that can surface an org-layer failure. */
+export function statusForOrgError(code: string): number {
   if (code.endsWith('_NOT_FOUND')) return 404;
   if (code === 'VALIDATION_FAILED') return 400;
   if (code === 'NO_MATCHING_POSITION' || code === 'POSITION_UNBOUND') return 409;

@@ -6,6 +6,7 @@ import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import type { OrgService } from '../src/core/org/org-service.js';
+import { OrgServiceError } from '../src/core/org/types.js';
 import type { Employee } from '../src/core/org/roster.js';
 
 const TOKEN = 'operator-secret';
@@ -350,5 +351,63 @@ describe('board HTTP face', () => {
       headers: AUTH,
     });
     expect(gone.statusCode).toBe(404);
+  });
+
+  it('maps an org-layer review conflict to 409 instead of 500', async () => {
+    const board = new BoardService({
+      store: new MemoryBoardStore(),
+      agents: () => ['codex'],
+      employees: async () => [employee],
+    });
+    const created = await board.create({
+      title: 'archived run',
+      status: 'todo',
+      organizationId: 'org-1',
+      assignee: { type: 'agent', id: employee.id, name: employee.name },
+    });
+    board.linkExecution(created.id, {
+      orgTaskId: 'task-archived',
+      repo: '/tmp/repo',
+      baseRef: 'HEAD',
+      runtimeId: 'codex',
+    });
+    board.setStatus(created.id, 'in_review');
+
+    const archivedOrg = {
+      listOrganizations: () => [
+        { id: 'org-1', name: 'Org One', code: 'o1', createdAt: '2026-12-05T00:00:00.000Z' },
+      ],
+      getTask: () => ({
+        id: 'task-archived',
+        organizationId: 'org-1',
+        employeeId: employee.id,
+        status: 'review',
+      }),
+      acceptTaskReview: () => {
+        throw new OrgServiceError('TASK_CONFLICT', 'task task-archived is archived and cannot be reviewed');
+      },
+    } as unknown as OrgService;
+
+    const server = await createHttpServer({
+      registry: new ExecutorRegistry(),
+      signer: new Ed25519MemorySigner('zeus-rsk-test'),
+      internalToken: TOKEN,
+      orgService: archivedOrg,
+      boardService: board,
+    });
+    try {
+      const accepted = await server.inject({
+        method: 'POST',
+        url: '/api/v1/board/tasks/b-001/review/accept',
+        headers: AUTH,
+        payload: {},
+      });
+      expect(accepted.statusCode).toBe(409);
+      const body = accepted.json() as { code: string; message: string };
+      expect(body.code).toBe('TASK_CONFLICT');
+      expect(body.message).toContain('archived');
+    } finally {
+      await server.close();
+    }
   });
 });
