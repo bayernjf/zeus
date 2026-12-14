@@ -222,3 +222,21 @@ describe('employee dispatch skills', () => {
     expect(service.getTask(task.id).status).toBe('pending');
   });
 });
+
+describe('employee dispatch credentialRefs', () => {
+  it('carries the employee profile credentialRefs onto the run', async () => {
+    const { service } = harness([
+      employee({ profile: { runtimeId: 'codex', credentialRefs: ['agent-world:service-token', 'commerce:oauth'] } }),
+    ]);
+    const task = createTask(service);
+    let seen: ExecutorContext | undefined;
+    const executor: OrgTaskExecutorV2 = {
+      run: async ctx => {
+        seen = ctx;
+        return { outcome: 'complete' };
+      },
+    };
+    await service.dispatch(task.id, executor);
+    expect(seen?.credentialRefs).toEqual(['agent-world:service-token', 'commerce:oauth']);
+  });
+});

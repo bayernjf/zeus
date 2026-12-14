@@ -377,3 +377,55 @@ describe('RosterService skills_json', () => {
     ).toThrow(expect.objectContaining({ message: expect.stringContaining('must be an array of skill ids') }));
   });
 });
+
+describe('RosterService credentialRefs', () => {
+  const agent = (service: RosterService, credentialRefs: string[]) =>
+    service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Coder',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex', credentialRefs },
+    });
+
+  it('accepts and deduplicates non-empty refs on an agent profile', () => {
+    const { service } = setup();
+    makeTeam(service);
+    const created = agent(service, ['agent-world:service-token', ' agent-world:service-token ', 'commerce:oauth']);
+    expect(created.profile?.credentialRefs).toEqual(['agent-world:service-token', 'commerce:oauth']);
+  });
+
+  it('drops an empty credentialRefs list', () => {
+    const { service } = setup();
+    makeTeam(service);
+    const created = agent(service, []);
+    expect(created.profile?.credentialRefs).toBeUndefined();
+  });
+
+  it('rejects a non-array credentialRefs value', () => {
+    const { service } = setup();
+    makeTeam(service);
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'Coder',
+        type: 'agent',
+        teamId: 'team-1',
+        profile: { runtimeId: 'codex', credentialRefs: 'x' as unknown as string[] },
+      }),
+    ).toThrow(expect.objectContaining({ message: expect.stringContaining('must be an array of credential refs') }));
+  });
+
+  it('refuses credentialRefs on a human profile', () => {
+    const { service } = setup();
+    makeTeam(service);
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'Owner',
+        type: 'human',
+        profile: { credentialRefs: ['agent-world:service-token'] },
+      }),
+    ).toThrow(expect.objectContaining({ message: expect.stringContaining('human employee profile may only carry role/contact/bio') }));
+  });
+});

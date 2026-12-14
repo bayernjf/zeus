@@ -31,6 +31,7 @@ import {
   MIGRATION_0020_ORG_EMPLOYEE_MODEL,
   MIGRATION_0021_ORG_CODE_UNIQUE,
   MIGRATION_0022_SKILL_REGISTRY,
+  MIGRATION_0023_EMPLOYEE_CREDENTIALS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -138,6 +139,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0020_ORG_EMPLOYEE_MODEL,
       MIGRATION_0021_ORG_CODE_UNIQUE,
       MIGRATION_0022_SKILL_REGISTRY,
+      MIGRATION_0023_EMPLOYEE_CREDENTIALS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -163,6 +165,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0020_ORG_EMPLOYEE_MODEL,
       MIGRATION_0021_ORG_CODE_UNIQUE,
       MIGRATION_0022_SKILL_REGISTRY,
+      MIGRATION_0023_EMPLOYEE_CREDENTIALS,
     ]);
     db.close();
   });

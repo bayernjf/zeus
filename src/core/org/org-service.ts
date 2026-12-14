@@ -906,6 +906,7 @@ export class OrgService {
       ...(employee.profile?.allowedTools ?? []),
     ].filter((tool, index, all) => all.indexOf(tool) === index && !blocked.includes(tool));
     const skillInstructions = this.resolveSkillInstructions(employee);
+    const credentialRefs = employee.profile?.credentialRefs ?? [];
     return {
       target: {
         decisionScope: decisionScopeForEmployee(employee),
@@ -915,6 +916,7 @@ export class OrgService {
       },
       agentId: runtimeId,
       employee,
+      ...(credentialRefs.length ? { credentialRefs } : {}),
     };
   }
 

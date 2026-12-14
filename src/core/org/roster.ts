@@ -66,6 +66,12 @@ export interface EmployeeProfile {
   /** agent only: tool policy (narrows, never widens). */
   allowedTools?: string[];
   blockedTools?: string[];
+  /**
+   * agent only: opaque credential references resolvable at call time (mirrors
+   * Position.credentialRefs, e.g. 'agent-world:service-token'). Never secret
+   * values; secrets stay behind the SecretBackend. Absent/empty grants nothing.
+   */
+  credentialRefs?: string[];
   /** agent only: per-run cost ceiling. */
   budget?: PositionBudget;
   /** agent only: concurrent cards; default 2, range 1–5. */

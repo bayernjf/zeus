@@ -33,6 +33,7 @@ export const MIGRATION_0019_BOARD_TASK_REPO = '0019_board_task_repo';
 export const MIGRATION_0020_ORG_EMPLOYEE_MODEL = '0020_org_employee_model';
 export const MIGRATION_0021_ORG_CODE_UNIQUE = '0021_org_code_unique';
 export const MIGRATION_0022_SKILL_REGISTRY = '0022_skill_registry';
+export const MIGRATION_0023_EMPLOYEE_CREDENTIALS = '0023_employee_credentials';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -170,6 +171,7 @@ CREATE TABLE IF NOT EXISTS employee_profiles (
   max_tokens INTEGER,
   allowed_tools_json TEXT,
   blocked_tools_json TEXT,
+  credential_refs_json TEXT,
   budget_json TEXT,
   concurrency INTEGER NOT NULL DEFAULT 2,
   contact_json TEXT,
@@ -691,6 +693,15 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         discovered_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );`);
+    },
+  },
+  {
+    // Employee credential surface (design-org-model-phase3 P3-07 precondition):
+    // an agent profile may carry credential refs so the employee path is
+    // equivalent to the legacy position path. Additive column only.
+    id: MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+    up: (db) => {
+      addColumnIfMissing(db, 'employee_profiles', 'credential_refs_json', 'TEXT');
     },
   },
 ];

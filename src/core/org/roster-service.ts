@@ -271,11 +271,18 @@ export class RosterService {
         );
       }
       const skills = this.validateSkills(profile.skills);
-      return { ...profile, ...(skills !== undefined ? { skills } : {}) };
+      const credentialRefs = this.validateCredentialRefs(profile.credentialRefs);
+      const normalized: EmployeeProfile = {
+        ...profile,
+        ...(skills !== undefined ? { skills } : {}),
+      };
+      if (credentialRefs !== undefined) normalized.credentialRefs = credentialRefs;
+      else delete normalized.credentialRefs;
+      return normalized;
     }
     // human
-    const { runtimeId, skills, systemPrompt, model, temperature, maxTokens, allowedTools, blockedTools, budget, concurrency, ...humanOnly } = profile ?? {};
-    const illegal = [runtimeId, systemPrompt, model, temperature, maxTokens, allowedTools, blockedTools, budget, concurrency].some(v => v !== undefined);
+    const { runtimeId, skills, credentialRefs, systemPrompt, model, temperature, maxTokens, allowedTools, blockedTools, budget, concurrency, ...humanOnly } = profile ?? {};
+    const illegal = [runtimeId, systemPrompt, model, temperature, maxTokens, allowedTools, blockedTools, budget, concurrency, credentialRefs].some(v => v !== undefined);
     if (illegal || (skills !== undefined && skills.length > 0)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'human employee profile may only carry role/contact/bio');
     }
@@ -318,6 +325,23 @@ export class RosterService {
       }
     }
     return unique;
+  }
+
+  /**
+   * `credentialRefs` contract (agent only): opaque refs resolved by the
+   * executor at call time, never secret values. Non-empty strings only,
+   * deduplicated; an empty list is normalized away.
+   */
+  private validateCredentialRefs(refs: unknown | undefined): string[] | undefined {
+    if (refs === undefined) return undefined;
+    if (!Array.isArray(refs)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.credentialRefs must be an array of credential refs');
+    }
+    if (refs.some(ref => typeof ref !== 'string' || ref.trim() === '')) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.credentialRefs must contain non-empty strings');
+    }
+    const unique = [...new Set((refs as string[]).map(ref => ref.trim()))];
+    return unique.length ? unique : undefined;
   }
 
   private assertReportToValid(

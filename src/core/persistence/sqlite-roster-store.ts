@@ -54,6 +54,7 @@ function rowToProfile(row: Row | undefined): EmployeeProfile | undefined {
   const skills = parse<string[]>(row.skills_json) ?? [];
   const allowedTools = parse<string[]>(row.allowed_tools_json);
   const blockedTools = parse<string[]>(row.blocked_tools_json);
+  const credentialRefs = parse<string[]>(row.credential_refs_json);
   const budget = parse<PositionBudget>(row.budget_json);
   const contact = parse<{ email?: string; phone?: string }>(row.contact_json);
   const temperature = typeof row.temperature === 'number' ? row.temperature : undefined;
@@ -69,6 +70,7 @@ function rowToProfile(row: Row | undefined): EmployeeProfile | undefined {
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(allowedTools !== undefined ? { allowedTools } : {}),
     ...(blockedTools !== undefined ? { blockedTools } : {}),
+    ...(credentialRefs !== undefined ? { credentialRefs } : {}),
     ...(budget !== undefined ? { budget } : {}),
     ...(concurrency !== undefined ? { concurrency } : {}),
     ...(contact !== undefined ? { contact } : {}),
@@ -198,19 +200,19 @@ export class SqliteRosterStore implements RosterStore {
         `INSERT INTO employee_profiles (
            employee_id, role, skills_json, runtime_id, system_prompt, model,
            temperature, max_tokens, allowed_tools_json, blocked_tools_json,
-           budget_json, concurrency, contact_json, bio, updated_at
+           credential_refs_json, budget_json, concurrency, contact_json, bio, updated_at
          ) VALUES (
            @employee_id, @role, @skills_json, @runtime_id, @system_prompt, @model,
            @temperature, @max_tokens, @allowed_tools_json, @blocked_tools_json,
-           @budget_json, @concurrency, @contact_json, @bio, @updated_at
+           @credential_refs_json, @budget_json, @concurrency, @contact_json, @bio, @updated_at
          )
          ON CONFLICT(employee_id) DO UPDATE SET
            role=@role, skills_json=@skills_json, runtime_id=@runtime_id,
            system_prompt=@system_prompt, model=@model, temperature=@temperature,
            max_tokens=@max_tokens, allowed_tools_json=@allowed_tools_json,
-           blocked_tools_json=@blocked_tools_json, budget_json=@budget_json,
-           concurrency=@concurrency, contact_json=@contact_json, bio=@bio,
-           updated_at=@updated_at`,
+           blocked_tools_json=@blocked_tools_json, credential_refs_json=@credential_refs_json,
+           budget_json=@budget_json, concurrency=@concurrency,
+           contact_json=@contact_json, bio=@bio, updated_at=@updated_at`,
       )
       .run({
         employee_id: employeeId,
@@ -223,6 +225,7 @@ export class SqliteRosterStore implements RosterStore {
         max_tokens: profile?.maxTokens ?? null,
         allowed_tools_json: profile?.allowedTools ? JSON.stringify(profile.allowedTools) : null,
         blocked_tools_json: profile?.blockedTools ? JSON.stringify(profile.blockedTools) : null,
+        credential_refs_json: profile?.credentialRefs ? JSON.stringify(profile.credentialRefs) : null,
         budget_json: profile?.budget ? JSON.stringify(profile.budget) : null,
         concurrency: profile?.concurrency ?? 2,
         contact_json: profile?.contact ? JSON.stringify(profile.contact) : null,
