@@ -14,7 +14,7 @@ Zeus 是**AI 原生的多 Agent 团队运行时**：给一个本地目录即可�
 | 编排决策 | 扇出聚合、冲突与仲裁、DAG、指标、回放、并发闸 | `orchestrator` `decision` `delegation` |
 | 数据主权 | 目录即数据库、记忆沉淀、备份与恢复 | `dataDomain` `memory` `backup` |
 | 能力接入 | MCP 客户端与连接器、技能目录与生命周期 | `mcp` `skills` |
-| 组织协作 | 编制与责任链（已退役）、上岗门与首日简报（已退役）、叙事化日记 | `org` `diary` |
+| 组织协作 | 编制与责任链（已退役）、上岗门与首日简报（已退役）、叙事化日记 | `diary` |
 | 接入面 | HTTP 门面、终端面板、启动装配与持久化 | `http` `tui` `state` |
 
 PRD 共 **59 条需求行**：**P0 26/26 ✅**；非 P0 未闭合 **6 条**（E3.4 MCP 传输、E3.8、E4.9、E4.10、E8.4、E10.2——全部挂仓库外动作或真实规模触发条件；**E9.4 于 2026-10-16 随 V3 签名锚接线翻 ✅**（Active work 247），**E5.4 于 2026-10-15 随 bayjf R2 落地翻 ✅**，Active work 246）。
@@ -28,7 +28,7 @@ PRD 共 **59 条需求行**：**P0 26/26 ✅**；非 P0 未闭合 **6 条**（E3
 | 终端面板 TUI | `npm run tui` | 16 类命令（`COMMAND_HELP` 条目数＝`DeckCommand` kind 数，2026-10-11 现测；原写 17 与两种口径都对不上，无从复现，改为可测数。本批 +1：`b<n>` 恢复已吊销行）；**在途意图思考态面板**（S15 V3，2026-10-12：随轮询消费 `GET /api/active-intents`，逐意图显示 running/needs-operator 状态、分支 waiting/thinking/settled、N/M 就绪与截断增量预览，预览带「预览·非结论」标注、落定即清除） | `ZEUS_INTERNAL_TOKEN`（env）——**`--token` 被显式拒绝**：命令行秘密在 `ps` 与 shell 历史里可见（`src/tui/cli.ts:52-52 #token`；原台账此格误写为 `--token`，见审计报告 §10 B-37） |
 | Web 监督台（方案 A v1.21） | `web/supervisor/index.html` + 静态托管 | 监控（内核状态/指标+决策后端徽章/名册含吊销·恢复治理/审计时间线+过滤/并发趋势（前端 3s 采样）+ **持久指标史（`/api/metrics/history`，跨重启）**+ **成本闸门账户（`/api/cost`，E6.5：窗口累计/上限/自启动拒绝计数，未配置与端点未挂载分别如实文案）**+ **访问判定探针（`/api/domains/access` 干跑：dataDomain/主体/类型/级别/租户 → 允许 or 拒绝+detail，不触域内容）**）/ 意图派发+作战室（详情/SSE 实时/DAG/取消/决策回放/结果责任链/**Trace 树（`/api/intents/:id/trace`，S6 只读投影，404 静默隐藏）**）/ 裁决 / 授权 / 组织（**team/employee 只读编制（v1 organizations/teams/employees）+ 员工档案行内展开** + **带教台账**：`/api/mentorships` 开设/记课/评估/终止）/ 目录（技能+连接器可驱动面；技能行**版本史展开**（`/api/skills/:id/versions`））/ **记忆（E8.5：汇总/事实/事件/混合检索/按 run 回放/遗忘台账/完整性，dataDomain 维度，事实无公开写入口——擦除仍走 bearer API）**/ 连接；v1.1 派发作战室+SSE、v1.2 DAG+识别+loading+SSE 重连、v1.3 审计过滤+趋势+徽标全局刷新+历史回写、v1.4 回放+责任链+组织+目录+名册治理+决策徽章、v1.5 i18n zh-CN/en+light/dark 主题+统一确认对话框、v1.6 审计独立视图+技能治理写操作（方案 B 首批增量）、v1.7 思考态流式呈现、v1.15 持久指标史、v1.16 带教台账、v1.17 连接器可驱动面（声明/握手/调用，监督台不再只读）、v1.18 组织成员移除（DELETE /api/org/departments/:id/members/:agentId 操作者面补齐，反向覆盖闸门入库）、v1.20 M7 slice 4 第一批：trace 树 / 技能版本史 / 首日简报 / 访问判定探针四个此前三面无人读的 GET 面补上读者（READ_API_ONLY 10 → 6，剩记忆六面） | 浏览器侧 localStorage 存 bearer；服务侧 `ZEUS_CORS_ORIGINS` 白名单 |
 | 备份 CLI | `npm run backup` | 4 子命令 | 口令 env / key-file |
-| 库公共面 | `import 'zeus'` | **142 条 export 语句**（构建产物运行时 276 个导出，2026-12-08 触发器批实测） | 不适用 |
+| 库公共面 | `import 'zeus'` | **135 条 export 语句**（构建产物运行时 276 个导出，2026-12-08 触发器批实测） | 不适用 |
 | MCP 服务端 | `src/dataDomain/mcp-stdio.ts`（dataDomain 面）、`src/mcp/runtime-tools.ts`（G6 内核工具面，`POST /api/mcp`） | dataDomain 面：3 资源模板 + 3 工具（检索/读取/**凭证受控写入**）；内核工具面：2 只读工具（`memory.recall` token 绑定 namespace、`traces.query` 仅 operator token，透传 TracePort §5 查询），无写工具（remember/forget 留在 HTTP 消费面） | 宿主预授权目录 / bearer 或 memory service token |
 | 脚本 | `scripts/` | **43 个**（`ls scripts/*.mjs` 现测；本批新增 `e2e-employee.mjs`（employee 执行面 E2E：真实 serve + SQLite + 隔离 worktree，PATH 上的假 CLI 只替代模型调用，26 条断言覆盖技能扫描/未知技能拒绝/员工派单投影/instruction 拼装顺序/review 结算/position fail-closed，`npm run e2e:employee`，2026-12-14）；上一批新增 `acceptance-long-session.mjs`（Z-04 长会话验收：24 个独立 `daily` 进程 + 本地确定性 A2A peer，产出 `outputs/z04-long-session/`，退出码 0/1/2，`Z04_ROUNDS` 必须 >= 20，2026-11-24）；`eval-run.mjs`（S7 evals 离线质量回归 runner：读 `evals/cases/` 现行 **31 条十族 eval 集**（决策/介入/选靶/证据/护栏/预算六族 + planning/recovery/streaming/isolation 四族对抗样本，guardrails 族 3 例支持 case 级个人域记忆种子夹具）、逐 case boot 内核 + 脚本化执行 Agent、喂纯函数评分器、JSON 报告 + 基线 diff，`--comment-out` 另出 PR 评论体（固定标记幂等，退出码判定前写出），`npm run evals`，2026-10-10 Active work 189/206/211、2026-10-12 Active work 221）；`ci-pr-comment.mjs`（S7 V3 PR 评论幂等发布器：读 `GITHUB_EVENT_PATH` 取 PR 编号，按标记 GET→PATCH/POST，非 PR 事件/无令牌/API 失败均 warn + exit 0 不翻转门禁，2026-10-12 Active work 221）；本批（Active work 254/255/257）新增 `bench-gate.mjs`（容量门禁：正确性硬闸 + 延迟/吞吐相对 `capacity-baseline.json` ±30% 红 / ±15% 告警、无指纹建档模式 exit 0，`npm run bench:gate`，2026-10-19 Active work 254）、`verify-image.mjs`（评审镜像四件套脚本化：容器内 healthy / `/data/rsk.key` 0600 node:node / SIGTERM 落盘 `runtime-state.json` 0600 非空 / 重启 `runtime-state-restored` / 名册验签 ×2（公开端点 `/api/roster/public`），实测 11/11 PASS，2026-10-19 Active work 255）、`probe-dataDomain-search.mjs`（deferred #10 一次性探针：2 万文件 DataDomain 造数 + 默认 `maxItems=5000` 截断/调大全量双配置 connect/search 计时，实测 P50 7.1ms 未触发、条目留档，2026-10-19 Active work 257）；上一记 18 个并补记早期漏登的 `bench-capacity.mjs`（容量五场景 harness，`npm run bench:capacity`，--json/--reps/--farm/--delay-ms/--cap opt-in）；再上新增 `check-prd-status-body.mjs`（deferred #28 状态列 vs 正文冲突候选检测器，不入 CI、评审每轮带校准样例跑，2026-10-07 Active work 143）；更早原记 8 个，漂移的 5 个是 `verify-runtime-reliability` / `verify-decision-backend` / `verify-execute-delegation` / `verify-intent-recognize` / `verify-tui-recognize`，见 §10 C-26） | 不适用 |
 
@@ -180,7 +180,7 @@ PRD 共 **59 条需求行**：**P0 26/26 ✅**；非 P0 未闭合 **6 条**（E3
 | 功能 | 落地位置 | 状态 |
 | --- | --- | --- |
 | 薄传输层：全库仅 `http/` 引 fastify，内核零传输依赖 | `http/server.ts` | ✅ |
-| 常量时间 bearer 比对，未配 token 则写面整组不挂载 | `src/http/server.ts:626 #internalToken`（无 token 则整组不挂载）、`src/http/server.ts:2877-2856 #` | ✅ |
+| 常量时间 bearer 比对，未配 token 则写面整组不挂载 | `src/http/server.ts:623 #internalToken`（无 token 则整组不挂载）、`src/http/server.ts:2877-2856 #` | ✅ |
 | 根公钥发布端点 | `GET /api/roster/keys` | ✅ |
 | 生产密钥硬化：内联 PEM / 文件挂载 / production 无钥拒启 | `http/rsk.ts` | ✅ |
 | 启动装配：四组件一次装配、快照恢复、信号优雅落盘 | `state/boot.ts` | ✅ |
@@ -230,10 +230,7 @@ PRD 共 **59 条需求行**：**P0 26/26 ✅**；非 P0 未闭合 **6 条**（E3
 
 | 功能 | 落地位置 | 状态 |
 | --- | --- | --- |
-| 虚拟部门：单 lead、成员唯一、不可变原语 | `org/department.ts` | ✅ |
-| 编制注册表与持久化（随 boot，重启不丢） | `org/registry.ts` | ✅ |
-| 编制可视（org chart，确定性排序 + markdown 渲染） | `org/chart.ts` | ✅ |
-| 结果责任链：执行 Agent → 部门 lead → 操作者 | `org/accountability.ts` | ✅ |
+| 虚拟部门编制（单 lead、成员唯一、编制树、结果责任链、快照持久化） | 2026-12-14 P3-11 整模块删除（`src/org/` 313 行）；语义由 team/employee 取代 | ➖ |
 | 上岗四道门与首日简报（seat / account / authorization / mentorship，现算不缓存） | 2026-12-14 P3-10 随部门面退役，模块已删除；重设计见 deferred #46 | ➖ |
 | first-task 过门后真派发 | HTTP `POST /:id/first-task` | ✅ |
 | 企业席位与配额管理 | 未实现 | ⬜（E9.4） |

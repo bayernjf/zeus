@@ -105,7 +105,7 @@ task.employeeId ? employeePlan(task)          // 新：employee + profile.runtim
 
 因此「第一批可先删」的原判断不成立：position 创建面是 `positionPlan()` 兼容路径的唯一黑盒入口，而 `e2e-m7` 正是在测这条兼容路径；旧 `/api/org` 面则有监督台读者。**本批只做消费者迁移（每日卡已摘除 dept/pos 调用），路由删除顺延到 P3-07（与 `position_id`/`departments`/`positions` drop 同批）**，避免删掉仍被使用的面。
 
-**P3-07 执行时的新发现（2026-12-14）**：`/api/org/*` 那段读的是 `OrgRegistry`（`src/org/registry.ts` 的内存部门数组，经 runtime state 快照持久化），**与 `departments`/`positions` 两张 SQLite 表没有交集**；apollo 的 roles/profiles 也是 JSON store。因此原先把「监督台迁移」「team pipeline 拍板」写成 drop 的前置条件是把两套存储看混了——两者都不挡 v1 路由下线与旧表退役。真正的耦合只有三处：`migrate-phase2.ts` 读 `positions`、`tests/org-contract-v1.test.ts` 覆盖这五条路由、`positionPlan()`/`matchPosition()` 是唯一执行分支。
+**P3-07 执行时的新发现（2026-12-14）**：`/api/org/*` 那段读的是 `OrgRegistry`（原 `src/org/registry.ts` 的内存部门数组，经 runtime state 快照持久化；模块已于 P3-11 删除），**与 `departments`/`positions` 两张 SQLite 表没有交集**；apollo 的 roles/profiles 也是 JSON store。因此原先把「监督台迁移」「team pipeline 拍板」写成 drop 的前置条件是把两套存储看混了——两者都不挡 v1 路由下线与旧表退役。真正的耦合只有三处：`migrate-phase2.ts` 读 `positions`、`tests/org-contract-v1.test.ts` 覆盖这五条路由、`positionPlan()`/`matchPosition()` 是唯一执行分支。
 
 ### 推荐方案：分两批删，批次与 team pipeline 去留解耦
 

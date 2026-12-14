@@ -42,7 +42,7 @@ Zeus 的项目文档与代码大量使用**叙事化隐喻**（封臣/效忠/战
 | 记忆（事件 / 事实） | 带 provenance 的事件存储 + 断言事实 | `src/memory/`（`retraction` / `retractFacts` / `forgetSubject`） |
 | 遗忘权 | 数据主体删除权（erasure） | `MemoryStore.forgetSubject` + `POST /api/memory/forget-subject` |
 | 日记 | 把事件流写成可读叙事的日志 | `src/diary/`（`build` / `from-memory` / `markdown` / `persist`） |
-| 编制 / 岗位 / 单一负责人 | 组织结构与问责映射（accountability） | `src/org/`（`OrgRole`、`lead` / `leadId` / `leadMember`） |
+| 编制 / 岗位 / 单一负责人 | 组织结构与问责映射（accountability） | 已退役（2026-12-14 P3-11 删除 `src/org/`）；现行语义见 team / employee / reportTo |
 | 上岗签字（commission） | 上岗授权的签署 / 豁免 / 撤回 | 审计枚举 `commission-granted\|waived\|withdrawn\|refused`（`src/dispatch/dispatcher.ts:43-45 #seatGrant`）+ `src/onboarding/` |
 | 封神榜 | 对外发布的**已签名**公开名册 | `projectPublicRoster` + `sealSnapshot`（`src/registry/roster.ts`） |
 | 内核（runtime） | **运行时 / 编排引擎**，勿直译成 OS runtime | `bootRuntime`（`src/state/boot.ts`） |
