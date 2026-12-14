@@ -72,10 +72,21 @@ async function main() {
 
   // Phase 2 moved board dispatch onto employee + profile.runtime, so the card
   // run no longer resolves a department/position. The org is still ensured so a
-  // fresh demo DB has somewhere to put the card's org task; the employee
-  // (`tst1`, auriga) is a roster record, not a position binding.
+  // fresh demo DB has somewhere to put the card's org task. The board also only
+  // names employees (not bare runtimes), so resolve the auriga employee by
+  // baseAgentId — a fresh DB or a roster change fails here with a clear message
+  // instead of a confusing 400 at card creation.
   await api('/api/v1/org/organizations', { method: 'POST', body: { id: ORG, name: 'Tier 0 每日卡', scaleTier: 'single' } });
-  log('setup', { organization: ORG });
+  const roster = await api(`/api/v1/board/participants?organizationId=${encodeURIComponent(ORG)}`);
+  const participants = Array.isArray(roster.body?.participants) ? roster.body.participants : [];
+  const auriga = participants.find((p) => p.type === 'agent' && p.baseAgentId === 'auriga');
+  if (!auriga?.id) {
+    log('setup', { organization: ORG, error: 'no agent employee with runtime auriga in roster; run roster initialization first' });
+    save();
+    process.exit(1);
+  }
+  const assigneeRef = `agent:${auriga.id}`;
+  log('setup', { organization: ORG, assignee: assigneeRef, runtime: auriga.baseAgentId });
 
   // One card per day. A same-day rerun reuses an open/reviewed card; a blocked
   // card is never re-run in place (its run stays bound to the failed org task),
@@ -102,7 +113,7 @@ async function main() {
           title: cardTitle,
           description: `Run \`npm run doc:index\` to regenerate docs/000MYCODES_DOC_INDEX.md, then \`npm run check:doc-index\`. Append a line "- ${date} doc-index: refreshed" (index changed) or "- ${date} doc-index: no-change" to docs/tier0/daily-log.md, creating the file with a "# Tier 0 每日跑穿记录" heading if it is missing. Commit everything with message "docs(daily): ${date}". Do not touch any other file.`,
           acceptance: 'check:doc-index passes, the daily-log line for the date exists, and the change is committed',
-          assignee: 'agent:auriga',
+          assignee: assigneeRef,
           status: 'todo',
         },
       });
