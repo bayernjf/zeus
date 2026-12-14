@@ -456,9 +456,12 @@ async function main(): Promise<void> {
     let db: import('node:sqlite').DatabaseSync | undefined;
     if (dbFile) {
       db = openSqlite(dbFile);
-      const firstBoot = migrate(db);
+      migrate(db);
       policyStore = new SqlitePolicyStore(db);
-      if (firstBoot) policyStore.put(DEFAULT_POLICY_V1);
+      // Seed the baseline policy only when it is absent. `migrate` returns true
+      // for any newly applied migration, not just a first boot; keying the seed
+      // off that would fail the next restart after every schema change.
+      policyStore.ensure(DEFAULT_POLICY_V1);
       recordStore = new SqliteDecisionStore(db);
       orgStore = new SqliteOrgStore(db);
       rosterStore = new SqliteRosterStore(db);

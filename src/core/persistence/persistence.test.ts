@@ -480,6 +480,17 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
+  it('seeds the baseline policy only when it is missing', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    migrate(db);
+    const store = new SqlitePolicyStore(db);
+    expect(store.ensure(DEFAULT_POLICY_V1)).toBe(true);
+    expect(store.ensure(DEFAULT_POLICY_V1)).toBe(false);
+    expect(store.versions()).toEqual([1]);
+    db.close();
+  });
+
   it('survives a process restart (close + reopen same file)', async () => {
     const file = await freshFile();
 

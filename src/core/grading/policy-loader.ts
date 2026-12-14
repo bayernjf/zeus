@@ -162,6 +162,8 @@ export interface PolicyStore {
   get(version?: number): DecisionPolicy;
   has(version: number): boolean;
   versions(): number[];
+  /** 仅当版本不存在时放入；返回是否新增（启动播种基线策略用）。 */
+  ensure(policy: DecisionPolicy): boolean;
 }
 
 export class MemoryPolicyStore implements PolicyStore {
@@ -193,6 +195,12 @@ export class MemoryPolicyStore implements PolicyStore {
 
   has(version: number): boolean {
     return this.byVersion.has(version);
+  }
+
+  ensure(policy: DecisionPolicy): boolean {
+    if (this.has(policy.version)) return false;
+    this.put(policy);
+    return true;
   }
 
   versions(): number[] {
