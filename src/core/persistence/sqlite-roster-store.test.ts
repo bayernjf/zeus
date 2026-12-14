@@ -105,7 +105,7 @@ describe('SqliteRosterStore', () => {
       type: 'agent',
       authority: { team: 'lead' },
       status: 'active',
-      profile: { runtimeId: 'auriga', concurrency: 3, skills: ['writing'] },
+      profile: { runtimeId: 'auriga', concurrency: 3, skills: ['writing'], credentialRefs: ['agent-world:service-token', 'commerce:oauth'] },
       createdAt: TS,
       updatedAt: TS,
     });
@@ -114,6 +114,7 @@ describe('SqliteRosterStore', () => {
     expect(created?.profile?.runtimeId).toBe('auriga');
     expect(created?.profile?.concurrency).toBe(3);
     expect(created?.profile?.skills).toEqual(['writing']);
+    expect(created?.profile?.credentialRefs).toEqual(['agent-world:service-token', 'commerce:oauth']);
 
     store.putEmployee({ ...created!, name: 'Auriga', nameNorm: 'auriga' });
     expect(store.getEmployee('emp-1')?.name).toBe('Auriga');
