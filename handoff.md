@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-12
+> 最近同步：2026-12-14
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -15,6 +15,8 @@
 | P2-04 | 阶段二 2.4 并发键 position→employee + concurrency 池 | completed | p0 | bayjf | - | 全量 3315/3315 绿、typecheck/build 过 | 2026-12-14 |
 | P2-05 | 阶段二 2.5 校验（唯一性/reportTo 防环/authority/concurrency） | completed | p0 | bayjf | - | 全量 3330/3330 绿、typecheck/build 过 | 2026-12-14 |
 | P2-06 | 阶段二 2.6 迁移初始化（tst+bay，Position→employee，历史只读） | completed | p0 | bayjf | - | 全量 3335/3335 绿、typecheck/build 过 | 2026-12-14 |
+| P2-07 | 阶段二真实库迁移执行（tst+bay） | completed | p0 | bayjf | - | integrity ok；1 team/3 agent employee/bay owner；31 任务保留 position_id；17 卡归 tst | 2026-12-14 |
+| P2-08 | employee 执行面真实 CLI 冒烟 | completed | p1 | bayjf | - | `b-029` 走 tst1/auriga，gate fast 1/1，commit `05c42a5` | 2026-12-14 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -22,6 +24,9 @@
 > 立项差距台账：P0 Z-01–Z-03 已完成；P1 Z-04/Z-05/Z-07 已完成；仅剩 Z-06（外部条件）。详见 `zeus/docs/review-2026-11-23-original-gap.md`。
 
 ### 已完成（历史）
+
+- [x] **阶段二真实库迁移执行（2026-12-14）** — 已执行：先备份到 `~/000mycodes-backups/zeus/zeus-pre-phase2-20261214.sqlite`（`integrity_check` ok），停 launchd `com.bayjf.zeus.tier0.serve` 后对 `data/zeus.sqlite` 跑迁移，再重启。结果：`org:tier0-daily → code=tst`、1 个 team、3 个 agent employee（`tst1` auriga / `tst2` codebuddy / `tst3` doubao，同属「文档部」迁出的 team）、新建 `org:bay` + human owner `bay1`；31 条 org_tasks 全部保留 `position_id`、`employee_id` 为空；17 张无 org 卡回填 `org:tier0-daily`；服务重启后 `/healthz` ok，`GET /board/participants` 按 org 分别返回 3 agent / 1 human，`GET /board/tasks?organizationId=org:tier0-daily` 返回 17 张。迁移脚本先修 import（`937c560`），再补单事务与「多于一个无 code org 直接拒绝」护栏（`6756729`）；全量 **3337/3337** 绿。
+- [x] **employee 执行面真实 CLI 冒烟（2026-12-14）** — 建卡 `b-029`（`repo=git-e2e-test`，`assignee=@agent:tst1`）并 run：org task `task-mxmmft4e-0057h` 落 `review`，transition note `employee tst1 · auriga`，`employee_id=emp-mxmmeq7z-0gtr`、`position_id` 为空；auriga exit 0，在隔离 worktree 提交 `05c42a5`（`phase2-smoke.txt`），themis fast 门 1/1；`POST /sync` 后卡片 `in_review`。执行记录同时含 staffId、runtime、adapter 三要素（验收 §8.6）。卡片留 owner 审，未代审。
 
 - [x] **阶段二 2.1 数据层（employee/team/profile 表 + 迁移 0020）** — 已落码（2026-12-14）：schema.ts 新增 `MIGRATION_0020_ORG_EMPLOYEE_MODEL`（建 `teams`/`employees`/`employee_profiles` 表 + `organizations` 加 `code`/`employee_seq` + `org_tasks` 加 `employee_id` + `board_tasks` 加 `organization_id`，SCHEMA_SQL 与增量迁移双写、幂等）；新建 `src/core/org/roster.ts`（Team/Employee/EmployeeProfile 类型 + `normalizeName` + 并发常量 1–5）；persistence.test.ts 补 0020 upgrade 测试。全量 3293/3293 绿，typecheck/build 通过。
 
