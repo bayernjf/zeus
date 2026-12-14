@@ -525,7 +525,7 @@
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才算胜任；委任的第四闸读的就是这里</span></span></h2>
+        <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span></span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="mtStatus">
@@ -1003,7 +1003,7 @@
       "cm.stage.mentorship": "带教",
       "cm.stage.seatGranted": "已上岗",
       "mt.title": "带教台账",
-      "mt.hint": "认证才算胜任；委任的第四闸读的就是这里",
+      "mt.hint": "认证才写进技能目录的 provider 列表（原上岗四闸已退役）",
       "mt.waiting": "加载带教台账…",
       "mt.skill": "技能",
       "mt.skillPh": "如 research",
@@ -1966,7 +1966,7 @@
       "cm.stage.mentorship": "mentorship",
       "cm.stage.seatGranted": "seatGranted",
       "mt.title": "Mentorship ledger",
-      "mt.hint": "Certification, not attendance, makes a provider; this is the fourth seatGrant gate",
+      "mt.hint": "Certification writes the learner into the skill's provider list (the seatGrant gate is retired)",
       "mt.waiting": "Loading mentorships…",
       "mt.skill": "Skill",
       "mt.skillPh": "e.g. research",
@@ -2874,7 +2874,7 @@
     }
   }
 
-  // ===== 带教台账（E2.5：委任第四闸的证据面） =====
+  // ===== 带教台账（E2.5：技能 provider 认证面；原上岗四闸已随 P3-10 退役） =====
   // The ledger refuses teach/assess/dismiss once a record leaves 'teaching'
   // (requireOpen in src/skills/mentor.ts), so those controls are only rendered
   // while it is open - a button the runtime would reject is not offered.
