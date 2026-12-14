@@ -146,6 +146,12 @@ const HTTP_ONLY: Record<string, string> = {
     'PRD E4.11 / v0.86: peer callback receiver for push-delivered outbound tasks; the operator face is the peer A2A client sending the callback, not a local operator',
   'POST /api/v1/decisions/:id/approval':
     'Tier0 PRD §6.2 / T-M1-06: approval verdicts over the cross-system decision API; the calling system surfaces the human verdict, zeus only records it',
+  'POST /api/v1/decisions':
+    'Tier0 PRD §6.2 / T-M1-06: cross-system decision intake; the calling agent system opens the decision and zeus records it, no local operator face planned',
+  'POST /api/v1/org/tasks/:id/dispatch':
+    'Tier0 PRD §4.4 / design-org-model-phase3: operator dispatch of a queued org task over the bearer API; the board drives cards, not org tasks directly',
+  'POST /api/v1/org/tasks/:id/resume':
+    'Tier0 PRD §4.4 / design-org-model-phase3: operator resume after a decision settles; same bearer-only face as dispatch',
   'PUT /api/v1/policy':
     'Tier0 PRD §6.2 / T-M1-06: versioned policy administration over the bearer API; low-frequency high-blast-radius config action, no operator deck planned',
   'POST /api/v1/decision-webhooks':

@@ -2,11 +2,9 @@
  * Org API v1 handlers (Tier0 M2, design §4.4). Pure mapping layer like
  * decision-v1: validation and orchestration live in the core OrgService.
  *
- * Routes:
+ * Routes (the legacy department/position surface was retired in P3-07;
+ * dispatch is by employeeId only — design-org-model-phase3 §六.7):
  *   POST/GET /api/v1/org/organizations[/:id]
- *   POST/GET /api/v1/org/departments
- *   POST/GET /api/v1/org/positions
- *   POST     /api/v1/org/positions/:id/assign-agent
  *   POST/GET /api/v1/org/tasks, GET /api/v1/org/tasks/:id
  *   POST     /api/v1/org/tasks/:id/dispatch | /resume
  *   POST     /api/v1/org/policy/thresholds
