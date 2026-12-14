@@ -35,6 +35,8 @@ export const MIGRATION_0021_ORG_CODE_UNIQUE = '0021_org_code_unique';
 export const MIGRATION_0022_SKILL_REGISTRY = '0022_skill_registry';
 export const MIGRATION_0023_EMPLOYEE_CREDENTIALS = '0023_employee_credentials';
 export const MIGRATION_0024_ORG_TASKS_ARCHIVE = '0024_org_tasks_archive';
+export const MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME = '0025_snapshot_position_runtime';
+export const MIGRATION_0026_DROP_POSITION_SCHEMA = '0026_drop_position_schema';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -98,33 +100,6 @@ CREATE TABLE IF NOT EXISTS organizations (
   code TEXT,
   employee_seq INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS departments (
-  id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  mission TEXT NOT NULL,
-  parent_id TEXT,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (organization_id) REFERENCES organizations(id)
-);
-
-CREATE TABLE IF NOT EXISTS positions (
-  id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL,
-  department_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  responsibilities_json TEXT NOT NULL,
-  required_skills_json TEXT NOT NULL,
-  allowed_tools_json TEXT NOT NULL,
-  credential_refs_json TEXT NOT NULL DEFAULT '[]',
-  decision_scope TEXT NOT NULL,
-  budget_json TEXT,
-  agent_id TEXT,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (organization_id) REFERENCES organizations(id),
-  FOREIGN KEY (department_id) REFERENCES departments(id)
 );
 
 CREATE TABLE IF NOT EXISTS teams (
@@ -201,7 +176,6 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   title TEXT NOT NULL,
   payload_json TEXT NOT NULL,
   required_skill TEXT,
-  position_id TEXT,
   employee_id TEXT,
   assigned_agent_id TEXT,
   run_id TEXT,
@@ -348,6 +322,11 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
   {
     id: MIGRATION_0004_POSITION_CREDENTIALS,
     up: (db) => {
+      // P3-07b: fresh DBs no longer create `positions`; skip the legacy column.
+      const hasPositions = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+        .get();
+      if (!hasPositions) return;
       addColumnIfMissing(
         db,
         'positions',
@@ -486,7 +465,11 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     // means no budget configured — nothing is refused.
     id: MIGRATION_0012_POSITION_BUDGET,
     up: (db) => {
-      addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
+      // P3-07b: fresh DBs no longer create `positions`; skip the legacy column.
+      const hasPositions = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+        .get();
+      if (hasPositions) addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
     },
   },
   {
@@ -715,7 +698,57 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0024_ORG_TASKS_ARCHIVE,
     up: (db) => {
       addColumnIfMissing(db, 'org_tasks', 'archived', 'INTEGER NOT NULL DEFAULT 0');
-      db.prepare('UPDATE org_tasks SET archived = 1 WHERE position_id IS NOT NULL').run();
+      // `position_id` is dropped by 0026 and absent from a fresh SCHEMA_SQL, so
+      // only archive when the legacy column still exists.
+      const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+      if (cols.some((c) => c.name === 'position_id')) {
+        db.prepare('UPDATE org_tasks SET archived = 1 WHERE position_id IS NOT NULL').run();
+      }
+    },
+  },
+  {
+    // P3-07b 前置①：before the `positions` table is dropped, snapshot each
+    // archived task's legacy position runtime (agent_id) into its payload so the
+    // archive keeps tracing which runtime the card used to run on. Idempotent:
+    // json_set overwrites the same key with the same value on a re-run. Only
+    // archived rows with a still-resolvable position are touched.
+    id: MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
+    up: (db) => {
+      // A fresh DB no longer carries `positions` or `position_id` (dropped in
+      // 0026 / absent from SCHEMA_SQL); there is nothing to snapshot, so skip.
+      const hasPositions = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+        .get();
+      if (!hasPositions) return;
+      const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+      if (!cols.some((c) => c.name === 'position_id')) return;
+      db.prepare(`
+        UPDATE org_tasks
+        SET payload_json = json_set(
+          payload_json,
+          '$.legacyPositionRuntime',
+          (SELECT p.agent_id FROM positions p WHERE p.id = org_tasks.position_id)
+        )
+        WHERE archived = 1
+          AND position_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM positions p WHERE p.id = org_tasks.position_id AND p.agent_id IS NOT NULL
+          )
+      `).run();
+    },
+  },
+  {
+    // P3-07b: drop the legacy position/department schema now that dispatch runs
+    // on employees and 0025 snapshotted the archive's runtime. `position_id` is
+    // absent from a fresh SCHEMA_SQL, so guard the column drop on presence.
+    id: MIGRATION_0026_DROP_POSITION_SCHEMA,
+    up: (db) => {
+      db.exec('DROP TABLE IF EXISTS positions;');
+      db.exec('DROP TABLE IF EXISTS departments;');
+      const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+      if (cols.some((c) => c.name === 'position_id')) {
+        db.exec('ALTER TABLE org_tasks DROP COLUMN position_id;');
+      }
     },
   },
 ];
