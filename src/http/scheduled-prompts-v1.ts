@@ -1,0 +1,144 @@
+/**
+ * HTTP face for scheduled prompts.
+ *
+ * These routes only manage the saved instruction and its trigger. Firing goes
+ * through the same board path as a hand-made card, so nothing here can bypass
+ * the executor guards or the review step.
+ */
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { ScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
+import type { ScheduledPromptFire } from '../core/org/scheduled-prompt-runner.js';
+import type {
+  CreateScheduledPromptInput,
+  ScheduledPrompt,
+  UpdateScheduledPromptInput,
+} from '../core/org/scheduled-prompts.js';
+import { nextRunAt } from '../core/org/scheduled-prompts.js';
+
+export interface ScheduledPromptDeps {
+  store: ScheduledPromptStore;
+  fire: ScheduledPromptFire;
+  defaultOrganizationId: string;
+}
+
+/**
+ * A prompt plus the one field the UI cannot compute without re-implementing
+ * zone arithmetic in the browser: when its next window opens.
+ */
+export interface ScheduledPromptView extends ScheduledPrompt {
+  nextRunAt?: string | undefined;
+}
+
+function view(prompt: ScheduledPrompt, now: Date = new Date()): ScheduledPromptView {
+  const next = nextRunAt(prompt, now);
+  return { ...prompt, nextRunAt: next ? next.toISOString() : undefined };
+}
+
+function sendError(reply: FastifyReply, thrown: unknown): unknown {
+  const message = thrown instanceof Error ? thrown.message : String(thrown);
+  const status = /not found/i.test(message) ? 404 : 400;
+  return reply.code(status).send({ code: status === 404 ? 'SCHEDULED_PROMPT_NOT_FOUND' : 'VALIDATION_FAILED', message });
+}
+
+export function listScheduledPromptsRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { organizationId } = (request.query ?? {}) as { organizationId?: string };
+  const now = new Date();
+  return reply.send({ prompts: deps.store.list(organizationId).map(prompt => view(prompt, now)) });
+}
+
+export function getScheduledPromptRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  const prompt = deps.store.get(id);
+  if (!prompt) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  return reply.send(view(prompt));
+}
+
+export function createScheduledPromptRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  try {
+    const body = (request.body ?? {}) as Partial<CreateScheduledPromptInput>;
+    const created = deps.store.create(
+      {
+        organizationId: body.organizationId?.trim() || deps.defaultOrganizationId,
+        name: String(body.name ?? ''),
+        prompt: String(body.prompt ?? ''),
+        assignee: String(body.assignee ?? ''),
+        ...(body.repo !== undefined ? { repo: body.repo } : {}),
+        hourLocal: Number(body.hourLocal),
+        minuteLocal: Number(body.minuteLocal),
+        ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
+        ...(body.weekdays !== undefined ? { weekdays: body.weekdays } : {}),
+        ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+      },
+      new Date(),
+    );
+    return reply.code(201).send(view(created));
+  } catch (thrown) {
+    return sendError(reply, thrown);
+  }
+}
+
+export function patchScheduledPromptRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = (request.body ?? {}) as UpdateScheduledPromptInput;
+    return reply.send(view(deps.store.update(id, body, new Date())));
+  } catch (thrown) {
+    return sendError(reply, thrown);
+  }
+}
+
+export function deleteScheduledPromptRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  if (!deps.store.delete(id)) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  return reply.code(204).send();
+}
+
+/**
+ * Fire once, now. The window key is left untouched so an ad-hoc run does not
+ * swallow the scheduled one later the same day.
+ */
+export async function runScheduledPromptRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const id = (request.params as { id: string }).id;
+  const prompt = deps.store.get(id);
+  if (!prompt) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  try {
+    const cardId = await deps.fire(prompt);
+    const firedAt = new Date().toISOString();
+    deps.store.recordManualRun(prompt.id, { at: firedAt, cardId });
+    return reply.code(202).send({ id: prompt.id, cardId, firedAt });
+  } catch (thrown) {
+    const message = thrown instanceof Error ? thrown.message : String(thrown);
+    deps.store.recordManualRun(prompt.id, { at: new Date().toISOString(), error: message });
+    return reply.code(400).send({ code: 'SCHEDULED_PROMPT_FIRE_FAILED', message });
+  }
+}

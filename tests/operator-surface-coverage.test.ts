@@ -32,6 +32,10 @@ const TUI = readdirSync('src/tui')
   .map(f => readFileSync(join('src', 'tui', f), 'utf8'))
   .join('\n');
 const BOARD_PAGE = readFileSync(join('src', 'http', 'board-page.ts'), 'utf8');
+// The scheduled-prompt console is a second operator surface, not a board panel:
+// it creates, pauses and fires recurring prompts, so its api() sites are the
+// only thing that can drive those routes.
+const SCHEDULED_PAGE = readFileSync(join('src', 'http', 'scheduled-page.ts'), 'utf8');
 const SCRIPTS = readdirSync('scripts')
   .filter(f => f.endsWith('.mjs'))
   .map(f => readFileSync(join('scripts', f), 'utf8'))
@@ -42,6 +46,7 @@ const CORPORA: Array<[string, string]> = [
   ['tui', TUI],
   ['scripts', SCRIPTS],
   ['board', BOARD_PAGE],
+  ['scheduled', SCHEDULED_PAGE],
 ];
 
 /** Collapse a path's parameter segments and the call sites' interpolations to

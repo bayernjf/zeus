@@ -103,6 +103,15 @@ import {
   syncBoardTaskRoute,
 } from './board-v1.js';
 import {
+  createScheduledPromptRoute,
+  deleteScheduledPromptRoute,
+  getScheduledPromptRoute,
+  listScheduledPromptsRoute,
+  patchScheduledPromptRoute,
+  runScheduledPromptRoute,
+} from './scheduled-prompts-v1.js';
+import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
+import {
   apolloMetricsRoute,
   apolloTaskBudgetRoute,
   cancelApolloTaskRoute,
@@ -133,6 +142,7 @@ import {
 import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
+import { SCHEDULED_PAGE_HTML } from './scheduled-page.js';
 import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HUB_STATE_TTL_SECONDS, HubAuthError } from './hub-auth.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
@@ -321,6 +331,12 @@ export type HttpDeps = {
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
+  /**
+   * Operator-defined scheduled prompts. The HTTP face only manages the saved
+   * instruction; firing is injected by the process so the same dispatcher the
+   * board uses is reused.
+   */
+  scheduledPrompts?: ScheduledPromptDeps;
   /** apollo run store, read by board sync to surface the run output tail in
    *  card evidence. Optional; absent, evidence keeps its pre-output shape. */
   apolloRunsStore?: ApolloRunStore;
@@ -3307,11 +3323,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       const boardAuthScript = deps.hubAuth
         ? '<script>window.__ZEUS_HUB_AUTH__=true;</script>'
         : '';
-      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
-        // Inject the org list so the page can scope every board call without
-        // holding an org-read credential. Read per request so an org created
-        // after boot appears on the next page load. Oldest first: a fresh
-        // browser lands on the primary org instead of an empty helper org.
+      // Inject the org list so the pages can scope every call without holding
+      // an org-read credential. Read per request so an org created after boot
+      // appears on the next page load. Oldest first: a fresh browser lands on
+      // the primary org instead of an empty helper org.
+      const orgListScript = (): string => {
         const orgs =
           typeof deps.orgService!.listOrganizations === 'function'
             ? deps.orgService!.listOrganizations()
@@ -3324,11 +3340,19 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
                 }))
             : [];
         // `<` is escaped so an org name can never close the script tag.
-        const orgScript = `<script>window.__ZEUS_BOARD_ORGS__=${JSON.stringify(orgs).replace(
+        return `<script>window.__ZEUS_BOARD_ORGS__=${JSON.stringify(orgs).replace(
           /</g,
           '\\u003c',
         )};</script>`;
-        const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgScript}</head>`);
+      };
+      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
+        const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
+        return reply.type('text/html; charset=utf-8').send(html);
+      });
+      // The scheduled-prompt console: same credentials as the board, different
+      // job — this is where a recurring prompt is authored, paused and fired.
+      app.get('/scheduled', async (_request: FastifyRequest, reply: FastifyReply) => {
+        const html = SCHEDULED_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -3359,6 +3383,25 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         acceptBoardReviewRoute(boardDeps, request, reply));
       app.post('/api/v1/board/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         rejectBoardReviewRoute(boardDeps, request, reply));
+
+      // Scheduled prompts: a saved instruction plus a local-time trigger. A fire
+      // goes through the same create + dispatch path as a hand-made card, so the
+      // answer lands on the board and still needs a human accept.
+      if (deps.scheduledPrompts) {
+        const scheduledDeps = deps.scheduledPrompts;
+        app.get('/api/v1/scheduled-prompts', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+          listScheduledPromptsRoute(scheduledDeps, request, reply));
+        app.post('/api/v1/scheduled-prompts', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          createScheduledPromptRoute(scheduledDeps, request, reply));
+        app.get('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+          getScheduledPromptRoute(scheduledDeps, request, reply));
+        app.patch('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          patchScheduledPromptRoute(scheduledDeps, request, reply));
+        app.delete('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          deleteScheduledPromptRoute(scheduledDeps, request, reply));
+        app.post('/api/v1/scheduled-prompts/:id/run', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          runScheduledPromptRoute(scheduledDeps, request, reply));
+      }
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and

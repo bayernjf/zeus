@@ -35,6 +35,7 @@ import {
   MIGRATION_0024_ORG_TASKS_ARCHIVE,
   MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
   MIGRATION_0026_DROP_POSITION_SCHEMA,
+  MIGRATION_0027_SCHEDULED_PROMPTS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -131,6 +132,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0024_ORG_TASKS_ARCHIVE,
       MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
       MIGRATION_0026_DROP_POSITION_SCHEMA,
+      MIGRATION_0027_SCHEDULED_PROMPTS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -160,6 +162,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0024_ORG_TASKS_ARCHIVE,
       MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
       MIGRATION_0026_DROP_POSITION_SCHEMA,
+      MIGRATION_0027_SCHEDULED_PROMPTS,
     ]);
     db.close();
   });

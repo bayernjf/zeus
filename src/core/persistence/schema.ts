@@ -37,6 +37,7 @@ export const MIGRATION_0023_EMPLOYEE_CREDENTIALS = '0023_employee_credentials';
 export const MIGRATION_0024_ORG_TASKS_ARCHIVE = '0024_org_tasks_archive';
 export const MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME = '0025_snapshot_position_runtime';
 export const MIGRATION_0026_DROP_POSITION_SCHEMA = '0026_drop_position_schema';
+export const MIGRATION_0027_SCHEDULED_PROMPTS = '0027_scheduled_prompts';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -169,6 +170,29 @@ CREATE TABLE IF NOT EXISTS skill_registry (
   discovered_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS scheduled_prompts (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  assignee TEXT NOT NULL,
+  repo TEXT,
+  hour_local INTEGER NOT NULL,
+  minute_local INTEGER NOT NULL,
+  timezone TEXT NOT NULL,
+  weekdays_json TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_fired_key TEXT,
+  last_fired_at TEXT,
+  last_card_id TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_prompts_enabled
+  ON scheduled_prompts(enabled, hour_local, minute_local);
 
 CREATE TABLE IF NOT EXISTS org_tasks (
   id TEXT PRIMARY KEY,
@@ -749,6 +773,35 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       if (cols.some((c) => c.name === 'position_id')) {
         db.exec('ALTER TABLE org_tasks DROP COLUMN position_id;');
       }
+    },
+  },
+  {
+    // Operator-defined recurring prompts: a saved instruction plus a local-time
+    // trigger. Each due window creates a board card and runs it through the
+    // same dispatch path as a hand-made card, so the output is reviewable.
+    id: MIGRATION_0027_SCHEDULED_PROMPTS,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS scheduled_prompts (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        assignee TEXT NOT NULL,
+        repo TEXT,
+        hour_local INTEGER NOT NULL,
+        minute_local INTEGER NOT NULL,
+        timezone TEXT NOT NULL,
+        weekdays_json TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_fired_key TEXT,
+        last_fired_at TEXT,
+        last_card_id TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_prompts_enabled
+        ON scheduled_prompts(enabled, hour_local, minute_local);`);
     },
   },
 ];

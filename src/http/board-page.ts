@@ -66,6 +66,13 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   }
   h1 { margin: 0; font-size: 18px; letter-spacing: .2px; }
   .sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .nav { display: flex; gap: 4px; }
+  .nav a {
+    padding: 6px 12px; border-radius: 9px; text-decoration: none;
+    color: var(--muted); font-size: 13px; border: 1px solid transparent;
+  }
+  .nav a:hover { color: var(--text); background: rgba(96,165,250,.08); }
+  .nav a.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
@@ -274,6 +281,10 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       <p class="sub">zeus 交付看板 · 人 + Agent 项目管理</p>
     </div>
   </div>
+  <nav class="nav">
+    <a href="/board" class="active">项目看板</a>
+    <a href="/scheduled">定时任务</a>
+  </nav>
   <div class="tools">
     <select id="org-select" title="组织" hidden></select>
     <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
