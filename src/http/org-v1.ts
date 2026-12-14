@@ -19,13 +19,10 @@ import {
   OrgServiceError,
   RosterService,
   TaskWorker,
-  type AssignAgentInput,
-  type CreateDepartmentInput,
   type CreateEmployeeInput,
   type CreateOrgGoalInput,
   type CreateOrganizationInput,
   type CreateOrgTaskInput,
-  type CreatePositionInput,
   listGoalTemplates,
   type OrgTaskExecutor,
   type UpdateEmployeeInput,
@@ -87,45 +84,7 @@ export async function getOrganizationRoute(org: OrgService, request: FastifyRequ
 
 // ── Departments ─────────────────────────────────────────────────────────
 
-export async function createDepartmentRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  try {
-    const created = org.createDepartment(request.body as CreateDepartmentInput);
-    return reply.code(201).send(created);
-  } catch (thrown) {
-    return sendOrgError(reply, thrown);
-  }
-}
-
-export async function listDepartmentsRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  const organizationId = (request.query as { organizationId?: string }).organizationId;
-  return reply.send({ departments: org.listDepartments(organizationId) });
-}
-
 // ── Positions ─────────────────────────────────────────────────────────────
-
-export async function createPositionRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  try {
-    const created = org.createPosition(request.body as CreatePositionInput);
-    return reply.code(201).send(created);
-  } catch (thrown) {
-    return sendOrgError(reply, thrown);
-  }
-}
-
-export async function listPositionsRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  const organizationId = (request.query as { organizationId?: string }).organizationId;
-  return reply.send({ positions: org.listPositions(organizationId) });
-}
-
-export async function assignAgentRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  try {
-    const id = (request.params as { id: string }).id;
-    const updated = org.assignAgent(id, request.body as AssignAgentInput);
-    return reply.send(updated);
-  } catch (thrown) {
-    return sendOrgError(reply, thrown);
-  }
-}
 
 // ── Tasks ─────────────────────────────────────────────────────────────────
 

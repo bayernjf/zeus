@@ -334,8 +334,6 @@ const READ_PROTOCOL_FACES = new Set([
   // commerce-os; no operator deck in the self-use slice.
   'GET /api/v1/org/organizations',
   'GET /api/v1/org/organizations/:id',
-  'GET /api/v1/org/departments',
-  'GET /api/v1/org/positions',
   'GET /api/v1/org/tasks',
   'GET /api/v1/org/tasks/:id',
   // F4.2 experience: machine reads for the ops console / calling org system;

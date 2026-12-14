@@ -28,7 +28,7 @@
 | `GET/POST /api/v1/apollo/profiles` 及 `profiles/:id` 族 | Profile 面 | `ProfileStore`（JSON `data/agent-profiles.json`） |
 | 旧 `/api/org/departments/...` 遗留块 | seatGrants / briefing / first-task / members / lead | `server.ts` 内联，M2 时代遗留 |
 
-位置：`src/http/org-v1.ts`（departments/positions 路由）、`src/http/apollo-control-v1.ts`（roles/profiles 路由）、`src/http/server.ts:1816–2022`（旧 `/api/org/departments/...` 遗留块）、`src/http/server.ts:3510–3518`（v1 org 面）、`src/http/server.ts:3715–3760`（v1 apollo roles/profiles 面）。
+位置：`src/http/apollo-control-v1.ts`（roles/profiles 路由）、`src/http/server.ts:1816–2022`（旧 `/api/org/departments/...` 遗留块）、`src/http/server.ts` 的 v1 org 面（**departments/positions 五条路由已删，见 §六 P3-07**）、`src/http/server.ts:3715–3760`（v1 apollo roles/profiles 面）。
 
 ### 1.2 旧 JSON store（不是死代码）
 
@@ -104,6 +104,8 @@ task.employeeId ? employeePlan(task)          // 新：employee + profile.runtim
 | `/api/v1/apollo/roles`、`/api/v1/apollo/profiles` 与三个 JSON store | `task-lifecycle.ts`（2626 行）+ `serve.ts` 装配（§1.2） | 活跃 team pipeline，须先拍板 A/B |
 
 因此「第一批可先删」的原判断不成立：position 创建面是 `positionPlan()` 兼容路径的唯一黑盒入口，而 `e2e-m7` 正是在测这条兼容路径；旧 `/api/org` 面则有监督台读者。**本批只做消费者迁移（每日卡已摘除 dept/pos 调用），路由删除顺延到 P3-07（与 `position_id`/`departments`/`positions` drop 同批）**，避免删掉仍被使用的面。
+
+**P3-07 执行时的新发现（2026-12-14）**：`/api/org/*` 那段读的是 `OrgRegistry`（`src/org/registry.ts` 的内存部门数组，经 runtime state 快照持久化），**与 `departments`/`positions` 两张 SQLite 表没有交集**；apollo 的 roles/profiles 也是 JSON store。因此原先把「监督台迁移」「team pipeline 拍板」写成 drop 的前置条件是把两套存储看混了——两者都不挡 v1 路由下线与旧表退役。真正的耦合只有三处：`migrate-phase2.ts` 读 `positions`、`tests/org-contract-v1.test.ts` 覆盖这五条路由、`positionPlan()`/`matchPosition()` 是唯一执行分支。
 
 ### 推荐方案：分两批删，批次与 team pipeline 去留解耦
 
@@ -266,7 +268,7 @@ skill_registry(
 4. **P3-04 第一批清旧（消费者迁移，决策点 1 第一批）**：摘除每日卡的 dept/pos 残留调用（✅ 本批）；`e2e-m7` 迁移/退役、监督台组织视图迁移后置；`/api/v1/org/departments|positions|assign-agent` 与旧 `/api/org` 块的**删除顺延到 P3-07**。同步 route census / 锚点 / doc-consistency。
 5. **P3-05 历史归档**（决策点 4 第一步）：归档 31 条历史任务，保留只读打开。
 6. **P3-06 team pipeline 决策 + 第二批清旧**（决策点 1 第二批）：owner 拍板迁移或 sunset，再删 roles/profiles 面与旧 JSON store。
-7. **P3-07 drop 旧 schema**（决策点 4 第二步）：满足前置条件后 drop `position_id` / `departments` / `positions`。
+7. **P3-07 缩窄版已落地（2026-12-14）**：删 `POST/GET /api/v1/org/departments`、`POST/GET /api/v1/org/positions`、`POST /api/v1/org/positions/:id/assign-agent` 五条路由与对应 handler（`org-v1.ts`），路由普查 226 → **221**（6 公开 + 215 bearer）；`tests/org-contract-v1.test.ts` 改成 employee 口径（建 org → team → employee → 派发 → D2 决策 → done），并新增一条 fail-closed 断言：带 `positionId` 建任务现在直接 404 `POSITION_NOT_FOUND`。**未做（P3-07b）**：drop `position_id` 列与 `departments`/`positions` 两表、删 `positionPlan()`/`matchPosition()`。顺延的理由不是犹豫，而是：① 31 条归档卡还靠 `position_id` 保留「它原来属于哪个岗位」这一历史信息，drop 会让归档失去可读性；② `positionPlan`/`matchPosition` 仍被 14 个测试文件的 32 处 `assignAgent` 夹具使用，整体改写是一次独立的重构批，混在这里会把路由下线这个可回滚的小改动变成大爆改。
 
 每片结束都要 `typecheck` / `test` / `build` 绿，涉及路由删除同步 `docs/feature-inventory.md` census 与 `doc-consistency` 18/18。
 

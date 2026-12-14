@@ -63,12 +63,9 @@ import type { MeetingStore } from '../meeting/store.js';
 import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
 import {
   applyThresholdsRoute,
-  assignAgentRoute,
   cancelTaskRoute,
-  createDepartmentRoute,
   createEmployeeRoute,
   createOrganizationRoute,
-  createPositionRoute,
   createTaskRoute,
   createTeamRoute,
   dispatchTaskRoute,
@@ -77,12 +74,10 @@ import {
   createGoalRoute,
   deleteGoalRoute,
   getGoalRoute,
-  listDepartmentsRoute,
   listEmployeesRoute,
   listExperienceRoute,
   listGoalsRoute,
   listOrganizationsRoute,
-  listPositionsRoute,
   listSopsRoute,
   listTasksRoute,
   listTeamsRoute,
@@ -3498,8 +3493,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         conveneMeetingRoute(meetings, request, reply));
     }
 
-    // Org API v1 (Tier0 M2, design §4.4): organizations, departments,
-    // positions with agent binding, task dispatch and threshold config.
+    // Org API v1 (Tier0 M2, design §4.4): organizations, employee-backed task
+    // dispatch and threshold config. The legacy department/position surface was
+    // retired in P3-07: dispatch is by employee only (design-org-model-phase3 §二).
     if (deps.orgService) {
       const orgV1 = deps.orgService;
       const orgExecutor = deps.orgExecutor;
@@ -3510,16 +3506,6 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listOrganizationsRoute(orgV1, request, reply));
       app.get('/api/v1/org/organizations/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getOrganizationRoute(orgV1, request, reply));
-      app.post('/api/v1/org/departments', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
-        createDepartmentRoute(orgV1, request, reply));
-      app.get('/api/v1/org/departments', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        listDepartmentsRoute(orgV1, request, reply));
-      app.post('/api/v1/org/positions', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
-        createPositionRoute(orgV1, request, reply));
-      app.get('/api/v1/org/positions', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        listPositionsRoute(orgV1, request, reply));
-      app.post('/api/v1/org/positions/:id/assign-agent', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
-        assignAgentRoute(orgV1, request, reply));
       app.post('/api/v1/org/tasks', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createTaskRoute(orgV1, request, reply));
       app.get('/api/v1/org/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
