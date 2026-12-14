@@ -50,7 +50,11 @@ export interface Team {
  */
 export interface EmployeeProfile {
   role?: string;
-  /** agent only: skill ids, resolved later against the skill registry. */
+  /**
+   * agent only: skill ids, resolved later against the skill registry. Phase 2
+   * stores `[]` here on purpose (registry is deferred); an empty array means
+   * "no declared skills", never "skills unknown".
+   */
   skills?: string[];
   /** agent only: the Agent Harness this digital employee runs on. */
   runtimeId?: string;
