@@ -42,9 +42,6 @@ export type RuntimeStats = {
     tenantScopedDataDomains: number;
     /** E6.4: cross-domain grants currently on record. */
     domainGrants: number;
-    /** E9.1/E9.2: seatGrant files open, and how many are currently signed off. */
-    seatGrants: number;
-    seatGranted: number;
     /** E3.5 / deferred #14: operator write grants already consumed (replay window). */
     spentWriteGrantNonces: number;
   };
@@ -66,7 +63,6 @@ export function runtimeStats(runtime: RuntimeBoot): RuntimeStats {
   const connections = runtime.dataDomainStore!.connections();
   const enterprise = connections.filter(entry => entry.type === 'enterprise').length;
   const tenantScoped = connections.filter(entry => entry.tenant !== undefined).length;
-  const seatGrants = runtime.seatGrantLedger!.list();
   return {
     persistence: {
       enabled: runtime.stateFile !== null,
@@ -96,8 +92,6 @@ export function runtimeStats(runtime: RuntimeBoot): RuntimeStats {
       enterpriseDataDomains: enterprise,
       tenantScopedDataDomains: tenantScoped,
       domainGrants: runtime.domainGrants!.list().length,
-      seatGrants: seatGrants.length,
-      seatGranted: seatGrants.filter(record => record.seatGranted && !record.withdrawn).length,
       spentWriteGrantNonces: runtime.operatorGrantLedger?.size ?? 0,
     },
     operatorGrants: {

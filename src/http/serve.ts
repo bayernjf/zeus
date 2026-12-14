@@ -1024,8 +1024,6 @@ async function main(): Promise<void> {
     ...(runtime.watches ? { watches: runtime.watches } : {}),
     runWatchTick: runtime.runWatchTick,
     delegationContractAudit: runtime.delegationContractAudit,
-    // E9.1/E9.2: the day-one briefing and the seatGrant gate.
-    ...(runtime.seatGrantLedger ? { seatGrants: runtime.seatGrantLedger } : {}),
     ...(runtime.connectorRegistry ? { connectorRegistry: runtime.connectorRegistry } : {}),
     ...(runtime.auditFile ? { auditFile: runtime.auditFile } : {}),
     // The route is conditional on the port being present, so this is the line

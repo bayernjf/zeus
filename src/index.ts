@@ -408,25 +408,6 @@ export type {
   DomainDecision,
 } from './dataDomain/types.js';
 
-// --- E9.1/E9.2 onboarding: the seatGrant gate and the day-one briefing ---
-export { SeatGrantLedger, verifySeatGrant } from './onboarding/seatGrant.js';
-export type { SeatGrantDeps, SeatGrantAuditEntry, OpenSeatGrantInput } from './onboarding/seatGrant.js';
-export { composeBriefing } from './onboarding/briefing.js';
-export type { BriefingDeps, RoleBriefing } from './onboarding/briefing.js';
-export {
-  SeatGrantError,
-  seatGrantId,
-} from './onboarding/types.js';
-export type {
-  SeatGrantRecord,
-  SeatGrantStage,
-  SeatGrantCheck,
-  SeatGrantVerdict,
-  SeatGrantGate,
-  EvidenceGate,
-  MentorshipCheck,
-} from './onboarding/types.js';
-
 // --- DataDomain MCP stdio scaffold (read-only; process entry is dataDomain/mcp-stdio.ts) ---
 export {
   createDataDomainMcpHandler,

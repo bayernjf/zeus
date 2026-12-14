@@ -172,7 +172,6 @@ import {
 } from '../delegation/delegation-contract.js';
 import { WatchError, type WatchRegistry, type WatchTickReport } from '../watch/watch.js';
 import { formatTenant, normalizeTenant } from '../dataDomain/tenant.js';
-import type { SeatGrantLedger } from '../onboarding/seatGrant.js';
 import { DomainError, type DomainErrorKind } from '../util/domain-error.js';
 import { buildDiariesFromState } from '../diary/from-memory.js';
 import { exportDiary, persistDiary } from '../diary/persist.js';
@@ -420,8 +419,6 @@ export type HttpDeps = {
   delegationContractAudit?: (entry: DelegationContractAuditEntry) => void;
   /** E6.4: audit sink for domain crossings, fed by the runtime's audit spine. */
   dataDomainAudit?: (entry: DataDomainAuditEntry) => void;
-  /** E9.1/E9.2: the seatGrant gate and day-one briefing for department seats. */
-  seatGrants?: SeatGrantLedger;
   /** deferred #42: out-window intents readable through the archive, so replay
    *  and approve-resume keep working after a settled intent left the state
    *  file. Optional; absent, replay 404s as before. */
@@ -3710,7 +3707,7 @@ function error(reply: FastifyReply, status: number, code: string, detail: string
 
 /** A domain failure names what went wrong; the transport decides what that is
  *  worth. A refused precondition gate is a conflict. The seatGrant path keeps
- *  its own richer response shape (`mapSeatGrantError`), so `gate` only needs a
+ *  its own richer response shape, so `gate` only needs a
  *  sane default here. */
 function statusForKind(kind: DomainErrorKind): { status: number; code: string } {
   if (kind === 'not-found') return { status: 404, code: 'not_found' };
