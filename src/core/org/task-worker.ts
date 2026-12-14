@@ -44,7 +44,11 @@ export interface TaskWorkerDeps {
 
 const DEFAULT_INTERVAL_MS = 1000;
 const DEFAULT_CONCURRENCY = 2;
-/** Bucket for tasks whose position is not bound yet (never dispatched). */
+/**
+ * Prefix for tasks whose employee/position cannot be resolved. Each such task
+ * gets its own bucket: a shared bucket would let a later enqueue overwrite
+ * the earlier task's limit and serialize unrelated failures.
+ */
 const UNASSIGNED = '__unassigned__';
 
 export class TaskWorker {
@@ -141,19 +145,20 @@ export class TaskWorker {
     } catch {
       // Unknown id: queue it anyway so the failed runClaimed surfaces through
       // onError instead of being silently dropped.
-      this.enqueueInto(UNASSIGNED, taskId, this.defaultLimit, this.defaultLimit);
+      this.enqueueInto(this.unassignedBucket(taskId), taskId, this.defaultLimit, this.defaultLimit);
       return;
     }
     const orgLimit = this.org.getOrganization(task.organizationId).concurrencyLimit ?? this.defaultLimit;
 
     // Phase-2 concurrency key: employee first, then the legacy position path.
-    const bucket = task.employeeId ?? task.positionId ?? UNASSIGNED;
+    const bucket = task.employeeId ?? task.positionId ?? this.unassignedBucket(taskId);
     if (task.employeeId) {
       const employee = this.org.getEmployee(task.employeeId);
       if (!employee) {
-        // Roster row gone (or no roster assembled): park under UNASSIGNED so the
-        // runClaimed failure surfaces through onError instead of crashing here.
-        this.enqueueInto(UNASSIGNED, taskId, orgLimit, this.defaultLimit);
+        // Roster row gone (or no roster assembled): park under its own bucket
+        // so the runClaimed failure surfaces through onError without sharing a
+        // pool with unrelated tasks.
+        this.enqueueInto(this.unassignedBucket(taskId), taskId, orgLimit, this.defaultLimit);
         return;
       }
       // An employee pool runs up to its profile concurrency (1–5, default 2),
@@ -167,7 +172,11 @@ export class TaskWorker {
       this.enqueueInto(bucket, taskId, orgLimit, 1);
       return;
     }
-    this.enqueueInto(UNASSIGNED, taskId, orgLimit, this.defaultLimit);
+    this.enqueueInto(this.unassignedBucket(taskId), taskId, orgLimit, this.defaultLimit);
+  }
+
+  private unassignedBucket(taskId: string): string {
+    return `${UNASSIGNED}:${taskId}`;
   }
 
   /** Add one task to a bucket and record its org-level and bucket-level limits. */
@@ -241,7 +250,12 @@ export class TaskWorker {
       this.active.delete(taskId);
       const remaining = (this.activeByBucket.get(bucket) ?? 1) - 1;
       if (remaining > 0) this.activeByBucket.set(bucket, remaining);
-      else this.activeByBucket.delete(bucket);
+      else {
+        this.activeByBucket.delete(bucket);
+        // Do not keep a stale per-bucket limit after the pool empties; a later
+        // employee profile change must take effect on the next enqueue.
+        if (!this.buckets.has(bucket)) this.limitByBucket.delete(bucket);
+      }
       this.known.delete(taskId);
       this.limitByTask.delete(taskId);
       // A settlement frees a slot; re-enter the pump on the microtask queue so
