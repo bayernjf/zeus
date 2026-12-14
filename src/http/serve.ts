@@ -951,7 +951,6 @@ async function main(): Promise<void> {
     retention: runtime.retention,
     ...(runtime.skillRegistry ? { skillRegistry: runtime.skillRegistry } : {}),
     ...(runtime.mentorshipLedger ? { mentorshipLedger: runtime.mentorshipLedger } : {}),
-    ...(runtime.orgRegistry ? { orgRegistry: runtime.orgRegistry } : {}),
     ...(runtime.memoryStore ? { memoryStore: runtime.memoryStore } : {}),
     // Meeting API v1 (S4 write path). Local store, same directory the CLI uses;
     // the console decides through this face instead of writing JSON itself.

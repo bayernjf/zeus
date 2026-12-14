@@ -32,7 +32,6 @@ export type RuntimeStats = {
     skills: number;
     connectors: number;
     mentorships: number;
-    departments: number;
     memoryEvents: number;
     memoryFacts: number;
     dataDomains: number;
@@ -85,7 +84,6 @@ export function runtimeStats(runtime: RuntimeBoot): RuntimeStats {
       skills: runtime.skillRegistry!.list().length,
       connectors: runtime.connectorRegistry!.list().length,
       mentorships: runtime.mentorshipLedger!.list().length,
-      departments: runtime.orgRegistry!.listDepartments().length,
       memoryEvents: memory.events,
       memoryFacts: memory.facts,
       dataDomains: connections.length,

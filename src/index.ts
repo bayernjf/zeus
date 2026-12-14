@@ -494,23 +494,6 @@ export type {
   PersistDiaryOptions,
 } from './diary/types.js';
 
-// --- Org virtual departments (E9.3 establishment & accountability) ---
-export { createDepartment, assignMember, removeMember, setLead, slug, departmentIdFor } from './org/department.js';
-export { buildOrgChart, renderOrgMarkdown } from './org/chart.js';
-export type { OrgChartView } from './org/chart.js';
-export { traceAccountability } from './org/accountability.js';
-export { OrgRegistry } from './org/registry.js';
-export { OrgError } from './org/types.js';
-export type {
-  Department,
-  OrgMember,
-  OrgRole,
-  CreateDepartmentInput,
-  AssignMemberInput,
-  AccountabilityChain,
-  AccountabilityNode,
-} from './org/types.js';
-
 // --- Execution delegation (deferred #33): one-time, short-lived operator authorization ---
 export {
   issueExecutionDelegation,

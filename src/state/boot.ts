@@ -51,7 +51,6 @@ import {
 } from './archive.js';
 import { SkillRegistry } from '../skills/registry.js';
 import { MentorshipLedger } from '../skills/mentor.js';
-import { OrgRegistry } from '../org/registry.js';
 import { MemoryStore, type MemoryAuditEntry } from '../memory/memory-store.js';
 import { createMemoryEmbedder } from '../memory/hub-embedder.js';
 import { branchVerdictClaims } from '../memory/producer.js';
@@ -369,7 +368,6 @@ async function assembleRuntime(
 
   const skillRegistry = new SkillRegistry(now);
   const mentorshipLedger = new MentorshipLedger(skillRegistry, now);
-  const orgRegistry = new OrgRegistry(now);
   // One audit spine: the dispatcher's decisions, the registry's revocations and
   // whatever transport the caller wants (stderr, JSONL file) all funnel here.
   const fileSink: AuditSink | null = options.auditFile
@@ -942,7 +940,7 @@ async function assembleRuntime(
   };
 
   const components: RuntimeComponents = {
-    registry, oversight, orchestrator, dagRunner, planFlow, dataDomainStore, skillRegistry, memoryStore, connectorRegistry, mentorshipLedger, orgRegistry, domainGrants, operatorGrantLedger, executionDelegationLedger, delegationContracts, watches,
+    registry, oversight, orchestrator, dagRunner, planFlow, dataDomainStore, skillRegistry, memoryStore, connectorRegistry, mentorshipLedger, domainGrants, operatorGrantLedger, executionDelegationLedger, delegationContracts, watches,
     // MemoryPort v1 §7: the HTTP consumer face writes its service-call lines
     // on the same audit spine; not part of any snapshot.
     auditSink,

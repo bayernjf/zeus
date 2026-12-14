@@ -20,7 +20,6 @@ import type { JsonlEvalRunsStore } from '../evals/runs-store.js';
 import { MAX_EVAL_RUN_QUERY_LIMIT, queryEvalRuns } from '../evals/runs-store.js';
 import type { MetricsHistory } from '../observability/metrics-history.js';
 import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from '../observability/prometheus.js';
-import type { OrgRegistry } from '../org/registry.js';
 import type { SkillRegistry } from '../skills/registry.js';
 import type { MentorshipLedger } from '../skills/mentor.js';
 import type { CompetencyCheck, MentorshipStatus } from '../skills/mentor.js';
@@ -352,8 +351,6 @@ export type HttpDeps = {
   evalRunsStore?: JsonlEvalRunsStore;
   /** H2: live inventory of what the runtime holds and whether it persists. */
   runtimeStats?: () => RuntimeStats;
-  /** H2 (E9.3): department establishment chart, staffing and accountability. */
-  orgRegistry?: OrgRegistry;
   /** H2: memory source — the memory face (recall/facts/retract) and diary read/generate. */
   memoryStore?: MemoryStore;
   /** MemoryPort v1 §7: namespace-bound consumer tokens; unset = face not mounted. */
@@ -3743,10 +3740,6 @@ export function classifyRuntimeError(thrown: unknown): { status: number; code: s
   return thrown instanceof DomainError ? statusForKind(thrown.kind) : INTERNAL_ERROR_CLASSIFICATION;
 }
 
-export function classifyOrgError(thrown: unknown): { status: number; code: string } {
-  return thrown instanceof DomainError ? statusForKind(thrown.kind) : INTERNAL_ERROR_CLASSIFICATION;
-}
-
 // An untyped throw is a server bug: classifying it as 400 would tell the
 // client to change a request that cannot succeed, and echoing its message
 // leaks internals (operator text, file paths). Surface a fixed 500 instead;
@@ -3774,13 +3767,6 @@ export function mapRuntimeError(reply: FastifyReply, thrown: unknown): FastifyRe
   const { status, code } = classifyRuntimeError(thrown);
   if (thrown instanceof DomainError) return error(reply, status, code, messageOf(thrown));
   reply.log.error({ err: thrown }, 'unhandled runtime error');
-  return problemDetails(reply, INTERNAL_ERROR_DETAIL);
-}
-
-export function mapOrgError(reply: FastifyReply, thrown: unknown): FastifyReply {
-  const { status, code } = classifyOrgError(thrown);
-  if (thrown instanceof DomainError) return error(reply, status, code, messageOf(thrown));
-  reply.log.error({ err: thrown }, 'unhandled org error');
   return problemDetails(reply, INTERNAL_ERROR_DETAIL);
 }
 

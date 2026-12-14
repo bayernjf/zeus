@@ -21,8 +21,6 @@ import type { PersistedConnectorRecord } from '../mcp/types.js';
 import { ConnectorRegistry } from '../mcp/connectors.js';
 import type { MentorshipRecord } from '../skills/mentor.js';
 import { MentorshipLedger } from '../skills/mentor.js';
-import type { Department } from '../org/types.js';
-import type { OrgRegistry } from '../org/registry.js';
 import type { ExecutionDelegationNonceLedger } from '../delegation/execution-delegation.js';
 import type { DelegationContract, DelegationContractRegistry } from '../delegation/delegation-contract.js';
 import type { Watch, WatchRegistry } from '../watch/watch.js';
@@ -63,8 +61,6 @@ export type RuntimeSnapshot = {
   connectors?: PersistedConnectorRecord[];
   /** E2.5: mentorship records. Optional for backward compat. */
   mentorships?: MentorshipRecord[];
-  /** E9.3: department establishment. Optional for backward compat. */
-  org?: Department[];
   /** E6.4: cross-domain grants + spent nonces. Optional for backward compat. */
   domainGrants?: DomainGrantState;
   /**
@@ -111,8 +107,6 @@ export type RuntimeComponents = {
   connectorRegistry?: ConnectorRegistry;
   /** E2.5: when assembled, mentorship records are persisted and restored. */
   mentorshipLedger?: MentorshipLedger;
-  /** E9.3: when assembled, the department establishment is persisted and restored. */
-  orgRegistry?: OrgRegistry;
   /** E6.4: when assembled, cross-domain grants survive a restart. */
   domainGrants?: DomainGrantRegistry;
   /** E3.5 / deferred #14: consumed operator write-grant nonces survive a restart. */
@@ -141,7 +135,6 @@ export function collectRuntimeState(components: RuntimeComponents): Omit<Runtime
     ...(components.memoryStore ? { memory: components.memoryStore.exportState() } : {}),
     ...(components.connectorRegistry ? { connectors: components.connectorRegistry.exportState() } : {}),
     ...(components.mentorshipLedger ? { mentorships: components.mentorshipLedger.exportState() } : {}),
-    ...(components.orgRegistry ? { org: components.orgRegistry.exportState() } : {}),
     ...(components.domainGrants ? { domainGrants: components.domainGrants.exportState() } : {}),
     ...(components.operatorGrantLedger ? { writeGrantNonces: components.operatorGrantLedger.exportState() } : {}),
     ...(components.executionDelegationLedger
@@ -161,7 +154,6 @@ export function applyRuntimeState(components: RuntimeComponents, snapshot: Omit<
   if (components.memoryStore && snapshot.memory) components.memoryStore.importState(snapshot.memory);
   if (components.connectorRegistry && snapshot.connectors) components.connectorRegistry.importState(snapshot.connectors);
   if (components.mentorshipLedger && snapshot.mentorships) components.mentorshipLedger.importState(snapshot.mentorships);
-  if (components.orgRegistry && snapshot.org) components.orgRegistry.importState(snapshot.org);
   if (components.domainGrants && snapshot.domainGrants) components.domainGrants.importState(snapshot.domainGrants);
   if (components.operatorGrantLedger && snapshot.writeGrantNonces) components.operatorGrantLedger.importState(snapshot.writeGrantNonces);
   if (components.executionDelegationLedger && snapshot.executionDelegationNonces) {
@@ -190,7 +182,6 @@ export class FileRuntimeStateStore {
       ...(state.memory ? { memory: state.memory } : {}),
       ...(state.connectors ? { connectors: state.connectors } : {}),
       ...(state.mentorships ? { mentorships: state.mentorships } : {}),
-      ...(state.org ? { org: state.org } : {}),
       ...(state.domainGrants ? { domainGrants: state.domainGrants } : {}),
       ...(state.writeGrantNonces ? { writeGrantNonces: state.writeGrantNonces } : {}),
       ...(state.executionDelegationNonces ? { executionDelegationNonces: state.executionDelegationNonces } : {}),
