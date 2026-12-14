@@ -41,7 +41,11 @@ const reviewTask: OrgTask = {
   updatedAt: '2026-12-14T00:00:00.000Z',
 };
 
-function deps(accepted: ReturnType<typeof vi.fn>, rejected: ReturnType<typeof vi.fn>): BoardRunDeps {
+function deps(
+  accepted: ReturnType<typeof vi.fn>,
+  rejected: ReturnType<typeof vi.fn>,
+  employees: readonly Employee[] = roster,
+): BoardRunDeps {
   const org = {
     getTask: () => reviewTask,
     acceptTaskReview: accepted,
@@ -49,7 +53,8 @@ function deps(accepted: ReturnType<typeof vi.fn>, rejected: ReturnType<typeof vi
   };
   const board = {
     get: (id: string) => ({ id, organizationId: 'org-1', execution: { orgTaskId: 'org-t-1' } }),
-    findEmployee: async (ref: string) => roster.find(e => e.staffId === ref || e.id === ref),
+    findEmployee: async (ref: string) => employees.find(e => e.staffId === ref || e.id === ref),
+    listEmployees: async () => employees,
     setStatus: () => undefined,
     setEvidence: () => undefined,
   };
@@ -110,7 +115,7 @@ describe('board review authorization (P3-03)', () => {
     expect(accepted2).not.toHaveBeenCalled();
   });
 
-  it('keeps the open path when no reviewer is named', async () => {
+  it('derives the org owner when no reviewer is named', async () => {
     const accepted = vi.fn();
     await acceptBoardReviewRoute(
       deps(accepted, vi.fn()),
@@ -118,5 +123,27 @@ describe('board review authorization (P3-03)', () => {
       reply() as unknown as FastifyReply,
     );
     expect(accepted).toHaveBeenCalledWith('org-t-1');
+  });
+
+  it('keeps the open path in an org with no owner/admin', async () => {
+    const accepted = vi.fn();
+    await acceptBoardReviewRoute(
+      deps(accepted, vi.fn(), [member, executor]),
+      { params: { id: 'b-001' }, body: {} } as unknown as FastifyRequest,
+      reply() as unknown as FastifyReply,
+    );
+    expect(accepted).toHaveBeenCalledWith('org-t-1');
+  });
+
+  it('refuses an explicit reviewer that is not on the roster', async () => {
+    const accepted = vi.fn();
+    const r = reply() as unknown as FastifyReply;
+    await acceptBoardReviewRoute(
+      deps(accepted, vi.fn()),
+      { params: { id: 'b-001' }, body: { reviewer: 'nobody' } } as unknown as FastifyRequest,
+      r,
+    );
+    expect((r as unknown as { code: ReturnType<typeof vi.fn> }).code).toHaveBeenCalledWith(400);
+    expect(accepted).not.toHaveBeenCalled();
   });
 });

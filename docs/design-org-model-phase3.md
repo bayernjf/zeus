@@ -211,6 +211,7 @@ skill_registry(
 
 - 判定落在服务层（`RosterService` 或新增 `AuthorityService`），看板 review 按钮 + HTTP 层按此判定显隐与放行。
 - `org owner/admin` 可审全 org：`authority.org ∈ {owner, admin}`；`team lead`：`authority.team === 'lead'` 且卡片执行者 `team_id` 与其一致；其余一律 403。
+- **接线状态（2026-12-14）**：`reviewPermission` 已落码并被 `board-v1` 的 accept/reject 调用。reviewer 解析顺序：请求显式 `reviewer`（staffId 或内部 id；查不到→400）→ 否则回落 `defaultReviewer()`，即 org 内**唯一活跃 owner/admin**。org 既无 owner/admin（或不止一个）时保留单操作者开放路径——此时没有可判定的主体，硬判会把人锁在门外。真机现状：`org:bay` 有 `bay1`(owner)，`org:tier0-daily` 只有 3 个 agent member、**无 owner/admin**，因此后者仍走开放路径。
 
 ### 4.2 D3 升级路径（推荐）
 
@@ -218,6 +219,7 @@ skill_registry(
 - 语义：任务要求 D3（不可逆/对外动作）时，若执行者不是 owner/admin，**沿 `reportTo` 链向上找第一个 authority 足以决策的人**做 review，找不到（树顶非 owner/admin）则 fail-closed 到 org owner。
 - 实现上：`assertGradeScope` / `grade-guard.ts` 已有「required grade vs approvedCeil」的判定骨架，补一个「把 D3 请求路由到 owner/admin 的 review」环节即可，不改 Grade 分级本身。
 - 边界：`reportTo` 树根必须是 owner（阶段二已保证每 org 一个 owner、防环），所以升级链必然有终点。
+- **阻塞点（2026-12-14 实测）**：`escalateForDecision` 仍是零生产调用方，原因不是代码量而是数据前置——真机 `org:tier0-daily` **没有任何 owner/admin 员工**（只有 `tst1/2/3` 三个 agent member，`authority_json` 为 `{}`）。此时把 D3 审批改成「必须由升级链上的 owner/admin 签」会让该 org 的 D3 决策永久无法结算（fail-closed 到无解）。因此接线前必须先二选一：① 给 `org:tier0-daily` 补一个 human owner 员工；② 明确该 org 的 D3 决策由外部操作者签、升级判定只对「有 owner 的 org」生效（与 §4.1 reviewer 回落同构）。选定后再动 `claimResume` 的审批入口。
 
 ### 4.3 组织图 UI 与升级路径 UI
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Employee } from './roster.js';
-import { escalateForDecision, reviewPermission } from './authority.js';
+import { defaultReviewer, escalateForDecision, reviewPermission } from './authority.js';
 
 function emp(overrides: Partial<Employee> & { id: string; staffId: string }): Employee {
   return {
@@ -94,5 +94,25 @@ describe('escalateForDecision', () => {
     const a = emp({ id: 'e-a', staffId: 'a', reportTo: 'e-b' });
     const b = emp({ id: 'e-b', staffId: 'b', reportTo: 'e-a' });
     expect(escalateForDecision(a, [a, b])).toBeUndefined();
+  });
+});
+
+describe('defaultReviewer', () => {
+  it('returns the unique active owner/admin', () => {
+    expect(defaultReviewer([owner, member, agentA])?.staffId).toBe('own1');
+    expect(defaultReviewer([admin, member])?.staffId).toBe('adm1');
+  });
+
+  it('returns undefined when the org has no owner/admin', () => {
+    expect(defaultReviewer([member, agentA])).toBeUndefined();
+  });
+
+  it('returns undefined when several owner/admin exist (no guessing)', () => {
+    expect(defaultReviewer([owner, admin])).toBeUndefined();
+  });
+
+  it('ignores a disabled owner', () => {
+    const off = emp({ id: 'e-off', staffId: 'off1', authority: { org: 'owner' }, status: 'disabled' });
+    expect(defaultReviewer([off, member])).toBeUndefined();
   });
 });

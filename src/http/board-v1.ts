@@ -15,7 +15,7 @@ import {
 } from '../board/exec.js';
 import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
 import type { OrgTask } from '../core/org/types.js';
-import { reviewPermission } from '../core/org/authority.js';
+import { defaultReviewer, reviewPermission } from '../core/org/authority.js';
 import { BoardError, type BoardService } from '../board/service.js';
 
 function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
@@ -320,25 +320,30 @@ function executionTaskId(deps: BoardRunDeps, cardId: string): string {
 
 /**
  * Review authorization (design-org-model-phase3 §4.1/§4.2). The reviewer is an
- * explicit staffId for now — the human-login relationship that would derive it
- * automatically is still deferred, so a request without `reviewer` keeps the
- * legacy single-operator open path. When a reviewer is named, owner/admin may
- * review any card in the org, a team lead only their own team's cards, and a
- * D3 decision escalates to the executor's org owner/admin.
+ * explicit staffId/id when the caller names one; otherwise it falls back to the
+ * org's unique active owner/admin, so single-operator local use exercises the
+ * permission instead of silently skipping it. An org with no active owner/admin
+ * (or several) keeps the legacy open path — authority cannot be enforced before
+ * the org has an owner. When a reviewer is resolved, owner/admin may review any
+ * card in the org and a team lead only their own team's cards.
  */
 async function authorizeReview(
   deps: BoardRunDeps,
   cardId: string,
   reviewerRef: string | undefined,
 ): Promise<void> {
-  if (!reviewerRef) return;
   const card = deps.board.get(cardId);
   const orgTask = deps.org.getTask(card.execution!.orgTaskId);
   const organizationId = card.organizationId ?? orgTask.organizationId;
-  const reviewer = await deps.board.findEmployee(reviewerRef, organizationId);
-  if (!reviewer) {
+  const explicit = reviewerRef
+    ? await deps.board.findEmployee(reviewerRef, organizationId)
+    : undefined;
+  if (reviewerRef && !explicit) {
     throw new BoardError(`reviewer ${reviewerRef} is not a roster employee`, 'BOARD_VALIDATION');
   }
+  const reviewer = explicit
+    ?? defaultReviewer(await deps.board.listEmployees(organizationId));
+  if (!reviewer) return;
   const executor = orgTask.employeeId
     ? await deps.board.findEmployee(orgTask.employeeId, organizationId)
     : undefined;

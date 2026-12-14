@@ -63,6 +63,17 @@ export function reviewPermission(reviewer: Employee, subject: ReviewSubject): Re
 }
 
 /**
+ * Single-operator default for the review path: the org's unique active
+ * owner/admin, if it has exactly one. Returns undefined when the org has none
+ * or several — callers must then keep the legacy open path rather than guess
+ * which person is operating.
+ */
+export function defaultReviewer(employees: readonly Employee[]): Employee | undefined {
+  const deciders = employees.filter(employee => isActive(employee) && isOrgDecider(employee));
+  return deciders.length === 1 ? deciders[0] : undefined;
+}
+
+/**
  * Walk `employee.reportTo` upward to the first employee whose org authority is
  * owner/admin. Returns undefined when the chain never reaches one (fail-closed);
  * a cycle (which the roster write path already forbids) also returns undefined.

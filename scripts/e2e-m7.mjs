@@ -2,6 +2,14 @@
 /**
  * T-M7-05: repeatable, deterministic, replayable org-level e2e closed loop.
  *
+ * ⚠️ LEGACY / DEPRECATED (design-org-model-phase3 §二.0, 2026-12-14): this suite
+ * exercises the legacy **position → agent-world direct** path (it spawns a real
+ * agent-world with WORKER=fake and drives `agent-world:run-graph`). Employees are
+ * executed through the **apollo** executor (`apollo:run-<runtime>`), a different
+ * execution mechanism — so this must NOT be rewritten onto employees (that would
+ * swap the system under test and produce pseudo-coverage). It retires together
+ * with the position routes in P3-07. Employee-path E2E needs a separate suite.
+ *
  * Boots TWO real processes (no stubs, no in-memory fake HTTP):
  *   1. a real agent-world pnpm-monorepo server (WORKER=fake replaces ONLY model
  *      calls; the graph engine, gates, human halts, events and artifacts really
