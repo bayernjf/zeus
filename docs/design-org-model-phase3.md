@@ -1,6 +1,6 @@
 # 组织模型 · 阶段三清旧收尾与授权落地规格
 
-> 状态：**草案 · v0.3（2026-12-14）** —— 决策点 2/3 已落码（P3-02 基础 + P3-03 权限）；决策点 1：position 创建面已随 P3-07 下线，`positions`/`departments`/`position_id` 已随 P3-07b drop，旧 `/api/org` 面因读的是 `OrgRegistry` 内存部门（与 SQLite 表无关）而保留待决；决策点 4 已完成：31 条历史任务归档只读（P3-05）+ 旧 schema drop（P3-07b）；P3-06 team pipeline 仍待拍板。
+> 状态：**草案 · v0.4（2026-12-14）** —— 决策点 2/3 已落码（P3-02 基础 + P3-03 权限）；决策点 1：position 路由已删（P3-07）、旧表已 drop（P3-07b）、旧 `/api/org/*` 13 条面已整体退役（P3-09），apollo roles/profiles 面**冻结**（P3-06，实测 roles/teams/profiles 全空，不删不迁，真要做串行流水线时再评估）；决策点 4 已完成：31 条归档 + 旧 schema drop。
 > 性质：实现规格。本文只定方案（删除清单、兼容窗口、skill registry 形态、authority/reportTo 语义、历史退役顺序），**不落码**；语义模型见 [design-org-model.md](design-org-model.md)（阶段一），阶段二落码见 [design-org-model-phase2.md](design-org-model-phase2.md)，实施进度只记 [handoff.md](../handoff.md)。
 > 前置状态：阶段二 2.1–2.8 已落码并实测，`typecheck` / `build` 通过、全量 3337/3337 绿；真实库已完成 `tst` / `bay` 初始化。
 
@@ -269,6 +269,8 @@ skill_registry(
 5. **P3-05 历史归档**（决策点 4 第一步）：归档 31 条历史任务，保留只读打开。
 6. **P3-06 team pipeline 决策 + 第二批清旧**（决策点 1 第二批）：owner 拍板迁移或 sunset，再删 roles/profiles 面与旧 JSON store。
 7. **P3-07 缩窄版已落地（2026-12-14）**：删 `POST/GET /api/v1/org/departments`、`POST/GET /api/v1/org/positions`、`POST /api/v1/org/positions/:id/assign-agent` 五条路由与对应 handler（`org-v1.ts`），路由普查 226 → **221**（6 公开 + 215 bearer）；`tests/org-contract-v1.test.ts` 改成 employee 口径（建 org → team → employee → 派发 → D2 决策 → done），并新增一条 fail-closed 断言：带 `positionId` 建任务现在直接 404 `POSITION_NOT_FOUND`。**未做（P3-07b）**：drop `position_id` 列与 `departments`/`positions` 两表、删 `positionPlan()`/`matchPosition()`。顺延的理由不是犹豫，而是：① 31 条归档卡还靠 `position_id` 保留「它原来属于哪个岗位」这一历史信息，drop 会让归档失去可读性；② `positionPlan`/`matchPosition` 仍被 14 个测试文件的 32 处 `assignAgent` 夹具使用，整体改写是一次独立的重构批，混在这里会把路由下线这个可回滚的小改动变成大爆改。
+
+8. **P3-09 旧 `/api/org/*` 面整体退役已落地（2026-12-14）**：`/api/org/chart`、`/api/org/accountability/:intentId`、部门建编/成员/lead、seatGrants 四条（GET/POST/waive/seatGrant/withdraw）、`/:id/briefing/:agentId`、`/:id/first-task` 共 **13 条**整块删除，路由普查 221 → **208**（6 公开 + 202 bearer）。监督台「组织」页改为**只读**消费 v1 `GET /api/v1/org/organizations|teams|employees`（按 org → team 列 staffId/姓名/类型/authority/runtime/skills/status，员工行可展开完整 profile JSON）；作战室「责任链」面板随之删除（它读的是已空的 `OrgRegistry` 部门表，恒返回 unassigned，属于会说谎的面）。**退役判断依据**：实测 `GET /api/org/chart` 返回 `{"departments":[]}`、`runtime-state.json` 的 registry 为空数组，而真实名册在 v1（`org:tier0-daily` 4 名员工），旧页既能写"幽灵部门"、又显示空组织，**比没有更糟**。seatGrant/简报/first-task 这套上岗门是给多 Agent 招聘场景设计的，4 个固定成员从未签发过 grant，随部门面一并退役，语义重设计登记在 `deferred-items.md #46`。
 
 每片结束都要 `typecheck` / `test` / `build` 绿，涉及路由删除同步 `docs/feature-inventory.md` census 与 `doc-consistency` 18/18。
 
