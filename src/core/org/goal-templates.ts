@@ -63,7 +63,6 @@ export interface ExpandedGoalStep {
   title: string;
   payload?: Json;
   requiredSkill?: string;
-  positionId?: string;
   /** Earlier template step ids this step waits for. */
   dependsOn: string[];
 }
@@ -131,7 +130,6 @@ export function expandGoalSteps(goal: OrgGoal): ExpandedGoalStep[] {
       title: step.title ?? template.title,
       ...(step.payload !== undefined ? { payload: step.payload } : {}),
       ...(step.requiredSkill ? { requiredSkill: step.requiredSkill } : {}),
-      ...(step.positionId ? { positionId: step.positionId } : {}),
       dependsOn: [...(step.dependsOn ?? [])],
     }));
   }
@@ -142,7 +140,6 @@ export function expandGoalSteps(goal: OrgGoal): ExpandedGoalStep[] {
       title: template?.title ?? goal.title,
       ...(template?.payload !== undefined ? { payload: template.payload } : {}),
       ...(template?.requiredSkill ? { requiredSkill: template.requiredSkill } : {}),
-      ...(template?.positionId ? { positionId: template.positionId } : {}),
       dependsOn: [],
     },
   ];

@@ -20,7 +20,8 @@
  * durable orchestration (queueing, restart, persistence) is a later slice;
  * here the contract is fully exercised in memory.
  */
-import type { Json, OrgTask, Position } from '../types.js';
+import type { Json, OrgTask } from '../types.js';
+import type { Grade } from '../../types.js';
 import type { DecisionRequest } from '../../grading/policy.js';
 import type { DecisionRecord } from '../../decision-service/types.js';
 import type { RetryPolicy } from './backoff.js';
@@ -37,6 +38,27 @@ export interface ExecutionProgress {
 /** A progress record as persisted on the task. */
 export interface StoredProgress extends ExecutionProgress {
   at: string;
+}
+
+/**
+ * The authority/tool surface a task runs under. Historically this was a bound
+ * Position; phase 2 synthesizes it from an agent employee's profile + authority
+ * (design-org-model-phase2.md §6). Only the fields the runner enforces are
+ * carried — the full Position record is never required to execute.
+ */
+export interface ExecutionTarget {
+  /** Highest grade the run may act autonomously. */
+  decisionScope?: Grade;
+  /** Tools granted to this run (enforced by the tool guard). */
+  allowedTools: readonly string[];
+  /** Department dimension for decision usage records (optional). */
+  departmentId?: string;
+  /**
+   * Resolved `SKILL.md` Instructions for the employee's declared skills
+   * (phase-3 §3). Adapters with a prompt channel prepend these; a run whose
+   * declared skill cannot be resolved fails closed before reaching one.
+   */
+  skillInstructions?: readonly string[];
 }
 
 /** Decision request from the executor; domain is prefilled by the runner. */
@@ -86,11 +108,12 @@ export class InMemoryActionStore implements ActionResultStore {
  */
 export interface ExecutorContext {
   task: OrgTask;
-  position: Position;
+  /** The authority/tool surface this run is executed under. */
+  target: ExecutionTarget;
   agentId: string;
   /** True when re-invoked after a blocked decision was resolved. */
   resumed: boolean;
-  /** Tools granted to the bound position (== position.allowedTools). */
+  /** Tools granted to this run (== target.allowedTools). */
   allowedTools: readonly string[];
   /** Credential references available to this run; never the secret value. */
   credentialRefs: readonly CredentialRef[];
@@ -169,7 +192,7 @@ export interface Timing {
 /** Full runner configuration. */
 export interface RunTaskParams extends Timing {
   task: OrgTask;
-  position: Position;
+  target: ExecutionTarget;
   agentId: string;
   resumed?: boolean;
   /** The decision that unblocked this resume, if any. */

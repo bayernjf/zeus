@@ -27,6 +27,14 @@ import {
   MIGRATION_0016_APOLLO_RUN_HANDOFFS,
   MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
   MIGRATION_0018_BOARD_TASK_SEQUENCE,
+  MIGRATION_0019_BOARD_TASK_REPO,
+  MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+  MIGRATION_0021_ORG_CODE_UNIQUE,
+  MIGRATION_0022_SKILL_REGISTRY,
+  MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+  MIGRATION_0024_ORG_TASKS_ARCHIVE,
+  MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
+  MIGRATION_0026_DROP_POSITION_SCHEMA,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -34,8 +42,6 @@ import { SqliteActionStore } from './sqlite-action-store.js';
 import type { DecisionRecord } from '../decision-service/types.js';
 import type {
   Organization,
-  Department,
-  Position,
   OrgTask,
 } from '../org/types.js';
 import { DEFAULT_POLICY_V1 } from '../grading/default-policy.js';
@@ -84,24 +90,11 @@ function sampleRecord(): DecisionRecord {
 function sampleOrg(): Organization {
   return { format: 'zeus-organization', version: 1, id: 'org-1', name: '自营', scaleTier: 'single', createdAt: TS };
 }
-function sampleDept(): Department {
-  return { format: 'zeus-department-v1', version: 1, id: 'dept-1', organizationId: 'org-1', name: '电商部', mission: '电商经营', createdAt: TS };
-}
-function samplePosition(): Position {
-  return {
-    format: 'zeus-position', version: 1, id: 'pos-1', organizationId: 'org-1',
-    departmentId: 'dept-1', name: '运营岗', responsibilities: ['上架'],
-    requiredSkills: ['listing'], allowedTools: ['loom'],
-    credentialRefs: ['agent-world:service-token'], decisionScope: 'D1',
-    budget: { maxCostUsd: 12.5, maxInputTokens: 8_000 },
-    createdAt: TS,
-  };
-}
 function sampleTask(): OrgTask {
   return {
     format: 'zeus-org-task', version: 1, id: 'task-1', organizationId: 'org-1',
     title: '上架商品', payload: { sku: 'sku-1' }, requiredSkill: 'listing',
-    positionId: 'pos-1', status: 'pending',
+    status: 'pending',
     transitions: [{ status: 'pending', at: TS }], createdAt: TS, updatedAt: TS,
   };
 }
@@ -130,6 +123,14 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0016_APOLLO_RUN_HANDOFFS,
       MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
       MIGRATION_0018_BOARD_TASK_SEQUENCE,
+      MIGRATION_0019_BOARD_TASK_REPO,
+      MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+      MIGRATION_0021_ORG_CODE_UNIQUE,
+      MIGRATION_0022_SKILL_REGISTRY,
+      MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+      MIGRATION_0024_ORG_TASKS_ARCHIVE,
+      MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
+      MIGRATION_0026_DROP_POSITION_SCHEMA,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -151,7 +152,35 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0016_APOLLO_RUN_HANDOFFS,
       MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
       MIGRATION_0018_BOARD_TASK_SEQUENCE,
+      MIGRATION_0019_BOARD_TASK_REPO,
+      MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+      MIGRATION_0021_ORG_CODE_UNIQUE,
+      MIGRATION_0022_SKILL_REGISTRY,
+      MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+      MIGRATION_0024_ORG_TASKS_ARCHIVE,
+      MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
+      MIGRATION_0026_DROP_POSITION_SCHEMA,
     ]);
+    db.close();
+  });
+
+  it('migrates a fresh database through the position drop (0024-0026)', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0024_ORG_TASKS_ARCHIVE);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0026_DROP_POSITION_SCHEMA);
+    // The legacy position schema is gone from a fresh DB; the archive column and
+    // employee dispatch survive.
+    const positionsTable = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+      .get();
+    expect(positionsTable).toBeUndefined();
+    const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+    expect(cols.some((c) => c.name === 'position_id')).toBe(false);
+    expect(cols.some((c) => c.name === 'archived')).toBe(true);
+    expect(cols.some((c) => c.name === 'employee_id')).toBe(true);
     db.close();
   });
 
@@ -235,6 +264,79 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
+  it('upgrades a legacy database with the roster tables and scope columns (0020)', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    // 0019-era schema: legacy org/board tables without the roster columns.
+    db.exec(`
+      CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
+      CREATE TABLE organizations (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, scale_tier TEXT NOT NULL,
+        parent_id TEXT, concurrency_limit INTEGER, created_at TEXT NOT NULL);
+      CREATE TABLE org_tasks (
+        id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, title TEXT NOT NULL,
+        payload_json TEXT NOT NULL, required_skill TEXT, position_id TEXT,
+        assigned_agent_id TEXT, run_id TEXT, status TEXT NOT NULL,
+        transitions_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE board_tasks (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL,
+        assignee_json TEXT, depends_on_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO organizations (id, name, scale_tier, created_at)
+        VALUES ('org-1', '自营', 'single', '${TS}');
+    `);
+    // Mark every migration before 0020 applied so only the roster one runs.
+    const before = [
+      MIGRATION_ID,
+      MIGRATION_0002_ORG_TASK_EXECUTION,
+      MIGRATION_0003_ORG_TASK_ACTIONS,
+      MIGRATION_0004_POSITION_CREDENTIALS,
+      MIGRATION_0005_DECISION_WEBHOOKS,
+      MIGRATION_0006_ORG_FIELD_GAPS,
+      MIGRATION_0007_ORG_EXPERIENCE,
+      MIGRATION_0008_ORG_GOALS,
+      MIGRATION_0009_ORG_GOAL_SCHEDULES,
+      MIGRATION_0010_ORG_GOAL_TEMPLATES,
+      MIGRATION_0011_APOLLO_RUN_EVIDENCE,
+      MIGRATION_0012_POSITION_BUDGET,
+      MIGRATION_0013_ORG_TASK_WORKSPACE,
+      MIGRATION_0014_BOARD_TASKS,
+      MIGRATION_0015_APOLLO_TASK_AUDIT,
+      MIGRATION_0016_APOLLO_RUN_HANDOFFS,
+      MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED,
+      MIGRATION_0018_BOARD_TASK_SEQUENCE,
+      MIGRATION_0019_BOARD_TASK_REPO,
+    ];
+    for (const id of before) {
+      db.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)').run(id, TS);
+    }
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0020_ORG_EMPLOYEE_MODEL);
+
+    const colsOf = (table: string) =>
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+    expect(colsOf('organizations')).toEqual(expect.arrayContaining(['code', 'employee_seq']));
+    expect(colsOf('org_tasks')).toContain('employee_id');
+    expect(colsOf('board_tasks')).toContain('organization_id');
+
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
+    ).map((t) => t.name);
+    expect(tables).toEqual(expect.arrayContaining(['teams', 'employees', 'employee_profiles']));
+
+    // The pre-existing organization survives with the new default sequence.
+    expect(new SqliteOrgStore(db).getOrganization('org-1')?.name).toBe('自营');
+
+    expect(appliedMigrations(db)).toContain(MIGRATION_0021_ORG_CODE_UNIQUE);
+    const insertOrg = (id: string, code: string) =>
+      db
+        .prepare('INSERT INTO organizations (id, name, scale_tier, code, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, id, 'single', code, TS);
+    insertOrg('org-code-a', 'tst');
+    expect(() => insertOrg('org-code-b', 'tst')).toThrow(/UNIQUE/);
+    db.close();
+  });
+
   it('persists and reloads the org/task observability fields (0006)', async () => {
     const file = await freshFile();
     const db = openSqlite(file);
@@ -284,17 +386,17 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
-  it('persists position_id through the claim update (survives reload)', () => {
+  it('persists employee_id through the claim update (survives reload)', () => {
     const db = openSqlite(':memory:');
     migrate(db);
     new SqliteOrgStore(db).putOrganization(sampleOrg());
     const store = new SqliteOrgStore(db);
     const created = sampleTask();
-    store.putTask(created); // pending, no position yet
-    store.putTask({ ...created, positionId: 'pos-1', assignedAgentId: 'agent-1', status: 'running' });
+    store.putTask(created); // pending, no employee yet
+    store.putTask({ ...created, employeeId: 'emp-1', assignedAgentId: 'agent-1', status: 'running' });
 
     const reloaded = store.getTask(created.id);
-    expect(reloaded?.positionId).toBe('pos-1');
+    expect(reloaded?.employeeId).toBe('emp-1');
     expect(reloaded?.assignedAgentId).toBe('agent-1');
     expect(reloaded?.status).toBe('running');
     db.close();
@@ -397,6 +499,17 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
+  it('seeds the baseline policy only when it is missing', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    migrate(db);
+    const store = new SqlitePolicyStore(db);
+    expect(store.ensure(DEFAULT_POLICY_V1)).toBe(true);
+    expect(store.ensure(DEFAULT_POLICY_V1)).toBe(false);
+    expect(store.versions()).toEqual([1]);
+    db.close();
+  });
+
   it('survives a process restart (close + reopen same file)', async () => {
     const file = await freshFile();
 
@@ -405,8 +518,6 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     await new SqliteDecisionStore(db).put(sampleRecord());
     const org = new SqliteOrgStore(db);
     org.putOrganization(sampleOrg());
-    org.putDepartment(sampleDept());
-    org.putPosition(samplePosition());
     org.putTask(sampleTask());
     db.close();
 
@@ -418,10 +529,6 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(record?.approvals).toHaveLength(1);
     const org2 = new SqliteOrgStore(db);
     expect(org2.getOrganization('org-1')?.name).toBe('自营');
-    expect(org2.getDepartment('dept-1')?.mission).toBe('电商经营');
-    expect(org2.getPosition('pos-1')?.decisionScope).toBe('D1');
-    expect(org2.getPosition('pos-1')?.credentialRefs).toEqual(['agent-world:service-token']);
-    expect(org2.getPosition('pos-1')?.budget).toEqual({ maxCostUsd: 12.5, maxInputTokens: 8_000 });
     const task = org2.getTask('task-1');
     expect(task?.status).toBe('pending');
     expect(task?.transitions).toHaveLength(1);
@@ -557,7 +664,7 @@ describe('SqliteOrgStore goals (F5.1/F5.2)', () => {
     const snapshot = store.exportSnapshot();
     expect(snapshot.goals).toHaveLength(1);
     const restored = new SqliteOrgStore(db);
-    restored.importSnapshot({ ...snapshot, organizations: [], departments: [], positions: [], tasks: [] });
+    restored.importSnapshot({ ...snapshot, organizations: [], tasks: [] });
     expect(restored.getGoal('goal-1')?.title).toBe('每周复盘（改）');
     expect(restored.deleteGoal('goal-1')).toBe(true);
     expect(restored.getGoal('goal-1')).toBeUndefined();

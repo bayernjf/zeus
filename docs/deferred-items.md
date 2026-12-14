@@ -10,7 +10,7 @@
 
 ### #41 企业形态：隔离实例 vs 同实例多租户 ✅ 已销项（2026-10-08，决策裁定）
 - 议题：一家公司用 zeus 时，是**每个客户（或每个团队）一套进程**（隔离实例），还是**一套进程内跑多个租户**（同实例多租户）。这条决定会决定认证面、状态文件形状、备份清单粒度和运维模型，所以必须显式记，不能靠"以后再说"默认成某一边。
-- **现状（代码级，2026-10-05 测）**：租户**模型**已在库内——三级范围（org/部门/成员）与跨域一次性授权判定见 `src/dataDomain/authorization.ts:74-74 #decideDataDomainAccess`（#6 销项时落地）。但进程**只有一套身份**：H2 全操作面的挂载条件是单个 `ZEUS_INTERNAL_TOKEN`（注入 `src/http/serve.ts:838 #internalToken`，比较 `src/http/server.ts:623 #internalToken`），一份状态文件、一份审计文件。实测该面共 **78 条路由**，其中 3 条公开、**75 条共用同一个 bearer**。也就是：今天的实际隔离档位就是"一实例一租户"，租户范围只在**数据域内**收窄可见性，不区分"哪个客户在调这个进程"。
+- **现状（代码级，2026-10-05 测）**：租户**模型**已在库内——三级范围（org/部门/成员）与跨域一次性授权判定见 `src/dataDomain/authorization.ts:74-74 #decideDataDomainAccess`（#6 销项时落地）。但进程**只有一套身份**：H2 全操作面的挂载条件是单个 `ZEUS_INTERNAL_TOKEN`（注入 `src/http/serve.ts:916 #internalToken`，比较 `src/http/server.ts:623 #internalToken`），一份状态文件、一份审计文件。实测该面共 **78 条路由**，其中 3 条公开、**75 条共用同一个 bearer**。也就是：今天的实际隔离档位就是"一实例一租户"，租户范围只在**数据域内**收窄可见性，不区分"哪个客户在调这个进程"。
 - **A 隔离实例（当前倾向）**：
   - 代价：部署数量随客户数线性增长（每客户一套密钥、状态卷、备份计划、`ZEUS_*` 配置）；没有跨客户统一盘点/升级看板；版本要滚动 N 次；客户数上去之后运维是主要成本。
   - 收益：设计约束 4（个人域与企业域不互通）由**进程边界**保证，而不是由一段判定代码保证——判定代码出 bug 也越不过去；跨租户串数据这类事故的最坏情况被限制在单个进程内；一个客户的正文、名册、审计不会落在另一个客户的卷上；现有配置面**零改动**。
@@ -377,3 +377,17 @@
 - **另计**：同一临时配置还会报 `require-await` 69 条、`restrict-template-expressions` 3 条、`no-redundant-type-constituents` 1 条、`no-unnecessary-type-assertion` 1 条；`no-unused-vars` 16 条已被现有配置关闭，不计入。这些属于“风格噪音 / 待设计”面，`src` 全量切 `recommendedTypeChecked` 前需先定口径。
 - **为什么本轮不做**：已拍板先清 promise 族与机械可修部分；上述 57 条要逐条判断是真实缺陷还是类型设计问题（尤其 `no-base-to-string` 需要补序列化而不是强转）。
 - **建议做法**：按规则分批——先修 `no-base-to-string` 32 条（补 `JSON.stringify` 或结构化访问），再处理 3 条 `prefer-promise-reject-errors` 与 1 条 `unbound-method`，最后按目录迁移 `unsafe-*`；每批单独提交并跑全量门禁。
+
+### #46 多 Agent 上岗/席位授权（seatGrant + 首日简报）语义重设计
+- 背景：`src/onboarding/`（seatGrant 五层闸 + briefing，728 行）与 `/api/org/departments/:id/seatGrants|briefing|first-task` 在 2026-12-14（P3-09）随部门面整体退役。它服务的是"多 Agent 招聘/席位管理"：席位 → 账户 → 授权 → 带教 → 上岗五段门，外加首日简报。
+- 退役理由：Tier 0 的 `org:tier0-daily` 只有 4 个固定成员（tst1/tst2/tst3 + human owner tst4），没有招聘流程，grant 从未签发过；且 seatGrant 绑在 department 上，employee 模型里没有对应物。
+- 触发条件：出现**真实的多 Agent 上岗需求**（新增 agent 员工需要分阶段放权，而不是一次性 `employee.status=active`）。
+- 重设计方向（不要复活旧代码）：用 `employee.status`（probation/active/suspended）+ `authority` + `reportTo` 表达"试用/放权"；首日简报改为按 `teamId` 生成上下文（team + 直属上级 + 最近 10 条任务摘要），不再依赖 department。
+- 进程内残留：`src/onboarding/` 模块与 `serve.ts` 的 seatGrantLedger 装配仍在（无 HTTP 入口），清理由 handoff P3-10 跟踪。
+
+### #47 带教认证不是 provider 的唯一入口（`providedBy` 可经技能注册直写）
+- **缺口**：E2.5 的设计纪律是"提供者身份只能经认证获得"，HTTP 面也确实没有暴露 `grantProvider` 直调；但 `src/skills/spec-input.ts` 的字段白名单里就有 `providedBy`，`POST /api/skills` 注册/升级规格时可直接声明谁能提供，`providersFor()` 又优先读显式规格——于是认证可被绕过，"学习结果可验证"不成立。
+- **另一半缺口**：认证的 `checks`（`criterion`/`passed`/`score`）由调用方传入，内核只做加权求和与阈值比较，没有任何一步让 learner 真跑任务。`certified` 的实际含义是"操作者签字"，不是"能力被验证"。
+- **为什么登记不做**：Tier 0 自用只有 4 名员工、技能都已有 provider，台账 0 条；且修复要动数据模型（拆 provider 来源），不是补一个校验。原两个消费者（E9.2 上岗四闸、E9.1 首日简报）已随 P3-10 退役，当前没有真实需求驱动。
+- **触发条件**：出现"新 runtime / 新员工上岗前必须先考核才允许接活"的真实需求，或多 runtime 之间要做技能交接。
+- **建议做法（决定后）**：把 provider 拆成 `declared`（装技能时自报，注册面可写）与 `certified`（只能经 `grantProvider`），派发池取并集但审计能分辨来源；`POST /api/skills` 不再能写 `certified`。在此之前，E2.5 整体冻结（handoff E2.5 行）。

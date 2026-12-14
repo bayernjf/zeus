@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join, sep } from 'node:path';
+import { homedir } from 'node:os';
 import { NON_INTERACTIVE_SWITCHES } from './non-interactive-switches.js';
 
 export type AgentSource = 'built-in' | 'custom';
@@ -23,16 +24,25 @@ export type CustomAgentInput = {
   launchCommand: string;
 };
 
-function parseKeyValueCatalog(content: string): { name: string; launchCommand: string }[] {
-  return content.split(/\r?\n/).flatMap(line => {
-    const match = /^\s*"([^"]+)"\s*=\s*"([^"]+)"\s*$/.exec(line);
-    return match ? [{ name: match[1]!, launchCommand: match[2]! }] : [];
-  });
-}
+// Built-in presets are inlined rather than read from a sidecar `.conf` file:
+// a file beside the TypeScript source is not copied into `dist` by `tsc`, so the
+// compiled server would 500 on every runtime lookup. Keeping the catalogue in the
+// module makes `dist/http/serve.js` self-contained.
+const BUILT_IN_AGENTS: { name: string; launchCommand: string }[] = [
+  { name: 'Claude Code', launchCommand: 'claude' },
+  { name: 'Codex', launchCommand: 'codex' },
+  { name: 'Aider', launchCommand: 'aider' },
+  { name: 'OpenCode', launchCommand: 'opencode' },
+  { name: 'CodeBuddy', launchCommand: 'codebuddy' },
+  { name: 'Hermes', launchCommand: 'hermes' },
+  { name: 'OpenClaw', launchCommand: 'openclaw' },
+  { name: 'Doubao', launchCommand: 'doubao' },
+  { name: 'Auriga', launchCommand: 'auriga' },
+  { name: 'Pi', launchCommand: 'pi' },
+];
 
 function loadBuiltInAgents() {
-  const content = readFileSync(new URL('../agents.builtin.conf', import.meta.url), 'utf8');
-  return parseKeyValueCatalog(content).map((agent, index) => ({
+  return BUILT_IN_AGENTS.map((agent, index) => ({
     id: agent.launchCommand === 'claude' ? 'claude-code' : agent.launchCommand,
     ...agent,
     source: 'built-in' as const,
@@ -50,6 +60,7 @@ const BUILT_IN_CAPABILITIES: Record<string, AgentCapability[]> = {
   hermes: ['workspace-write', 'version-detection', 'non-interactive'],
   doubao: ['version-detection', 'non-interactive'],
   auriga: ['workspace-write', 'version-detection', 'non-interactive'],
+  pi: ['workspace-write', 'version-detection', 'non-interactive'],
 };
 
 type DetectionResult = { detected: boolean; version: string | null; detail: string };
@@ -59,6 +70,55 @@ type DetectionResult = { detected: boolean; version: string | null; detail: stri
 // that an unrelated MSYS `which` happened to be on PATH. Resolving through PATH and PATHEXT in
 // process removes the external binary, the per-probe child process, and the timeout that produced
 // the false negatives this file used to retry around.
+// A CLI installed by `npm -g`, fnm, nvm or a vendor installer does not
+// necessarily sit on the PATH of the daemon: launchd starts it with a minimal
+// environment, so `~/.zshrc` never runs and the daemon's PATH is not the one a
+// terminal shows. Discovery that only walks PATH therefore reports installed
+// Agents as absent — Pi lives in `~/.local/bin` and was invisible for exactly
+// this reason.
+const STATIC_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
+
+/** Version-manager prefixes that hold one bin directory per installed runtime. */
+const VERSIONED_BIN_ROOTS: { root: string[]; suffix: string[] }[] = [
+  { root: ['Library', 'Application Support', 'fnm', 'node-versions'], suffix: ['installation', 'bin'] },
+  { root: ['.local', 'share', 'fnm', 'node-versions'], suffix: ['installation', 'bin'] },
+  { root: ['.nvm', 'versions', 'node'], suffix: ['bin'] },
+  { root: ['.volta', 'tools', 'image', 'node'], suffix: ['bin'] },
+];
+
+function childDirs(parent: string): string[] {
+  try {
+    return readdirSync(parent, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name);
+  } catch {
+    // Absent or unreadable: the version manager simply is not installed.
+    return [];
+  }
+}
+
+/**
+ * Directories to search after PATH, in order. Covers what the mainstream
+ * Agent managers scan: the user-local bin, per-version node installs, and the
+ * vendor-specific bins those CLIs write to.
+ */
+export function fallbackBinDirs(): string[] {
+  const home = homedir();
+  const dirs = [
+    join(home, '.local', 'bin'),
+    join(home, '.grok', 'bin'),
+    join(home, '.bun', 'bin'),
+    join(home, '.npm-global', 'bin'),
+    join(home, '.cargo', 'bin'),
+  ];
+  for (const { root, suffix } of VERSIONED_BIN_ROOTS) {
+    const parent = join(home, ...root);
+    for (const version of childDirs(parent)) dirs.push(join(parent, version, ...suffix));
+  }
+  dirs.push(...STATIC_BIN_DIRS);
+  return dirs;
+}
+
 export function resolveExecutablePath(command: string): string | null {
   const executable = command.trim().split(/\s+/)[0];
   if (!executable) return null;
@@ -66,7 +126,10 @@ export function resolveExecutablePath(command: string): string | null {
   if (executable.includes('/') || executable.includes('\\') || isAbsolute(executable)) {
     return existsSync(executable) ? executable : null;
   }
-  const directories = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean);
+  const fromPath = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean);
+  // PATH first: an explicitly exported PATH is a statement of intent and must
+  // keep winning over whatever happens to sit in the install directories.
+  const directories = [...fromPath, ...fallbackBinDirs()];
   // cmd.exe tries the PATHEXT entries in order and only then a name with no extension. Order
   // matters here: an npm install leaves both `claude` (a POSIX sh script) and `claude.cmd` beside
   // each other, and handing the extensionless one to a shell hangs instead of running.
@@ -150,7 +213,7 @@ async function detect(command: string, spawn: ProbeSpawn = runProbe): Promise<De
   if (cached) return cached;
   const executable = resolveProbeExecutable(command);
   if (!executable) {
-    const result = { detected: false, version: null, detail: 'Command not found on local PATH.' };
+    const result = { detected: false, version: null, detail: 'Command not found on PATH or in the known install directories.' };
     detectionCache.set(command, result);
     return result;
   }
@@ -166,21 +229,32 @@ async function detect(command: string, spawn: ProbeSpawn = runProbe): Promise<De
   // those sentences in the field Studio labels as the version, so the panel stated a version number
   // the probe never obtained while its own detail line said the probe failed.
   const probeAnswered = !result.error && result.status === 0;
+  // Naming the directory matters: "on PATH" and "in ~/.local/bin" are different answers to
+  // "why can the daemon see this CLI when my terminal's PATH disagrees", and the panel is the
+  // only place that distinction is visible.
+  const where = describeLocation(executable);
   const detected = {
-    // PATH presence is discovery; a failing version probe must not hide an installed Agent.
+    // Resolvability is discovery; a failing version probe must not hide an installed Agent.
     detected: true,
     // Windows CLIs end their first line with CRLF; splitting on \n alone left a stray \r in the
     // version Studio displays.
     version: probeAnswered && output ? output.split(/\r?\n/)[0]! : null,
     detail: probeAnswered
-      ? 'Detected on local PATH.'
-      : 'Command found on local PATH; version probe failed.',
+      ? `Detected ${where}.`
+      : `Command found ${where}; version probe failed.`,
   };
   detectionCache.set(command, detected);
   return detected;
 }
 
 const detectionCache = new Map<string, DetectionResult>();
+
+/** How the probe reached a binary, phrased for the detail line. */
+function describeLocation(executable: string): string {
+  const pathDirs = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean);
+  if (pathDirs.some(directory => executable.startsWith(directory + sep))) return 'on local PATH';
+  return `in ${dirname(executable)}`;
+}
 const helpCache = new Map<string, string>();
 
 /** Version evidence for one installed Runtime command. Reuses the same cache as discovery. */
@@ -263,6 +337,40 @@ export async function discoverAgentRuntimes(custom: CustomAgentInput[] = [], spa
   for (const agent of loadBuiltInAgents()) {
     const result = await detect(agent.launchCommand, spawn);
     if (!result.detected) continue;
+    builtIns.push({
+      ...agent,
+      ...result,
+      capabilities: BUILT_IN_CAPABILITIES[agent.id] ?? ['version-detection'],
+      detail: result.detail,
+    });
+  }
+  const customAgents: AgentDescriptor[] = [];
+  for (const [index, agent] of custom.entries()) {
+    const result = await detect(agent.launchCommand, spawn);
+    customAgents.push({
+      id: `custom-${index + 1}`,
+      ...agent,
+      source: 'custom',
+      ...result,
+      capabilities: ['version-detection'],
+      detail: result.detail,
+    });
+  }
+  return [...builtIns, ...customAgents];
+}
+
+/**
+ * Every runtime candidate, detected or not. `discoverAgentRuntimes` drops the
+ * built-ins that were not found on PATH; a management UI wants the opposite —
+ * the full built-in catalogue so it can badge an entry "built-in / installed"
+ * versus "not installed". Detection is still real: each entry carries its own
+ * `detected` / `version` / `detail` from a PATH probe, and an undetected entry
+ * has `detected: false` rather than being absent.
+ */
+export async function listAgentRuntimes(custom: CustomAgentInput[] = [], spawn: ProbeSpawn = runProbe): Promise<AgentDescriptor[]> {
+  const builtIns: AgentDescriptor[] = [];
+  for (const agent of loadBuiltInAgents()) {
+    const result = await detect(agent.launchCommand, spawn);
     builtIns.push({
       ...agent,
       ...result,

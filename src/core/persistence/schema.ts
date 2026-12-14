@@ -29,6 +29,14 @@ export const MIGRATION_0015_APOLLO_TASK_AUDIT = '0015_apollo_task_audit';
 export const MIGRATION_0016_APOLLO_RUN_HANDOFFS = '0016_apollo_run_handoffs';
 export const MIGRATION_0017_ORG_TASK_REVIEW_REQUIRED = '0017_org_task_review_required';
 export const MIGRATION_0018_BOARD_TASK_SEQUENCE = '0018_board_task_sequence';
+export const MIGRATION_0019_BOARD_TASK_REPO = '0019_board_task_repo';
+export const MIGRATION_0020_ORG_EMPLOYEE_MODEL = '0020_org_employee_model';
+export const MIGRATION_0021_ORG_CODE_UNIQUE = '0021_org_code_unique';
+export const MIGRATION_0022_SKILL_REGISTRY = '0022_skill_registry';
+export const MIGRATION_0023_EMPLOYEE_CREDENTIALS = '0023_employee_credentials';
+export const MIGRATION_0024_ORG_TASKS_ARCHIVE = '0024_org_tasks_archive';
+export const MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME = '0025_snapshot_position_runtime';
+export const MIGRATION_0026_DROP_POSITION_SCHEMA = '0026_drop_position_schema';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -89,34 +97,77 @@ CREATE TABLE IF NOT EXISTS organizations (
   scale_tier TEXT NOT NULL,
   parent_id TEXT,
   concurrency_limit INTEGER,
+  code TEXT,
+  employee_seq INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS departments (
+CREATE TABLE IF NOT EXISTS teams (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
   name TEXT NOT NULL,
-  mission TEXT NOT NULL,
-  parent_id TEXT,
+  name_norm TEXT NOT NULL,
+  description TEXT,
   created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES organizations(id)
 );
 
-CREATE TABLE IF NOT EXISTS positions (
+CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_org_name ON teams(organization_id, name_norm);
+
+CREATE TABLE IF NOT EXISTS employees (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
-  department_id TEXT NOT NULL,
+  team_id TEXT,
+  staff_id TEXT NOT NULL,
   name TEXT NOT NULL,
-  responsibilities_json TEXT NOT NULL,
-  required_skills_json TEXT NOT NULL,
-  allowed_tools_json TEXT NOT NULL,
-  credential_refs_json TEXT NOT NULL DEFAULT '[]',
-  decision_scope TEXT NOT NULL,
-  budget_json TEXT,
-  agent_id TEXT,
+  name_norm TEXT NOT NULL,
+  type TEXT NOT NULL,
+  authority_json TEXT NOT NULL DEFAULT '{}',
+  report_to TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
   created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES organizations(id),
-  FOREIGN KEY (department_id) REFERENCES departments(id)
+  FOREIGN KEY (team_id) REFERENCES teams(id),
+  FOREIGN KEY (report_to) REFERENCES employees(id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_staff ON employees(organization_id, staff_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_name ON employees(organization_id, name_norm);
+
+CREATE TABLE IF NOT EXISTS employee_profiles (
+  employee_id TEXT PRIMARY KEY,
+  role TEXT,
+  skills_json TEXT NOT NULL DEFAULT '[]',
+  runtime_id TEXT,
+  system_prompt TEXT,
+  model TEXT,
+  temperature REAL,
+  max_tokens INTEGER,
+  allowed_tools_json TEXT,
+  blocked_tools_json TEXT,
+  credential_refs_json TEXT,
+  budget_json TEXT,
+  concurrency INTEGER NOT NULL DEFAULT 2,
+  contact_json TEXT,
+  bio TEXT,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+
+CREATE TABLE IF NOT EXISTS skill_registry (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  version TEXT NOT NULL DEFAULT '0.1.0',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  source_dir TEXT NOT NULL,
+  content_sha TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  discovered_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS org_tasks (
@@ -125,7 +176,7 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   title TEXT NOT NULL,
   payload_json TEXT NOT NULL,
   required_skill TEXT,
-  position_id TEXT,
+  employee_id TEXT,
   assigned_agent_id TEXT,
   run_id TEXT,
   status TEXT NOT NULL,
@@ -146,6 +197,7 @@ CREATE TABLE IF NOT EXISTS org_tasks (
   review_required INTEGER,
   outcome_json TEXT,
   transitions_json TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES organizations(id)
@@ -162,12 +214,14 @@ CREATE TABLE IF NOT EXISTS org_task_actions (
 
 CREATE TABLE IF NOT EXISTS board_tasks (
   id TEXT PRIMARY KEY,
+  organization_id TEXT,
   title TEXT NOT NULL,
   description TEXT,
   status TEXT NOT NULL,
   assignee_json TEXT,
   origin_json TEXT,
   acceptance TEXT,
+  repo TEXT,
   evidence TEXT,
   depends_on_json TEXT NOT NULL DEFAULT '[]',
   execution_json TEXT,
@@ -268,6 +322,11 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
   {
     id: MIGRATION_0004_POSITION_CREDENTIALS,
     up: (db) => {
+      // P3-07b: fresh DBs no longer create `positions`; skip the legacy column.
+      const hasPositions = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+        .get();
+      if (!hasPositions) return;
       addColumnIfMissing(
         db,
         'positions',
@@ -406,7 +465,11 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     // means no budget configured — nothing is refused.
     id: MIGRATION_0012_POSITION_BUDGET,
     up: (db) => {
-      addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
+      // P3-07b: fresh DBs no longer create `positions`; skip the legacy column.
+      const hasPositions = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+        .get();
+      if (hasPositions) addColumnIfMissing(db, 'positions', 'budget_json', 'TEXT');
     },
   },
   {
@@ -434,6 +497,7 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         assignee_json TEXT,
         origin_json TEXT,
         acceptance TEXT,
+        repo TEXT,
         evidence TEXT,
         depends_on_json TEXT NOT NULL DEFAULT '[]',
         execution_json TEXT,
@@ -514,6 +578,177 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         SELECT 1, COALESCE(MAX(CAST(substr(id, 3) AS INTEGER)), 0)
         FROM board_tasks
         WHERE id GLOB 'b-[0-9]*'`);
+    },
+  },
+  {
+    // A card can name the repo it should run in; the run dialog and the run
+    // API both fall back to it, so it has to survive a restart.
+    id: MIGRATION_0019_BOARD_TASK_REPO,
+    up: (db) => {
+      addColumnIfMissing(db, 'board_tasks', 'repo', 'TEXT');
+    },
+  },
+  {
+    // org → team → employee model (design-org-model.md §3). The roster tables
+    // are new; the column adds carry the org/employee scope onto legacy tables.
+    // Idempotent: a fresh DB already has everything from SCHEMA_SQL, so each
+    // statement no-ops there.
+    id: MIGRATION_0020_ORG_EMPLOYEE_MODEL,
+    up: (db) => {
+      addColumnIfMissing(db, 'organizations', 'code', 'TEXT');
+      addColumnIfMissing(db, 'organizations', 'employee_seq', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'org_tasks', 'employee_id', 'TEXT');
+      addColumnIfMissing(db, 'board_tasks', 'organization_id', 'TEXT');
+      db.exec(`CREATE TABLE IF NOT EXISTS teams (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_norm TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (organization_id) REFERENCES organizations(id)
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS employees (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        team_id TEXT,
+        staff_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_norm TEXT NOT NULL,
+        type TEXT NOT NULL,
+        authority_json TEXT NOT NULL DEFAULT '{}',
+        report_to TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (organization_id) REFERENCES organizations(id),
+        FOREIGN KEY (team_id) REFERENCES teams(id),
+        FOREIGN KEY (report_to) REFERENCES employees(id)
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS employee_profiles (
+        employee_id TEXT PRIMARY KEY,
+        role TEXT,
+        skills_json TEXT NOT NULL DEFAULT '[]',
+        runtime_id TEXT,
+        system_prompt TEXT,
+        model TEXT,
+        temperature REAL,
+        max_tokens INTEGER,
+        allowed_tools_json TEXT,
+        blocked_tools_json TEXT,
+        budget_json TEXT,
+        concurrency INTEGER NOT NULL DEFAULT 2,
+        contact_json TEXT,
+        bio TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (employee_id) REFERENCES employees(id)
+      );`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_org_name ON teams(organization_id, name_norm);`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_staff ON employees(organization_id, staff_id);`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_org_name ON employees(organization_id, name_norm);`);
+    },
+  },
+  {
+    // Org codes prefix staffIds, so a duplicate code would let two orgs mint
+    // the same staffId. Enforce the service-level rule at the database too.
+    id: MIGRATION_0021_ORG_CODE_UNIQUE,
+    up: (db) => {
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_organizations_code
+        ON organizations(code) WHERE code IS NOT NULL;`);
+    },
+  },
+  {
+    // Employee skill catalogue (design-org-model-phase3 §3): a discovered,
+    // validated SKILL.md mirrors its spec here so employee_profiles.skills_json
+    // can reference a stable skill id and execution resolves the id to its
+    // Instructions. Idempotent: a fresh DB already has it from SCHEMA_SQL.
+    id: MIGRATION_0022_SKILL_REGISTRY,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS skill_registry (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '0.1.0',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        source_dir TEXT NOT NULL,
+        content_sha TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        discovered_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`);
+    },
+  },
+  {
+    // Employee credential surface (design-org-model-phase3 P3-07 precondition):
+    // an agent profile may carry credential refs so the employee path is
+    // equivalent to the legacy position path. Additive column only.
+    id: MIGRATION_0023_EMPLOYEE_CREDENTIALS,
+    up: (db) => {
+      addColumnIfMissing(db, 'employee_profiles', 'credential_refs_json', 'TEXT');
+    },
+  },
+  {
+    // P3-05: archive legacy `positionId` tasks read-only ahead of the P3-07
+    // drop. The column is additive and the mark is idempotent (re-running it
+    // only re-marks rows that already hold a legacy position reference, never
+    // an employee task). Archived rows stay openable by id but are filtered
+    // out of the active list and refused by resume/cancel.
+    id: MIGRATION_0024_ORG_TASKS_ARCHIVE,
+    up: (db) => {
+      addColumnIfMissing(db, 'org_tasks', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+      // `position_id` is dropped by 0026 and absent from a fresh SCHEMA_SQL, so
+      // only archive when the legacy column still exists.
+      const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+      if (cols.some((c) => c.name === 'position_id')) {
+        db.prepare('UPDATE org_tasks SET archived = 1 WHERE position_id IS NOT NULL').run();
+      }
+    },
+  },
+  {
+    // P3-07b 前置①：before the `positions` table is dropped, snapshot each
+    // archived task's legacy position runtime (agent_id) into its payload so the
+    // archive keeps tracing which runtime the card used to run on. Idempotent:
+    // json_set overwrites the same key with the same value on a re-run. Only
+    // archived rows with a still-resolvable position are touched.
+    id: MIGRATION_0025_SNAPSHOT_POSITION_RUNTIME,
+    up: (db) => {
+      // A fresh DB no longer carries `positions` or `position_id` (dropped in
+      // 0026 / absent from SCHEMA_SQL); there is nothing to snapshot, so skip.
+      const hasPositions = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='positions'")
+        .get();
+      if (!hasPositions) return;
+      const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+      if (!cols.some((c) => c.name === 'position_id')) return;
+      db.prepare(`
+        UPDATE org_tasks
+        SET payload_json = json_set(
+          payload_json,
+          '$.legacyPositionRuntime',
+          (SELECT p.agent_id FROM positions p WHERE p.id = org_tasks.position_id)
+        )
+        WHERE archived = 1
+          AND position_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM positions p WHERE p.id = org_tasks.position_id AND p.agent_id IS NOT NULL
+          )
+      `).run();
+    },
+  },
+  {
+    // P3-07b: drop the legacy position/department schema now that dispatch runs
+    // on employees and 0025 snapshotted the archive's runtime. `position_id` is
+    // absent from a fresh SCHEMA_SQL, so guard the column drop on presence.
+    id: MIGRATION_0026_DROP_POSITION_SCHEMA,
+    up: (db) => {
+      db.exec('DROP TABLE IF EXISTS positions;');
+      db.exec('DROP TABLE IF EXISTS departments;');
+      const cols = db.prepare('PRAGMA table_info(org_tasks)').all() as { name: string }[];
+      if (cols.some((c) => c.name === 'position_id')) {
+        db.exec('ALTER TABLE org_tasks DROP COLUMN position_id;');
+      }
     },
   },
 ];

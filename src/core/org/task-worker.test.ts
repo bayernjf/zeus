@@ -12,6 +12,7 @@ import { Ed25519MemorySigner } from '../../registry/signing.js';
 import { MemoryPolicyStore } from '../grading/policy-loader.js';
 import { DEFAULT_POLICY_V1 } from '../grading/default-policy.js';
 import { OrgService, TaskWorker, type OrgTaskExecutor } from './index.js';
+import type { Employee } from './roster.js';
 
 function makeDecisionService(): DecisionService {
   const policyStore = new MemoryPolicyStore();
@@ -25,8 +26,19 @@ function makeDecisionService(): DecisionService {
 
 const FAST_RETRY = { maxAttempts: 3, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 } as const;
 
-function setup(scope: 'D0' | 'D2' = 'D0') {
+const WORKER_EMPLOYEE_ID = 'emp-worker-1';
+function workerEmployee(organizationId: string, id = WORKER_EMPLOYEE_ID): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id, organizationId,
+    staffId: 'wkr001', name: 'Worker', nameNorm: 'worker', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1', allowedTools: ['refund.issue'] },
+    createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+  }];
+}
+
+function setup(_scope: 'D0' | 'D2' = 'D0') {
   const decisions = makeDecisionService();
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     decisions,
@@ -34,20 +46,15 @@ function setup(scope: 'D0' | 'D2' = 'D0') {
     newId: prefix => `${prefix}-${++seq}`,
     retryPolicy: { ...FAST_RETRY },
     taskDeadlineMs: 60_000,
+    roster: {
+      getEmployee: id => workerEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => workerEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '自营', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '运营专员',
-    requiredSkills: ['ops'],
-    allowedTools: ['refund.issue'],
-    decisionScope: scope,
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   const newTask = () =>
-    service.createTask({ organizationId: org.id, title: '任务', payload: { amount: 1200 }, requiredSkill: 'ops' });
+    service.createTask({ organizationId: org.id, title: '任务', payload: { amount: 1200 }, employeeId: WORKER_EMPLOYEE_ID });
   return { service, decisions, org, newTask };
 }
 
@@ -182,9 +189,12 @@ describe('TaskWorker (T-M7-01/#11 async execution)', () => {
   });
 });
 
-/** F1.1: two bound positions in one org, optional concurrency limit. */
+/** F1.1: two employees in one org, optional concurrency limit. */
+const EMP_A = 'emp-parallel-a';
+const EMP_B = 'emp-parallel-b';
 function parallelSetup(concurrencyLimit?: number) {
   const decisions = makeDecisionService();
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     decisions,
@@ -192,32 +202,18 @@ function parallelSetup(concurrencyLimit?: number) {
     newId: prefix => `${prefix}-${++seq}`,
     retryPolicy: { ...FAST_RETRY },
     taskDeadlineMs: 60_000,
+    roster: {
+      getEmployee: id => [...workerEmployee(currentOrgId, EMP_A), ...workerEmployee(currentOrgId, EMP_B)].find(e => e.id === id),
+      listEmployees: orgId => [...workerEmployee(orgId, EMP_A), ...workerEmployee(orgId, EMP_B)],
+    },
   });
   const org = service.createOrganization({
     name: '并行',
     scaleTier: 'small',
     ...(concurrencyLimit !== undefined ? { concurrencyLimit } : {}),
   });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const positionA = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员A',
-    requiredSkills: ['s-a'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  const positionB = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员B',
-    requiredSkills: ['s-b'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(positionA.id, { agentId: 'agent-a' });
-  service.assignAgent(positionB.id, { agentId: 'agent-b' });
-  return { service, org, positionA, positionB };
+  currentOrgId = org.id;
+  return { service, org, employeeA: EMP_A, employeeB: EMP_B };
 }
 
 function timelineExecutor(holdMs: number) {
@@ -241,17 +237,33 @@ function spanOf(log: { id: string; phase: 'start' | 'end'; at: number }[], id: s
   return { start: start!.at, end: end!.at };
 }
 
+/** Highest number of tasks in flight at any moment, from a timeline log. */
+function peakConcurrency(log: { id: string; phase: 'start' | 'end'; at: number }[]): number {
+  const events = [...log]
+    .map(e => ({ at: e.at, delta: e.phase === 'start' ? 1 : -1 }))
+    .sort((a, b) => a.at - b.at || a.delta - b.delta);
+  let current = 0;
+  let peak = 0;
+  for (const e of events) {
+    current += e.delta;
+    peak = Math.max(peak, current);
+  }
+  return peak;
+}
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
 describe('TaskWorker (F1.1 bounded per-position concurrency)', () => {
   it('overlaps different positions while keeping same-position order', async () => {
-    const { service, org } = parallelSetup();
+    const { service, org, employeeA, employeeB } = parallelSetup();
     const { log, executor } = timelineExecutor(25);
     const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
     worker.start();
 
-    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, requiredSkill: 's-a' });
-    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, requiredSkill: 's-b' });
-    const a2 = service.createTask({ organizationId: org.id, title: 'A2', payload: {}, requiredSkill: 's-a' });
-    const b2 = service.createTask({ organizationId: org.id, title: 'B2', payload: {}, requiredSkill: 's-b' });
+    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, employeeId: employeeA });
+    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, employeeId: employeeB });
+    const a2 = service.createTask({ organizationId: org.id, title: 'A2', payload: {}, employeeId: employeeA });
+    const b2 = service.createTask({ organizationId: org.id, title: 'B2', payload: {}, employeeId: employeeB });
     for (const task of [a1, b1, a2, b2]) {
       service.claim(task.id);
       worker.enqueue(task.id);
@@ -273,13 +285,13 @@ describe('TaskWorker (F1.1 bounded per-position concurrency)', () => {
   });
 
   it('concurrencyLimit=1 reproduces the serial drain', async () => {
-    const { service, org } = parallelSetup(1);
+    const { service, org, employeeA, employeeB } = parallelSetup(1);
     const { log, executor } = timelineExecutor(20);
     const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
     worker.start();
 
-    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, requiredSkill: 's-a' });
-    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, requiredSkill: 's-b' });
+    const a1 = service.createTask({ organizationId: org.id, title: 'A1', payload: {}, employeeId: employeeA });
+    const b1 = service.createTask({ organizationId: org.id, title: 'B1', payload: {}, employeeId: employeeB });
     for (const task of [a1, b1]) {
       service.claim(task.id);
       worker.enqueue(task.id);
@@ -302,5 +314,185 @@ describe('TaskWorker (F1.1 bounded per-position concurrency)', () => {
     });
     expect(() => service.createOrganization({ name: 'x', concurrencyLimit: 0 })).toThrow(/concurrencyLimit/);
     expect(() => service.createOrganization({ name: 'y', concurrencyLimit: 9 })).toThrow(/concurrencyLimit/);
+  });
+});
+
+/** Phase 2.4: employee tasks run in a pool keyed by employeeId. */
+function employeePoolSetup(concurrencyLimit?: number) {
+  const decisions = makeDecisionService();
+  let seq = 0;
+  const employees: Employee[] = [];
+  const service = new OrgService({
+    decisions,
+    clock: () => '2026-12-14T00:00:00.000Z',
+    newId: prefix => `${prefix}-${++seq}`,
+    retryPolicy: { ...FAST_RETRY },
+    taskDeadlineMs: 60_000,
+    roster: { getEmployee: (id: string) => employees.find(e => e.id === id) },
+  });
+  const org = service.createOrganization({
+    name: '员工池',
+    scaleTier: 'small',
+    ...(concurrencyLimit !== undefined ? { concurrencyLimit } : {}),
+  });
+  const addEmployee = (id: string, staffId: string, concurrency?: number): Employee => {
+    const employee: Employee = {
+      format: 'zeus-employee',
+      version: 1,
+      id,
+      organizationId: org.id,
+      staffId,
+      name: `Agent ${staffId}`,
+      nameNorm: `agent-${staffId.toLowerCase()}`,
+      type: 'agent',
+      status: 'active',
+      profile: { runtimeId: 'codex', ...(concurrency !== undefined ? { concurrency } : {}) },
+      createdAt: '2026-12-14T00:00:00.000Z',
+      updatedAt: '2026-12-14T00:00:00.000Z',
+    };
+    employees.push(employee);
+    return employee;
+  };
+  const newTask = (employeeId: string, title: string) =>
+    service.createTask({
+      organizationId: org.id,
+      title,
+      employeeId,
+      payload: { system: 'apollo', runtimeId: 'codex', instruction: title },
+    });
+  return { service, org, employees, addEmployee, newTask };
+}
+
+describe('TaskWorker (2.4 employee concurrency pool)', () => {
+  it('serializes two cards of the same employee when profile.concurrency=1', async () => {
+    const { service, addEmployee, newTask } = employeePoolSetup();
+    addEmployee('emp-1', 'bay001', 1);
+    const { log, executor } = timelineExecutor(25);
+    const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
+    worker.start();
+
+    const a = newTask('emp-1', 'A');
+    const b = newTask('emp-1', 'B');
+    for (const task of [a, b]) {
+      service.claim(task.id);
+      worker.enqueue(task.id);
+    }
+    await worker.drain();
+    worker.stop();
+
+    const aSpan = spanOf(log, a.id);
+    const bSpan = spanOf(log, b.id);
+    expect(aSpan.start < bSpan.end && bSpan.start < aSpan.end).toBe(false);
+    for (const task of [a, b]) expect(service.getTask(task.id).status).toBe('done');
+  });
+
+  it('runs three cards of one employee two-at-a-time at the default concurrency', async () => {
+    const { service, addEmployee, newTask } = employeePoolSetup();
+    addEmployee('emp-1', 'bay001'); // default profile.concurrency = 2
+    const { log, executor } = timelineExecutor(25);
+    const worker = new TaskWorker({ org: service, executor, intervalMs:50 });
+    worker.start();
+
+    const tasks = [newTask('emp-1', 'A'), newTask('emp-1', 'B'), newTask('emp-1', 'C')];
+    for (const task of tasks) {
+      service.claim(task.id);
+      worker.enqueue(task.id);
+    }
+    await worker.drain();
+    worker.stop();
+
+    expect(peakConcurrency(log)).toBe(2);
+    for (const task of tasks) expect(service.getTask(task.id).status).toBe('done');
+  });
+
+  it('runs different employees in parallel', async () => {
+    const { service, addEmployee, newTask } = employeePoolSetup();
+    addEmployee('emp-1', 'bay001');
+    addEmployee('emp-2', 'bay002');
+    const { log, executor } = timelineExecutor(25);
+    const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
+    worker.start();
+
+    const a = newTask('emp-1', 'A');
+    const b = newTask('emp-2', 'B');
+    for (const task of [a, b]) {
+      service.claim(task.id);
+      worker.enqueue(task.id);
+    }
+    await worker.drain();
+    worker.stop();
+
+    const aSpan = spanOf(log, a.id);
+    const bSpan = spanOf(log, b.id);
+    expect(aSpan.start < bSpan.end && bSpan.start < aSpan.end).toBe(true);
+  });
+
+  it('caps an employee pool at the organization ceiling when it is lower than profile concurrency', async () => {
+    const { service, addEmployee, newTask } = employeePoolSetup(2); // org ceiling 2
+    addEmployee('emp-1', 'bay001', 5); // profile wants 5
+    const { log, executor } = timelineExecutor(25);
+    const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
+    worker.start();
+
+    const tasks = [newTask('emp-1', 'A'), newTask('emp-1', 'B'), newTask('emp-1', 'C')];
+    for (const task of tasks) {
+      service.claim(task.id);
+      worker.enqueue(task.id);
+    }
+    await worker.drain();
+    worker.stop();
+
+    expect(peakConcurrency(log)).toBe(2);
+    for (const task of tasks) expect(service.getTask(task.id).status).toBe('done');
+  });
+
+  it('never runs a card cancelled while queued', async () => {
+    const { service, addEmployee, newTask } = employeePoolSetup();
+    addEmployee('emp-1', 'bay001', 1); // serial: B queues behind A
+    const runs: string[] = [];
+    const executor: OrgTaskExecutor = {
+      run: async ctx => {
+        runs.push(ctx.task.id);
+        await sleep(30);
+        return { outcome: 'complete' };
+      },
+    };
+    const worker = new TaskWorker({ org: service, executor, intervalMs: 50 });
+    worker.start();
+
+    const a = newTask('emp-1', 'A');
+    const b = newTask('emp-1', 'B');
+    for (const task of [a, b]) {
+      service.claim(task.id);
+      worker.enqueue(task.id);
+    }
+    await sleep(10); // A is running, B is still queued
+    service.cancel(b.id);
+    await worker.drain();
+    worker.stop();
+
+    expect(runs).toEqual([a.id]);
+    expect(service.getTask(b.id).status).toBe('cancelled');
+  });
+
+  it('parks a missing-employee task under UNASSIGNED and reports via onError', async () => {
+    const { service, employees, addEmployee, newTask } = employeePoolSetup();
+    addEmployee('emp-1', 'bay001', 1);
+    const task = newTask('emp-1', 'A');
+    service.claim(task.id); // employee still present at claim time
+    employees.length = 0; // roster row deleted before the worker runs it
+    const errors: string[] = [];
+    const worker = new TaskWorker({
+      org: service,
+      executor: { run: async () => ({ outcome: 'complete' }) },
+      onError: (id, error) => errors.push(`${id}:${(error as Error).message}`),
+    });
+    worker.start();
+    worker.enqueue(task.id);
+    await worker.drain();
+    worker.stop();
+
+    expect(errors.some(e => e.startsWith(task.id))).toBe(true);
+    expect(service.getTask(task.id).status).toBe('running'); // never settled
   });
 });

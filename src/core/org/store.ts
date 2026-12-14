@@ -2,19 +2,18 @@
  * In-memory org v1 store (M2 slice). Same durability stance as the M1 decision
  * stores: process memory, snapshot/restore through export/import; durable
  * persistence is a later deployment slice (design §5.1).
+ *
+ * P3-07b: departments/positions were dropped (the org → team → employee model
+ * replaced them); the store now carries only organizations, tasks and goals.
  */
 import type {
   Organization,
-  Department,
-  Position,
   OrgTask,
   OrgGoal,
 } from './types.js';
 
 export interface OrgSnapshot {
   organizations: Organization[];
-  departments: Department[];
-  positions: Position[];
   tasks: OrgTask[];
   /** F5.1: absent in pre-F5.1 snapshots (import treats it as empty). */
   goals?: OrgGoal[];
@@ -28,14 +27,6 @@ export interface OrgStore {
   putOrganization(org: Organization): void;
   getOrganization(id: string): Organization | undefined;
   listOrganizations(): Organization[];
-
-  putDepartment(dept: Department): void;
-  getDepartment(id: string): Department | undefined;
-  listDepartments(organizationId?: string): Department[];
-
-  putPosition(pos: Position): void;
-  getPosition(id: string): Position | undefined;
-  listPositions(organizationId?: string): Position[];
 
   putTask(task: OrgTask): void;
   getTask(id: string): OrgTask | undefined;
@@ -58,8 +49,6 @@ export interface OrgStore {
 
 export class MemoryOrgStore implements OrgStore {
   private organizations = new Map<string, Organization>();
-  private departments = new Map<string, Department>();
-  private positions = new Map<string, Position>();
   private tasks = new Map<string, OrgTask>();
   private goals = new Map<string, OrgGoal>();
 
@@ -73,34 +62,6 @@ export class MemoryOrgStore implements OrgStore {
   }
   listOrganizations(): Organization[] {
     return [...this.organizations.values()].map(v => structuredClone(v));
-  }
-
-  // Departments
-  putDepartment(dept: Department): void {
-    this.departments.set(dept.id, structuredClone(dept));
-  }
-  getDepartment(id: string): Department | undefined {
-    const v = this.departments.get(id);
-    return v ? structuredClone(v) : undefined;
-  }
-  listDepartments(organizationId?: string): Department[] {
-    return [...this.departments.values()]
-      .filter(d => organizationId === undefined || d.organizationId === organizationId)
-      .map(v => structuredClone(v));
-  }
-
-  // Positions
-  putPosition(pos: Position): void {
-    this.positions.set(pos.id, structuredClone(pos));
-  }
-  getPosition(id: string): Position | undefined {
-    const v = this.positions.get(id);
-    return v ? structuredClone(v) : undefined;
-  }
-  listPositions(organizationId?: string): Position[] {
-    return [...this.positions.values()]
-      .filter(p => organizationId === undefined || p.organizationId === organizationId)
-      .map(v => structuredClone(v));
   }
 
   // Tasks
@@ -146,8 +107,6 @@ export class MemoryOrgStore implements OrgStore {
   exportSnapshot(): OrgSnapshot {
     return {
       organizations: this.listOrganizations(),
-      departments: this.listDepartments(),
-      positions: this.listPositions(),
       tasks: this.listTasks(),
       goals: this.listGoals(),
     };
@@ -156,8 +115,6 @@ export class MemoryOrgStore implements OrgStore {
   importSnapshot(snapshot: OrgSnapshot): void {
     for (const [coll, key] of [
       ['organizations', 'id'],
-      ['departments', 'id'],
-      ['positions', 'id'],
       ['tasks', 'id'],
     ] as const) {
       const arr = snapshot[coll];
@@ -169,8 +126,6 @@ export class MemoryOrgStore implements OrgStore {
       }
     }
     this.organizations = new Map(snapshot.organizations.map(o => [o.id, structuredClone(o)]));
-    this.departments = new Map(snapshot.departments.map(d => [d.id, structuredClone(d)]));
-    this.positions = new Map(snapshot.positions.map(p => [p.id, structuredClone(p)]));
     this.tasks = new Map(snapshot.tasks.map(t => [t.id, structuredClone(t)]));
     this.goals = new Map((snapshot.goals ?? []).map(g => [g.id, structuredClone(g)]));
   }

@@ -45,7 +45,8 @@ import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import { MemoryPolicyStore } from '../src/core/grading/policy-loader.js';
 import { DEFAULT_POLICY_V1 } from '../src/core/grading/default-policy.js';
 import type { DecisionRecord } from '../src/core/decision-service/types.js';
-import type { Json, OrgTask, Position } from '../src/core/org/types.js';
+import type { Json, OrgTask } from '../src/core/org/types.js';
+import type { ExecutionTarget } from '../src/core/org/execution/contract.js';
 import type { Grade } from '../src/core/types.js';
 
 const ROOT = new URL('../src/execution/apollo/', import.meta.url).pathname;
@@ -75,21 +76,8 @@ function countingDecisions(): { port: DecisionPort; created: number } {
   return counter;
 }
 
-function makePosition(allowedTools: string[], decisionScope: Grade = 'D2'): Position {
-  return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos:apollo',
-    organizationId: 'org:test',
-    departmentId: 'dept:eng',
-    name: 'apollo runner',
-    responsibilities: [],
-    requiredSkills: ['eng'],
-    allowedTools,
-    decisionScope,
-    agentId: 'agent-1',
-    createdAt: NOW,
-  };
+function makePosition(allowedTools: string[], decisionScope: Grade = 'D2'): ExecutionTarget {
+  return { allowedTools, decisionScope, departmentId: 'dept:eng' };
 }
 
 function makeTask(payload: Json, workspacePath?: string | null): OrgTask {
@@ -100,7 +88,6 @@ function makeTask(payload: Json, workspacePath?: string | null): OrgTask {
     organizationId: 'org:test',
     title: 'apollo run',
     payload,
-    positionId: 'pos:apollo',
     assignedAgentId: 'agent-1',
     status: 'running',
     transitions: [],
@@ -133,6 +120,8 @@ interface ApolloRunOptions {
   decisions: DecisionPort;
   allowedTools?: string[];
   decisionScope?: Grade;
+  /** Phase-3 §3: resolved SKILL.md Instructions carried on the run target. */
+  skillInstructions?: readonly string[];
   actionStore?: InMemoryActionStore;
   resumed?: boolean;
   lastDecision?: DecisionRecord;
@@ -152,7 +141,10 @@ function apolloParams(opts: ApolloRunOptions): RunTaskParams {
       opts.payload ?? apolloPayload(opts.runtimeId),
       opts.workspacePath === undefined ? '/tmp/w' : opts.workspacePath,
     ),
-    position: makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
+    target: {
+      ...makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
+      ...(opts.skillInstructions ? { skillInstructions: opts.skillInstructions } : {}),
+    },
     agentId: 'agent-1',
     executor: new ApolloOrgTaskExecutor(opts.spawn, opts.executorOptions ?? {}),
     decisions: opts.decisions,
@@ -265,6 +257,18 @@ describe('apollo execution module hard checks', () => {
     }
   });
 
+  it('H3b: a profile-named tool plans against the adapter given in argv', async () => {
+    // The position grants `apollo:run-doubao-agent` (the profile id), but there
+    // is no adapter of that name: only argv knows the base agent.
+    const invoker = new ApolloToolInvoker();
+    const plan = await invoker.invoke(
+      apolloRunTool('doubao-agent'),
+      { runtimeId: 'doubao', instruction: 'hi', workspacePath: '/tmp/w', orgTaskId: 't-1' },
+      {} as ExecutorContext,
+    );
+    expect((plan as { runtime: { id: string } }).runtime.id).toBe('doubao');
+  });
+
   it('H4: a position without apollo:run-<id> is denied by tool-guard', async () => {
     const { spawn, calls } = recordingSpawn();
     const r = await runTask(
@@ -293,8 +297,26 @@ describe('apollo execution module hard checks', () => {
     expect(calls[0]?.cwd).toBe('/tmp/w');
   });
 
+  it('H7: resolved skill Instructions prefix the instruction handed to the adapter', async () => {
+    const { spawn, calls } = recordingSpawn();
+    const r = await runTask(
+      apolloParams({
+        runtimeId: 'codex',
+        spawn,
+        decisions: makeDecisions(),
+        skillInstructions: ['Follow the docs checklist.', 'Cite every claim.'],
+      }),
+    );
+    expect(r.outcome).toBe('complete');
+    expect(calls).toHaveLength(1);
+    const argv = calls[0]!.command.join(' ');
+    expect(argv).toContain('Follow the docs checklist.');
+    expect(argv).toContain('Cite every claim.');
+    expect(argv.indexOf('Follow the docs checklist.')).toBeLessThan(argv.indexOf('write a file'));
+  });
+
   it('H6: toolPolicy=unsupported adapters stay behind tool-guard and grade D3', () => {
-    for (const id of ['aider', 'opencode', 'openclaw', 'codebuddy', 'hermes', 'doubao']) {
+    for (const id of ['aider', 'opencode', 'openclaw', 'hermes']) {
       const adapter = runtimeRegistry.get(id);
       expect(adapter, `missing adapter ${id}`).toBeDefined();
       expect(adapter?.capabilities.toolPolicy).toBe('unsupported');
@@ -385,7 +407,7 @@ describe('apollo grade gating', () => {
     };
     const r = await runTask({
       task: makeTask({}),
-      position: makePosition([apolloRunTool('codex')], 'D0'),
+      target: makePosition([apolloRunTool('codex')], 'D0'),
       agentId: 'agent-1',
       executor,
       decisions: makeDecisions(),

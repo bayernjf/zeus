@@ -205,14 +205,23 @@ runtimeRegistry.register({
     streaming: false,
     structuredOutput: false,
     sessionResume: false,
-    toolPolicy: 'unsupported',
+    toolPolicy: 'native',
     worktreeSafe: true,
   },
   // CodeBuddy runs non-interactively via `-p`, with permissions bypassed because it executes inside
-  // an already-isolated task workspace. `--no-session-persistence` keeps each run stateless.
-  // Execution contract exercised locally: `codebuddy -p ... "READY"` returned the response and
-  // exited 0, and the child is captured through the same stdout/stderr runner as Codex.
-  buildCommand: (prompt, _cwd) => ['codebuddy', '-p', '--permission-mode', 'bypassPermissions', '--no-session-persistence', prompt],
+  // an already-isolated task workspace. `--no-session-persistence` keeps each run stateless. There
+  // is no cwd flag: the spawn cwd is the project root, which is how the CLI resolved it.
+  // Execution contract re-probed on 2.191.0: inside a scratch git repo the same argv appended a
+  // line to a tracked file, ran `git add -A` and `git commit`, exited 0 and left a clean worktree.
+  // Read-only maps to `plan` so the CLI itself refuses writes instead of leaning on zeus guards.
+  buildCommand: (prompt, _cwd, policy) => [
+    'codebuddy',
+    '-p',
+    '--permission-mode',
+    policy?.readOnly ? 'plan' : 'bypassPermissions',
+    '--no-session-persistence',
+    prompt,
+  ],
 });
 
 runtimeRegistry.register({
@@ -235,23 +244,29 @@ runtimeRegistry.register({
 
 runtimeRegistry.register({
   id: 'doubao',
-  status: 'candidate',
+  status: 'verified',
   capabilities: {
     nonInteractive: true,
     streaming: false,
     structuredOutput: false,
     sessionResume: false,
-    toolPolicy: 'unsupported',
+    toolPolicy: 'native',
     worktreeSafe: true,
   },
-  // Doubao CLI runs one-shot via `-p`, with `-C` setting the task workspace. A real
-  // terminal and a pseudo-TTY both verified the non-interactive reply (`doubao -p "..."`
-  // prints a session JSON line plus the answer and exits 0), but the `-p` mode only
-  // answers in prose: two workspace-write probes (even with `--permission-mode always_allow`
-  // and `--dangerously-bypass-approvals-and-sandbox`) never created sum.js/test.mjs on
-  // disk. So this adapter does not execute tools non-interactively and stays `candidate`
-  // with `toolPolicy: 'unsupported'` rather than `verified`.
-  buildCommand: (prompt, cwd) => ['doubao', '-p', prompt, '-C', cwd],
+  // Doubao CLI runs one-shot via `-p`, with `-C` setting the task workspace and an explicit
+  // permission mode because the run is already isolated. Re-probed on 2.40.2: the same argv wrote
+  // the requested file inside `-C` and exited 0. The builds that only answered in prose are gone,
+  // so this adapter is `verified` with a native tool policy. The session JSON line the CLI prints
+  // first lands in the captured output and is ignored by the runner.
+  buildCommand: (prompt, cwd, policy) => [
+    'doubao',
+    '-p',
+    prompt,
+    '-C',
+    cwd,
+    '--permission-mode',
+    policy?.readOnly ? 'ask_risky' : 'always_allow',
+  ],
 });
 
 runtimeRegistry.register({
@@ -277,6 +292,32 @@ runtimeRegistry.register({
   // isolated worktree — the same trade the claude adapter makes with --dangerously-skip-permissions.
   buildCommand: (prompt, cwd, policy) => {
     const args = ['auriga', '-p', '-C', cwd, '--danger-level', policy?.readOnly ? '0' : '3'];
+    args.push(prompt);
+    return args;
+  },
+});
+
+runtimeRegistry.register({
+  id: 'pi',
+  status: 'candidate',
+  capabilities: {
+    nonInteractive: true,
+    streaming: false,
+    structuredOutput: false,
+    sessionResume: false,
+    toolPolicy: 'native',
+    worktreeSafe: true,
+  },
+  // Pi runs one-shot via `-p/--print`, and has no cwd flag: the working directory comes from the
+  // spawn cwd option, like claude and aider. `--no-session` keeps each task stateless so a retry
+  // does not resume the failed attempt. Read-only narrows the built-in tool set to `read`.
+  // Nothing here is execution-verified: this machine's Pi resolves to 1.0.3 whose only provider
+  // (`ark`) answers 401 "The API key doesn't exist", so the adapter stays a candidate. The tool
+  // names are taken from the CLI's own help line ("read, bash, edit, write tools") and are the
+  // one part a real run still has to confirm.
+  buildCommand: (prompt, _cwd, policy) => {
+    const args = ['pi', '-p', '--no-session'];
+    if (policy?.readOnly) args.push('--tools', 'read');
     args.push(prompt);
     return args;
   },

@@ -25,8 +25,9 @@ import {
   type OrgTaskExecutorV2,
   type RunTaskParams,
   type ToolInvoker,
+  type ExecutionTarget,
 } from './index.js';
-import type { OrgTask, Position } from '../types.js';
+import type { OrgTask } from '../types.js';
 
 function makeDecisions(): DecisionService {
   const policyStore = new MemoryPolicyStore();
@@ -38,21 +39,11 @@ function makeDecisions(): DecisionService {
   });
 }
 
-function makePosition(allowedTools: string[] = ['listing.publish', 'refund.issue']): Position {
-  const now = '2026-10-24T00:00:00.000Z';
+function makePosition(allowedTools: string[] = ['listing.publish', 'refund.issue']): ExecutionTarget {
   return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos:ops',
-    organizationId: 'org:test',
-    departmentId: 'dept:ops',
-    name: '运营专员',
-    responsibilities: [],
-    requiredSkills: ['ops'],
     allowedTools,
     decisionScope: 'D2',
-    agentId: 'agent-1',
-    createdAt: now,
+    departmentId: 'dept:ops',
   };
 }
 
@@ -65,7 +56,6 @@ function makeTask(): OrgTask {
     organizationId: 'org:test',
     title: 't',
     payload: {},
-    positionId: 'pos:ops',
     assignedAgentId: 'agent-1',
     status: 'running',
     transitions: [],
@@ -83,7 +73,7 @@ function baseParams(
 ): RunTaskParams {
   return {
     task: makeTask(),
-    position: makePosition(),
+    target: makePosition(),
     agentId: 'agent-1',
     executor,
     decisions,
@@ -307,7 +297,7 @@ describe('T-M7-01 execution contract — five settlements', () => {
     };
     const r = await runTask(baseParams(decisions, executor, {
       toolInvoker: invoker,
-      position: makePosition(['listing.publish']),
+      target: makePosition(['listing.publish']),
     }));
     expect(r).toMatchObject({ outcome: 'failed', failureKind: 'tool_denied' });
     expect(runs).toBe(1);
@@ -401,7 +391,7 @@ describe('T-M7-01 execution contract — five settlements', () => {
     };
     const r = await runTask(baseParams(decisions, executor, {
       toolInvoker: invoker,
-      position: makePosition(['runs.create']),
+      target: makePosition(['runs.create']),
       retryPolicy: { maxAttempts: 3, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
     }));
     expect(r).toMatchObject({ outcome: 'failed', failureKind: 'business' });

@@ -16,6 +16,7 @@ describe('RuntimeRegistry', () => {
       'hermes',
       'doubao',
       'auriga',
+      'pi',
     ]);
     expect(getAgentAdapterStatus('codex')).toBe('verified');
     expect(getAgentAdapterStatus('claude-code')).toBe('candidate');
@@ -29,9 +30,27 @@ describe('RuntimeRegistry', () => {
     expect(runtimeRegistry.capabilities('hermes')).toMatchObject({
       toolPolicy: 'unsupported',
     });
+    // doubao and codebuddy are native now: the 2.40.2 / 2.191.0 builds execute tools
+    // non-interactively inside the task worktree (see the probe notes in the registry).
     expect(runtimeRegistry.capabilities('doubao')).toMatchObject({
-      toolPolicy: 'unsupported',
+      nonInteractive: true,
+      toolPolicy: 'native',
+      worktreeSafe: true,
     });
+    expect(getAgentAdapterStatus('doubao')).toBe('verified');
+    expect(runtimeRegistry.capabilities('codebuddy')).toMatchObject({
+      nonInteractive: true,
+      toolPolicy: 'native',
+      worktreeSafe: true,
+    });
+    expect(getRuntimeAdapter('codebuddy')?.buildCommand('do x', '/ws')).toEqual([
+      'codebuddy', '-p', '--permission-mode', 'bypassPermissions', '--no-session-persistence', 'do x',
+    ]);
+    expect(getRuntimeAdapter('codebuddy')?.buildCommand('do x', '/ws', { readOnly: true, allowedTools: [], blockedTools: [] }))
+      .toEqual(['codebuddy', '-p', '--permission-mode', 'plan', '--no-session-persistence', 'do x']);
+    expect(getRuntimeAdapter('doubao')?.buildCommand('do x', '/ws')).toEqual([
+      'doubao', '-p', 'do x', '-C', '/ws', '--permission-mode', 'always_allow',
+    ]);
     expect(runtimeRegistry.capabilities('auriga')).toMatchObject({
       nonInteractive: true,
       toolPolicy: 'native',

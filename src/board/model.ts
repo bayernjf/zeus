@@ -34,6 +34,12 @@ export interface ParticipantRef {
   type: ParticipantType;
   id: string;
   name: string;
+  /**
+   * Set when `id` is an Agent Profile: the Adapter that will actually run.
+   * The id stays the Profile so the position, the card and the tool grant all
+   * keep naming the same thing the operator picked.
+   */
+  baseAgentId?: string | undefined;
 }
 
 /** Link from a board card to the org task that ran it. */
@@ -48,6 +54,8 @@ export interface BoardTask {
   format: 'zeus-board-task';
   version: 1;
   id: string;
+  /** Phase-2: the org the card belongs to; legacy cards may lack it. */
+  organizationId?: string | undefined;
   title: string;
   description?: string | undefined;
   status: BoardStatus;
@@ -55,6 +63,8 @@ export interface BoardTask {
   /** Who created the card: a human by default, or an agent (agent-initiated). */
   origin?: ParticipantRef | undefined;
   acceptance?: string | undefined;
+  /** Repo this card should run in; the run dialog and the API default to it. */
+  repo?: string | undefined;
   evidence?: string | null | undefined;
   dependsOn?: string[] | undefined;
   execution?: BoardExecution | undefined;

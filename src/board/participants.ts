@@ -1,12 +1,12 @@
 /**
  * Participant resolution for the board.
  *
- * The board does not keep its own roster: agents come from the runtime
- * registry, roles/positions come from the org service, teams are not modelled
- * in zeus yet. Bare ids resolve agent → role, then fall back to a human.
+ * The board does not keep its own roster: candidates come from the org roster
+ * (human and agent employees). Bare ids resolve employee first, then fall back
+ * to a human so legacy free-text assignees stay readable.
  */
 
-import type { Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
 import type { ParticipantRef, ParticipantType } from './model.js';
 
 const PREFIXED_TYPES = new Set<ParticipantType>(['human', 'agent', 'role', 'team']);
@@ -50,23 +50,28 @@ export function resolveParticipant(
 }
 
 /**
- * Build the candidate list from bound positions: each position contributes a
- * `role` entry (the position itself) and an `agent` entry (its bound agent).
- * Agents are de-duplicated by id, first position wins.
+ * Build the candidate list from the roster: an `agent` employee becomes an
+ * `agent` entry (its baseAgentId is the profile runtime), a `human` employee
+ * becomes a `human` entry. Disabled employees are never assignable.
+ *
+ * This is the phase-2 projection (design-org-model-phase2.md §5.2): Position
+ * and bare runtime never appear; the board only offers employees.
  */
-export function participantsFromPositions(positions: readonly Position[]): ParticipantRef[] {
-  const agents = new Map<string, ParticipantRef>();
-  const roles: ParticipantRef[] = [];
-  for (const position of positions) {
-    const agent = position.agentId;
-    roles.push({
-      type: 'role',
-      id: position.id,
-      name: agent ? `${position.name} · ${agent}` : position.name,
-    });
-    if (agent && !agents.has(agent)) {
-      agents.set(agent, { type: 'agent', id: agent, name: agent });
+export function participantsFromEmployees(employees: readonly Employee[]): ParticipantRef[] {
+  const refs: ParticipantRef[] = [];
+  for (const employee of employees) {
+    if (employee.status !== 'active') continue;
+    if (employee.type === 'human') {
+      refs.push({ type: 'human', id: employee.staffId, name: employee.name });
+    } else {
+      const baseAgentId = employee.profile?.runtimeId;
+      refs.push({
+        type: 'agent',
+        id: employee.staffId,
+        name: employee.name,
+        ...(baseAgentId !== undefined ? { baseAgentId } : {}),
+      });
     }
   }
-  return [...agents.values(), ...roles];
+  return refs;
 }

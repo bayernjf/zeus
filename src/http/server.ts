@@ -20,7 +20,6 @@ import type { JsonlEvalRunsStore } from '../evals/runs-store.js';
 import { MAX_EVAL_RUN_QUERY_LIMIT, queryEvalRuns } from '../evals/runs-store.js';
 import type { MetricsHistory } from '../observability/metrics-history.js';
 import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from '../observability/prometheus.js';
-import type { OrgRegistry } from '../org/registry.js';
 import type { SkillRegistry } from '../skills/registry.js';
 import type { MentorshipLedger } from '../skills/mentor.js';
 import type { CompetencyCheck, MentorshipStatus } from '../skills/mentor.js';
@@ -36,7 +35,7 @@ import { readAuditLog } from '../dispatch/audit.js';
 import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
-import type { OrgService, OrgTaskExecutor, TaskLifecycleService, TaskWorker } from '../core/index.js';
+import type { ApolloRunStore, OrgService, OrgTaskExecutor, RosterService, TaskLifecycleService, TaskWorker } from '../core/index.js';
 import {
   addWebhookRoute,
   approvalRoute,
@@ -63,29 +62,30 @@ import type { MeetingStore } from '../meeting/store.js';
 import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
 import {
   applyThresholdsRoute,
-  assignAgentRoute,
   cancelTaskRoute,
-  createDepartmentRoute,
+  createEmployeeRoute,
   createOrganizationRoute,
-  createPositionRoute,
   createTaskRoute,
+  createTeamRoute,
   dispatchTaskRoute,
   getOrganizationRoute,
   getTaskRoute,
   createGoalRoute,
   deleteGoalRoute,
   getGoalRoute,
-  listDepartmentsRoute,
+  listEmployeesRoute,
   listExperienceRoute,
   listGoalsRoute,
   listOrganizationsRoute,
-  listPositionsRoute,
   listSopsRoute,
   listTasksRoute,
+  listTeamsRoute,
   listGoalTemplatesRoute,
   promoteExperienceRoute,
   resumeTaskRoute,
+  updateEmployeeRoute,
   updateGoalRoute,
+  updateTeamRoute,
 } from './org-v1.js';
 import {
   acceptBoardReviewRoute,
@@ -171,9 +171,6 @@ import {
 } from '../delegation/delegation-contract.js';
 import { WatchError, type WatchRegistry, type WatchTickReport } from '../watch/watch.js';
 import { formatTenant, normalizeTenant } from '../dataDomain/tenant.js';
-import { SeatGrantError, seatGrantId } from '../onboarding/types.js';
-import type { SeatGrantLedger } from '../onboarding/seatGrant.js';
-import { composeBriefing } from '../onboarding/briefing.js';
 import { DomainError, type DomainErrorKind } from '../util/domain-error.js';
 import { buildDiariesFromState } from '../diary/from-memory.js';
 import { exportDiary, persistDiary } from '../diary/persist.js';
@@ -318,9 +315,15 @@ export type HttpDeps = {
   /** T-M7-01: when provided, task dispatch/resume claim synchronously and run
    *  on this worker (202 + poll) instead of executing inside the HTTP call. */
   orgTaskWorker?: TaskWorker;
+  /** Phase-2 roster write surface (teams + employees). Mounts the
+   *  `/api/v1/org/teams` and `/api/v1/org/employees` routes. */
+  rosterService?: RosterService;
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
+  /** apollo run store, read by board sync to surface the run output tail in
+   *  card evidence. Optional; absent, evidence keeps its pre-output shape. */
+  apolloRunsStore?: ApolloRunStore;
   /** apollo control-plane API (task projection/audit/export/budget) over the
    *  org task model. Mounts `/api/v1/apollo/*` only when provided. */
   apolloTaskLifecycle?: TaskLifecycleService;
@@ -348,8 +351,6 @@ export type HttpDeps = {
   evalRunsStore?: JsonlEvalRunsStore;
   /** H2: live inventory of what the runtime holds and whether it persists. */
   runtimeStats?: () => RuntimeStats;
-  /** H2 (E9.3): department establishment chart, staffing and accountability. */
-  orgRegistry?: OrgRegistry;
   /** H2: memory source — the memory face (recall/facts/retract) and diary read/generate. */
   memoryStore?: MemoryStore;
   /** MemoryPort v1 §7: namespace-bound consumer tokens; unset = face not mounted. */
@@ -415,8 +416,6 @@ export type HttpDeps = {
   delegationContractAudit?: (entry: DelegationContractAuditEntry) => void;
   /** E6.4: audit sink for domain crossings, fed by the runtime's audit spine. */
   dataDomainAudit?: (entry: DataDomainAuditEntry) => void;
-  /** E9.1/E9.2: the seatGrant gate and day-one briefing for department seats. */
-  seatGrants?: SeatGrantLedger;
   /** deferred #42: out-window intents readable through the archive, so replay
    *  and approve-resume keep working after a settled intent left the state
    *  file. Optional; absent, replay 404s as before. */
@@ -1781,270 +1780,6 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
             log('metrics-history-unreadable', e instanceof Error ? e.message : String(e));
             return error(reply, 500, 'metrics_history_unreadable', 'metrics history is not readable');
           }
-        });
-      }
-    }
-
-    if (deps.orgRegistry) {
-      // E9.3: read the org chart (sorted, serializable establishment view).
-      app.get('/api/org/chart', { preHandler: requireBearer }, async () => ({
-        departments: deps.orgRegistry!.chart(),
-      }));
-
-      // E9.3: who answers for one intent's outcome — the executing agents, their
-      // department leads and the operator who settled it. Agents holding no post
-      // are reported as unassigned rather than dropped.
-      if (deps.orchestrator) {
-        app.get('/api/org/accountability/:intentId', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { intentId } = request.params as { intentId: string };
-          const result = deps.orchestrator!.getIntent(intentId);
-          if (!result) return error(reply, 404, 'not_found', `unknown intent: ${intentId}`);
-          return deps.orgRegistry!.accountability(result);
-        });
-      }
-
-      // E9.3: establish a department.
-      app.post('/api/org/departments', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as { name?: unknown; mission?: unknown };
-        if (typeof body.name !== 'string' || body.name.trim() === '') {
-          return error(reply, 400, 'invalid_request', 'body.name is required');
-        }
-        if (typeof body.mission !== 'string' || body.mission.trim() === '') {
-          return error(reply, 400, 'invalid_request', 'body.mission is required');
-        }
-        try {
-          const dept = deps.orgRegistry!.createDepartment({ name: body.name, mission: body.mission });
-          return reply.code(201).send(dept);
-        } catch (e) {
-          return mapOrgError(reply, e);
-        }
-      });
-
-      // E9.3: assign (or lead) an agent into a department.
-      app.post('/api/org/departments/:id/members', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { agentId?: unknown; role?: unknown; title?: unknown; skills?: unknown };
-        if (typeof body.agentId !== 'string' || body.agentId.trim() === '') {
-          return error(reply, 400, 'invalid_request', 'body.agentId is required');
-        }
-        if (body.role !== undefined && body.role !== 'lead' && body.role !== 'member') {
-          return error(reply, 400, 'invalid_request', 'body.role must be lead | member');
-        }
-        if (body.title !== undefined && typeof body.title !== 'string') {
-          return error(reply, 400, 'invalid_request', 'body.title must be a string');
-        }
-        if (body.skills !== undefined && !(Array.isArray(body.skills) && body.skills.every(s => typeof s === 'string'))) {
-          return error(reply, 400, 'invalid_request', 'body.skills must be an array of strings');
-        }
-        try {
-          const dept = deps.orgRegistry!.assignMember(id, {
-            agentId: body.agentId,
-            ...(body.role ? { role: body.role } : {}),
-            ...(typeof body.title === 'string' ? { title: body.title } : {}),
-            ...(body.skills ? { skills: body.skills } : {}),
-          });
-          return reply.code(201).send(dept);
-        } catch (e) {
-          return mapOrgError(reply, e);
-        }
-      });
-      // E9.3: move the lead. The new lead must already hold a post here; the old
-      // lead steps down to member rather than being dropped.
-      app.post('/api/org/departments/:id/lead', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { agentId?: unknown };
-        if (!isNonEmptyString(body.agentId)) {
-          return error(reply, 400, 'invalid_request', 'body.agentId is required');
-        }
-        try {
-          return deps.orgRegistry!.setLead(id, body.agentId);
-        } catch (e) {
-          return mapOrgError(reply, e);
-        }
-      });
-
-      // E9.3: strike a post. Result responsibility does not disappear silently -
-      // an intent traced to a removed agent now reports them as unassigned.
-      app.delete('/api/org/departments/:id/members/:agentId', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id, agentId } = request.params as { id: string; agentId: string };
-        try {
-          return deps.orgRegistry!.removeMember(id, agentId);
-        } catch (e) {
-          return mapOrgError(reply, e);
-        }
-      });
-
-      if (
-        deps.seatGrants &&
-        deps.dataDomainStore &&
-        deps.domainGrants &&
-        deps.mentorshipLedger &&
-        deps.skillRegistry &&
-        deps.memoryStore &&
-        deps.orchestrator
-      ) {
-        // E9.1 / E9.2 onboarding face. Mounted only when the whole composition
-        // exists - the seatGrant gate reads five layers, and a half-assembled
-        // version of it would silently pass gates it never looked at.
-        const seatGrants = deps.seatGrants;
-        const briefDeps = () => ({
-          org: deps.orgRegistry!,
-          executors: deps.registry.asExecutorLookup(),
-          dataDomains: deps.dataDomainStore!,
-          grants: deps.domainGrants!,
-          mentorships: deps.mentorshipLedger!,
-          skills: deps.skillRegistry!,
-          memory: deps.memoryStore!,
-        });
-        const requireSeat = (departmentId: string, agentId: string, reply: FastifyReply) => {
-          if (!isNonEmptyString(agentId) || agentId.includes('/')) {
-            error(reply, 400, 'invalid_request', 'agentId must be a single path segment');
-            return undefined;
-          }
-          const record = seatGrants.get(seatGrantId(departmentId, agentId));
-          if (!record) {
-            error(reply, 404, 'not_found', `no seatGrant file for ${agentId} in ${departmentId}`);
-            return undefined;
-          }
-          return record;
-        };
-
-        app.get('/api/org/departments/:id/seatGrants', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id } = request.params as { id: string };
-          try {
-            deps.orgRegistry!.getDepartment(id);
-          } catch (thrown) {
-            return mapOrgError(reply, thrown);
-          }
-          return {
-            seatGrants: seatGrants.list({ departmentId: id }).map(record => ({
-              ...record,
-              verdict: seatGrants.verify(record.id),
-            })),
-          };
-        });
-
-        app.post('/api/org/departments/:id/seatGrants', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id } = request.params as { id: string };
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (!isNonEmptyString(body.agentId) || !isNonEmptyString(body.dataDomainId) || !isNonEmptyString(body.openedBy)) {
-            return error(reply, 400, 'invalid_request', 'body.agentId, body.dataDomainId and body.openedBy are required');
-          }
-          if (body.requiredSkills !== undefined && !(Array.isArray(body.requiredSkills) && body.requiredSkills.every(s => typeof s === 'string'))) {
-            return error(reply, 400, 'invalid_request', 'body.requiredSkills must be an array of skill ids');
-          }
-          if (body.tenant !== undefined && typeof body.tenant !== 'string') {
-            return error(reply, 400, 'invalid_request', 'body.tenant must be "org[/department[/member]]"');
-          }
-          try {
-            const record = seatGrants.open({
-              departmentId: id,
-              agentId: body.agentId,
-              dataDomainId: body.dataDomainId,
-              openedBy: body.openedBy,
-              ...(typeof body.tenant === 'string' ? { tenant: body.tenant } : {}),
-              ...(Array.isArray(body.requiredSkills) ? { requiredSkills: body.requiredSkills } : {}),
-            });
-            reply.code(201);
-            return record;
-          } catch (thrown) {
-            return mapSeatGrantError(reply, thrown);
-          }
-        });
-
-        app.post('/api/org/departments/:id/seatGrants/:agentId/waive', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id, agentId } = request.params as { id: string; agentId: string };
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (!isNonEmptyString(body.reason) || !isNonEmptyString(body.by)) {
-            return error(reply, 400, 'invalid_request', 'body.reason and body.by are required to waive the mentorship stage');
-          }
-          try {
-            return seatGrants.waiveMentorship(seatGrantId(id, agentId), { reason: body.reason, by: body.by });
-          } catch (thrown) {
-            return mapSeatGrantError(reply, thrown);
-          }
-        });
-
-        app.post('/api/org/departments/:id/seatGrants/:agentId/seatGrant', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id, agentId } = request.params as { id: string; agentId: string };
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (!isNonEmptyString(body.by)) {
-            return error(reply, 400, 'invalid_request', 'body.by is required (who signed the seat off)');
-          }
-          try {
-            return seatGrants.seatGrant(seatGrantId(id, agentId), {
-              by: body.by,
-              ...(isNonEmptyString(body.note) ? { note: body.note } : {}),
-            });
-          } catch (thrown) {
-            return mapSeatGrantError(reply, thrown);
-          }
-        });
-
-        app.post('/api/org/departments/:id/seatGrants/:agentId/withdraw', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id, agentId } = request.params as { id: string; agentId: string };
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (!isNonEmptyString(body.by) || !isNonEmptyString(body.reason)) {
-            return error(reply, 400, 'invalid_request', 'body.by and body.reason are required');
-          }
-          try {
-            return seatGrants.withdraw(seatGrantId(id, agentId), { by: body.by, reason: body.reason });
-          } catch (thrown) {
-            return mapSeatGrantError(reply, thrown);
-          }
-        });
-
-        // E9.1 acceptance: the seat's context is assembled from what the runtime
-        // already knows. Anything it cannot answer shows up in `gaps`.
-        app.get('/api/org/departments/:id/briefing/:agentId', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id, agentId } = request.params as { id: string; agentId: string };
-          const record = requireSeat(id, agentId, reply);
-          if (!record) return reply;
-          try {
-            return await composeBriefing(record, briefDeps());
-          } catch (thrown) {
-            return mapSeatGrantError(reply, thrown);
-          }
-        });
-
-        // E9.2: the chain ends in a real dispatch. An unseatGranted seat cannot
-        // take work, and the check is re-run here rather than trusted from the
-        // record, so a revocation since sign-off still stops the task.
-        app.post('/api/org/departments/:id/first-task', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id } = request.params as { id: string };
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (!isNonEmptyString(body.agentId)) return error(reply, 400, 'invalid_request', 'body.agentId is required');
-          if (!isNonEmptyString(body.skill)) return error(reply, 400, 'invalid_request', 'body.skill is required');
-          if (body.params !== undefined && !isPlainObject(body.params)) {
-            return error(reply, 400, 'invalid_request', 'body.params must be an object');
-          }
-          const record = requireSeat(id, body.agentId, reply);
-          if (!record) return reply;
-          try {
-            seatGrants.assertSeatGranted(record.id);
-          } catch (thrown) {
-            return mapSeatGrantError(reply, thrown);
-          }
-          const dataDomain = deps.dataDomainStore!.connections().find(entry => entry.dataDomainId === record.dataDomainId);
-          if (!dataDomain) return error(reply, 409, 'conflict', `dataDomain ${record.dataDomainId} is no longer connected`);
-          const briefing = await composeBriefing(record, briefDeps());
-          const result = await deps.orchestrator!.fanOut({
-            skill: body.skill,
-            dataDomain: dataDomain.type,
-            params: {
-              ...((body.params ?? {})),
-              onboarding: {
-                seatGrantId: record.id,
-                departmentId: record.departmentId,
-                briefingDigest: briefing.digest,
-                openGaps: briefing.gaps.length,
-              },
-            },
-            executors: [record.agentId],
-            dataDomainId: record.dataDomainId,
-          });
-          reply.code(200);
-          return { ...result, briefing: { digest: briefing.digest, gaps: briefing.gaps } };
         });
       }
     }
@@ -3486,8 +3221,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         conveneMeetingRoute(meetings, request, reply));
     }
 
-    // Org API v1 (Tier0 M2, design §4.4): organizations, departments,
-    // positions with agent binding, task dispatch and threshold config.
+    // Org API v1 (Tier0 M2, design §4.4): organizations, employee-backed task
+    // dispatch and threshold config. The legacy department/position surface was
+    // retired in P3-07: dispatch is by employee only (design-org-model-phase3 §二).
     if (deps.orgService) {
       const orgV1 = deps.orgService;
       const orgExecutor = deps.orgExecutor;
@@ -3498,16 +3234,6 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listOrganizationsRoute(orgV1, request, reply));
       app.get('/api/v1/org/organizations/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getOrganizationRoute(orgV1, request, reply));
-      app.post('/api/v1/org/departments', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
-        createDepartmentRoute(orgV1, request, reply));
-      app.get('/api/v1/org/departments', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        listDepartmentsRoute(orgV1, request, reply));
-      app.post('/api/v1/org/positions', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
-        createPositionRoute(orgV1, request, reply));
-      app.get('/api/v1/org/positions', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        listPositionsRoute(orgV1, request, reply));
-      app.post('/api/v1/org/positions/:id/assign-agent', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
-        assignAgentRoute(orgV1, request, reply));
       app.post('/api/v1/org/tasks', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createTaskRoute(orgV1, request, reply));
       app.get('/api/v1/org/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -3546,6 +3272,23 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         deleteGoalRoute(orgV1, request, reply));
     }
 
+    // Roster write surface (phase-2 §5): org-scoped teams + employees.
+    if (deps.rosterService) {
+      const roster = deps.rosterService;
+      app.post('/api/v1/org/teams', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createTeamRoute(roster, request, reply));
+      app.get('/api/v1/org/teams', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listTeamsRoute(roster, request, reply));
+      app.patch('/api/v1/org/teams/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        updateTeamRoute(roster, request, reply));
+      app.post('/api/v1/org/employees', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createEmployeeRoute(roster, request, reply));
+      app.get('/api/v1/org/employees', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listEmployeesRoute(roster, request, reply));
+      app.patch('/api/v1/org/employees/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        updateEmployeeRoute(roster, request, reply));
+    }
+
     // Delivery board (apollo's product face, rebased on zeus storage and the
     // org task arm). The page is a static single file; the API is JSON.
     if (deps.boardService && deps.orgService) {
@@ -3555,16 +3298,39 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         org: deps.orgService,
         ...(deps.orgExecutor ? { executor: deps.orgExecutor } : {}),
         ...(deps.orgTaskWorker ? { worker: deps.orgTaskWorker } : {}),
+        ...(deps.apolloRunsStore ? { runs: deps.apolloRunsStore } : {}),
       };
       // With hub auth configured the page boots in session mode: it asks
       // /api/auth/me first and never prompts for the operator token. The flag
       // is injected rather than baked into BOARD_PAGE_HTML so a build without
       // hub auth keeps the token-paste behaviour it documents.
-      const boardHtml = deps.hubAuth
-        ? BOARD_PAGE_HTML.replace('</head>', '<script>window.__ZEUS_HUB_AUTH__=true;</script></head>')
-        : BOARD_PAGE_HTML;
-      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) =>
-        reply.type('text/html; charset=utf-8').send(boardHtml));
+      const boardAuthScript = deps.hubAuth
+        ? '<script>window.__ZEUS_HUB_AUTH__=true;</script>'
+        : '';
+      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
+        // Inject the org list so the page can scope every board call without
+        // holding an org-read credential. Read per request so an org created
+        // after boot appears on the next page load. Oldest first: a fresh
+        // browser lands on the primary org instead of an empty helper org.
+        const orgs =
+          typeof deps.orgService!.listOrganizations === 'function'
+            ? deps.orgService!.listOrganizations()
+                .slice()
+                .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+                .map((org) => ({
+                  id: org.id,
+                  name: org.name,
+                  ...(org.code ? { code: org.code } : {}),
+                }))
+            : [];
+        // `<` is escaped so an org name can never close the script tag.
+        const orgScript = `<script>window.__ZEUS_BOARD_ORGS__=${JSON.stringify(orgs).replace(
+          /</g,
+          '\\u003c',
+        )};</script>`;
+        const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgScript}</head>`);
+        return reply.type('text/html; charset=utf-8').send(html);
+      });
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardParticipantsRoute(board, request, reply));
       app.get('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -3694,6 +3460,12 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         app.get('/api/v1/apollo/teams/:id/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           apolloControl.listApolloTeamTasksRoute(stores, tasks, request, reply));
       }
+
+      app.get('/api/v1/apollo/runtimes', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloRuntimesRoute(stores, request, reply));
+
+      app.get('/api/v1/apollo/repos', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        apolloControl.listApolloReposRoute(stores, request, reply));
 
       app.get('/api/v1/apollo/profiles', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.listApolloProfilesRoute(stores, request, reply));
@@ -3932,7 +3704,7 @@ function error(reply: FastifyReply, status: number, code: string, detail: string
 
 /** A domain failure names what went wrong; the transport decides what that is
  *  worth. A refused precondition gate is a conflict. The seatGrant path keeps
- *  its own richer response shape (`mapSeatGrantError`), so `gate` only needs a
+ *  its own richer response shape, so `gate` only needs a
  *  sane default here. */
 function statusForKind(kind: DomainErrorKind): { status: number; code: string } {
   if (kind === 'not-found') return { status: 404, code: 'not_found' };
@@ -3968,10 +3740,6 @@ export function classifyRuntimeError(thrown: unknown): { status: number; code: s
   return thrown instanceof DomainError ? statusForKind(thrown.kind) : INTERNAL_ERROR_CLASSIFICATION;
 }
 
-export function classifyOrgError(thrown: unknown): { status: number; code: string } {
-  return thrown instanceof DomainError ? statusForKind(thrown.kind) : INTERNAL_ERROR_CLASSIFICATION;
-}
-
 // An untyped throw is a server bug: classifying it as 400 would tell the
 // client to change a request that cannot succeed, and echoing its message
 // leaks internals (operator text, file paths). Surface a fixed 500 instead;
@@ -3999,13 +3767,6 @@ export function mapRuntimeError(reply: FastifyReply, thrown: unknown): FastifyRe
   const { status, code } = classifyRuntimeError(thrown);
   if (thrown instanceof DomainError) return error(reply, status, code, messageOf(thrown));
   reply.log.error({ err: thrown }, 'unhandled runtime error');
-  return problemDetails(reply, INTERNAL_ERROR_DETAIL);
-}
-
-export function mapOrgError(reply: FastifyReply, thrown: unknown): FastifyReply {
-  const { status, code } = classifyOrgError(thrown);
-  if (thrown instanceof DomainError) return error(reply, status, code, messageOf(thrown));
-  reply.log.error({ err: thrown }, 'unhandled org error');
   return problemDetails(reply, INTERNAL_ERROR_DETAIL);
 }
 
@@ -4140,22 +3901,6 @@ function mapGrantError(reply: FastifyReply, thrown: unknown): FastifyReply {
 
 /** A seatGrant failure keeps its reason machine-readable: which gate refused is
  *  the answer the operator needs, not an implementation detail of one. */
-function mapSeatGrantError(reply: FastifyReply, thrown: unknown): FastifyReply {
-  if (thrown instanceof SeatGrantError) {
-    if (thrown.kind === 'gate') {
-      return reply.code(409).send({
-        error: 'seatGrant_gate',
-        blockedOn: thrown.blocked?.blockedOn ?? null,
-        detail: thrown.message,
-        ...(thrown.blocked ? { reason: thrown.blocked.reason } : {}),
-      });
-    }
-    const status = thrown.kind === 'not-found' ? 404 : thrown.kind === 'conflict' ? 409 : 400;
-    return error(reply, status, thrown.kind === 'not-found' ? 'not_found' : 'invalid_request', thrown.message);
-  }
-  return mapOrgError(reply, thrown);
-}
-
 export function mapDataDomainQueryError(reply: FastifyReply, thrown: unknown): FastifyReply {
   if (thrown instanceof UnsupportedQueryError) return error(reply, 400, 'invalid_request', thrown.message);
   if (thrown instanceof DataDomainNotConnectedError) return error(reply, 404, 'not_found', thrown.message);

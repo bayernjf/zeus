@@ -1,6 +1,6 @@
 # 设计：Org 虚拟部门编制与结果责任
 
-- 状态：**现行 v0.1**（2026-09-24）
+- 状态：**历史 · v0.1（2026-09-24）** —— 本文描述的部门编制 HTTP 面（`/api/org/*` 共 13 条）已于 2026-12-14（P3-09）整体退役；语义由 [design-org-model.md](design-org-model.md)（org → team → employee，employee 为唯一执行主体）取代，本文仅留作 E9.3 的设计记录。
 - 对应 PRD：**E9.3 虚拟部门编制（Team）与结果责任（P2）**
 - 关联：[design-supervision.md](design-supervision.md)（控制与责任）、[design-fan-out.md](design-fan-out.md)（意图/分支结果）、[product-portrait.md](product-portrait.md) §4 组织层
 - 一句话：**把 Agent 编进有职责、有主管的虚拟部门，让"谁在哪个部门、担什么岗"可视，并让每个任务结果都能追到执行 Agent、部门主管与作出裁决的操作者。**

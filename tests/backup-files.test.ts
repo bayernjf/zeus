@@ -206,9 +206,8 @@ describe('#13 the runtime state file survives a destroy-and-restore drill', { ti
     await first.saveState();
     const original = await readFile(stateFile, 'utf8');
     const originalDigest = sha256Hex(original);
-    // The state file carries memory/roster/org/seatGrants - and sits outside
+    // The state file carries memory/roster/org - and sits outside
     // every connected DataDomain, i.e. precisely what the map could not reach before.
-    expect(JSON.parse(original)).toHaveProperty('seatGrants');
     expect(first.restoredFromSnapshot).toBe(false);
 
     const built = await runBackupCli(

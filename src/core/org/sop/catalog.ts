@@ -17,7 +17,6 @@
  */
 import type { Grade } from '../../types.js';
 import { AGENT_WORLD_TOOLS } from '../adapters/agent-world/tools.js';
-import type { Position } from '../types.js';
 import type { PositionSop, SopStep } from './types.js';
 
 /** Canonical job-family skill ids bound by positions. */
@@ -224,7 +223,7 @@ export interface PositionSopFit {
  * Pre-dispatch compatibility check: does the position grant every tool the SOP
  * requires, and is its autonomous scope at least the SOP's minimum?
  */
-export function fitPositionToSop(position: Pick<Position, 'allowedTools' | 'decisionScope'>, sop: PositionSop): PositionSopFit {
+export function fitPositionToSop(position: { allowedTools: readonly string[]; decisionScope: Grade }, sop: PositionSop): PositionSopFit {
   const missingTools = sop.requiredTools.filter(t => !position.allowedTools.includes(t));
   const scopeGap = gradeAtLeast(position.decisionScope, sop.minimumScope) ? null : sop.minimumScope;
   return { missingTools, scopeGap, ok: missingTools.length === 0 && scopeGap === null };

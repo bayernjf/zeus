@@ -5,30 +5,37 @@
  */
 import { describe, expect, it } from 'vitest';
 import { OrgService, type OrgTaskExecutor } from './index.js';
+import type { Employee } from './roster.js';
+
+const OPS_EMPLOYEE_ID = 'emp-ops-1';
+function opsEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: OPS_EMPLOYEE_ID, organizationId,
+    staffId: 'ops001', name: 'Ops', nameNorm: 'ops', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1' },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
 
 function setup(deadlineMs = 60_000) {
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     clock: () => new Date().toISOString(),
     newId: prefix => `${prefix}-${++seq}`,
     taskDeadlineMs: deadlineMs,
+    roster: {
+      getEmployee: id => opsEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => opsEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '账本', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员',
-    requiredSkills: ['ops'],
-    allowedTools: [], // no granted tools: ctx.tool must fail closed
-    decisionScope: 'D0',
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   return { service, org };
 }
 
 function taskOf(service: OrgService, orgId: string, title: string) {
-  return service.createTask({ organizationId: orgId, title, payload: {}, requiredSkill: 'ops' });
+  return service.createTask({ organizationId: orgId, title, payload: {}, employeeId: OPS_EMPLOYEE_ID });
 }
 
 describe('OrgTask outcome ledger (F4.1)', () => {

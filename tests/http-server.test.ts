@@ -8,13 +8,11 @@ import {
   classifyCatalogueError,
   classifyConnectorError,
   classifyRuntimeError,
-  classifyOrgError,
   createHttpServer,
   constantTimeEqual,
   mapCatalogueError,
   mapDiaryError,
   mapRuntimeError,
-  mapOrgError,
   mapDataDomainQueryError,
   DEFAULT_HTTP_HOST,
   DEFAULT_HTTP_PORT,
@@ -23,7 +21,6 @@ import {
 import { DomainError } from '../src/util/domain-error.js';
 import { UnknownIntentError } from '../src/orchestrator/orchestrator.js';
 import { DuplicateSkillError, SkillNotFoundError } from '../src/skills/registry.js';
-import { OrgError } from '../src/org/types.js';
 import { ConnectorError } from '../src/mcp/connectors.js';
 import { DiaryBoundaryError, DiaryUnsupportedError } from '../src/diary/types.js';
 import { DataDomainNotConnectedError, UnauthorizedDataDomainWriteError, UnsupportedQueryError } from '../src/dataDomain/types.js';
@@ -294,8 +291,6 @@ describe('domain error -> HTTP status classification', () => {
   it('reads the kind off the type, whatever the message says', () => {
     expect(classifyRuntimeError(new DomainError('totally unrelated wording', 'not-found')))
       .toEqual({ status: 404, code: 'not_found' });
-    expect(classifyOrgError(new DomainError('totally unrelated wording', 'not-found')))
-      .toEqual({ status: 404, code: 'not_found' });
     expect(classifyCatalogueError(new DomainError('totally unrelated wording', 'conflict')))
       .toEqual({ status: 409, code: 'conflict' });
     expect(classifyConnectorError(new DomainError('totally unrelated wording', 'conflict'), 400))
@@ -309,8 +304,6 @@ describe('domain error -> HTTP status classification', () => {
       .toEqual({ status: 404, code: 'not_found' });
     expect(classifyCatalogueError(new DuplicateSkillError('anything at all')))
       .toEqual({ status: 409, code: 'conflict' });
-    expect(classifyOrgError(new OrgError('anything at all', 'not-found')))
-      .toEqual({ status: 404, code: 'not_found' });
     expect(classifyConnectorError(new ConnectorError('anything at all', 'conflict'), 400))
       .toEqual({ status: 409, code: 'conflict' });
   });
@@ -318,14 +311,12 @@ describe('domain error -> HTTP status classification', () => {
   it('does not classify an untyped throw by its message, and never as a client fault', () => {
     expect(classifyRuntimeError(new Error('unknown intent: x')))
       .toEqual({ status: 500, code: 'internal_error' });
-    expect(classifyOrgError(new Error('Unknown department dept:nope')))
-      .toEqual({ status: 500, code: 'internal_error' });
     expect(classifyCatalogueError(new Error('skill s not found')))
       .toEqual({ status: 500, code: 'internal_error' });
   });
 
   it('maps untyped throws to a fixed 500 body and logs the original server-side', () => {
-    for (const mapper of [mapRuntimeError, mapOrgError, mapCatalogueError]) {
+    for (const mapper of [mapRuntimeError, mapCatalogueError]) {
       const errors: unknown[] = [];
       let code = 0;
       let sent: unknown;

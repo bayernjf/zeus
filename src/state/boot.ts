@@ -51,12 +51,10 @@ import {
 } from './archive.js';
 import { SkillRegistry } from '../skills/registry.js';
 import { MentorshipLedger } from '../skills/mentor.js';
-import { OrgRegistry } from '../org/registry.js';
 import { MemoryStore, type MemoryAuditEntry } from '../memory/memory-store.js';
 import { createMemoryEmbedder } from '../memory/hub-embedder.js';
 import { branchVerdictClaims } from '../memory/producer.js';
 import { ConnectorRegistry, type ConnectorAuditEntry } from '../mcp/connectors.js';
-import { SeatGrantLedger, type SeatGrantAuditEntry } from '../onboarding/seatGrant.js';
 import {
   FileRuntimeStateStore,
   applyRuntimeState,
@@ -370,7 +368,6 @@ async function assembleRuntime(
 
   const skillRegistry = new SkillRegistry(now);
   const mentorshipLedger = new MentorshipLedger(skillRegistry, now);
-  const orgRegistry = new OrgRegistry(now);
   // One audit spine: the dispatcher's decisions, the registry's revocations and
   // whatever transport the caller wants (stderr, JSONL file) all funnel here.
   const fileSink: AuditSink | null = options.auditFile
@@ -576,30 +573,6 @@ async function assembleRuntime(
     });
   };
   const domainGrants = new DomainGrantRegistry(now, grantAudit);
-  // E9.1/E9.2: the seatGrant gate reads its evidence from the layers that own
-  // it (org roster, live executor directory, dataDomain boundary decisions, mentorship
-  // certifications), so nothing here can go stale in the way a cached "is this
-  // agent cleared?" flag would.
-  const seatGrantAudit = (entry: SeatGrantAuditEntry): void => {
-    auditSink({
-      ts: entry.at,
-      executor: entry.agentId,
-      decision: entry.decision,
-      detail: `${entry.decision} ${entry.seatGrantId} by ${entry.by}: ${entry.detail}`,
-    });
-  };
-  const seatGrantLedger = new SeatGrantLedger(
-    {
-      org: orgRegistry,
-      executors: registry.asExecutorLookup(),
-      dataDomains: dataDomainStore,
-      grants: domainGrants,
-      mentorships: mentorshipLedger,
-      now,
-    },
-    now,
-    seatGrantAudit,
-  );
   const memoryAudit: (entry: MemoryAuditEntry) => void = options.memoryAudit ?? noop;
   // MemoryPort v1 §4 (ruling D-1): hub-backed embedding with local fallback;
   // the kill switch pins the local hashing embedder. The hub resolver lands
@@ -967,7 +940,7 @@ async function assembleRuntime(
   };
 
   const components: RuntimeComponents = {
-    registry, oversight, orchestrator, dagRunner, planFlow, dataDomainStore, skillRegistry, memoryStore, connectorRegistry, mentorshipLedger, orgRegistry, domainGrants, seatGrantLedger, operatorGrantLedger, executionDelegationLedger, delegationContracts, watches,
+    registry, oversight, orchestrator, dagRunner, planFlow, dataDomainStore, skillRegistry, memoryStore, connectorRegistry, mentorshipLedger, domainGrants, operatorGrantLedger, executionDelegationLedger, delegationContracts, watches,
     // MemoryPort v1 §7: the HTTP consumer face writes its service-call lines
     // on the same audit spine; not part of any snapshot.
     auditSink,

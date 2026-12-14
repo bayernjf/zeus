@@ -1,16 +1,21 @@
 /**
  * Board → org task execution.
  *
- * A card runs by creating an org task in the organization its position belongs
- * to. The payload is the apollo arm contract (`system: 'apollo'`, `runtimeId`,
- * `instruction`); the workspace carries the repo/base ref. Dispatch mirrors
- * `POST /api/v1/org/tasks/:id/dispatch`: claim synchronously and enqueue when a
- * worker exists, otherwise execute inline.
+ * Phase 2: a card runs under the roster employee it names. An agent employee
+ * supplies the runtime from its 1:1 profile; the org dispatcher then resolves
+ * the employee's authority ceiling and tool policy and records employee +
+ * adapter on the org task. A human employee reviews cards and never starts a
+ * CLI. The payload is the apollo arm contract (`system: 'apollo'`,
+ * `runtimeId`, `instruction`); the workspace carries the repo/base ref.
+ * Dispatch mirrors `POST /api/v1/org/tasks/:id/dispatch`: claim synchronously
+ * and enqueue when a worker exists, otherwise execute inline.
  */
 
 import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
-import type { OrgTask, Position } from '../core/org/types.js';
+import type { Employee } from '../core/org/roster.js';
+import type { OrgTask } from '../core/org/types.js';
 import type { TaskWorker } from '../core/org/task-worker.js';
+import type { ApolloRunStore } from '../execution/apollo/store/run-evidence.js';
 import { mapOrgTaskStatus, type BoardTask } from './model.js';
 import type { BoardService } from './service.js';
 
@@ -19,10 +24,13 @@ export interface BoardRunDeps {
   org: OrgService;
   executor?: OrgTaskExecutor | undefined;
   worker?: TaskWorker | undefined;
+  /** Optional apollo run store; when wired, sync surfaces the run output tail in evidence. */
+  runs?: ApolloRunStore | undefined;
 }
 
 export interface RunBoardTaskOptions {
-  repo: string;
+  /** Falls back to `task.repo` when omitted. */
+  repo?: string | undefined;
   baseRef?: string | undefined;
   instruction?: string | undefined;
   /** Park the run in `review` so a human accepts it before `done`. */
@@ -41,29 +49,58 @@ export class BoardExecutionError extends Error {
 
 const TERMINAL = new Set(['done', 'failed', 'cancelled']);
 
-function requirePosition(deps: BoardRunDeps, task: BoardTask): Position {
-  const position = deps.board.positionForTask(task);
-  if (!position) {
+/**
+ * Resolve the agent employee a card runs on and the runtime it will spawn.
+ * Every refusal carries the fix (reassign, enable, set runtime) rather than a
+ * generic "unknown assignee", because the board only lists employees.
+ */
+async function requireAgentEmployee(
+  deps: BoardRunDeps,
+  task: BoardTask,
+): Promise<{ employee: Employee; runtimeId: string }> {
+  const assignee = task.assignee;
+  if (!assignee) {
     throw new BoardExecutionError(
-      'assignee must be a bound position (@role:<id>) or an agent bound to a position (@agent:<id>)',
+      'card has no assignee; assign an agent employee before running it',
       'BOARD_EXEC_INVALID',
     );
   }
-  const agentId = position.agentId;
-  if (!agentId) {
+  if (assignee.type !== 'agent') {
+    const fix = assignee.type === 'human'
+      ? 'human employees review cards; assign an agent employee to run it'
+      : `the card still names a legacy ${assignee.type}; reassign it to an agent employee`;
     throw new BoardExecutionError(
-      `position ${position.id} has no bound agent (zeus org assign-agent first)`,
+      `assignee ${assignee.type}:${assignee.id} cannot run: ${fix}`,
       'BOARD_EXEC_INVALID',
     );
   }
-  const tool = `apollo:run-${agentId}`;
-  if (!position.allowedTools.includes(tool)) {
+  const employee = await deps.board.findEmployee(assignee.id, task.organizationId);
+  if (!employee) {
     throw new BoardExecutionError(
-      `position ${position.id} is missing allowed tool ${tool}; the apollo runtime guard would reject this run`,
+      `assignee @agent:${assignee.id} is not a roster employee; reassign the card to an employee`,
       'BOARD_EXEC_INVALID',
     );
   }
-  return position;
+  if (employee.type !== 'agent') {
+    throw new BoardExecutionError(
+      `employee ${employee.staffId} (${employee.name}) is human; assign an agent employee to run it`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  if (employee.status !== 'active') {
+    throw new BoardExecutionError(
+      `employee ${employee.staffId} (${employee.name}) is disabled; enable it or reassign the card`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  const runtimeId = employee.profile?.runtimeId?.trim();
+  if (!runtimeId) {
+    throw new BoardExecutionError(
+      `employee ${employee.staffId} (${employee.name}) has no profile.runtimeId; set the Agent Harness it runs on`,
+      'BOARD_EXEC_INVALID',
+    );
+  }
+  return { employee, runtimeId };
 }
 
 function instructionFor(task: BoardTask, override?: string): string {
@@ -108,9 +145,8 @@ export async function runBoardTask(
     }
   }
 
-  const position = requirePosition(deps, task);
-  const agentId = position.agentId!;
-  const repo = options.repo.trim();
+  const { employee, runtimeId } = await requireAgentEmployee(deps, task);
+  const repo = (options.repo ?? task.repo ?? '').trim();
   if (!repo) throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
 
   if (task.status === 'backlog' || task.status === 'blocked') {
@@ -128,21 +164,24 @@ export async function runBoardTask(
   let orgTask: OrgTask;
   try {
     orgTask = deps.org.createTask({
-      organizationId: position.organizationId,
+      organizationId: employee.organizationId,
       title: task.title,
-      positionId: position.id,
+      employeeId: employee.id,
       payload: {
         system: 'apollo',
-        runtimeId: agentId,
+        runtimeId,
         instruction: instructionFor(task, options.instruction),
-        roleId: position.id,
+        staffId: employee.staffId,
       },
       workspace: {
         baseRepo: repo,
         ...(options.baseRef ? { baseRef: options.baseRef } : {}),
         policy: 'archive',
       },
-      ...(options.review ? { reviewRequired: true } : {}),
+      // A card run hands its work back through review: the merged commit is the
+      // deliverable, and an unreviewed run archives the worktree without ever
+      // merging it. Fire-and-forget callers must pass `review: false` explicitly.
+      ...(options.review === false ? {} : { reviewRequired: true }),
       ...(orgDeps.length ? { dependsOn: orgDeps } : {}),
       idempotencyKey: `board:${task.id}:run:${previousAttempts}`,
     });
@@ -165,7 +204,7 @@ export async function runBoardTask(
     orgTaskId: orgTask.id,
     repo,
     baseRef: options.baseRef ?? 'HEAD',
-    runtimeId: agentId,
+    runtimeId,
   });
   // Worker path: claimed → running, so the card lands in in_progress. Inline
   // path: dispatch already settled, so project the terminal state directly.
@@ -173,11 +212,15 @@ export async function runBoardTask(
   return deps.board.get(id);
 }
 
-function summarize(orgTask: OrgTask): string {
+/** Tail of a run's output surfaced in card evidence (failure root cause lives here). */
+const RUN_OUTPUT_TAIL_CHARS = 2000;
+
+function summarize(orgTask: OrgTask, runs?: ApolloRunStore): string {
   const parts = [
     `run ${orgTask.id} · ${orgTask.status}`,
     `attempts ${orgTask.attempts ?? 0}`,
   ];
+  if (orgTask.employeeId) parts.push(`employee ${orgTask.employeeId}`);
   if (orgTask.assignedAgentId) parts.push(`agent ${orgTask.assignedAgentId}`);
   if (orgTask.workspacePath) parts.push(`worktree ${orgTask.workspacePath}`);
   if (orgTask.error) parts.push(`error: ${orgTask.error}`);
@@ -191,6 +234,20 @@ function summarize(orgTask: OrgTask): string {
   if (orgTask.result !== null && orgTask.result !== undefined) {
     const result = JSON.stringify(orgTask.result);
     parts.push(`result: ${result.length > 500 ? `${result.slice(0, 500)}…` : result}`);
+  }
+  // The run's stdout+stderr (bound to 64 KB) is the only place a failure's real
+  // cause lands; the org task error is just "exited with code N". Surface the
+  // tail of the latest run so the board shows why a run failed, not only that
+  // it failed.
+  const lastRun = runs?.listRuns(orgTask.id).at(-1);
+  const output = lastRun?.artifacts.output?.trim();
+  const outputTruncated = lastRun?.artifacts.outputTruncated ?? false;
+  if (output) {
+    const tailed = output.length > RUN_OUTPUT_TAIL_CHARS;
+    const shown = tailed ? output.slice(-RUN_OUTPUT_TAIL_CHARS) : output;
+    const note = tailed || outputTruncated ? ' (tail)' : '';
+    parts.push(`output${note}:`);
+    parts.push(`${tailed ? '…' : ''}${shown}`);
   }
   return parts.join('\n');
 }
@@ -209,6 +266,6 @@ export function syncBoardTask(deps: BoardRunDeps, id: string): SyncResult {
   const orgTask = deps.org.getTask(task.execution.orgTaskId);
   const next = mapOrgTaskStatus(orgTask.status);
   deps.board.setStatus(id, next);
-  deps.board.setEvidence(id, summarize(orgTask));
+  deps.board.setEvidence(id, summarize(orgTask, deps.runs));
   return { task: deps.board.get(id), orgStatus: orgTask.status };
 }

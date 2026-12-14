@@ -278,6 +278,7 @@ export {
   listGoalTemplates,
   validateGoalTemplate,
 } from './org/index.js';
+export { RosterService, MemoryRosterStore, migrateOrgModelPhase2 } from './org/index.js';
 // T-M7-02 agent-world adapter (first real ToolInvoker/executor).
 export {
   AgentWorldClient,
@@ -313,17 +314,12 @@ export type {
   Json,
   ScaleTier,
   Organization,
-  Department,
-  Position as OrgPosition,
   OrgTask,
   OrgTaskStatus,
   OrgTaskFailureKind,
   OrgTaskProgress,
   OrgTaskTransition,
   CreateOrganizationInput,
-  CreateDepartmentInput,
-  CreatePositionInput,
-  AssignAgentInput,
   CreateOrgTaskInput,
   OrgGoal,
   OrgGoalPeriod,
@@ -338,6 +334,20 @@ export type {
   TemplateOrgTaskExecutorOptions,
   RoutingOrgTaskExecutorOptions,
   RoutingToolInvokerOptions,
+  RosterServiceDeps,
+  RosterStore,
+  Phase2MigrationDeps,
+  Phase2MigrationResult,
+  Team,
+  Employee,
+  EmployeeProfile,
+  EmployeeType,
+  EmployeeAuthority,
+  EmployeeStatus,
+  OrgAuthority,
+  TeamAuthority,
+  CreateEmployeeInput,
+  UpdateEmployeeInput,
 } from './org/index.js';
 
 // Apollo execution module (local runtime arm). The RuntimeRegistry stays

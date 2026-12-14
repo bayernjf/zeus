@@ -3,19 +3,22 @@
  * task (HTTP request: match → dispatched → running, persisted) from executing
  * it (the hardened runner, which may block on retries or decision checkpoints).
  *
- * Concurrency model (F1.1): the queue is split into one FIFO bucket per
- * position, so tasks of the same position keep strict submission order while
- * different positions may run in parallel. Total concurrency is bounded by
- * `concurrencyLimit` on the organization (default 2; 1 reproduces the original
- * serial drain). A task is never enqueued twice (queued or active). On start
- * the worker recovers every task left in `running` (a claimed task interrupted
- * by a crash) and re-runs it; durable action/decision idempotency prevents
- * duplicate side effects.
+ * Concurrency model (F1.1, phase 2.4): the queue is split into one FIFO bucket
+ * per employee (phase 2), falling back to per-position for legacy tasks, so
+ * tasks of the same employee/position keep submission order while different
+ * buckets run in parallel. A bucket's concurrency is
+ * `min(org.concurrencyLimit, employee.profile.concurrency)` for an employee
+ * (default 2, range 1–5) and 1 for a legacy position; total concurrency stays
+ * bounded by `concurrencyLimit` on the organization (default 2; 1 reproduces
+ * the original serial drain). A task is never enqueued twice (queued or
+ * active). On start the worker recovers every task left in `running` (a claimed
+ * task interrupted by a crash) and re-runs it; durable action/decision
+ * idempotency prevents duplicate side effects.
  *
  * Known limitation: the hardened runner settles retries inside `runClaimed`,
  * so a task waiting on retry backoff still holds its slot. Releasing the slot
  * across backoff is a later slice; the acceptance criteria for F1.1 cover
- * per-position ordering and the bounded parallel window only.
+ * per-bucket ordering and the bounded parallel window only.
  *
  * Scope: this is a single-process scheduler. Multi-process leasing / fencing
  * (locked_by, locked_at with TTL) is a later hardening slice; for now run one
@@ -23,6 +26,7 @@
  */
 import type { OrgService } from './org-service.js';
 import type { OrgTaskExecutor } from './org-service.js';
+import { DEFAULT_AGENT_CONCURRENCY } from './roster.js';
 
 export interface TaskWorkerDeps {
   org: OrgService;
@@ -40,7 +44,11 @@ export interface TaskWorkerDeps {
 
 const DEFAULT_INTERVAL_MS = 1000;
 const DEFAULT_CONCURRENCY = 2;
-/** Bucket for tasks whose position is not bound yet (never dispatched). */
+/**
+ * Prefix for tasks whose employee/position cannot be resolved. Each such task
+ * gets its own bucket: a shared bucket would let a later enqueue overwrite
+ * the earlier task's limit and serialize unrelated failures.
+ */
 const UNASSIGNED = '__unassigned__';
 
 export class TaskWorker {
@@ -58,6 +66,8 @@ export class TaskWorker {
   private readonly known = new Set<string>();
   /** Task id → effective concurrency limit of its organization. */
   private readonly limitByTask = new Map<string, number>();
+  /** Bucket → max concurrent tasks allowed to run in that bucket (2.4). */
+  private readonly limitByBucket = new Map<string, number>();
   private readonly active = new Set<string>();
   /** Tasks currently executing per bucket; >0 keeps the bucket out of the pump. */
   private readonly activeByBucket = new Map<string, number>();
@@ -127,7 +137,7 @@ export class TaskWorker {
     }
   }
 
-  /** Place one task into its position bucket and resolve its concurrency limit. */
+  /** Place one task into its concurrency bucket and resolve both limits. */
   private schedule(taskId: string): void {
     let task;
     try {
@@ -135,20 +145,43 @@ export class TaskWorker {
     } catch {
       // Unknown id: queue it anyway so the failed runClaimed surfaces through
       // onError instead of being silently dropped.
-      const unassigned = this.buckets.get(UNASSIGNED) ?? [];
-      unassigned.push(taskId);
-      this.buckets.set(UNASSIGNED, unassigned);
-      this.known.add(taskId);
-      this.limitByTask.set(taskId, this.defaultLimit);
+      this.enqueueInto(this.unassignedBucket(taskId), taskId, this.defaultLimit, this.defaultLimit);
       return;
     }
-    const bucket = task.positionId ?? UNASSIGNED;
+    const orgLimit = this.org.getOrganization(task.organizationId).concurrencyLimit ?? this.defaultLimit;
+
+    // Phase-2 concurrency key: the employee.
+    const bucket = task.employeeId ?? this.unassignedBucket(taskId);
+    if (task.employeeId) {
+      const employee = this.org.getEmployee(task.employeeId);
+      if (!employee) {
+        // Roster row gone (or no roster assembled): park under its own bucket
+        // so the runClaimed failure surfaces through onError without sharing a
+        // pool with unrelated tasks.
+        this.enqueueInto(this.unassignedBucket(taskId), taskId, orgLimit, this.defaultLimit);
+        return;
+      }
+      // An employee pool runs up to its profile concurrency (1–5, default 2),
+      // never above the organization's own ceiling.
+      const profileLimit = employee.profile?.concurrency ?? DEFAULT_AGENT_CONCURRENCY;
+      this.enqueueInto(bucket, taskId, orgLimit, Math.min(orgLimit, profileLimit));
+      return;
+    }
+    this.enqueueInto(this.unassignedBucket(taskId), taskId, orgLimit, this.defaultLimit);
+  }
+
+  private unassignedBucket(taskId: string): string {
+    return `${UNASSIGNED}:${taskId}`;
+  }
+
+  /** Add one task to a bucket and record its org-level and bucket-level limits. */
+  private enqueueInto(bucket: string, taskId: string, orgLimit: number, bucketLimit: number): void {
     const bucketQueue = this.buckets.get(bucket) ?? [];
     bucketQueue.push(taskId);
     this.buckets.set(bucket, bucketQueue);
     this.known.add(taskId);
-    const org = this.org.getOrganization(task.organizationId);
-    this.limitByTask.set(taskId, org.concurrencyLimit ?? this.defaultLimit);
+    this.limitByTask.set(taskId, orgLimit);
+    this.limitByBucket.set(bucket, bucketLimit);
   }
 
   /** Effective bound: never exceed any involved organization's own limit. */
@@ -159,6 +192,11 @@ export class TaskWorker {
       if (taskLimit !== undefined && taskLimit < limit) limit = taskLimit;
     }
     return limit;
+  }
+
+  /** Max concurrent tasks allowed in a bucket; falls back to the default. */
+  private bucketLimit(bucket: string): number {
+    return this.limitByBucket.get(bucket) ?? this.defaultLimit;
   }
 
   /**
@@ -175,7 +213,7 @@ export class TaskWorker {
         if (this.active.size >= this.limit()) break;
         for (const [bucket, ids] of this.buckets) {
           if (this.active.size >= this.limit()) break;
-          if ((this.activeByBucket.get(bucket) ?? 0) > 0) continue; // keep per-position order
+          if ((this.activeByBucket.get(bucket) ?? 0) >= this.bucketLimit(bucket)) continue; // bucket pool full
           const taskId = ids.shift();
           if (taskId === undefined) {
             this.buckets.delete(bucket);
@@ -207,7 +245,12 @@ export class TaskWorker {
       this.active.delete(taskId);
       const remaining = (this.activeByBucket.get(bucket) ?? 1) - 1;
       if (remaining > 0) this.activeByBucket.set(bucket, remaining);
-      else this.activeByBucket.delete(bucket);
+      else {
+        this.activeByBucket.delete(bucket);
+        // Do not keep a stale per-bucket limit after the pool empties; a later
+        // employee profile change must take effect on the next enqueue.
+        if (!this.buckets.has(bucket)) this.limitByBucket.delete(bucket);
+      }
       this.known.delete(taskId);
       this.limitByTask.delete(taskId);
       // A settlement frees a slot; re-enter the pump on the microtask queue so

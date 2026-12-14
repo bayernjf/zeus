@@ -126,8 +126,6 @@ const HTTP_ONLY: Record<string, string> = {
     'PRD F1 / design-meeting S4: the console convenes round 1 from operator-written drafts; a model-backed proposal source feeds the same route later',
   'POST /api/v1/meetings/:id/decision':
     'PRD F1 / design-meeting S4: the decision is the one action only a human can take; console posts it, CLI `decide` is the offline twin',
-  'POST /api/org/departments/:id/first-task':
-    'PRD E9.2 / v0.29: onboarding flow-internal dispatch after the seatGrant gate; driven by the seatGranting flow over the bearer API',
   'POST /api/memory/retract':
     'PRD E8.5 / v0.23: memory erasure face, documented as HTTP operator API (read + retract only, no fact write entry)',
   'POST /api/memory/forget-subject':
@@ -146,6 +144,12 @@ const HTTP_ONLY: Record<string, string> = {
     'PRD E4.11 / v0.86: peer callback receiver for push-delivered outbound tasks; the operator face is the peer A2A client sending the callback, not a local operator',
   'POST /api/v1/decisions/:id/approval':
     'Tier0 PRD §6.2 / T-M1-06: approval verdicts over the cross-system decision API; the calling system surfaces the human verdict, zeus only records it',
+  'POST /api/v1/decisions':
+    'Tier0 PRD §6.2 / T-M1-06: cross-system decision intake; the calling agent system opens the decision and zeus records it, no local operator face planned',
+  'POST /api/v1/org/tasks/:id/dispatch':
+    'Tier0 PRD §4.4 / design-org-model-phase3: operator dispatch of a queued org task over the bearer API; the board drives cards, not org tasks directly',
+  'POST /api/v1/org/tasks/:id/resume':
+    'Tier0 PRD §4.4 / design-org-model-phase3: operator resume after a decision settles; same bearer-only face as dispatch',
   'PUT /api/v1/policy':
     'Tier0 PRD §6.2 / T-M1-06: versioned policy administration over the bearer API; low-frequency high-blast-radius config action, no operator deck planned',
   'POST /api/v1/decision-webhooks':
@@ -162,6 +166,10 @@ const HTTP_ONLY: Record<string, string> = {
     'Tier0 组织层五缺口方案 M5 / F5.1: goal status/period/project updates are deliberate operator edits; the bearer API is their only face',
   'DELETE /api/v1/org/goals/:id':
     'Tier0 组织层五缺口方案 M5 / F5.1: removing a goal registration is a deliberate operator action; archival remains available as a non-destructive status update',
+  'PATCH /api/v1/org/teams/:id':
+    'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；改 team（改名查重）走 bearer API',
+  'PATCH /api/v1/org/employees/:id':
+    'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；改 employee（reportTo 防环等校验）走 bearer API',
   'POST /api/v1/org/tasks/:id/cancel':
     'Tier0 apollo→zeus 迁移方案 Phase 2 增量五（2026-12-05）: owner-initiated terminal governance of a running task; this batch wires the state machine and the bearer face, the supervisor org-task view is the planned operator deck',
   'POST /api/v1/memory/recall':
@@ -207,7 +215,6 @@ for (const key of [
   'POST /api/v1/apollo/teams',
   'PUT /api/v1/apollo/teams/:id',
   'DELETE /api/v1/apollo/teams/:id',
-  'POST /api/v1/apollo/profiles',
   'PUT /api/v1/apollo/profiles/:id',
   'DELETE /api/v1/apollo/profiles/:id',
   'POST /api/v1/apollo/role-templates/:templateId',
@@ -225,8 +232,7 @@ describe('operator surface coverage (every write route is drivable or explicitly
   it('drives known TUI and Web write routes (normalization positive control)', () => {
     expect(drivenIn('/api/executors/:name')).toContain('tui'); // d<n> revoke
     expect(drivenIn('/api/skills/:id/install')).toContain('web');
-    expect(drivenIn('/api/org/departments/:id/seatGrants/:agentId/waive')).toContain('web'); // dynamic + verb
-    expect(drivenIn('/api/org/departments/:id/members/:agentId')).toContain('web'); // member removal
+    expect(drivenIn('/api/escalations/:id/approve-resume')).toContain('web'); // dynamic + verb
     expect(drivenIn('/api/connectors/:id/connect')).toContain('tui'); // m<n>
     expect(drivenIn('/api/connectors/:id/connect')).toContain('web');
   });
@@ -327,8 +333,6 @@ const READ_PROTOCOL_FACES = new Set([
   // commerce-os; no operator deck in the self-use slice.
   'GET /api/v1/org/organizations',
   'GET /api/v1/org/organizations/:id',
-  'GET /api/v1/org/departments',
-  'GET /api/v1/org/positions',
   'GET /api/v1/org/tasks',
   'GET /api/v1/org/tasks/:id',
   // F4.2 experience: machine reads for the ops console / calling org system;
@@ -341,6 +345,10 @@ const READ_PROTOCOL_FACES = new Set([
   'GET /api/v1/org/goals/:id',
   // F5.3 template catalog: read-only discovery for the bearer API caller.
   'GET /api/v1/org/goal-templates',
+  // Phase-2 roster reads: machine-to-machine reads for the org caller; the
+  // supervisor org/team/employee view is a later operator-deck slice.
+  'GET /api/v1/org/teams',
+  'GET /api/v1/org/employees',
   // Memory API v1 (MemoryPort v1 §7, ruling D-6): machine-to-machine reads
   // for the cross-agent consumer face behind ZEUS_MEMORY_SERVICE_TOKEN; the
   // calling agent is the reader, namespace is its dataDomain. No operator deck.
@@ -404,7 +412,6 @@ for (const key of [
   'GET /api/v1/apollo/teams',
   'GET /api/v1/apollo/teams/:id',
   'GET /api/v1/apollo/teams/:id/tasks',
-  'GET /api/v1/apollo/profiles',
   'GET /api/v1/apollo/profiles/:id',
   'GET /api/v1/apollo/role-templates',
 ]) READ_API_ONLY[key] = APOLLO_READ_REASON;
@@ -425,7 +432,6 @@ describe('operator surface coverage - read routes', () => {
     // removal from the table would be the only thing keeping the gate green.
     expect(readIn('/api/intents/:id/trace'), 'trace tree lost its reader').toContain('web');
     expect(readIn('/api/skills/:id/versions'), 'skill versions lost their reader').toContain('web');
-    expect(readIn('/api/org/departments/:id/briefing/:agentId'), 'briefing lost its reader').toContain('web');
     expect(readIn('/api/domains/access'), 'access probe lost its reader').toContain('web');
     // M7 slice 4 second batch (2026-10-14, supervisor v1.21): the memory face.
     // The six endpoints that emptied READ_API_ONLY must stay read on a real
@@ -453,7 +459,6 @@ describe('operator surface coverage - read routes', () => {
     // loop above is vacuous while the table is empty.
     const CLOSED_2026_10_14 = [
       'GET /api/intents/:id/trace',
-      'GET /api/org/departments/:id/briefing/:agentId',
       'GET /api/memory/events',
       'GET /api/memory/facts',
       'GET /api/memory/replay',

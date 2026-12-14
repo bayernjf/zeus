@@ -26,7 +26,7 @@ import {
 } from '../src/core/org/adapters/agent-world/index.js';
 import { runTask, InMemoryActionStore } from '../src/core/org/execution/index.js';
 import { CredentialError } from '../src/core/org/execution/credentials.js';
-import type { OrgTask, Position } from '../src/core/org/types.js';
+import type { OrgTask } from '../src/core/org/types.js';
 
 // ── fake upstream ─────────────────────────────────────────────────────────
 
@@ -174,8 +174,8 @@ function makeTask(payload: Record<string, unknown>, id = 'task-1'): OrgTask {
   } as unknown as OrgTask;
 }
 
-function makePosition(allowedTools: string[], credentialRefs: string[] = ['agent-world:login']): Position {
-  return { id: 'pos-1', allowedTools, credentialRefs } as unknown as Position;
+function makePosition(allowedTools: string[], credentialRefs: string[] = ['agent-world:login']): { allowedTools: string[]; credentialRefs: string[] } {
+  return { allowedTools, credentialRefs };
 }
 
 const ALL_TOOLS = ['agent-world:run-graph', 'agent-world:resume-run', 'agent-world:get-run'];
@@ -241,7 +241,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     const executor = new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 });
     const settlement = await runTask({
       task: makeTask({ workflow: 'content', input: '推广香薰蜡烛' }),
-      position: makePosition(ALL_TOOLS),
+      target: makePosition(ALL_TOOLS),
       agentId: 'agent-1',
       credentialRefs: ['agent-world:login'],
       executor,
@@ -273,7 +273,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
 
     // First pass: run halts at the human node -> task suspends awaiting_decision.
     const first = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
       actionStore, retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
     expect(first.outcome).toBe('awaiting_decision');
@@ -289,7 +289,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     };
 
     const second = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions,
       actionStore, resumed: true, lastDecision: approved,
       retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
@@ -311,7 +311,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     fake.stateOverride = { status: 'halted', haltedNodeId: 'human', haltedReason: 'human review required' };
 
     const first = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
       retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
     expect(first.outcome).toBe('awaiting_decision');
@@ -319,7 +319,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     const rejected = await decisions.approve(first.decision.id, { decision: 'reject', approver: 'ops-lead' });
 
     const second = await runTask({
-      task, position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
+      task, target: position, agentId: 'agent-1', credentialRefs: ['agent-world:login'], executor, toolInvoker: invoker, decisions, actionStore,
       resumed: true, lastDecision: rejected,
       retryPolicy: { maxAttempts: 2, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
@@ -335,7 +335,7 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
     const executor = new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 });
     const position = makePosition([]); // no channel tools granted
     const settlement = await runTask({
-      task: makeTask({ workflow: 'content', input: 'x' }), position, agentId: 'agent-1',
+      task: makeTask({ workflow: 'content', input: 'x' }), target: position, agentId: 'agent-1',
       executor, toolInvoker: invoker, decisions: makeDecisions(),
       retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 }, deadlineMs: 20_000,
     });
@@ -347,10 +347,10 @@ describe('AgentWorldOrgTaskExecutor flows via runTask', () => {
 });
 
 /** Build a minimal ExecutorContext-shaped object for direct invoker calls. */
-function ctx(position: Position, credentialRefs: string[]) {
+function ctx(position: { allowedTools: string[]; credentialRefs: string[] }, credentialRefs: string[]) {
   return {
     task: makeTask({ workflow: 'content', input: 'x' }),
-    position,
+    target: position,
     agentId: 'agent-1',
     credentialRefs,
   } as unknown as Parameters<AgentWorldToolInvoker['invoke']>[2];
@@ -363,15 +363,13 @@ describe('org usage attribution on run create', () => {
   it('stamps task, position and department ids onto the run-create body', async () => {
     fake = await FakeAgentWorld.start();
     const { invoker } = makeInvoker(fake);
-    const position = makePosition(ALL_TOOLS);
-    position.departmentId = 'dep-m3';
+    const position = { ...makePosition(ALL_TOOLS), departmentId: 'dep-m3' };
     const task = makeTask({ workflow: 'content', input: '推广香薰蜡烛' }, 'task-m3');
-    task.positionId = 'pos-m3';
     fake.stateOverride = { status: 'done', haltedNodeId: null, haltedReason: null };
 
     const settlement = await runTask({
       task,
-      position,
+      target: position,
       agentId: 'agent-1',
       credentialRefs: ['agent-world:login'],
       executor: new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 }),
@@ -384,7 +382,7 @@ describe('org usage attribution on run create', () => {
     expect(settlement.outcome).toBe('complete');
     expect(fake.startRunBodies).toHaveLength(1);
     expect(fake.startRunBodies[0]).toMatchObject({
-      usageDimensions: { taskId: 'task-m3', positionId: 'pos-m3', departmentId: 'dep-m3' },
+      usageDimensions: { taskId: 'task-m3', departmentId: 'dep-m3' },
     });
   });
 
@@ -397,7 +395,7 @@ describe('org usage attribution on run create', () => {
 
     await runTask({
       task,
-      position,
+      target: position,
       agentId: 'agent-1',
       credentialRefs: ['agent-world:login'],
       executor: new AgentWorldOrgTaskExecutor({ pollIntervalMs: 1 }),

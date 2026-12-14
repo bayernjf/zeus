@@ -6,38 +6,59 @@ import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import type { OrgService } from '../src/core/org/org-service.js';
-import type { Position } from '../src/core/org/types.js';
+import { OrgServiceError } from '../src/core/org/types.js';
+import type { Employee } from '../src/core/org/roster.js';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
 
-const position: Position = {
-  format: 'zeus-position',
+const employee: Employee = {
+  format: 'zeus-employee',
   version: 1,
-  id: 'pos-ui',
+  id: 'emp-ui',
   organizationId: 'org-1',
-  departmentId: 'dep-1',
-  name: 'UI Engineer',
-  responsibilities: [],
-  requiredSkills: [],
-  allowedTools: ['apollo:run-codex'],
-  decisionScope: 'D1',
-  agentId: 'codex',
+  teamId: 'team-1',
+  staffId: 'tst001',
+  name: 'Coder',
+  nameNorm: 'coder',
+  type: 'agent',
+  status: 'active',
+  profile: { role: 'UI Engineer', runtimeId: 'codex' },
   createdAt: '2026-12-05T00:00:00.000Z',
+  updatedAt: '2026-12-05T00:00:00.000Z',
+};
+
+const employeeOther: Employee = {
+  format: 'zeus-employee',
+  version: 1,
+  id: 'emp-bay',
+  organizationId: 'org-2',
+  teamId: 'team-2',
+  staffId: 'bay1',
+  name: 'Owner',
+  nameNorm: 'owner',
+  type: 'agent',
+  status: 'active',
+  profile: { role: 'Owner', runtimeId: 'codex' },
+  createdAt: '2026-12-05T00:00:00.000Z',
+  updatedAt: '2026-12-05T00:00:00.000Z',
 };
 
 const org = {
-  listPositions: () => [position],
-  getPosition: (id: string) => {
-    if (id !== position.id) throw new Error('missing');
-    return position;
-  },
+  listOrganizations: () => [
+    { id: 'org-1', name: 'Org One', code: 'o1', createdAt: '2026-12-05T00:00:00.000Z' },
+  ],
 } as unknown as OrgService;
 
 let app: FastifyInstance | undefined;
 
 async function assemble(): Promise<FastifyInstance> {
-  const board = new BoardService({ store: new MemoryBoardStore(), org });
+  const board = new BoardService({
+    store: new MemoryBoardStore(),
+    agents: () => ['codex'],
+    employees: async (organizationId) =>
+      [employee, employeeOther].filter((e) => !organizationId || e.organizationId === organizationId),
+  });
   app = await createHttpServer({
     registry: new ExecutorRegistry(),
     signer: new Ed25519MemorySigner('zeus-rsk-test'),
@@ -61,6 +82,13 @@ describe('board HTTP face', () => {
     expect(page.headers['content-type']).toContain('text/html');
     expect(page.body).toContain('Apollo · 项目看板');
     expect(page.body).toContain('/api/v1/board');
+    // The page is org-scoped: the server injects the org list, every board
+    // call carries ?organizationId=, and new cards are stamped with it.
+    expect(page.body).toContain('id="org-select"');
+    expect(page.body).toContain('window.__ZEUS_BOARD_ORGS__=');
+    expect(page.body).toContain('"id":"org-1"');
+    expect(page.body).toContain("api('/api/v1/board/tasks' + orgQuery())");
+    expect(page.body).toContain('body.organizationId = state.orgId');
 
     // Dispatching from the page must default to human review: an agent result
     // may never land in Done without a person accepting it.
@@ -77,13 +105,13 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'Ship the board', assignee: '@agent:codex', acceptance: 'drag works' },
+      payload: { title: 'Ship the board', assignee: '@agent:tst001', acceptance: 'drag works' },
     });
     expect(created.statusCode).toBe(201);
     const card = created.json() as { id: string; status: string; assignee: { type: string; id: string } };
     expect(card.id).toBe('b-001');
     expect(card.status).toBe('todo');
-    expect(card.assignee).toMatchObject({ type: 'agent', id: 'codex' });
+    expect(card.assignee).toMatchObject({ type: 'agent', id: 'tst001' });
 
     const listed = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: AUTH });
     expect((listed.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
@@ -107,24 +135,78 @@ describe('board HTTP face', () => {
     expect((moved.json() as { status: string }).status).toBe('in_progress');
   });
 
-  it('lists participants and fails run closed without an arm', async () => {
+  it('keeps a repo on the card and patches it', async () => {
+    const server = await assemble();
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'needs a repo', repo: ' /Users/me/zeus ' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect((created.json() as { repo?: string }).repo).toBe('/Users/me/zeus');
+
+    const patched = await server.inject({
+      method: 'PATCH',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+      payload: { repo: '/Users/me/bayjf' },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect((patched.json() as { repo?: string }).repo).toBe('/Users/me/bayjf');
+
+    const cleared = await server.inject({
+      method: 'PATCH',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+      payload: { repo: null },
+    });
+    expect((cleared.json() as { repo?: string }).repo).toBeUndefined();
+  });
+
+  it('lists employees, and refuses a bare runtime as assignee', async () => {
     const server = await assemble();
     const participants = await server.inject({
       method: 'GET',
       url: '/api/v1/board/participants',
       headers: AUTH,
     });
-    expect((participants.json() as { participants: unknown[] }).participants[0]).toEqual({
-      type: 'agent',
-      id: 'codex',
-      name: 'codex',
+    const list = (participants.json() as { participants: { type: string; id: string }[] }).participants;
+    expect(list[0]).toMatchObject({ type: 'agent', id: 'tst001' });
+    expect(list.some((p) => p.id === 'codex')).toBe(false);
+
+    const direct = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'direct runtime', assignee: '@agent:codex' },
     });
+    expect(direct.statusCode).toBe(400);
+    expect((direct.json() as { message: string }).message).toContain('create an agent employee with that runtime');
+
+    const objectForm = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'object runtime', assignee: { type: 'agent', id: 'codex' } },
+    });
+    expect(objectForm.statusCode).toBe(400);
+    expect((objectForm.json() as { message: string }).message).toContain('create an agent employee with that runtime');
+
+    const bareId = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'bare runtime', assignee: '@codex' },
+    });
+    expect(bareId.statusCode).toBe(400);
+    expect((bareId.json() as { message: string }).message).toContain('create an agent employee with that runtime');
 
     await server.inject({
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'run me', assignee: '@agent:codex' },
+      payload: { title: 'run me', assignee: '@agent:tst001' },
     });
     const run = await server.inject({
       method: 'POST',
@@ -134,6 +216,86 @@ describe('board HTTP face', () => {
     });
     expect(run.statusCode).toBe(503);
     expect((run.json() as { code: string }).code).toBe('BOARD_EXEC_UNCONFIGURED');
+  });
+
+  it('scopes assignees and participants to the card organization', async () => {
+    const server = await assemble();
+
+    const org1 = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/participants?organizationId=org-1',
+      headers: AUTH,
+    });
+    expect((org1.json() as { participants: { id: string }[] }).participants.map((p) => p.id)).toEqual(['tst001']);
+    const org2 = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/participants?organizationId=org-2',
+      headers: AUTH,
+    });
+    expect((org2.json() as { participants: { id: string }[] }).participants.map((p) => p.id)).toEqual(['bay1']);
+
+    const crossOrg = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'cross org', organizationId: 'org-1', assignee: '@agent:bay1' },
+    });
+    expect(crossOrg.statusCode).toBe(400);
+    expect((crossOrg.json() as { message: string }).message).toContain('another organization');
+
+    const sameOrg = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'same org', organizationId: 'org-1', assignee: '@agent:tst001' },
+    });
+    expect(sameOrg.statusCode).toBe(201);
+
+    const repatch = await server.inject({
+      method: 'PATCH',
+      url: '/api/v1/board/tasks/b-001',
+      headers: AUTH,
+      payload: { assignee: '@agent:bay1' },
+    });
+    expect(repatch.statusCode).toBe(400);
+    expect((repatch.json() as { message: string }).message).toContain('another organization');
+  });
+
+  it('runs with the repo stored on the card', async () => {
+    const server = await assemble();
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'carries its repo', repo: '/tmp/card-repo' },
+    });
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'has no repo' },
+    });
+
+    // No body repo and no card repo: rejected before the executor check.
+    const bare = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-002/run',
+      headers: AUTH,
+      payload: {},
+    });
+    expect(bare.statusCode).toBe(400);
+    expect((bare.json() as { message: string }).message).toContain('set it on the card');
+
+    // Card repo satisfies the requirement, so this falls through to the
+    // unconfigured executor instead of failing on the missing repo.
+    const fromCard = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/run',
+      headers: AUTH,
+      payload: {},
+    });
+    expect(fromCard.statusCode).toBe(503);
+    expect((fromCard.json() as { code: string }).code).toBe('BOARD_EXEC_UNCONFIGURED');
   });
 
   it('rejects unknown status filters and unknown cards', async () => {
@@ -160,7 +322,7 @@ describe('board HTTP face', () => {
       method: 'POST',
       url: '/api/v1/board/tasks',
       headers: AUTH,
-      payload: { title: 'still running', assignee: '@agent:codex' },
+      payload: { title: 'still running', assignee: '@agent:tst001' },
     });
     const active = await server.inject({
       method: 'DELETE',
@@ -189,5 +351,63 @@ describe('board HTTP face', () => {
       headers: AUTH,
     });
     expect(gone.statusCode).toBe(404);
+  });
+
+  it('maps an org-layer review conflict to 409 instead of 500', async () => {
+    const board = new BoardService({
+      store: new MemoryBoardStore(),
+      agents: () => ['codex'],
+      employees: async () => [employee],
+    });
+    const created = await board.create({
+      title: 'archived run',
+      status: 'todo',
+      organizationId: 'org-1',
+      assignee: { type: 'agent', id: employee.id, name: employee.name },
+    });
+    board.linkExecution(created.id, {
+      orgTaskId: 'task-archived',
+      repo: '/tmp/repo',
+      baseRef: 'HEAD',
+      runtimeId: 'codex',
+    });
+    board.setStatus(created.id, 'in_review');
+
+    const archivedOrg = {
+      listOrganizations: () => [
+        { id: 'org-1', name: 'Org One', code: 'o1', createdAt: '2026-12-05T00:00:00.000Z' },
+      ],
+      getTask: () => ({
+        id: 'task-archived',
+        organizationId: 'org-1',
+        employeeId: employee.id,
+        status: 'review',
+      }),
+      acceptTaskReview: () => {
+        throw new OrgServiceError('TASK_CONFLICT', 'task task-archived is archived and cannot be reviewed');
+      },
+    } as unknown as OrgService;
+
+    const server = await createHttpServer({
+      registry: new ExecutorRegistry(),
+      signer: new Ed25519MemorySigner('zeus-rsk-test'),
+      internalToken: TOKEN,
+      orgService: archivedOrg,
+      boardService: board,
+    });
+    try {
+      const accepted = await server.inject({
+        method: 'POST',
+        url: '/api/v1/board/tasks/b-001/review/accept',
+        headers: AUTH,
+        payload: {},
+      });
+      expect(accepted.statusCode).toBe(409);
+      const body = accepted.json() as { code: string; message: string };
+      expect(body.code).toBe('TASK_CONFLICT');
+      expect(body.message).toContain('archived');
+    } finally {
+      await server.close();
+    }
   });
 });

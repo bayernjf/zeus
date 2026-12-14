@@ -30,13 +30,13 @@ function failureDraft(outcome: OrgTaskOutcome): CandidateDraft {
         ruleId: 'failure.timeout',
         kind: 'failure-avoidance',
         title: '超时失败：先拆步或放宽 deadline',
-        detail: `${base}在 deadline 内未结束（${outcome.durationMs ?? '未知'}ms）。下次派发前把长步骤拆小，或只对确需长跑的岗位放宽 taskDeadlineMs。`,
+        detail: `${base}在 deadline 内未结束（${outcome.durationMs ?? '未知'}ms）。下次派发前把长步骤拆小，或只对确需长跑的执行者放宽 taskDeadlineMs。`,
       };
     case 'tool_denied':
       return {
         ruleId: 'failure.tool-denied',
         kind: 'failure-avoidance',
-        title: '工具越权被拒：补齐岗位授权或复核动作等级',
+        title: '工具越权被拒：补齐员工授权或复核动作等级',
         detail: `${base}调用了岗位未授权的工具${outcome.error ? `（${excerpt(outcome.error)}）` : ''}。先确认这是能力缺口还是设计意图：要放行就补 allowedTools，不该放行就保留拒绝。`,
       };
     case 'retryable_exhausted':

@@ -11,6 +11,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createAuditGate, type AuditGate } from './audit-gate.js';
 import { GitWorktreeManager } from './workspace/git-worktree.js';
 import { OrgService, type OrgTaskExecutor } from './index.js';
+import type { Employee } from './roster.js';
+
+const OPS_EMPLOYEE_ID = 'emp-ops-1';
+function opsEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: OPS_EMPLOYEE_ID, organizationId,
+    staffId: 'ops001', name: 'Ops', nameNorm: 'ops', type: 'agent', status: 'active',
+    profile: { runtimeId: 'agent-1' },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
 
 const created: string[] = [];
 
@@ -36,24 +47,20 @@ function makeRepo(): string {
 }
 
 function setupService(workspaces: GitWorktreeManager, auditGate: AuditGate) {
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     workspaces,
     auditGate,
     clock: () => new Date().toISOString(),
     newId: prefix => `${prefix}-${++seq}`,
+    roster: {
+      getEmployee: id => opsEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => opsEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '门', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '专员',
-    requiredSkills: ['ops'],
-    allowedTools: [],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   return { service, org };
 }
 
@@ -138,7 +145,7 @@ describe('OrgService audit gate wiring (T0-M2)', () => {
       organizationId: org.id,
       title: '过门',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: OPS_EMPLOYEE_ID,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
     const result = await service.dispatch(task.id, completeExecutor);
@@ -167,7 +174,7 @@ describe('OrgService audit gate wiring (T0-M2)', () => {
       organizationId: org.id,
       title: '被门挡住',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: OPS_EMPLOYEE_ID,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
     const result = await service.dispatch(task.id, completeExecutor);
@@ -183,29 +190,25 @@ describe('OrgService audit gate wiring (T0-M2)', () => {
   it('leaves the settlement path untouched when no gate is configured', async () => {
     const repo = makeRepo();
     const manager = new GitWorktreeManager({ root: tempDir('zeus-gate-root-'), allowedRepos: [repo] });
+    let currentOrgId = '';
     let seq = 0;
     const service = new OrgService({
       workspaces: manager,
       clock: () => new Date().toISOString(),
       newId: prefix => `${prefix}-${++seq}`,
+      roster: {
+        getEmployee: id => opsEmployee(currentOrgId).find(e => e.id === id),
+        listEmployees: orgId => opsEmployee(orgId),
+      },
     });
     const org = service.createOrganization({ name: '无门', scaleTier: 'small' });
-    const dept = service.createDepartment({ organizationId: org.id, name: '运营', mission: 'm' });
-    const position = service.createPosition({
-      organizationId: org.id,
-      departmentId: dept.id,
-      name: '专员',
-      requiredSkills: ['ops'],
-      allowedTools: [],
-      decisionScope: 'D0',
-    });
-    service.assignAgent(position.id, { agentId: 'agent-1' });
+    currentOrgId = org.id;
 
     const task = service.createTask({
       organizationId: org.id,
       title: '无门直过',
       payload: {},
-      requiredSkill: 'ops',
+      employeeId: OPS_EMPLOYEE_ID,
       workspace: { baseRepo: repo, policy: 'discard' },
     });
     const result = await service.dispatch(task.id, completeExecutor);

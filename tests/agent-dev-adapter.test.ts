@@ -15,7 +15,7 @@ import {
   AGENT_DEV_TOOLS,
 } from '../src/core/org/index.js';
 import { runTask, InMemoryActionStore } from '../src/core/org/execution/index.js';
-import type { OrgTask, Position } from '../src/core/org/types.js';
+import type { OrgTask } from '../src/core/org/types.js';
 
 const TOKEN = 'test-daemon-token';
 
@@ -181,18 +181,8 @@ function makeTask(payload: Record<string, unknown> = {}): OrgTask {
 
 const ALL_TOOLS = Object.values(AGENT_DEV_TOOLS);
 
-function makePosition(allowedTools: string[] = ALL_TOOLS): Position {
-  return {
-    id: 'pos-1',
-    organizationId: 'org-1',
-    departmentId: 'dep-1',
-    name: 'engineer',
-    responsibilities: [],
-    requiredSkills: [],
-    allowedTools,
-    decisionScope: 'D0',
-    agentId: 'agent-1',
-  } as unknown as Position;
+function makePosition(allowedTools: string[] = ALL_TOOLS): { allowedTools: string[]; decisionScope: 'D0'; departmentId: string } {
+  return { allowedTools, decisionScope: 'D0', departmentId: 'dep-1' };
 }
 
 function makeExecutor(fake: FakeAgentDev) {
@@ -243,7 +233,7 @@ describe('AgentDevOrgTaskExecutor through runTask', () => {
     const { executor, invoker } = makeExecutor(fake);
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition(),
+      target: makePosition(),
       agentId: 'agent-1',
       executor,
       toolInvoker: invoker,
@@ -281,7 +271,7 @@ describe('AgentDevOrgTaskExecutor through runTask', () => {
     const actionStore = new InMemoryActionStore();
     const args = {
       task: makeTask(),
-      position: makePosition(),
+      target: makePosition(),
       agentId: 'agent-1',
       executor,
       toolInvoker: invoker,
@@ -301,7 +291,7 @@ describe('AgentDevOrgTaskExecutor through runTask', () => {
     const { executor, invoker } = makeExecutor(fake);
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition(),
+      target: makePosition(),
       agentId: 'agent-1',
       executor,
       toolInvoker: invoker,
@@ -322,7 +312,7 @@ describe('AgentDevOrgTaskExecutor through runTask', () => {
     const { executor, invoker } = makeExecutor(fake);
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition(),
+      target: makePosition(),
       agentId: 'agent-1',
       executor,
       toolInvoker: invoker,
@@ -342,7 +332,7 @@ describe('AgentDevOrgTaskExecutor through runTask', () => {
     const { executor, invoker } = makeExecutor(fake);
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition(),
+      target: makePosition(),
       agentId: 'agent-1',
       executor,
       toolInvoker: invoker,
@@ -361,7 +351,7 @@ describe('AgentDevOrgTaskExecutor through runTask', () => {
     const { executor, invoker } = makeExecutor(fake);
     const settlement = await runTask({
       task: makeTask(),
-      position: makePosition([]),
+      target: makePosition([]),
       agentId: 'agent-1',
       executor,
       toolInvoker: invoker,

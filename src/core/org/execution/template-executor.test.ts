@@ -3,7 +3,7 @@
  * review, agent-world delegation for content drafts, and payload routing.
  */
 import { describe, expect, it } from 'vitest';
-import type { Json, OrgTask, Position } from '../types.js';
+import type { Json, OrgTask } from '../types.js';
 import type {
   DecisionOutcome,
   DecisionRecord,
@@ -32,23 +32,6 @@ function task(overrides: Partial<OrgTask> & { payload: Json }): OrgTask {
     createdAt: AT,
     updatedAt: AT,
     ...overrides,
-  };
-}
-
-function position(): Position {
-  return {
-    format: 'zeus-position',
-    version: 1,
-    id: 'pos-1',
-    organizationId: 'org-1',
-    departmentId: 'dept-1',
-    name: '模板执行岗',
-    responsibilities: [],
-    requiredSkills: [],
-    allowedTools: [],
-    decisionScope: 'D2',
-    agentId: 'agent-1',
-    createdAt: AT,
   };
 }
 
@@ -85,7 +68,7 @@ function makeContext(
   const progress: ExecutionProgress[] = [];
   const ctx: ExecutorContext = {
     task: input,
-    position: position(),
+    target: { allowedTools: [], decisionScope: 'D2', departmentId: 'dep-1' },
     agentId: 'agent-1',
     resumed: false,
     allowedTools: [],

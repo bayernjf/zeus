@@ -22,6 +22,8 @@ export type {
   ApolloSpawnResult,
   ApolloBudgetResolver,
   ApolloExecutorOptions,
+  EmployeeExecutionProfile,
+  EmployeeProfileLookup,
 } from './executor.js';
 export { APOLLO_RUN_OUTPUT_LIMIT, APOLLO_RUN_COMMAND_LIMIT } from './executor.js';
 export { requiredGradeForRun } from './authority.js';

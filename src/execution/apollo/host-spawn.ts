@@ -7,6 +7,7 @@
  * auditable: grep for node:child_process under execution/apollo/ stays clean.
  */
 import { spawn } from 'node:child_process';
+import { resolveExecutablePath } from './agent-runtime/catalog.js';
 import type { ApolloSpawn, ApolloSpawnResult } from './executor.js';
 
 export const hostSpawn: ApolloSpawn = (command, opts) =>
@@ -17,6 +18,13 @@ export const hostSpawn: ApolloSpawn = (command, opts) =>
       resolve({ exitCode: null, output: 'apollo: empty command', timedOut: false, startedAt, completedAt: startedAt });
       return;
     }
+    // Discovery already accepts the install directories a daemon's PATH misses
+    // (`~/.local/bin`, per-version node bins). Spawning the bare name would make
+    // every one of those Agents fail with ENOENT right after being listed, so
+    // the same resolver decides what actually runs. An unresolvable name is
+    // passed through untouched: some commands are shell builtins or intentionally
+    // resolved later, and the spawn error is the honest report for those.
+    const executable = resolveExecutablePath(binary) ?? binary;
     // stdin is '/dev/null', not an open pipe: the agent CLIs treat a piped
     // stdin as "instructions follow" and block on EOF forever, which is how a
     // codex run hung for minutes with no output and no exit. They also must
@@ -25,11 +33,14 @@ export const hostSpawn: ApolloSpawn = (command, opts) =>
     // runtime: auriga resolves env hub before ~/.auriga/model.json, so leaking
     // the decision-backend hub made it pick the wrong project/model (ark plan,
     // invalid subscription) instead of the configured agent model.
-    const env = { ...process.env };
+    // A Profile may supply environment (a CLI reads its own config from env).
+    // Merge before the strip below so hub credentials can never be smuggled in
+    // through a Profile.
+    const env = { ...process.env, ...(opts.env ?? {}) };
     for (const key of ['MODEL_HUB_URL', 'MODEL_HUB_TOKEN', 'MODEL_HUB_BASE_URL', 'MODEL_HUB_API_KEY', 'MODEL_NAME']) {
       delete env[key];
     }
-    const child = spawn(binary, args, {
+    const child = spawn(executable, args, {
       cwd: opts.cwd,
       signal: opts.signal,
       stdio: ['ignore', 'pipe', 'pipe'],

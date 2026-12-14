@@ -44,6 +44,13 @@ export class SqlitePolicyStore implements PolicyStore {
     return policy;
   }
 
+  /** Insert the policy only when its version is absent; returns whether it was added. */
+  ensure(policy: DecisionPolicy): boolean {
+    if (this.has(policy.version)) return false;
+    this.put(policy);
+    return true;
+  }
+
   get(version?: number): DecisionPolicy {
     const row = (version === undefined
       ? this.db.prepare('SELECT * FROM decision_policy ORDER BY version DESC LIMIT 1').get()

@@ -205,10 +205,12 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="none" stroke="#232d3a"/><path d="M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z" fill="none" stroke="#e2a336" stroke-width="1.6"/><circle cx="12" cy="11.5" r="2" fill="#e2a336"/></svg>
       <span data-i18n="app.brand">Zeus 监督台</span>
     </div>
+    <a class="nav-item" id="navBoard" target="_blank" rel="noopener" href="#"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.board">Apollo 看板</span><span aria-hidden="true" style="color:var(--text-3);font-size:11px;margin-left:auto">↗</span></a>
     <a class="nav-item" data-view="monitor" href="#/monitor"><span class="dot"></span><span data-i18n="nav.monitor">监控</span></a>
     <a class="nav-item" data-view="oversight" href="#/oversight"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.oversight">裁决</span><span class="badge" id="escBadge"></span></a>
     <a class="nav-item" data-view="grants" href="#/grants"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.grants">授权</span></a>
     <a class="nav-item" data-view="org" href="#/org"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.org">组织</span></a>
+    <a class="nav-item" data-view="runtimes" href="#/runtimes"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.runtimes">运行时</span></a>
     <a class="nav-item" data-view="catalog" href="#/catalog"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.catalog">目录</span></a>
     <a class="nav-item" data-view="memory" href="#/memory"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.memory">记忆</span></a>
     <a class="nav-item" data-view="roster" href="#/roster"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.roster">名册</span></a>
@@ -516,92 +518,14 @@
       </div>
     </section>
 
-    <!-- ===== 视图：组织编制（E9.3，只读） ===== -->
+    <!-- ===== 视图：组织（team / employee，只读；P3-09 从部门面迁到 v1） ===== -->
     <section id="view-org" hidden>
       <div class="panel">
-        <h2><span data-i18n="org.title">组织编制</span> <span class="hint">GET /api/org/chart · <span data-i18n="org.hint">部门 / lead / 成员 / 岗位技能</span></span></h2>
+        <h2><span data-i18n="org.title">组织</span> <span class="hint">GET /api/v1/org/organizations · teams · employees</span></h2>
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
-      <div class="grid" style="margin-top:14px">
-        <div class="panel">
-          <h2><span data-i18n="org.createTitle">新建部门</span> <span class="hint">POST /api/org/departments</span></h2>
-          <div class="body">
-            <div class="row">
-              <label for="odName" data-i18n="org.deptName">部门名</label>
-              <input id="odName" autocomplete="off">
-            </div>
-            <div class="row">
-              <label for="odMission" data-i18n="org.deptMission">使命</label>
-              <input id="odMission" autocomplete="off">
-            </div>
-            <div class="actions">
-              <button class="btn primary" id="btnOrgCreate" data-i18n="org.createRun">新建</button>
-            </div>
-          </div>
-        </div>
-        <div class="panel">
-          <h2><span data-i18n="org.assignTitle">任命成员</span> <span class="hint">POST /api/org/departments/:id/members</span></h2>
-          <div class="body">
-            <div class="row">
-              <label for="oaDept" data-i18n="org.pickDept">部门</label>
-              <select id="oaDept"></select>
-            </div>
-            <div class="row">
-              <label for="oaAgent" data-i18n="org.agentId">Agent ID</label>
-              <input id="oaAgent" autocomplete="off">
-            </div>
-            <div class="row">
-              <label for="oaRole" data-i18n="org.role">角色</label>
-              <select id="oaRole">
-                <option value="member">member</option>
-                <option value="lead">lead</option>
-              </select>
-            </div>
-            <div class="row">
-              <label for="oaTitle" data-i18n="org.postTitle">岗位（可选）</label>
-              <input id="oaTitle" autocomplete="off">
-            </div>
-            <div class="row">
-              <label for="oaSkills" data-i18n="org.postSkills">岗位技能（逗号分隔，可选）</label>
-              <input id="oaSkills" autocomplete="off">
-            </div>
-            <div class="actions">
-              <button class="btn primary" id="btnOrgAssign" data-i18n="org.assignRun">任命</button>
-            </div>
-          </div>
-        </div>
-      </div>
       <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="cm.title">委任（上岗）管理</span> <span class="hint">GET/POST /api/org/departments/:id/seatGrants · <span data-i18n="cm.hint">席位 → 账户 → 授权 → 带教 → 上岗</span></span></h2>
-        <div class="body">
-          <div class="audit-filter">
-            <select id="cmDept"></select>
-            <span class="af-count" id="cmCount"></span>
-          </div>
-          <div id="cmBody"><div class="empty" data-i18n="cm.waiting">选择部门查看委任</div></div>
-          <div class="row" style="margin-top:12px">
-            <label for="cmAgent" data-i18n="cm.agentId">Agent ID</label>
-            <input id="cmAgent" autocomplete="off">
-          </div>
-          <div class="row">
-            <label for="cmDataDomain" data-i18n="cm.dataDomainId">数据域 ID</label>
-            <input id="cmDataDomain" autocomplete="off">
-          </div>
-          <div class="row">
-            <label for="cmOpenedBy" data-i18n="cm.openedBy">开设人（openedBy）</label>
-            <input id="cmOpenedBy" autocomplete="off">
-          </div>
-          <div class="row">
-            <label for="cmSkills" data-i18n="cm.requiredSkills">要求技能（逗号分隔，可空则需豁免带教）</label>
-            <input id="cmSkills" autocomplete="off">
-          </div>
-          <div class="actions">
-            <button class="btn primary" id="btnCmOpen" data-i18n="cm.openRun">开设委任</button>
-          </div>
-        </div>
-      </div>
-      <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才算胜任；委任的第四闸读的就是这里</span></span></h2>
+        <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span></span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="mtStatus">
@@ -614,24 +538,68 @@
             <span class="af-count" id="mtCount"></span>
           </div>
           <div id="mtBody"><div class="empty" data-i18n="mt.waiting">加载带教台账…</div></div>
-          <div class="row" style="margin-top:12px">
-            <label for="mtSkill" data-i18n="mt.skill">技能</label>
-            <input id="mtSkill" autocomplete="off" data-i18n-ph="mt.skillPh" placeholder="如 research">
+          <div class="form" style="margin-top:12px">
+            <div class="row">
+              <label for="mtSkill" data-i18n="mt.skill">技能</label>
+              <input id="mtSkill" autocomplete="off" data-i18n-ph="mt.skillPh" placeholder="如 research">
+            </div>
+            <div class="row">
+              <label for="mtVersion" data-i18n="mt.version">规格版本（可空）</label>
+              <input id="mtVersion" autocomplete="off" placeholder="1.0.0">
+            </div>
+            <div class="row">
+              <label for="mtMentor" data-i18n="mt.mentor">带教 Agent</label>
+              <input id="mtMentor" autocomplete="off" data-i18n-ph="mt.mentorPh" placeholder="如 a1">
+            </div>
+            <div class="row">
+              <label for="mtLearner" data-i18n="mt.learner">学习 Agent</label>
+              <input id="mtLearner" autocomplete="off" data-i18n-ph="mt.learnerPh" placeholder="如 a2">
+            </div>
+            <div class="actions">
+              <button class="btn primary" id="btnMtOpen" data-i18n="mt.openRun">开设带教</button>
+            </div>
           </div>
-          <div class="row">
-            <label for="mtVersion" data-i18n="mt.version">规格版本（可空）</label>
-            <input id="mtVersion" autocomplete="off" placeholder="1.0.0">
-          </div>
-          <div class="row">
-            <label for="mtMentor" data-i18n="mt.mentor">带教 Agent</label>
-            <input id="mtMentor" autocomplete="off" data-i18n-ph="mt.mentorPh" placeholder="如 a1">
-          </div>
-          <div class="row">
-            <label for="mtLearner" data-i18n="mt.learner">学习 Agent</label>
-            <input id="mtLearner" autocomplete="off" data-i18n-ph="mt.learnerPh" placeholder="如 a2">
-          </div>
-          <div class="actions">
-            <button class="btn primary" id="btnMtOpen" data-i18n="mt.openRun">开设带教</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 视图：运行时（本机 Agent Harness 发现 + 角色） ===== -->
+    <section id="view-runtimes" hidden>
+      <div class="panel">
+        <h2><span data-i18n="rt.title">Agent 运行时</span> <span class="hint">GET /api/v1/apollo/runtimes · <span data-i18n="rt.hint">探测本机 PATH；点击查看该 CLI 下的角色</span></span></h2>
+        <div class="body" id="runtimesBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+      </div>
+      <div class="panel" style="margin-top:14px" id="rtProfilesPanel" hidden>
+        <h2 id="rtProfilesTitle"></h2>
+        <div class="body" id="rtProfilesBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+      </div>
+      <div class="panel" style="margin-top:14px" id="rtCreatePanel" hidden>
+        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="hint">POST /api/v1/apollo/profiles</span></h2>
+        <div class="body">
+          <div class="form">
+            <div class="row">
+              <label for="rtName" data-i18n="rt.name">名称</label>
+              <input id="rtName" autocomplete="off" placeholder="例如：软件开发工程师 A">
+            </div>
+            <div class="row">
+              <label for="rtId" data-i18n="rt.profileId">标识（可选）</label>
+              <input id="rtId" autocomplete="off" placeholder="se-a / java-b / qa-1 / pm">
+            </div>
+            <div class="row">
+              <label for="rtDesc" data-i18n="rt.desc">描述</label>
+              <input id="rtDesc" autocomplete="off">
+            </div>
+            <div class="row">
+              <label for="rtPrompt" data-i18n="rt.prompt">系统提示词</label>
+              <textarea id="rtPrompt" rows="3"></textarea>
+            </div>
+            <div class="row">
+              <label for="rtCommand" data-i18n="rt.command">命令路径（可选）</label>
+              <input id="rtCommand" autocomplete="off" placeholder="/Users/you/.local/bin/pi">
+            </div>
+            <div class="actions">
+              <button class="btn primary" id="btnRtCreate" data-i18n="rt.createRun">创建</button>
+            </div>
           </div>
         </div>
       </div>
@@ -801,10 +769,6 @@
         <h2><span data-i18n="intent.dag">DAG 编排</span> <span class="hint">GET /api/intents/:id/dag · <span data-i18n="intent.dagHint">S3 分层 / 关键路径</span></span></h2>
         <div class="body" id="dagBody"></div>
       </div>
-      <div class="panel" style="margin-top:14px" id="accountabilityPanel" hidden>
-        <h2><span data-i18n="intent.acct">责任链</span> <span class="hint">GET /api/org/accountability/:id · <span data-i18n="intent.acctHint">执行 Agent → 部门 lead → 裁决者</span></span></h2>
-        <div class="body" id="accountabilityBody"></div>
-      </div>
       <div class="panel" style="margin-top:14px" id="replayPanel" hidden>
         <h2><span data-i18n="intent.replay">决策回放</span> <span class="hint">GET /api/intents/:id/replay?format=text · <span data-i18n="intent.replayHint">E1.6 离线重建</span></span></h2>
         <div class="body" id="replayBody"></div>
@@ -856,13 +820,47 @@
     "zh-CN": {
       "app.brand": "Zeus 监督台",
       "nav.monitor": "监控",
+      "nav.board": "Apollo 看板",
+      "board.needConn": "先连接内核，才知道看板在哪",
       "nav.oversight": "裁决",
       "nav.grants": "授权",
       "nav.org": "组织",
+      "nav.runtimes": "运行时",
       "nav.catalog": "目录",
       "nav.roster": "名册",
       "nav.connect": "连接",
       "nav.audit": "审计",
+      "rt.title": "Agent 运行时",
+      "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的角色",
+      "rt.createTitle": "基于该 CLI 新建角色",
+      "rt.name": "名称",
+      "rt.profileId": "标识（可选）",
+      "rt.desc": "描述",
+      "rt.prompt": "系统提示词",
+      "rt.command": "命令路径（可选）",
+      "rt.badCommand": "命令路径里不能带空格或参数，只填可执行文件路径",
+      "rt.createRun": "创建",
+      "rt.col.name": "运行时",
+      "rt.col.role": "角色",
+      "rt.col.version": "版本",
+      "rt.col.status": "状态",
+      "rt.col.roles": "角色",
+      "rt.col.id": "标识",
+      "rt.col.desc": "描述",
+      "rt.col.prompt": "系统提示词",
+      "rt.installed": "已安装",
+      "rt.builtIn": "built-in",
+      "rt.notInstalled": "未安装",
+      "rt.viewRoles": "查看角色",
+      "rt.rolesOf": "{n} 个角色",
+      "rt.noRoles": "该 CLI 下还没有角色，点下方新建一个。",
+      "rt.noRuntimes": "运行时发现不可用",
+      "rt.empty": "没有运行时候选",
+      "rt.pickRuntime": "先点击一个运行时",
+      "rt.needName": "给角色起个名字",
+      "rt.badId": "标识只能用小写字母、数字和连字符",
+      "rt.created": "已创建角色 {name}",
+      "rt.createFailed": "创建失败：{msg}",
       "skill.action.install": "安装",
       "skill.action.uninstall": "卸载",
       "skill.action.deprecate": "弃用",
@@ -1007,7 +1005,7 @@
       "cm.stage.mentorship": "带教",
       "cm.stage.seatGranted": "已上岗",
       "mt.title": "带教台账",
-      "mt.hint": "认证才算胜任；委任的第四闸读的就是这里",
+      "mt.hint": "认证才写进技能目录的 provider 列表（原上岗四闸已退役）",
       "mt.waiting": "加载带教台账…",
       "mt.skill": "技能",
       "mt.skillPh": "如 research",
@@ -1107,7 +1105,14 @@
       "dag.layer": "层 {n}",
       "dag.overallState": "整体状态：",
       "org.emptyDept": "（空编）",
-      "org.headcountLine": "编制 {n} 人 · lead：",
+      "org.headcountLine": "编制 {n} 人",
+      "col.staff": "工号",
+      "col.name": "姓名",
+      "col.runtime": "运行时",
+      "org.emptyTeam": "该团队暂无员工",
+      "org.noTeam": "未分团队",
+      "org.profile": "档案",
+      "org.loadFailed": "组织视图加载失败：{msg}",
       "org.missionLine": "使命：",
       "audit.count": "{n} 条",
       "audit.countShown": "{shown} / {total} 条",
@@ -1171,7 +1176,7 @@
       "recog.miss": "识别未命中",
       "recog.failed": "识别失败：{msg}",
       "org.keyPath": "关键路径",
-      "org.noDepartments": "尚未建立任何部门（本视图即可新建：POST /api/org/departments）",
+      "org.noDepartments": "尚未建立任何组织（用 org API 建组织与团队）",
       "org.unspecified": "（未指定）",
       "org.noRegistry": "本进程未装配组织注册中心（orgRegistry），无组织面",
       "catalog.count": "共 {total} 个",
@@ -1564,13 +1569,47 @@
       "app.tagline": "Monitoring · adjudication · grants · org · connector drive",
       "app.apiOnly": "UI consumes existing HTTP APIs only",
       "nav.monitor": "Monitor",
+      "nav.board": "Apollo board",
+      "board.needConn": "Connect to the kernel first, then the board has an address",
       "nav.oversight": "Adjudication",
       "nav.grants": "Grants",
       "nav.org": "Org",
+      "nav.runtimes": "Runtimes",
       "nav.catalog": "Catalog",
       "nav.roster": "Roster",
       "nav.connect": "Connect",
       "nav.audit": "Audit",
+      "rt.title": "Agent runtimes",
+      "rt.hint": "Probes PATH and the usual install directories; click to see the roles built on a CLI",
+      "rt.createTitle": "New role on this CLI",
+      "rt.name": "Name",
+      "rt.profileId": "ID (optional)",
+      "rt.desc": "Description",
+      "rt.prompt": "System prompt",
+      "rt.command": "Command path (optional)",
+      "rt.badCommand": "The command override is a single path: no spaces, no arguments",
+      "rt.createRun": "Create",
+      "rt.col.name": "Runtime",
+      "rt.col.role": "Role",
+      "rt.col.version": "Version",
+      "rt.col.status": "Status",
+      "rt.col.roles": "Roles",
+      "rt.col.id": "ID",
+      "rt.col.desc": "Description",
+      "rt.col.prompt": "System prompt",
+      "rt.installed": "Installed",
+      "rt.builtIn": "built-in",
+      "rt.notInstalled": "Not installed",
+      "rt.viewRoles": "View roles",
+      "rt.rolesOf": "{n} roles",
+      "rt.noRoles": "No roles on this CLI yet; create one below.",
+      "rt.noRuntimes": "Runtime discovery unavailable",
+      "rt.empty": "No runtime candidates",
+      "rt.pickRuntime": "Pick a runtime first",
+      "rt.needName": "Give the role a name",
+      "rt.badId": "ID must be lowercase letters, digits and hyphens",
+      "rt.created": "Role {name} created",
+      "rt.createFailed": "Create failed: {msg}",
       "skill.action.install": "Install",
       "skill.action.uninstall": "Uninstall",
       "skill.action.deprecate": "Deprecate",
@@ -1608,7 +1647,14 @@
       "dag.layer": "Layer {n}",
       "dag.overallState": "Overall state: ",
       "org.emptyDept": "(no members)",
-      "org.headcountLine": "Headcount {n} · lead: ",
+      "org.headcountLine": "Headcount {n}",
+      "col.staff": "Staff ID",
+      "col.name": "Name",
+      "col.runtime": "Runtime",
+      "org.emptyTeam": "No employees in this team",
+      "org.noTeam": "No team",
+      "org.profile": "Profile",
+      "org.loadFailed": "Failed to load the org view: {msg}",
       "org.missionLine": "Mission: ",
       "audit.count": "{n} entries",
       "audit.countShown": "{shown} / {total} entries",
@@ -1922,7 +1968,7 @@
       "cm.stage.mentorship": "mentorship",
       "cm.stage.seatGranted": "seatGranted",
       "mt.title": "Mentorship ledger",
-      "mt.hint": "Certification, not attendance, makes a provider; this is the fourth seatGrant gate",
+      "mt.hint": "Certification writes the learner into the skill's provider list (the seatGrant gate is retired)",
       "mt.waiting": "Loading mentorships…",
       "mt.skill": "Skill",
       "mt.skillPh": "e.g. research",
@@ -1970,7 +2016,7 @@
       "mt.confirmOpen": "Open mentorship {skill} (version {version}) · {mentor} → {learner}",
       "mt.certifiedHint": "Once certified, the learner counts as a provider of the skill",
       "org.keyPath": "critical path",
-      "org.noDepartments": "No departments yet (create one from this view: POST /api/org/departments)",
+      "org.noDepartments": "No organizations yet (create orgs and teams over the org API)",
       "org.unspecified": "(unspecified)",
       "org.noRegistry": "This process has no org registry (orgRegistry) assembled; no org face",
       "catalog.skillsTitle": "Skill catalog",
@@ -2391,6 +2437,8 @@
     poll: true,
     timer: null,
     escPending: 0,
+    orgEmployees: [],
+    expandedEmployee: null,
     lastRefresh: null,
     recent: loadRecent(),
     sseAbort: null,
@@ -2403,8 +2451,6 @@
     trend: [],
     skillsCache: [],
     connectorsCache: [],
-    orgDepts: [],
-    cmList: [],
     mtList: [],
   };
 
@@ -2498,7 +2544,7 @@
     }
     return text;
   }
-  const VIEWS = { monitor: 1, oversight: 1, grants: 1, org: 1, catalog: 1, memory: 1, roster: 1, audit: 1, connect: 1 };
+  const VIEWS = { monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, roster: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
     let target = VIEWS[h] ? h : 'monitor';
@@ -2523,6 +2569,17 @@
     if (state.view !== 'connect' && state.conn.base) refreshView();
   }
   window.addEventListener('hashchange', route);
+
+  // The delivery board is a page the kernel serves itself (/board), not a view
+  // of this static shell. The entry can only know where it lives once a base
+  // URL is stored, so the href is resolved on click rather than at render.
+  $('navBoard').addEventListener('click', (event) => {
+    if (!state.conn.base) { event.preventDefault(); toast(t('board.needConn'), 'bad'); return; }
+    // Carry this shell's address along so the board can offer a way back: the
+    // two pages sit on different origins and share no storage.
+    event.currentTarget.href =
+      state.conn.base.replace(/\/+$/, '') + '/board?from=' + encodeURIComponent(location.href);
+  });
 
   // ===== 派发意图 =====
   async function loadSkills() {
@@ -2663,109 +2720,163 @@
     body.innerHTML = html;
   }
 
-  // ===== 组织编制（E9.3，只读） =====
+  // ===== 组织（team / employee，只读；P3-09 从部门面迁到 v1） =====
   function renderOrg(data) {
     const el = $('orgBody');
-    const depts = (data && data.departments) || [];
-    const sel = $('oaDept');
-    if (sel) {
-      const prev = sel.value;
-      sel.innerHTML = depts.map(d => `<option value="${esc(d.departmentId)}">${esc(d.name)}</option>`).join('');
-      if (prev && depts.some(d => d.departmentId === prev)) sel.value = prev;
-    }
-    state.orgDepts = depts;
-    const cmSel = $('cmDept');
-    if (cmSel) {
-      const prev = cmSel.value;
-      cmSel.innerHTML = depts.map(d => `<option value="${esc(d.departmentId)}">${esc(d.name)}</option>`).join('');
-      if (prev && depts.some(d => d.departmentId === prev)) cmSel.value = prev;
-    }
-    if (!depts.length) { el.innerHTML = emptyRow(t('org.noDepartments')); return; }
-    let html = '';
-    for (const d of depts) {
-      const members = d.members || [];
-      let rows = '<table><colgroup><col style="width:20%"><col style="width:10%"><col style="width:18%"><col style="width:36%"><col style="width:16%"></colgroup><tr><th>' + esc(t('col.agent')) + '</th><th>' + esc(t('col.role')) + '</th><th>' + esc(t('col.post')) + '</th><th>' + esc(t('col.skill')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
-      if (!members.length) {
-        rows += `<tr><td colspan="5" style="color:var(--text-3)">${esc(t('org.emptyDept'))}</td></tr>`;
-      } else {
-        for (const m of members) {
-          const isLead = m.role === 'lead';
-          const leadBtn = isLead ? '' : `<button class="btn small" data-act="org-set-lead" data-id="${esc(d.departmentId)}" data-agent="${esc(m.agentId)}" data-dept="${esc(d.name)}">${esc(t('org.setLead'))}</button>`;
-          const briefingBtn = `<button class="btn small" data-read="org-briefing" data-dept="${esc(d.departmentId)}" data-agent="${esc(m.agentId)}">${esc(t('org.briefing'))}</button>`;
-          const removeMemberBtn = `<button class="btn small danger" data-act="org-remove-member" data-id="${esc(d.departmentId)}" data-agent="${esc(m.agentId)}" data-dept="${esc(d.name)}">${esc(t('org.removeMember'))}</button>`;
-          rows += `<tr${isLead ? ' class="branch-ok"' : ''}><td class="mono">${esc(m.agentId)}${isLead ? ' ' + badge('lead', 'ok') : ''}</td><td>${esc(m.role)}</td><td>${esc(m.title || '—')}</td><td style="font-size:12px">${esc((m.skills || []).join(', ') || '—')}</td><td>${leadBtn} ${briefingBtn} ${removeMemberBtn}</td></tr>`;
-        }
+    const orgs = data.organizations || [];
+    if (!orgs.length) { el.innerHTML = emptyRow(t('org.noDepartments')); return; }
+    const employeeTable = members => {
+      let rows = '<div style="overflow-x:auto"><table style="min-width:600px"><colgroup><col style="width:64px"><col style="width:110px"><col style="width:112px"><col style="width:96px"><col><col style="width:118px"></colgroup><tr><th>' + esc(t('col.staff')) + '</th><th>' + esc(t('col.name')) + '</th><th>' + esc(t('col.type')) + '</th><th>' + esc(t('col.runtime')) + '</th><th>' + esc(t('col.skill')) + '</th><th>' + esc(t('col.status')) + '</th></tr>';
+      if (!members.length) rows += `<tr><td colspan="6" style="color:var(--text-3)">${esc(t('org.emptyTeam'))}</td></tr>`;
+      for (const e of members) {
+        const p = e.profile || {};
+        const auth = e.authority && e.authority.org ? ' · ' + e.authority.org : '';
+        rows += `<tr><td class="mono">${esc(e.staffId)}</td><td>${esc(e.name)}</td><td style="white-space:nowrap">${esc(e.type)}${esc(auth)}</td><td class="mono">${esc(p.runtimeId || '—')}</td><td style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td style="white-space:nowrap">${esc(e.status || '—')} <button class="btn small" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
       }
-      rows += '</table>';
+      return rows + '</table></div>';
+    };
+    let html = '';
+    for (const o of orgs) {
+      const teams = (data.teams || []).filter(x => x.organizationId === o.id);
+      const emps = (data.employees || []).filter(x => x.organizationId === o.id);
       html += `<div class="panel" style="margin-bottom:14px;box-shadow:none;border:1px solid var(--line)">
-        <h2 style="border:none;padding:0">${esc(d.name)} <span class="hint mono">${esc(d.departmentId)}</span></h2>
-        <div class="body">
-          <div style="font-size:12.5px;color:var(--text-2);margin-bottom:6px">${esc(t('org.missionLine'))}${esc(d.mission || '—')}</div>
-          <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: d.headcount }))}${d.lead ? esc(d.lead) : t('org.unspecified')}</div>
-          ${rows}
-        </div>
-      </div>`;
+        <h2 style="border:none;padding:0">${esc(o.name)} <span class="hint mono">${esc(o.id)}</span></h2>
+        <div class="body"><div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: emps.length }))}</div>`;
+      for (const team of teams) {
+        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px">${esc(team.name)} <span class="hint mono">${esc(team.id)}</span></div>`;
+        html += employeeTable(emps.filter(e => e.teamId === team.id));
+      }
+      const unassigned = emps.filter(e => !teams.some(team => team.id === e.teamId));
+      if (unassigned.length) {
+        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px">${esc(t('org.noTeam'))}</div>`;
+        html += employeeTable(unassigned);
+      }
+      html += '</div></div>';
     }
     el.innerHTML = html;
+    restoreEmployeeProfile();
   }
 
   async function loadOrg() {
     const el = $('orgBody');
     try {
-      const data = await api('GET', '/api/org/chart');
-      renderOrg(data);
-      await loadSeatGrants();
+      const o = await api('GET', '/api/v1/org/organizations');
+      const organizations = o.organizations || [];
+      const teams = [];
+      const employees = [];
+      for (const org of organizations) {
+        const q = '?organizationId=' + encodeURIComponent(org.id);
+        const [tRes, eRes] = await Promise.all([
+          api('GET', '/api/v1/org/teams' + q),
+          api('GET', '/api/v1/org/employees' + q),
+        ]);
+        teams.push(...((tRes && tRes.teams) || []));
+        employees.push(...((eRes && eRes.employees) || []));
+      }
+      state.orgEmployees = employees;
+      renderOrg({ organizations, teams, employees });
       await loadMentorships();
     } catch (e) {
-      if (e.status === 404) { el.innerHTML = emptyRow(t('org.noRegistry')); return; }
+      el.innerHTML = emptyRow(t('org.loadFailed', { msg: e.message }));
+    }
+  }
+
+  // ===== 运行时（Agent Harness）：本机发现 + 基于它建角色 =====
+  let rtRuntimes = [];
+  let rtProfiles = [];
+  let rtSelected = null;
+
+  async function loadRuntimes() {
+    const el = $('runtimesBody');
+    try {
+      const [rtData, pfData] = await Promise.all([
+        api('GET', '/api/v1/apollo/runtimes'),
+        api('GET', '/api/v1/apollo/profiles'),
+      ]);
+      rtRuntimes = (rtData && rtData.runtimes) || [];
+      rtProfiles = (pfData && pfData.profiles) || [];
+      renderRuntimes();
+    } catch (e) {
+      if (e.status === 404) { el.innerHTML = emptyRow(t('rt.noRuntimes')); return; }
       throw e;
     }
   }
 
-  // ===== 委任（上岗）：四段闸门的可见性与操作面 =====
-  function cmStageBadge(stage, withdrawn) {
-    if (withdrawn) return badge(t('cm.withdraw'), 'bad');
-    const cls = stage === 'seatGranted' ? 'ok' : stage === 'mentorship' || stage === 'authorization' ? 'warn' : '';
-    return badge(tl('cm.stage.' + stage, stage), cls);
-  }
-
-  const CM_GATES = [['seat', 'opened'], ['account', 'account'], ['authorization', 'authorization'], ['mentorship', 'mentorship']];
-
-  function cmGateBar(verdict, withdrawn) {
-    if (withdrawn) return '';
-    const checks = (verdict && verdict.checks) || {};
-    const cells = CM_GATES.map(([gate, stageKey]) => {
-      const check = checks[gate];
-      const ok = check && check.ok === true;
-      const reason = check && check.reason ? check.reason : '';
-      return `<span class="cm-gate ${ok ? 'ok' : 'blocked'}" title="${esc(t('cm.stage.' + stageKey) + (reason ? '：' + reason : ''))}">${esc(t('cm.stage.' + stageKey))}</span>`;
-    }).join('');
-    const seatGranted = checks.seatGrant && checks.seatGrant.ok === true;
-    return `<div class="cm-gatebar">${cells}<span class="cm-gate ${seatGranted ? 'ok' : 'blocked'}" title="${esc(t('cm.stage.seatGranted'))}">${esc(t('cm.stage.seatGranted'))}</span></div>`;
-  }
-
-  function renderSeatGrants(data) {
-    const el = $('cmBody');
-    const list = (data && data.seatGrants) || [];
-    state.cmList = list;
-    $('cmCount').textContent = list.length ? t('cm.count', { n: list.length }) : '';
-    if (!list.length) { el.innerHTML = emptyRow(t('cm.empty')); return; }
-    let html = '<table><colgroup><col style="width:18%"><col style="width:16%"><col style="width:14%"><col style="width:20%"><col style="width:32%"></colgroup><tr><th>' + esc(t('cm.colAgent')) + '</th><th>' + esc(t('cm.colDataDomain')) + '</th><th>' + esc(t('cm.colStage')) + '</th><th>' + esc(t('cm.colOpened')) + '</th><th>' + esc(t('cm.colActions')) + '</th></tr>';
-    for (const c of list) {
-      const stage = (c.verdict && c.verdict.stage) || 'opened';
-      let actions = '';
-      if (!c.withdrawn && stage !== 'seatGranted') {
-        actions = `<button class="btn small" data-act="cm-waive" data-id="${esc(c.departmentId)}" data-agent="${esc(c.agentId)}">${esc(t('cm.waive'))}</button> `
-          + `<button class="btn small primary" data-act="cm-seatGrant" data-id="${esc(c.departmentId)}" data-agent="${esc(c.agentId)}">${esc(t('cm.seatGrant'))}</button>`;
-      } else if (!c.withdrawn) {
-        actions = `<button class="btn small danger" data-act="cm-withdraw" data-id="${esc(c.departmentId)}" data-agent="${esc(c.agentId)}">${esc(t('cm.withdraw'))}</button>`;
-      }
-      html += `<tr><td class="mono">${esc(c.agentId)}</td><td class="mono">${esc(c.dataDomainId)}</td><td>${cmStageBadge(stage, c.withdrawn)}${cmGateBar(c.verdict, c.withdrawn)}</td><td class="mono">${fmtTime(c.openedAt)}</td><td>${actions}</td></tr>`;
+  function renderRuntimes() {
+    const el = $('runtimesBody');
+    if (!rtRuntimes.length) { el.innerHTML = emptyRow(t('rt.empty')); return; }
+    let rows = '<table><colgroup><col style="width:18%"><col style="width:14%"><col style="width:20%"><col style="width:10%"><col style="width:38%"></colgroup><tr><th>' + esc(t('rt.col.name')) + '</th><th>' + esc(t('rt.col.version')) + '</th><th>' + esc(t('rt.col.status')) + '</th><th>' + esc(t('rt.col.roles')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
+    for (const r of rtRuntimes) {
+      const n = rtProfiles.filter(p => p.baseAgentId === r.id).length;
+      const status = r.detected
+        ? badge(t('rt.installed'), 'ok') + ' ' + badge(t('rt.builtIn'), 'ok')
+        : badge(t('rt.notInstalled'), 'bad');
+      const version = r.version ? '<span class="mono">' + esc(r.version) + '</span>' : '—';
+      const sel = rtSelected === r.id ? ' class="branch-ok"' : '';
+      rows += '<tr' + sel + '><td class="mono">' + esc(r.id) + '<div style="font-size:11px;color:var(--text-3)">' + esc(r.name) + '</div></td><td>' + version + '</td><td>' + status + '</td><td class="mono">' + n + '</td><td><button class="btn small" data-act="rt-select" data-id="' + esc(r.id) + '">' + esc(t('rt.viewRoles')) + '</button></td></tr>';
     }
-    el.innerHTML = html + '</table>';
+    rows += '</table>';
+    el.innerHTML = rows;
   }
 
-  // ===== 带教台账（E2.5：委任第四闸的证据面） =====
+  function renderRuntimeProfiles(profiles) {
+    const el = $('rtProfilesBody');
+    if (!profiles.length) { el.innerHTML = emptyRow(t('rt.noRoles')); return; }
+    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.role')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.desc')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
+    for (const p of profiles) {
+      const prompt = (p.overrides && p.overrides.systemPrompt) || '';
+      const shown = prompt ? (prompt.length > 60 ? prompt.slice(0, 60) + '…' : prompt) : '—';
+      rows += '<tr><td>' + esc(p.name) + '</td><td class="mono">@' + esc(p.id) + '</td><td>' + esc(p.description || '—') + '</td><td style="font-size:12px">' + esc(shown) + '</td></tr>';
+    }
+    rows += '</table>';
+    el.innerHTML = rows;
+  }
+
+  function selectRuntime(id) {
+    rtSelected = id;
+    renderRuntimes();
+    const runtime = rtRuntimes.find(r => r.id === id);
+    const profiles = rtProfiles.filter(p => p.baseAgentId === id);
+    $('rtProfilesTitle').textContent = '@' + id + ' · ' + (runtime ? runtime.name : '') + ' · ' + t('rt.rolesOf', { n: profiles.length });
+    $('rtProfilesPanel').hidden = false;
+    $('rtCreatePanel').hidden = false;
+    renderRuntimeProfiles(profiles);
+  }
+
+  async function createRuntimeProfile() {
+    const name = $('rtName').value.trim();
+    const id = $('rtId').value.trim().toLowerCase();
+    const description = $('rtDesc').value.trim();
+    const prompt = $('rtPrompt').value.trim();
+    const command = $('rtCommand').value.trim();
+    if (!rtSelected) { toast(t('rt.pickRuntime'), 'bad'); return; }
+    if (!name) { toast(t('rt.needName'), 'bad'); return; }
+    if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id)) { toast(t('rt.badId'), 'bad'); return; }
+    if (command && /\s/.test(command)) { toast(t('rt.badCommand'), 'bad'); return; }
+    const body = { name: name, baseAgentId: rtSelected };
+    if (id) body.id = id;
+    if (description) body.description = description;
+    const overrides = {};
+    if (prompt) overrides.systemPrompt = prompt;
+    if (command) overrides.command = command;
+    if (Object.keys(overrides).length) body.overrides = overrides;
+    const btn = $('btnRtCreate');
+    btn.disabled = true;
+    try {
+      await api('POST', '/api/v1/apollo/profiles', body);
+      $('rtName').value = ''; $('rtId').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = ''; $('rtCommand').value = '';
+      toast(t('rt.created', { name: name }), 'ok');
+      const pfData = await api('GET', '/api/v1/apollo/profiles');
+      rtProfiles = (pfData && pfData.profiles) || [];
+      selectRuntime(rtSelected);
+    } catch (e) {
+      toast(t('rt.createFailed', { msg: e.message }), 'bad');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ===== 带教台账（E2.5：技能 provider 认证面；原上岗四闸已随 P3-10 退役） =====
   // The ledger refuses teach/assess/dismiss once a record leaves 'teaching'
   // (requireOpen in src/skills/mentor.ts), so those controls are only rendered
   // while it is open - a button the runtime would reject is not offered.
@@ -2835,16 +2946,6 @@
       checks.push({ criterion: parts[0], passed: verdict, score });
     }
     return { checks, bad: null };
-  }
-
-  async function loadSeatGrants() {
-    const deptId = $('cmDept') && $('cmDept').value;
-    if (!deptId) { state.cmList = []; $('cmBody').innerHTML = emptyRow(t('cm.waiting')); $('cmCount').textContent = ''; return; }
-    try {
-      renderSeatGrants(await api('GET', '/api/org/departments/' + encodeURIComponent(deptId) + '/seatGrants'));
-    } catch (e) {
-      $('cmBody').innerHTML = emptyRow(t('cm.actionFailed', { action: 'GET', msg: e.message }));
-    }
   }
 
   // ===== 目录：技能生命周期 + 连接器可驱动面（声明/握手/调用） =====
@@ -2933,44 +3034,6 @@
       const e = connRes.reason || {};
       $('catalogConnectorsBody').innerHTML = emptyRow(e.status === 404 ? t('conn2.noRegistry') : t('conn2.loadFailed', { msg: e.message || e }));
     }
-  }
-
-  // ===== 责任链（作战室，E9.3 只读；未装配/无编制时静默隐藏） =====
-  async function loadAccountability(id) {
-    const panel = $('accountabilityPanel');
-    const body = $('accountabilityBody');
-    if (!panel || !body) return;
-    let chain;
-    try {
-      chain = await api('GET', '/api/org/accountability/' + encodeURIComponent(id));
-    } catch (e) {
-      panel.hidden = true; // 404（未装配 orgRegistry / 未知意图）：该面不适用，隐藏。
-      return;
-    }
-    if (!chain) { panel.hidden = true; return; }
-    panel.hidden = false;
-    const nodeRow = n => `<tr><td class="mono">${esc(n.agentId)}</td><td>${esc(n.role)}</td><td>${esc(n.title || '—')}</td><td>${esc(n.departmentName || n.departmentId || '—')}</td></tr>`;
-    let html = '<div style="font-size:12px;color:var(--text-2);margin-bottom:6px">' + esc(t('common.skill')) + ' <strong class="mono">' + esc(chain.skill || '—') + '</strong>' + esc(t('intent.resultState')) + badge(esc(chain.status || '—'), statusClass(chain.status || '')) + '</div>';
-    const exec = chain.executing || [];
-    if (exec.length) {
-      html += '<div style="font-size:12px;margin:6px 0 2px">' + esc(t('intent.execAgents', { n: exec.length })) + '</div>';
-      html += '<table><colgroup><col style="width:26%"><col style="width:14%"><col style="width:24%"><col style="width:36%"></colgroup><tr><th>' + esc(t('col.agent')) + '</th><th>' + esc(t('col.role')) + '</th><th>' + esc(t('col.post')) + '</th><th>' + esc(t('col.department')) + '</th></tr>' + exec.map(nodeRow).join('') + '</table>';
-    }
-    const leads = chain.leads || [];
-    if (leads.length) {
-      html += '<div style="font-size:12px;margin:8px 0 2px">' + esc(t('intent.deptLeads')) + '</div>';
-      html += '<table><colgroup><col style="width:26%"><col style="width:14%"><col style="width:24%"><col style="width:36%"></colgroup><tr><th>' + esc(t('col.agent')) + '</th><th>' + esc(t('col.role')) + '</th><th>' + esc(t('col.post')) + '</th><th>' + esc(t('col.department')) + '</th></tr>' + leads.map(nodeRow).join('') + '</table>';
-    }
-    const unassigned = chain.unassigned || [];
-    if (unassigned.length) {
-      html += '<div style="font-size:12px;margin:8px 0 2px;color:var(--warn)">' + esc(t('intent.unassigned')) + '</div>';
-      html += '<div class="mono" style="font-size:12px">' + unassigned.map(esc).join('、') + '</div>';
-    }
-    if (chain.operator) {
-      const dr = chain.operator;
-      html += '<div style="font-size:12px;margin-top:8px">' + badge(t('intent.decider'), 'ok') + ' <span class="mono">' + esc(dr.escalationId || '—') + '</span> · ' + esc(t('dec.stanceLine', { stance: dr.stance || '—' })) + ' · ' + fmtTime(dr.decidedAt) + '</div>';
-    }
-    body.innerHTML = html;
   }
 
   // ===== 决策回放（作战室，E1.6 只读 text；损坏记录/未装配时静默隐藏） =====
@@ -3176,7 +3239,6 @@
       if (r) rememberIntent(r.intentId || id, r.skill, r.status);
       setConn(true);
       loadDag(id); // S3 DAG 视图（非阻塞；非 DAG 意图静默隐藏）
-      loadAccountability(id); // E9.3 责任链（未装配/无编制静默隐藏）
       loadReplay(id); // E1.6 决策回放（未装配/损坏记录静默隐藏）
       loadTrace(id); // S6 Trace 树（未知意图/留存出窗静默隐藏）
       if (r && r.status !== 'completed' && r.status !== 'failed' && r.status !== 'canceled') {
@@ -3207,7 +3269,6 @@
         setConn(true);
         loadDag(id); // S3 DAG 视图（非阻塞；非 DAG 意图静默隐藏）
         loadTrace(id); // S6 Trace 树：进度事件在途即有，未结算也能投影
-        $('accountabilityPanel').hidden = true; // 未结算：无 FanOutResult 可投影
         $('replayPanel').hidden = true;
         $('intentStatusBadge').textContent = t('task.running');
         $('intentStatusBadge').className = 'st warn';
@@ -4125,6 +4186,7 @@
         try { await loadAudit(); } catch (e2) { $('auditBody').innerHTML = emptyRow(t('audit.loadFailed', { msg: e2.message })); }
       }
       else if (view === 'org') await loadOrg();
+      else if (view === 'runtimes') await loadRuntimes();
       else if (view === 'catalog') await loadCatalog();
       else if (view === 'memory') await loadMemory();
       else if (view === 'roster') await loadRoster();
@@ -4144,6 +4206,8 @@
         $('watchListBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'org') {
         $('orgBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
+      } else if (view === 'runtimes') {
+        $('runtimesBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'catalog') {
         $('catalogSkillsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
         $('catalogConnectorsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
@@ -4502,46 +4566,31 @@
     }
   }
 
-  function renderBriefing(b) {
-    if (!b) return emptyRow(t('org.briefingNone'));
-    const seat = b.seat || {};
-    const comp = b.competencies || {};
-    const biz = b.business || {};
-    const cul = b.culture || {};
-    const bnd = b.boundaries || {};
-    const cert = (comp.certified || []).map(c => esc(c.skillId) + '@' + esc(c.version) + ' (' + esc(c.mentorId) + ', ' + Math.round((c.score || 0) * 100) + '%)').join('、') || '—';
-    const mates = (biz.teammates || []).map(m => esc(m.agentId) + ':' + esc(m.role)).join('、') || '—';
-    const mentors = (biz.mentorsForMissing || []).filter(x => (x.mentors || []).length).map(x => esc(x.skillId) + '→' + x.mentors.map(esc).join(',')).join('；') || '—';
-    const facts = (cul.facts || []).map(f => esc(f.subject) + ' ' + esc(f.predicate) + ' ' + esc(String(f.object))).join('；') || '—';
-    const gaps = (b.gaps || []).map(g => '<li>' + esc(g) + '</li>').join('');
-    let html = '<div style="font-size:12.5px;margin-bottom:4px">' + badge(t('brief.seat'), 'info') + ' <strong>' + esc(seat.departmentName || '—') + '</strong> · ' + esc(seat.role || '—') + (seat.title ? ' · ' + esc(seat.title) : '') + ' · ' + esc(t('brief.requiredSkills')) + ' ' + esc((seat.requiredSkills || []).join(', ') || '—') + '</div>';
-    html += '<div style="font-size:12px;margin:2px 0">' + esc(t('brief.competencies')) + ' ' + esc(t('brief.certified')) + ' ' + cert + ' · ' + esc(t('brief.missing')) + ' ' + esc((comp.missing || []).join(', ') || '—') + (comp.waived ? ' · ' + esc(t('brief.waived')) : '') + '</div>';
-    html += '<div style="font-size:12px;margin:2px 0">' + esc(t('brief.teammates')) + ' ' + mates + ' · ' + esc(t('brief.mentors')) + ' ' + mentors + '</div>';
-    html += '<div style="font-size:12px;margin:2px 0">' + esc(t('brief.culture')) + ' ' + esc(t('brief.facts', { n: (cul.facts || []).length, total: cul.totalFacts || 0 })) + (cul.empty ? ' · ' + esc(t('brief.emptyCulture')) : '') + '<div class="mono" style="font-size:11px;color:var(--text-3)">' + facts + '</div></div>';
-    html += '<div style="font-size:12px;margin:2px 0">' + esc(t('brief.boundaries')) + ' <span class="mono">' + esc(bnd.dataDomainId || '—') + '</span> ' + esc(bnd.dataDomainType || '—') + (bnd.readOnly ? ' · ' + esc(t('col.readonly')) : '') + ' · ' + esc(t('brief.canRead')) + ' ' + (bnd.canRead ? '✓' : '✗') + ' · ' + esc(t('brief.canWrite')) + ' ' + (bnd.canWrite ? '✓' : '✗') + (bnd.writeNeedsGrant ? ' · ' + esc(t('brief.needsGrant')) : '') + ' · ' + esc((bnd.rules || []).join(' / ') || '—') + '</div>';
-    html += gaps ? '<div style="font-size:12px;margin:4px 0 2px;color:var(--warn)">' + esc(t('brief.gaps')) + '</div><ul style="margin:2px 0 0 16px;padding:0;font-size:12px">' + gaps + '</ul>' : '<div style="font-size:12px;color:var(--text-3);margin:4px 0 0">' + esc(t('brief.noGaps')) + '</div>';
-    html += '<div class="hint" style="margin-top:6px">' + esc(t('brief.digest')) + ' <span class="mono">' + esc(b.digest || '—') + '</span> · ' + fmtTime(b.generatedAt) + '</div>';
-    return html;
+  function employeeProfileDetail(row, id) {
+    const emp = (state.orgEmployees || []).find(e => e.id === id);
+    const detail = document.createElement('tr');
+    detail.className = 'emp-row';
+    detail.innerHTML = '<td colspan="6"><pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:11.5px;line-height:1.55">' + esc(JSON.stringify(emp || {}, null, 2)) + '</pre></td>';
+    row.parentNode.insertBefore(detail, row.nextSibling);
   }
 
-  async function toggleBriefing(btn) {
-    const deptId = btn.getAttribute('data-dept');
-    const agentId = btn.getAttribute('data-agent');
+  function toggleEmployeeProfile(btn) {
+    const id = btn.getAttribute('data-id') || '';
     const row = btn.closest('tr');
-    if (!row || !deptId || !agentId) return;
-    const open = row.nextElementSibling && row.nextElementSibling.classList.contains('brief-row');
-    if (open) { row.nextElementSibling.remove(); return; }
-    row.parentNode.querySelectorAll('.brief-row').forEach(el => el.remove());
-    const detail = document.createElement('tr');
-    detail.className = 'brief-row';
-    detail.innerHTML = '<td colspan="5"><div class="empty">' + esc(t('org.briefingLoading')) + '</div></td>';
-    row.parentNode.insertBefore(detail, row.nextSibling);
-    try {
-      const b = await api('GET', '/api/org/departments/' + encodeURIComponent(deptId) + '/briefing/' + encodeURIComponent(agentId));
-      detail.innerHTML = '<td colspan="5">' + renderBriefing(b) + '</td>';
-    } catch (e) {
-      detail.innerHTML = '<td colspan="5">' + emptyRow(e.status === 404 ? t('org.briefingNone') : t('org.briefingFailed', { msg: e.message })) + '</td>';
-    }
+    if (!row || !id) return;
+    row.parentNode.querySelectorAll('.emp-row').forEach(el => el.remove());
+    if (state.expandedEmployee === id) { state.expandedEmployee = null; return; }
+    state.expandedEmployee = id;
+    employeeProfileDetail(row, id);
+  }
+
+  // The view re-renders on every poll; a detail the operator opened must not
+  // collapse under them just because the clock ticked.
+  function restoreEmployeeProfile() {
+    if (!state.expandedEmployee) return;
+    const btn = document.querySelector('[data-read="employee-profile"][data-id="' + state.expandedEmployee + '"]');
+    const row = btn && btn.closest('tr');
+    if (row) employeeProfileDetail(row, state.expandedEmployee);
   }
 
   document.addEventListener('click', function (ev) {
@@ -4549,7 +4598,7 @@
     if (!btn) return;
     const read = btn.getAttribute('data-read');
     if (read === 'skill-versions') toggleSkillVersions(btn);
-    if (read === 'org-briefing') toggleBriefing(btn);
+    if (read === 'employee-profile') toggleEmployeeProfile(btn);
   });
 
   document.addEventListener('click', async function (ev) {
@@ -4598,62 +4647,9 @@
           await loadDomains();
         } catch (e) { toast(t('grant.revokeFailed', { msg: e.message }), 'bad'); }
       })();
-    } else if (act === 'org-set-lead') {
-      const agent = btn.getAttribute('data-agent') || '';
-      const dept = btn.getAttribute('data-dept') || id;
-      if (!(await confirmDialog({ body: t('org.confirmSetLead', { dept, agent }) }))) return;
-      (async () => {
-        try {
-          await api('POST', '/api/org/departments/' + encodeURIComponent(id) + '/lead', { agentId: agent });
-          toast(t('org.leadSet', { dept, agent }), 'ok');
-          await loadOrg();
-        } catch (e) { toast(t('org.actionFailed', { action: t('org.setLead'), msg: e.message }), 'bad'); }
-      })();
-    } else if (act === 'org-remove-member') {
-      const agent = btn.getAttribute('data-agent') || '';
-      const dept = btn.getAttribute('data-dept') || id;
-      if (!(await confirmDialog({ body: t('org.confirmRemoveMember', { dept, agent }) }))) return;
-      (async () => {
-        try {
-          await api('DELETE', '/api/org/departments/' + encodeURIComponent(id) + '/members/' + encodeURIComponent(agent));
-          toast(t('org.memberRemoved', { dept, agent }), 'ok');
-          await loadOrg();
-        } catch (e) { toast(t('org.actionFailed', { action: t('org.removeMember'), msg: e.message }), 'bad'); }
-      })();
+    } else if (act === 'rt-select') {
+      selectRuntime(id);
     } else if (act === 'revoke-contract') {
-    } else if (act === 'cm-waive' || act === 'cm-seatGrant' || act === 'cm-withdraw') {
-      const deptId = id;
-      const agent = btn.getAttribute('data-agent') || '';
-      const verb = act === 'cm-waive' ? 'waive' : act === 'cm-seatGrant' ? 'seatGrant' : 'withdraw';
-      const cmId = deptId + '::' + agent;
-      const titleKey = verb === 'seatGrant' ? 'cm.byTitle' : 'cm.' + verb + 'Title';
-      const bodyKey = verb === 'seatGrant' ? 'cm.byBody' : 'cm.' + verb + 'Body';
-      const by = await promptDialog({
-        title: t(titleKey),
-        body: t(bodyKey, { id: cmId }),
-        placeholder: t('cm.byPrompt'),
-        confirmLabel: t('cm.' + verb),
-      });
-      if (by === null) return;
-      let reason = '';
-      if (verb !== 'seatGrant') {
-        const r = await promptDialog({
-          title: t(titleKey),
-          body: t(bodyKey, { id: cmId }),
-          placeholder: t('cm.reasonPrompt'),
-          confirmLabel: t('cm.' + verb),
-        });
-        if (r === null) return;
-        reason = r.trim();
-      }
-      const payload = { by: by.trim() || 'operator', ...(reason ? { reason } : {}) };
-      (async () => {
-        try {
-          await api('POST', '/api/org/departments/' + encodeURIComponent(deptId) + '/seatGrants/' + encodeURIComponent(agent) + '/' + verb, payload);
-          toast(t('cm.' + (verb === 'waive' ? 'waived' : verb === 'seatGrant' ? 'seatGranted' : 'withdrawn'), { id: agent }), 'ok');
-          await loadSeatGrants(deptId);
-        } catch (e) { toast(t('cm.actionFailed', { action: t('cm.' + verb), msg: e.message }), 'bad'); }
-      })();
     } else if (act === 'revoke-contract') {
       if (!(await confirmDialog({ body: t('contract.confirmRevoke', { id }), danger: true }))) return;
       (async () => {
@@ -4824,38 +4820,7 @@
   $('btnDispatch').addEventListener('click', dispatchIntent);
   $('btnRecognize').addEventListener('click', recognizeIntent);
 
-  $('btnOrgCreate').addEventListener('click', async function () {
-    const name = $('odName').value.trim();
-    const mission = $('odMission').value.trim();
-    if (!name || !mission) { toast(t('org.needDeptFields'), 'bad'); return; }
-    if (!(await confirmDialog({ body: t('org.confirmCreate', { name, mission }) }))) return;
-    try {
-      await api('POST', '/api/org/departments', { name, mission });
-      toast(t('org.created', { name }), 'ok');
-      $('odName').value = ''; $('odMission').value = '';
-      await loadOrg();
-    } catch (e) { toast(t('org.actionFailed', { action: t('org.createRun'), msg: e.message }), 'bad'); }
-  });
-
-  $('btnOrgAssign').addEventListener('click', async function () {
-    const deptId = $('oaDept').value;
-    const agentId = $('oaAgent').value.trim();
-    if (!deptId || !agentId) { toast(t('org.needAssignFields'), 'bad'); return; }
-    const role = $('oaRole').value;
-    const title = $('oaTitle').value.trim();
-    const skills = $('oaSkills').value.split(',').map(s => s.trim()).filter(Boolean);
-    const deptName = $('oaDept').selectedOptions[0] ? $('oaDept').selectedOptions[0].textContent : deptId;
-    if (!(await confirmDialog({ body: t('org.confirmAssign', { agent: agentId, role, dept: deptName }) }))) return;
-    try {
-      const body = { agentId, role };
-      if (title) body.title = title;
-      if (skills.length) body.skills = skills;
-      await api('POST', '/api/org/departments/' + encodeURIComponent(deptId) + '/members', body);
-      toast(t('org.assigned', { agent: agentId, dept: deptName }), 'ok');
-      $('oaAgent').value = ''; $('oaTitle').value = ''; $('oaSkills').value = '';
-      await loadOrg();
-    } catch (e) { toast(t('org.actionFailed', { action: t('org.assignRun'), msg: e.message }), 'bad'); }
-  });
+  $('btnRtCreate').addEventListener('click', createRuntimeProfile);
 
   $('btnExecutorRegister').addEventListener('click', async function () {
     const cardUrl = $('vrCardUrl').value.trim();
@@ -4985,27 +4950,6 @@
       $('mtSkill').value = ''; $('mtVersion').value = ''; $('mtMentor').value = ''; $('mtLearner').value = '';
       await loadMentorships();
     } catch (e) { toast(t('mt.actionFailed', { action: t('mt.openRun'), msg: e.message }), 'bad'); }
-  });
-
-  // ===== 委任：部门切换 + 开设 =====
-  $('cmDept').addEventListener('change', loadSeatGrants);
-  $('btnCmOpen').addEventListener('click', async function () {
-    const deptId = $('cmDept').value;
-    const agentId = $('cmAgent').value.trim();
-    const dataDomainId = $('cmDataDomain').value.trim();
-    const openedBy = $('cmOpenedBy').value.trim();
-    if (!deptId || !agentId || !dataDomainId || !openedBy) { toast(t('cm.needOpenFields'), 'bad'); return; }
-    const skills = $('cmSkills').value.split(',').map(s => s.trim()).filter(Boolean);
-    const deptName = $('cmDept').selectedOptions[0] ? $('cmDept').selectedOptions[0].textContent : deptId;
-    if (!(await confirmDialog({ body: t('cm.confirmOpen', { agent: agentId, dept: deptName, dataDomain: dataDomainId }) }))) return;
-    try {
-      const body = { agentId, dataDomainId, openedBy };
-      if (skills.length) body.requiredSkills = skills;
-      await api('POST', '/api/org/departments/' + encodeURIComponent(deptId) + '/seatGrants', body);
-      toast(t('cm.opened', { agent: agentId }), 'ok');
-      $('cmAgent').value = ''; $('cmDataDomain').value = ''; $('cmSkills').value = '';
-      await loadSeatGrants();
-    } catch (e) { toast(t('cm.actionFailed', { action: t('cm.openRun'), msg: e.message }), 'bad'); }
   });
 
   function startPoll() {

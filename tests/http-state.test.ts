@@ -59,7 +59,6 @@ async function assemble() {
     id: 'kb', name: 'Knowledge Base', endpoint: 'http://127.0.0.1:9/mcp',
     permissions: ['mcp'], token: CONNECTOR_TOKEN,
   });
-  runtime.orgRegistry!.createDepartment({ name: 'Engineering', mission: 'ship' });
   const event: MemoryEvent = {
     eventId: 'evt-1', dataDomainId: 'dataDomain-x', runId: 'run-1', source: { agentId: 'agent-a' },
     kind: 'observation', content: 'noted', refs: [], confidence: 0.5,
@@ -89,7 +88,6 @@ describe('runtime inventory', () => {
       executors: 1,
       executorsRevoked: 1,
       connectors: 1,
-      departments: 1,
       memoryEvents: 1,
       memoryFacts: 0, // appending an observation does not create a fact
       dataDomains: 1,

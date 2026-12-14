@@ -2,11 +2,9 @@
  * Org API v1 handlers (Tier0 M2, design §4.4). Pure mapping layer like
  * decision-v1: validation and orchestration live in the core OrgService.
  *
- * Routes:
+ * Routes (the legacy department/position surface was retired in P3-07;
+ * dispatch is by employeeId only — design-org-model-phase3 §六.7):
  *   POST/GET /api/v1/org/organizations[/:id]
- *   POST/GET /api/v1/org/departments
- *   POST/GET /api/v1/org/positions
- *   POST     /api/v1/org/positions/:id/assign-agent
  *   POST/GET /api/v1/org/tasks, GET /api/v1/org/tasks/:id
  *   POST     /api/v1/org/tasks/:id/dispatch | /resume
  *   POST     /api/v1/org/policy/thresholds
@@ -17,27 +15,29 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   OrgService,
   OrgServiceError,
+  RosterService,
   TaskWorker,
-  type AssignAgentInput,
-  type CreateDepartmentInput,
+  type CreateEmployeeInput,
   type CreateOrgGoalInput,
   type CreateOrganizationInput,
   type CreateOrgTaskInput,
-  type CreatePositionInput,
   listGoalTemplates,
   type OrgTaskExecutor,
+  type UpdateEmployeeInput,
   type UpdateOrgGoalInput,
 } from '../core/index.js';
+import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
 
-function statusForOrgError(code: string): number {
+/** Shared by every HTTP face that can surface an org-layer failure. */
+export function statusForOrgError(code: string): number {
   if (code.endsWith('_NOT_FOUND')) return 404;
   if (code === 'VALIDATION_FAILED') return 400;
   if (code === 'NO_MATCHING_POSITION' || code === 'POSITION_UNBOUND') return 409;
   if (code === 'SOP_MISSING' || code === 'SOP_INCOMPATIBLE') return 409;
   if (code === 'TASK_BLOCKED') return 409;
-  if (code === 'HIERARCHY_CYCLE') return 409;
+  if (code === 'HIERARCHY_CYCLE' || code === 'REPORT_TO_CYCLE') return 409;
   if (code.endsWith('_CONFLICT') || code === 'TASK_CONFLICT') return 409;
   return 400;
 }
@@ -83,45 +83,7 @@ export async function getOrganizationRoute(org: OrgService, request: FastifyRequ
 
 // ── Departments ─────────────────────────────────────────────────────────
 
-export async function createDepartmentRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  try {
-    const created = org.createDepartment(request.body as CreateDepartmentInput);
-    return reply.code(201).send(created);
-  } catch (thrown) {
-    return sendOrgError(reply, thrown);
-  }
-}
-
-export async function listDepartmentsRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  const organizationId = (request.query as { organizationId?: string }).organizationId;
-  return reply.send({ departments: org.listDepartments(organizationId) });
-}
-
 // ── Positions ─────────────────────────────────────────────────────────────
-
-export async function createPositionRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  try {
-    const created = org.createPosition(request.body as CreatePositionInput);
-    return reply.code(201).send(created);
-  } catch (thrown) {
-    return sendOrgError(reply, thrown);
-  }
-}
-
-export async function listPositionsRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  const organizationId = (request.query as { organizationId?: string }).organizationId;
-  return reply.send({ positions: org.listPositions(organizationId) });
-}
-
-export async function assignAgentRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  try {
-    const id = (request.params as { id: string }).id;
-    const updated = org.assignAgent(id, request.body as AssignAgentInput);
-    return reply.send(updated);
-  } catch (thrown) {
-    return sendOrgError(reply, thrown);
-  }
-}
 
 // ── Tasks ─────────────────────────────────────────────────────────────────
 
@@ -330,6 +292,68 @@ export async function applyThresholdsRoute(org: OrgService, request: FastifyRequ
       ...(body.actor !== undefined ? { actor: body.actor } : {}),
     });
     return reply.send(policy);
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+// ── Roster: teams + employees (phase-2 §5) ────────────────────────────────
+
+function requireOrgQuery(request: FastifyRequest): string {
+  const organizationId = (request.query as { organizationId?: string }).organizationId?.trim();
+  if (!organizationId) {
+    throw new OrgServiceError('VALIDATION_FAILED', 'organizationId is required');
+  }
+  return organizationId;
+}
+
+export async function createTeamRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const created = roster.createTeam(request.body as CreateTeamInput);
+    return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function listTeamsRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    return reply.send({ teams: roster.listTeams(requireOrgQuery(request)) });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function updateTeamRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    return reply.send(roster.updateTeam(id, request.body as UpdateTeamInput));
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function createEmployeeRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const created = roster.createEmployee(request.body as CreateEmployeeInput);
+    return reply.code(201).send(created);
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function listEmployeesRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    return reply.send({ employees: roster.listEmployees(requireOrgQuery(request)) });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+export async function updateEmployeeRoute(roster: RosterService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    return reply.send(roster.updateEmployee(id, request.body as UpdateEmployeeInput));
   } catch (thrown) {
     return sendOrgError(reply, thrown);
   }

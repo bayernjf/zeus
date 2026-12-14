@@ -232,11 +232,6 @@ describe('web supervisor audit-equivalence (§7.8)', () => {
       'approve-contract', // POST /api/escalations/:id/approve-contract
       'revoke-executor', // DELETE /api/executors/:name
       'reinstate-executor', // POST /api/executors/:name/reinstate
-      'org-set-lead', // POST /api/org/departments/:id/lead
-      'org-remove-member', // DELETE /api/org/departments/:id/members/:agentId
-      'cm-waive', // POST /api/org/departments/:id/seatGrants/:agentId/waive
-      'cm-seatGrant', // POST /api/org/departments/:id/seatGrants/:agentId/seatGrant
-      'cm-withdraw', // POST /api/org/departments/:id/seatGrants/:agentId/withdraw
       'skill-install', // POST /api/skills/:id/install
       'skill-uninstall', // POST /api/skills/:id/uninstall
       'skill-deprecate', // POST /api/skills/:id/deprecate
@@ -247,6 +242,7 @@ describe('web supervisor audit-equivalence (§7.8)', () => {
       'connector-connect', // POST /api/connectors/:id/connect
       'connector-revoke', // DELETE /api/connectors/:id
       'connector-call', // POST /api/connectors/:id/tools/:name/call
+      'rt-select', // front-end runtime selection (no network); renders roles in place
     ]);
     expect(acts.length).toBeGreaterThan(5);
     for (const act of acts) expect(known.has(act), act).toBe(true);
@@ -313,7 +309,7 @@ describe('supervisor copy describes the actions the page actually has', () => {
     // Without this the read-only scan below could pass on an empty set.
     expect(writes.size, 'the page appears to issue no writes at all - the scan is broken').toBeGreaterThan(8);
     expect([...writes].some(p => p.startsWith('/api/skills')), 'skill lifecycle is a write').toBe(true);
-    expect([...writes].some(p => p.startsWith('/api/org/departments')), 'departments are a write').toBe(true);
+    expect([...writes].some(p => p.startsWith('/api/mentorships')), 'mentorship is a write').toBe(true);
     expect(writes.has('/api/connectors'), 'connectors are now drivable from the supervisor').toBe(true);
   });
 
@@ -404,14 +400,14 @@ describe('supervisor read faces (M7 slice 4)', () => {
     expect(Object.hasOwn(en, 'skill.versionsFailed')).toBe(true);
   });
 
-  it('expands the first-day briefing from the org chart', () => {
-    expect(HTML.includes("api('GET', '/api/org/departments/' + encodeURIComponent(deptId) + '/briefing/' + encodeURIComponent(agentId))"), 'the org view stopped reading briefings').toBe(true);
-    expect(HTML.includes('data-read="org-briefing"'), 'the briefing expander button disappeared').toBe(true);
-    expect(HTML.includes("read === 'org-briefing'"), 'the briefing expander has no handler branch').toBe(true);
-    // The gaps list is the honest half of the briefing: an unknown seat must
-    // not render as "no gaps".
-    expect(Object.hasOwn(zh, 'org.briefingNone')).toBe(true);
-    expect(Object.hasOwn(en, 'org.briefingNone')).toBe(true);
+  it('renders the org view from the v1 roster, not the retired department face', () => {
+    expect(HTML.includes("api('GET', '/api/v1/org/organizations')"), 'the org view stopped reading organizations').toBe(true);
+    expect(HTML.includes("api('GET', '/api/v1/org/teams' + q)"), 'the org view stopped reading teams').toBe(true);
+    expect(HTML.includes("api('GET', '/api/v1/org/employees' + q)"), 'the org view stopped reading employees').toBe(true);
+    expect(HTML.includes('/api/org/chart'), 'the org view still calls the retired department chart').toBe(false);
+    expect(HTML.includes('data-act="org-set-lead"'), 'the retired department write surface is still rendered').toBe(false);
+    expect(Object.hasOwn(zh, 'org.loadFailed')).toBe(true);
+    expect(Object.hasOwn(en, 'org.loadFailed')).toBe(true);
   });
 
   it('probes dataDomain access as a dry run from the domains panel', () => {
@@ -517,9 +513,9 @@ describe('supervisor memory face (M7 slice 4 second batch)', () => {
 describe('mentorship assessment parsing', () => {
   type Checks = { checks: Array<{ criterion: string; passed: boolean; score: number }>; bad: string | null };
   const begin = HTML.indexOf('  const MT_PASS');
-  const end = HTML.indexOf('\n  async function loadSeatGrants');
+  const end = HTML.indexOf('\n  // ===== 目录：技能生命周期');
   expect(begin, 'the verdict token set moved - the extraction would pass by taking no source').toBeGreaterThan(-1);
-  expect(end, 'the parser region no longer ends before loadSeatGrants').toBeGreaterThan(begin);
+  expect(end, 'the parser region no longer ends before the catalogue section').toBeGreaterThan(begin);
   const sandbox: Record<string, unknown> = {};
   vm.createContext(sandbox);
   vm.runInContext(

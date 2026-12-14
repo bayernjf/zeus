@@ -85,6 +85,25 @@ describe('apollo TeamStore', () => {
 });
 
 describe('apollo ProfileStore', () => {
+  it('honours an explicit id and refuses a collision instead of suffixing', async () => {
+    const store = new ProfileStore(dataDir());
+    const explicit = await store.createProfile({
+      id: 'se-a',
+      name: '软件开发工程师 A',
+      baseAgentId: 'codex',
+    });
+    expect(explicit.validation.valid).toBe(true);
+    expect(explicit.profile.id).toBe('se-a');
+
+    const clash = await store.createProfile({
+      id: 'se-a',
+      name: '另一个',
+      baseAgentId: 'codex',
+    });
+    expect(clash.validation.valid).toBe(false);
+    expect(clash.validation.errors.join('\n')).toMatch(/already taken/);
+  });
+
   it('validates tools / base agent, persists only valid profiles, and blocks unsafe env', async () => {
     const store = new ProfileStore(dataDir());
     const created = await store.createProfile(

@@ -22,7 +22,7 @@
  */
 import { createRequire } from 'node:module';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import {
@@ -72,11 +72,13 @@ import {
   SqliteKernelAuditStore,
   TaskLifecycleService,
   RoleStore,
+  RosterService,
   TeamStore,
   ProfileStore,
   hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
+  type ApolloRunStore,
   type OrgTaskExecutor,
   type ToolInvoker,
 } from '../core/index.js';
@@ -93,13 +95,19 @@ import {
   SqliteActionStore,
   SqliteDecisionWebhookStore,
   SqliteBoardStore,
+  SqliteRosterStore,
+  SqliteSkillCatalogStore,
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import { BoardService } from '../board/service.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
 import { createAuditGate } from '../core/org/audit-gate.js';
+import { syncSkillCatalog } from '../core/org/skill-catalog.js';
+import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
+import type { EmployeeProfileLookup } from '../execution/apollo/executor.js';
 import { GitWorktreeManager } from '../core/org/index.js';
+import { allowedReposFromEnv } from '../execution/apollo/repo-catalog.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
 import {
@@ -136,6 +144,25 @@ function parseIntPositive(name: string, raw: string): number {
     throw new RuntimeBootError(`${name} must be a positive integer, got ${JSON.stringify(raw)}`);
   }
   return value;
+}
+
+/**
+ * Phase-2: read the employee profile field the apollo executor honours. Only
+ * the trimmed, non-empty values are returned so a blank prompt or runtime never
+ * overwrites the payload.
+ */
+function employeeProfileLookup(store: SqliteRosterStore): EmployeeProfileLookup {
+  return async (employeeId: string) => {
+    const employee = store.getEmployee(employeeId);
+    if (!employee) return null;
+    const runtimeId = employee.profile?.runtimeId?.trim();
+    const systemPrompt = employee.profile?.systemPrompt?.trim();
+    return {
+      staffId: employee.staffId,
+      ...(runtimeId ? { runtimeId } : {}),
+      ...(systemPrompt ? { systemPrompt } : {}),
+    };
+  };
 }
 
 /** MemoryPort v1 §7: parse "data-domain:token,dataDomain2:token2" into a lookup map. */
@@ -399,6 +426,8 @@ async function main(): Promise<void> {
   let decisionService: DecisionService | undefined;
   let decisionWebhookStore: DecisionWebhookStore | undefined;
   let orgService: OrgService | undefined;
+  // Phase-2 roster write surface (teams + employees); durable mode only.
+  let rosterService: RosterService | undefined;
   // T-M7-02: the assembled agent-world executor + async worker (undefined until
   // ZEUS_AGENT_WORLD_BASE_URL is configured; dispatch then stays 503-fail-closed).
   let orgExecutor: OrgTaskExecutor | undefined;
@@ -409,6 +438,7 @@ async function main(): Promise<void> {
   let boardService: BoardService | undefined;
   let apolloTaskLifecycle: TaskLifecycleService | undefined;
   let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
+  let apolloRunsStore: ApolloRunStore | undefined;
   // Service/durable-mode assembly. Decoupled from the operator credential
   // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
   // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
@@ -426,14 +456,38 @@ async function main(): Promise<void> {
     let policyStore: import('../core/grading/policy-loader.js').PolicyStore;
     let recordStore: import('../core/decision-service/store.js').DecisionRecordStore;
     let orgStore: OrgStore | undefined;
+    let rosterStore: SqliteRosterStore | undefined;
+    let skillCatalogStore: SqliteSkillCatalogStore | undefined;
     let db: import('node:sqlite').DatabaseSync | undefined;
     if (dbFile) {
       db = openSqlite(dbFile);
-      const firstBoot = migrate(db);
+      migrate(db);
       policyStore = new SqlitePolicyStore(db);
-      if (firstBoot) policyStore.put(DEFAULT_POLICY_V1);
+      // Seed the baseline policy only when it is absent. `migrate` returns true
+      // for any newly applied migration, not just a first boot; keying the seed
+      // off that would fail the next restart after every schema change.
+      policyStore.ensure(DEFAULT_POLICY_V1);
       recordStore = new SqliteDecisionStore(db);
       orgStore = new SqliteOrgStore(db);
+      rosterStore = new SqliteRosterStore(db);
+      apolloRunsStore = new SqliteApolloRunStore(db);
+      // Phase-3 §3: SKILL.md directories are scanned once at boot and mirrored
+      // into `skill_registry`; profile writes and runs resolve ids against it.
+      const skillCatalog = new SqliteSkillCatalogStore(db);
+      const skillsDir = process.env.ZEUS_SKILLS_DIR?.trim() || 'data/skills';
+      if (existsSync(skillsDir)) {
+        const synced = syncSkillCatalog(skillsDir, skillCatalog, new Date().toISOString());
+        log.info('skill-catalog', 'skills scanned', {
+          dir: skillsDir,
+          discovered: synced.discovered,
+          errors: synced.errors.length,
+        });
+        for (const problem of synced.errors) log.warn('skill-catalog', problem);
+      } else {
+        log.info('skill-catalog', 'skills directory absent; the registry keeps its last state', { dir: skillsDir });
+      }
+      rosterService = new RosterService({ store: rosterStore, orgs: orgStore, skills: skillCatalog });
+      skillCatalogStore = skillCatalog;
       // Subscriptions persist across restarts; the operator-managed registry
       // and routes are always mounted in durable mode (Active work 276).
       decisionWebhookStore = new SqliteDecisionWebhookStore(db);
@@ -503,6 +557,10 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      // Phase-2: employee-assigned tasks resolve their profile runtime here.
+      ...(rosterService ? { roster: rosterService } : {}),
+      // Phase-3: declared employee skills resolve to SKILL.md Instructions here.
+      ...(skillCatalogStore ? { skills: skillCatalogStore } : {}),
       // T0-M4: board-card runs feed the same zeus_branches_* families the ops
       // dashboard already reads, so a card run is visible as a branch.
       ...(runtime.metrics ? { metrics: runtime.metrics } : {}),
@@ -523,10 +581,9 @@ async function main(): Promise<void> {
     // task that requests a worktree fails closed at claim instead of running in
     // place.
     const workspaceRoot = process.env.ZEUS_WORKSPACE_ROOT?.trim();
-    const workspaceAllowedRepos = (process.env.ZEUS_WORKSPACE_ALLOWED_REPOS ?? '')
-      .split(',')
-      .map(repo => repo.trim())
-      .filter(repo => repo.length > 0);
+    // Parsed in one place: the board's repo picker reads the same list, and a
+    // second parser would be a second answer to "is this repo allowed".
+    const workspaceAllowedRepos = allowedReposFromEnv();
     if (workspaceRoot && workspaceAllowedRepos.length > 0) {
       try {
         mkdirSync(workspaceRoot, { recursive: true });
@@ -615,6 +672,12 @@ async function main(): Promise<void> {
       armExecutors.apollo = new ApolloOrgTaskExecutor(hostSpawn, {
         ...(db ? { runs: new SqliteApolloRunStore(db) } : {}),
         ...(db ? { audit: new SqliteKernelAuditStore(db) } : {}),
+        // Read through the late-bound control plane: the profile store is
+        // assembled after the executor, and a run resolves lazily anyway.
+        profiles: async (id) => (apolloControlPlane ? apolloControlPlane.profiles.getProfile(id) : null),
+        // Phase-2 employees: the roster supplies the prompt prefix and pins the
+        // runtime the payload must name; no roster means no prefix.
+        ...(rosterStore ? { employeeProfile: employeeProfileLookup(rosterStore) } : {}),
         budget: ({ orgTaskId }) => {
           try {
             return orgRef.current?.positionBudgetForTask(orgTaskId) ?? null;
@@ -739,6 +802,10 @@ async function main(): Promise<void> {
     orgScheduler = new CronOrgScheduler({
       intervalMs: orgSchedulerIntervalMs,
       org: service,
+      // P3-07b: goal tasks name no assignee; resolve the org's first active
+      // agent employee (same roster the board dispatches through).
+      resolveEmployee: (organizationId) =>
+        rosterStore?.listEmployees(organizationId).find(e => e.type === 'agent' && e.status === 'active')?.id,
       ...(orgExecutor && orgTaskWorker
         ? {
             deliver: ({ taskId }: { taskId: string }) => {
@@ -763,7 +830,18 @@ async function main(): Promise<void> {
 
     boardService = new BoardService({
       store: db ? new SqliteBoardStore(db) : new MemoryBoardStore(),
-      org: orgService,
+      // Every registered adapter is runnable: `unsupported` adapters never make
+      // it into the registry. The ids here only turn a bare runtime assignee
+      // into a targeted "create an employee" error.
+      agents: () => runtimeRegistry.list().map((adapter) => adapter.id),
+      // Roster employees are the assignable actors: human + agent(employee).
+      // Org-scoped when the caller names an org, otherwise every org.
+      employees: async (organizationId?: string) =>
+        rosterStore
+          ? organizationId
+            ? rosterStore.listEmployees(organizationId)
+            : rosterStore.listAllEmployees()
+          : [],
     });
     log.info('board-service', 'assembled', {
       store: db ? 'sqlite' : 'memory',
@@ -873,7 +951,6 @@ async function main(): Promise<void> {
     retention: runtime.retention,
     ...(runtime.skillRegistry ? { skillRegistry: runtime.skillRegistry } : {}),
     ...(runtime.mentorshipLedger ? { mentorshipLedger: runtime.mentorshipLedger } : {}),
-    ...(runtime.orgRegistry ? { orgRegistry: runtime.orgRegistry } : {}),
     ...(runtime.memoryStore ? { memoryStore: runtime.memoryStore } : {}),
     // Meeting API v1 (S4 write path). Local store, same directory the CLI uses;
     // the console decides through this face instead of writing JSON itself.
@@ -946,8 +1023,6 @@ async function main(): Promise<void> {
     ...(runtime.watches ? { watches: runtime.watches } : {}),
     runWatchTick: runtime.runWatchTick,
     delegationContractAudit: runtime.delegationContractAudit,
-    // E9.1/E9.2: the day-one briefing and the seatGrant gate.
-    ...(runtime.seatGrantLedger ? { seatGrants: runtime.seatGrantLedger } : {}),
     ...(runtime.connectorRegistry ? { connectorRegistry: runtime.connectorRegistry } : {}),
     ...(runtime.auditFile ? { auditFile: runtime.auditFile } : {}),
     // The route is conditional on the port being present, so this is the line
@@ -982,7 +1057,9 @@ async function main(): Promise<void> {
     ...(orgService ? { orgService } : {}),
     ...(orgExecutor ? { orgExecutor } : {}),
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
+    ...(rosterService ? { rosterService } : {}),
     ...(boardService ? { boardService } : {}),
+    ...(apolloRunsStore ? { apolloRunsStore } : {}),
     ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
     ...(apolloControlPlane ? { apolloControlPlane } : {}),
   }, {

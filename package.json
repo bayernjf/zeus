@@ -51,6 +51,7 @@
     "acceptance:loom": "node scripts/acceptance-loom-interop.mjs",
     "smoke:core": "node scripts/smoke-core.mjs",
     "e2e:m7": "node scripts/e2e-m7.mjs",
+    "e2e:employee": "node scripts/e2e-employee.mjs",
     "evals": "node scripts/eval-run.mjs",
     "watch:tick": "node scripts/run-watch-tick.mjs",
     "daemon": "node scripts/run-watch-tick.mjs --watch --notify",

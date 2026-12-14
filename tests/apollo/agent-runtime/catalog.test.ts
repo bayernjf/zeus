@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { discoverAgentRuntimes, resolveExecutablePath, resolveProbeExecutable, runProbe } from '../../../src/execution/apollo/agent-runtime/index.js';
+import { discoverAgentRuntimes, listAgentRuntimes, resolveExecutablePath, resolveProbeExecutable, runProbe } from '../../../src/execution/apollo/agent-runtime/index.js';
 
 describe('agent runtime catalog', () => {
   // What is under test is the filter: a built-in this machine does not have is not returned at all,
@@ -24,12 +24,16 @@ describe('agent runtime catalog', () => {
       process.env.PATH = directory;
       try {
         const agents = await discoverAgentRuntimes();
-        expect(agents.map(agent => agent.id)).toEqual(['opencode']);
-        expect(agents[0]).toMatchObject({ source: 'built-in', detected: true, launchCommand: 'opencode' });
+        // Discovery also walks the install directories a daemon's PATH misses, so the result
+        // depends on what this machine has installed. The claim under test is the PATH half:
+        // the fixture is found, and it is the one that wins over any installed copy.
+        const opencode = agents.find(agent => agent.id === 'opencode');
+        expect(opencode).toMatchObject({ source: 'built-in', detected: true, launchCommand: 'opencode' });
+        expect(opencode?.detail).toBe('Detected on local PATH.');
         // The fixture is a POSIX script, so cmd.exe cannot run it on Windows. That is not a failure of
         // discovery: PATH presence is the claim, and a version probe that cannot run must not hide an
         // installed Agent. Where it can run, the version it produced is the fixture's own output.
-        if (process.platform !== 'win32') expect(agents[0]?.version).toBe('fixture');
+        if (process.platform !== 'win32') expect(opencode?.version).toBe('fixture');
       } finally {
         process.env.PATH = originalPath;
       }
@@ -112,16 +116,44 @@ describe('agent runtime catalog', () => {
     }
   });
 
-  it('reports a command that is genuinely off PATH as absent', async () => {
+  // A daemon started by launchd inherits a minimal PATH, so `~/.zshrc` never runs and a CLI sitting
+  // in the user-local bin is invisible even though `which pi` works in a terminal. Discovery must
+  // therefore look past PATH, and the detail line must say where it actually found the binary —
+  // otherwise the panel claims "on PATH" for something PATH does not contain.
+  it('finds a CLI in the user-local bin when PATH does not contain it', async () => {
+    if (process.platform === 'win32') return;
+    const home = await mkdtemp(join(tmpdir(), 'apollo-home-bin-'));
+    const originalHome = process.env.HOME;
     const originalPath = process.env.PATH;
+    try {
+      const binDir = join(home, '.local', 'bin');
+      await mkdir(binDir, { recursive: true });
+      await writeFile(join(binDir, 'apollo-bin-fixture'), '#!/bin/sh\necho 9.9.9\n', 'utf8');
+      await chmod(join(binDir, 'apollo-bin-fixture'), 0o755);
+      process.env.HOME = home;
+      process.env.PATH = '/usr/bin:/bin';
+      expect(resolveExecutablePath('apollo-bin-fixture')).toBe(join(binDir, 'apollo-bin-fixture'));
+      const found = (await discoverAgentRuntimes([{ name: 'Bin Fixture', launchCommand: 'apollo-bin-fixture' }])).at(-1);
+      expect(found).toMatchObject({ detected: true, version: '9.9.9' });
+      expect(found?.detail).toBe(`Detected in ${binDir}.`);
+    } finally {
+      process.env.HOME = originalHome;
+      process.env.PATH = originalPath;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('reports a command absent only when no install directory has it either', async () => {    const originalPath = process.env.PATH;
     process.env.PATH = '';
     try {
-      expect(resolveExecutablePath('node')).toBeNull();
-      // Absence is now a completed fact rather than a retryable unknown, so the wording has to
+      // Emptied PATH no longer means "nowhere": the install directories still count, and a
+      // version manager's node is found there. What must stay null is a name no directory holds.
+      expect(resolveExecutablePath('apollo-not-installed-anywhere-fixture')).toBeNull();
+      // Absence is a completed fact rather than a retryable unknown, so the wording has to
       // stay distinguishable from a probe that ran and merely failed.
       const absent = (await discoverAgentRuntimes([{ name: 'Off Path', launchCommand: 'apollo-off-path-fixture' }])).at(-1);
       expect(absent?.detected).toBe(false);
-      expect(absent?.detail).toBe('Command not found on local PATH.');
+      expect(absent?.detail).toBe('Command not found on PATH or in the known install directories.');
     } finally {
       process.env.PATH = originalPath;
     }
@@ -218,5 +250,35 @@ describe('probe executable resolution (P2-3)', () => {
 
   it('returns null for a command that resolves nowhere', () => {
     expect(resolveProbeExecutable('definitely-not-a-real-command-p2')).toBeNull();
+  });
+});
+
+describe('listAgentRuntimes (full catalogue)', () => {
+  // `discoverAgentRuntimes` is a filter: it drops the built-ins this machine
+  // lacks. A management UI needs the opposite — the whole built-in catalogue so
+  // it can badge "installed" versus "not installed". The count below is fixed by
+  // the inlined BUILT_IN_AGENTS catalogue, not by whatever happens to be on PATH.
+  it('keeps every built-in candidate regardless of detection', async () => {
+    const runtimes = await listAgentRuntimes();
+    const builtIns = runtimes.filter(r => r.source === 'built-in');
+    expect(builtIns.map(r => r.id).sort()).toEqual([
+      'aider', 'auriga', 'claude-code', 'codebuddy', 'codex',
+      'doubao', 'hermes', 'opencode', 'openclaw', 'pi',
+    ].sort());
+    for (const runtime of builtIns) {
+      expect(typeof runtime.detected).toBe('boolean');
+    }
+  });
+
+  it('returns undetected custom entries instead of dropping them', async () => {
+    const runtimes = await listAgentRuntimes([
+      { name: 'Present Fixture', launchCommand: 'node' },
+      { name: 'Absent Fixture', launchCommand: 'apollo-list-runtimes-absent-fixture' },
+    ]);
+    const customs = runtimes.filter(r => r.source === 'custom');
+    expect(customs).toHaveLength(2);
+    expect(customs.find(c => c.name === 'Present Fixture')?.detected).toBe(true);
+    expect(customs.find(c => c.name === 'Absent Fixture')?.detected).toBe(false);
+    expect(customs.find(c => c.name === 'Absent Fixture')?.detail).toBe('Command not found on PATH or in the known install directories.');
   });
 });

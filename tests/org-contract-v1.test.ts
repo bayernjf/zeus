@@ -14,9 +14,11 @@ import {
   DecisionAuditChain,
   DecisionService,
   MemoryDecisionStore,
+  MemoryOrgStore,
+  MemoryRosterStore,
   OrgService,
+  RosterService,
   type DispatchResult,
-  type OrgTask,
   type OrgTaskExecutor,
 } from '../src/core/index.js';
 import { MemoryPolicyStore } from '../src/core/grading/policy-loader.js';
@@ -29,6 +31,7 @@ let port: number;
 interface Stack {
   app: FastifyInstance;
   org: OrgService;
+  roster: RosterService;
   decisions: DecisionService;
   setExecutor(executor: OrgTaskExecutor | undefined): void;
 }
@@ -45,7 +48,17 @@ async function startStack(): Promise<Stack> {
     recordStore: new MemoryDecisionStore(),
     audit: new DecisionAuditChain(new Ed25519MemorySigner('audit-seal-org-contract')),
   });
-  const org = new OrgService({ decisions });
+  const orgStore = new MemoryOrgStore();
+  const rosterStore = new MemoryRosterStore();
+  const roster = new RosterService({ store: rosterStore, orgs: orgStore });
+  const org = new OrgService({
+    store: orgStore,
+    decisions,
+    roster: {
+      getEmployee: id => rosterStore.getEmployee(id),
+      listEmployees: organizationId => rosterStore.listEmployees(organizationId),
+    },
+  });
   let executor: OrgTaskExecutor | undefined;
   const app = await createHttpServer({
     registry,
@@ -53,6 +66,7 @@ async function startStack(): Promise<Stack> {
     internalToken: TOKEN,
     decisionService: decisions,
     orgService: org,
+    rosterService: roster,
     orgExecutor: {
       run: async ctx => {
         if (!executor) {
@@ -67,6 +81,7 @@ async function startStack(): Promise<Stack> {
   return {
     app,
     org,
+    roster,
     decisions,
     setExecutor(ex: OrgTaskExecutor | undefined) {
       executor = ex;
@@ -89,25 +104,28 @@ async function api(path: string, init: { method?: string; body?: unknown; token?
 
 const orgBody = (name = '自营电商') => ({ name, scaleTier: 'small' });
 
-async function bootstrapOrg(positionName = '运营专员', skill = 'ops', scope = 'D2') {
-  const org = (await api('/api/v1/org/organizations', { method: 'POST', body: orgBody() })).body;
-  const dept = (await api('/api/v1/org/departments', {
+async function bootstrapTeam(skill = 'ops') {
+  const org = (await api('/api/v1/org/organizations', {
     method: 'POST',
-    body: { organizationId: org.id, name: '运营中心', mission: '自营电商运营' },
+    body: { ...orgBody(), code: 'tst' },
   })).body;
-  const position = (await api('/api/v1/org/positions', {
+  const team = (await api('/api/v1/org/teams', {
+    method: 'POST',
+    body: { organizationId: org.id, name: '运营组' },
+  })).body;
+  const employee = (await api('/api/v1/org/employees', {
     method: 'POST',
     body: {
       organizationId: org.id,
-      departmentId: dept.id,
-      name: positionName,
-      responsibilities: ['店铺运营'],
-      requiredSkills: [skill],
-      allowedTools: ['listing', 'refund'],
-      decisionScope: scope,
+      teamId: team.id,
+      name: '运营专员',
+      type: 'agent',
+      profile: { runtimeId: 'codex', skills: [] },
     },
   })).body;
-  return { org, dept, position };
+  expect(employee.staffId).toMatch(/^tst\d+$/);
+  expect(skill).toBeTruthy();
+  return { org, team, employee };
 }
 
 beforeEach(async () => {
@@ -143,60 +161,12 @@ describe('org contract: auth and validation', () => {
     const r1 = await api('/api/v1/org/organizations/org:missing');
     expect(r1.status).toBe(404);
     expect(r1.body.code).toBe('ORGANIZATION_NOT_FOUND');
-    const r2 = await api('/api/v1/org/positions/pos:nope/assign-agent', {
-      method: 'POST',
-      body: { agentId: 'a1' },
+    const r2 = await api('/api/v1/org/employees/emp:nope', {
+      method: 'PATCH',
+      body: { name: 'x' },
     });
     expect(r2.status).toBe(404);
-    expect(r2.body.code).toBe('POSITION_NOT_FOUND');
-  });
-});
-
-describe('org contract: establishment lifecycle', () => {
-  it('creates org/department/position, binds an agent and queries the establishment', async () => {
-    const { org, dept, position } = await bootstrapOrg();
-    expect(org.id).toMatch(/^org:/);
-    expect(dept.organizationId).toBe(org.id);
-    expect(position.decisionScope).toBe('D2');
-
-    const bound = await api(`/api/v1/org/positions/${position.id}/assign-agent`, {
-      method: 'POST',
-      body: { agentId: 'agent-ops-1' },
-    });
-    expect(bound.status).toBe(200);
-    expect(bound.body.agentId).toBe('agent-ops-1');
-
-    const positions = await api(`/api/v1/org/positions?organizationId=${encodeURIComponent(org.id)}`);
-    expect(positions.body.positions).toHaveLength(1);
-    expect(positions.body.positions[0].agentId).toBe('agent-ops-1');
-
-    const orgs = await api('/api/v1/org/organizations');
-    expect(orgs.body.organizations.map((o: { id: string }) => o.id)).toContain(org.id);
-  });
-
-  it('rejects a department whose parent belongs to another organization (400)', async () => {
-    const a = (await api('/api/v1/org/organizations', { method: 'POST', body: orgBody('甲公司') })).body;
-    const b = (await api('/api/v1/org/organizations', { method: 'POST', body: orgBody('乙公司') })).body;
-    const deptA = (await api('/api/v1/org/departments', {
-      method: 'POST',
-      body: { organizationId: a.id, name: 'A组', mission: 'm' },
-    })).body;
-    const cross = await api('/api/v1/org/departments', {
-      method: 'POST',
-      body: { organizationId: b.id, name: 'B组', mission: 'm', parentId: deptA.id },
-    });
-    expect(cross.status).toBe(400);
-    expect(cross.body.code).toBe('VALIDATION_FAILED');
-  });
-
-  it('rejects a position in an unknown department (404)', async () => {
-    const { org } = await bootstrapOrg();
-    const res = await api('/api/v1/org/positions', {
-      method: 'POST',
-      body: { organizationId: org.id, departmentId: 'dept:missing', name: 'p' },
-    });
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe('DEPARTMENT_NOT_FOUND');
+    expect(r2.body.code).toBe('EMPLOYEE_NOT_FOUND');
   });
 });
 
@@ -242,37 +212,25 @@ describe('org contract: threshold configuration (T-M2-04)', () => {
 });
 
 describe('org contract: task dispatch (T-M2-03)', () => {
-  it('reports no matching position with 409 and leaves the task pending with a reason', async () => {
-    const { org, position } = await bootstrapOrg();
-    // position unbound
+  it('fails a legacy position task closed: the position surface is retired (P3-07)', async () => {
+    const { org } = await bootstrapTeam();
     const created = await api('/api/v1/org/tasks', {
       method: 'POST',
-      body: { organizationId: org.id, title: '任务', payload: { x: 1 }, requiredSkill: 'ops' },
+      body: { organizationId: org.id, title: '任务', payload: { x: 1 }, positionId: 'pos:nope' },
     });
-    expect(created.status).toBe(201);
-    const task = created.body as OrgTask;
-    const res = await api(`/api/v1/org/tasks/${task.id}/dispatch`, { method: 'POST' });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('NO_MATCHING_POSITION');
-    const get = await api(`/api/v1/org/tasks/${task.id}`);
-    expect(get.body.status).toBe('pending');
-    expect(get.body.unmatchedReason).toContain('no bound position');
-    expect(position.id).toBeTruthy();
+    expect(created.status).toBe(404);
+    expect(created.body.code).toBe('POSITION_NOT_FOUND');
   });
 
-  it('runs a bound agent task to done with full transition history', async () => {
-    const { org, position } = await bootstrapOrg();
-    await api(`/api/v1/org/positions/${position.id}/assign-agent`, {
-      method: 'POST',
-      body: { agentId: 'agent-ops-1' },
-    });
+  it('runs an employee task to done with full transition history', async () => {
+    const { org, employee } = await bootstrapTeam();
     const created = await api('/api/v1/org/tasks', {
       method: 'POST',
-      body: { organizationId: org.id, title: '上架', payload: { sku: 'sku-1' }, requiredSkill: 'ops' },
+      body: { organizationId: org.id, title: '上架', payload: { sku: 'sku-1' }, employeeId: employee.id },
     });
     stack.setExecutor({
       run: async ctx => {
-        expect(ctx.agentId).toBe('agent-ops-1');
+        expect(ctx.agentId).toBe('codex');
         const payload = ctx.task.payload as { sku?: string } | null;
         return { outcome: 'complete', result: { listed: true, sku: payload?.sku ?? null } };
       },
@@ -288,12 +246,8 @@ describe('org contract: task dispatch (T-M2-03)', () => {
   });
 
   it('cancels a pending task over HTTP, is idempotent, and rejects cancelling a settled task', async () => {
-    const { org, position } = await bootstrapOrg();
-    await api(`/api/v1/org/positions/${position.id}/assign-agent`, {
-      method: 'POST',
-      body: { agentId: 'agent-ops-1' },
-    });
-    const taskBody = { organizationId: org.id, title: '上架', payload: { sku: 'sku-1' }, requiredSkill: 'ops' };
+    const { org, employee } = await bootstrapTeam();
+    const taskBody = { organizationId: org.id, title: '上架', payload: { sku: 'sku-1' }, employeeId: employee.id };
 
     const pending = await api('/api/v1/org/tasks', { method: 'POST', body: taskBody });
     expect((await api(`/api/v1/org/tasks/${pending.body.id}/cancel`, { method: 'POST', token: null })).status).toBe(401);
@@ -360,10 +314,10 @@ describe('org contract: task dispatch (T-M2-03)', () => {
     }
   });
   it('returns 409 TASK_BLOCKED when a task dependency is not done', async () => {
-    const { org } = await bootstrapOrg();
+    const { org, employee } = await bootstrapTeam();
     const first = await api('/api/v1/org/tasks', {
       method: 'POST',
-      body: { organizationId: org.id, title: '采集', payload: {}, requiredSkill: 'ops' },
+      body: { organizationId: org.id, title: '采集', payload: {}, employeeId: employee.id },
     });
     const second = await api('/api/v1/org/tasks', {
       method: 'POST',
@@ -371,7 +325,7 @@ describe('org contract: task dispatch (T-M2-03)', () => {
         organizationId: org.id,
         title: '汇总',
         payload: {},
-        requiredSkill: 'ops',
+        employeeId: employee.id,
         dependsOn: [first.body.id],
       },
     });
@@ -556,12 +510,8 @@ describe('org contract: goals (F5.1)', () => {
 });
 
 describe('GATE-M2: one organization-level closed loop', () => {
-  it('建组织 → 岗位 → 绑定 Agent → 派发 → D2 决策点同步审批 → 完成，全程审计可回放', async () => {
-    const { org, position } = await bootstrapOrg('退款专员', 'refund', 'D2');
-    await api(`/api/v1/org/positions/${position.id}/assign-agent`, {
-      method: 'POST',
-      body: { agentId: 'agent-refund-1' },
-    });
+  it('建组织 → 建员工 → 派发 → D2 决策点同步审批 → 完成，全程审计可回放', async () => {
+    const { org, employee } = await bootstrapTeam('refund');
 
     const created = await api('/api/v1/org/tasks', {
       method: 'POST',
@@ -569,7 +519,7 @@ describe('GATE-M2: one organization-level closed loop', () => {
         organizationId: org.id,
         title: '客户退款 1200 元',
         payload: { orderId: 'ord-1', amount: 1200 },
-        requiredSkill: 'refund',
+        employeeId: employee.id,
       },
     });
     expect(created.status).toBe(201);

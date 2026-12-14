@@ -7,7 +7,8 @@
 import { formatBoardTaskId, type BoardTask } from './model.js';
 
 export interface BoardStore {
-  list(): BoardTask[];
+  /** List cards; `organizationId` filters by org (undefined = all). */
+  list(organizationId?: string): BoardTask[];
   get(id: string): BoardTask | undefined;
   /** Reserve a never-reused card id, even after the previous card is deleted. */
   allocateTaskId(): string;
@@ -19,8 +20,10 @@ export class MemoryBoardStore implements BoardStore {
   private readonly tasks = new Map<string, BoardTask>();
   private sequence = 0;
 
-  list(): BoardTask[] {
-    return [...this.tasks.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  list(organizationId?: string): BoardTask[] {
+    return [...this.tasks.values()]
+      .filter((task) => organizationId === undefined || task.organizationId === organizationId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   get(id: string): BoardTask | undefined {

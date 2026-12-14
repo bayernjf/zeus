@@ -408,25 +408,6 @@ export type {
   DomainDecision,
 } from './dataDomain/types.js';
 
-// --- E9.1/E9.2 onboarding: the seatGrant gate and the day-one briefing ---
-export { SeatGrantLedger, verifySeatGrant } from './onboarding/seatGrant.js';
-export type { SeatGrantDeps, SeatGrantAuditEntry, OpenSeatGrantInput } from './onboarding/seatGrant.js';
-export { composeBriefing } from './onboarding/briefing.js';
-export type { BriefingDeps, RoleBriefing } from './onboarding/briefing.js';
-export {
-  SeatGrantError,
-  seatGrantId,
-} from './onboarding/types.js';
-export type {
-  SeatGrantRecord,
-  SeatGrantStage,
-  SeatGrantCheck,
-  SeatGrantVerdict,
-  SeatGrantGate,
-  EvidenceGate,
-  MentorshipCheck,
-} from './onboarding/types.js';
-
 // --- DataDomain MCP stdio scaffold (read-only; process entry is dataDomain/mcp-stdio.ts) ---
 export {
   createDataDomainMcpHandler,
@@ -512,23 +493,6 @@ export type {
   BuildDiaryOptions,
   PersistDiaryOptions,
 } from './diary/types.js';
-
-// --- Org virtual departments (E9.3 establishment & accountability) ---
-export { createDepartment, assignMember, removeMember, setLead, slug, departmentIdFor } from './org/department.js';
-export { buildOrgChart, renderOrgMarkdown } from './org/chart.js';
-export type { OrgChartView } from './org/chart.js';
-export { traceAccountability } from './org/accountability.js';
-export { OrgRegistry } from './org/registry.js';
-export { OrgError } from './org/types.js';
-export type {
-  Department,
-  OrgMember,
-  OrgRole,
-  CreateDepartmentInput,
-  AssignMemberInput,
-  AccountabilityChain,
-  AccountabilityNode,
-} from './org/types.js';
 
 // --- Execution delegation (deferred #33): one-time, short-lived operator authorization ---
 export {

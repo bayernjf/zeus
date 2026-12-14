@@ -15,17 +15,34 @@ import {
 } from '../board/exec.js';
 import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
 import type { OrgTask } from '../core/org/types.js';
+import { OrgServiceError } from '../core/org/types.js';
+import { defaultReviewer, reviewPermission } from '../core/org/authority.js';
 import { BoardError, type BoardService } from '../board/service.js';
+import { statusForOrgError } from './org-v1.js';
 
 function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
   if (thrown instanceof BoardError) {
     const status =
-      thrown.code === 'BOARD_NOT_FOUND' ? 404 : thrown.code === 'BOARD_CONFLICT' ? 409 : 400;
+      thrown.code === 'BOARD_NOT_FOUND' ? 404
+        : thrown.code === 'BOARD_CONFLICT' ? 409
+          : thrown.code === 'BOARD_FORBIDDEN' ? 403
+            : 400;
     return reply.code(status).send({ code: thrown.code, message: thrown.message });
   }
   if (thrown instanceof BoardExecutionError) {
     const status = thrown.code === 'BOARD_EXEC_UNCONFIGURED' ? 503 : thrown.code === 'BOARD_EXEC_CONFLICT' ? 409 : 400;
     return reply.code(status).send({ code: thrown.code, message: thrown.message });
+  }
+  // Review/reject go through the org layer, so a card that cannot be settled
+  // surfaces as TASK_CONFLICT (archived, wrong state). Without this branch it
+  // fell through to Fastify as a 500 and read like the service was down.
+  if (thrown instanceof OrgServiceError) {
+    return reply.code(statusForOrgError(thrown.code)).send({
+      code: thrown.code,
+      message: thrown.message,
+      retryable: thrown.retryable,
+      ...(thrown.details !== undefined ? { details: thrown.details } : {}),
+    });
   }
   throw thrown;
 }
@@ -33,16 +50,26 @@ function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
 function normalizeAssignee(
   board: BoardService,
   value: unknown,
-): ParticipantRef | undefined | null {
+  mode: 'assignee' | 'origin' = 'assignee',
+  organizationId?: string,
+): Promise<ParticipantRef | undefined | null> | ParticipantRef | undefined | null {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
-  if (typeof value === 'string') return board.resolveAssignable(value);
+  if (typeof value === 'string') return board.resolveAssignable(value, organizationId);
   if (typeof value === 'object') {
     const ref = value as Partial<ParticipantRef>;
     if (typeof ref.type !== 'string' || typeof ref.id !== 'string') {
       throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
     }
-    return { type: ref.type as ParticipantRef['type'], id: ref.id, name: ref.name ?? ref.id };
+    // Origin describes where a card came from, not who may run it: an external
+    // producer need not exist in the roster. Assignees go through the role
+    // check so a hand-written request cannot pick a bare adapter.
+    if (mode === 'origin') {
+      return { type: ref.type as ParticipantRef['type'], id: ref.id, name: ref.name ?? ref.id };
+    }
+    return board
+      .resolveAssignable(`@${ref.type}:${ref.id}`, organizationId)
+      .then((resolved) => (typeof ref.name === 'string' && ref.name ? { ...resolved, name: ref.name } : resolved));
   }
   throw new BoardError('assignee must be an @ref string or {type,id,name}', 'BOARD_VALIDATION');
 }
@@ -52,12 +79,14 @@ export async function listBoardTasksRoute(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<unknown> {
-  const raw = (request.query as { status?: string }).status;
+  const query = request.query as { status?: string; organizationId?: string };
+  const raw = query.status;
   if (raw !== undefined && !isBoardStatus(raw)) {
     return reply.code(400).send({ code: 'BOARD_VALIDATION', message: `unknown board status: ${raw}` });
   }
   const filter: { status?: BoardStatus } = raw ? { status: raw } : {};
-  return reply.send({ tasks: board.list(filter) });
+  const organizationId = query.organizationId?.trim() || undefined;
+  return reply.send({ tasks: board.list(filter, organizationId) });
 }
 
 export async function createBoardTaskRoute(
@@ -67,15 +96,19 @@ export async function createBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const assignee = normalizeAssignee(board, body.assignee);
-    const origin = normalizeAssignee(board, body.origin);
-    const created = board.create({
+    const organizationId =
+      typeof body.organizationId === 'string' && body.organizationId.trim() ? body.organizationId.trim() : undefined;
+    const assignee = await normalizeAssignee(board, body.assignee, 'assignee', organizationId);
+    const origin = await normalizeAssignee(board, body.origin, 'origin');
+    const created = await board.create({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
       ...(typeof body.acceptance === 'string' ? { acceptance: body.acceptance } : {}),
+      ...(typeof body.repo === 'string' ? { repo: body.repo } : {}),
       ...(typeof body.status === 'string' && isBoardStatus(body.status) ? { status: body.status } : {}),
       ...(assignee ? { assignee } : {}),
       ...(origin ? { origin } : {}),
+      ...(organizationId ? { organizationId } : {}),
       ...(Array.isArray(body.dependsOn)
         ? { dependsOn: body.dependsOn.filter((v): v is string => typeof v === 'string') }
         : {}),
@@ -130,14 +163,19 @@ export async function patchBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const assignee = normalizeAssignee(board, body.assignee);
-    const updated = board.update((request.params as { id: string }).id, {
+    const id = (request.params as { id: string }).id;
+    const existing = board.get(id);
+    const assignee = await normalizeAssignee(board, body.assignee, 'assignee', existing.organizationId);
+    const updated = board.update(id, {
       ...(typeof body.title === 'string' ? { title: body.title } : {}),
       ...(body.description === null || typeof body.description === 'string'
         ? { description: body.description as string | null }
         : {}),
       ...(body.acceptance === null || typeof body.acceptance === 'string'
         ? { acceptance: body.acceptance as string | null }
+        : {}),
+      ...(body.repo === null || typeof body.repo === 'string'
+        ? { repo: body.repo as string | null }
         : {}),
       ...(assignee !== undefined ? { assignee } : {}),
     });
@@ -170,11 +208,16 @@ export async function runBoardTaskRoute(
 ): Promise<unknown> {
   try {
     const body = (request.body ?? {}) as { repo?: unknown; baseRef?: unknown; instruction?: unknown; review?: unknown };
-    if (typeof body.repo !== 'string' || body.repo.trim() === '') {
-      throw new BoardExecutionError('repo is required', 'BOARD_EXEC_INVALID');
+    const id = (request.params as { id: string }).id;
+    const repo = typeof body.repo === 'string' && body.repo.trim() ? body.repo : deps.board.get(id).repo;
+    if (!repo?.trim()) {
+      throw new BoardExecutionError(
+        'repo is required: pass one, or set it on the card',
+        'BOARD_EXEC_INVALID',
+      );
     }
-    const task = await runBoardTask(deps, (request.params as { id: string }).id, {
-      repo: body.repo,
+    const task = await runBoardTask(deps, id, {
+      repo,
       ...(typeof body.baseRef === 'string' && body.baseRef ? { baseRef: body.baseRef } : {}),
       ...(typeof body.instruction === 'string' && body.instruction ? { instruction: body.instruction } : {}),
       ...(body.review === true ? { review: true } : {}),
@@ -288,6 +331,41 @@ function executionTaskId(deps: BoardRunDeps, cardId: string): string {
   return card.execution.orgTaskId;
 }
 
+/**
+ * Review authorization (design-org-model-phase3 §4.1/§4.2). The reviewer is an
+ * explicit staffId/id when the caller names one; otherwise it falls back to the
+ * org's unique active owner/admin, so single-operator local use exercises the
+ * permission instead of silently skipping it. An org with no active owner/admin
+ * (or several) keeps the legacy open path — authority cannot be enforced before
+ * the org has an owner. When a reviewer is resolved, owner/admin may review any
+ * card in the org and a team lead only their own team's cards.
+ */
+async function authorizeReview(
+  deps: BoardRunDeps,
+  cardId: string,
+  reviewerRef: string | undefined,
+): Promise<void> {
+  const card = deps.board.get(cardId);
+  const orgTask = deps.org.getTask(card.execution!.orgTaskId);
+  const organizationId = card.organizationId ?? orgTask.organizationId;
+  const explicit = reviewerRef
+    ? await deps.board.findEmployee(reviewerRef, organizationId)
+    : undefined;
+  if (reviewerRef && !explicit) {
+    throw new BoardError(`reviewer ${reviewerRef} is not a roster employee`, 'BOARD_VALIDATION');
+  }
+  const reviewer = explicit
+    ?? defaultReviewer(await deps.board.listEmployees(organizationId));
+  if (!reviewer) return;
+  const executor = orgTask.employeeId
+    ? await deps.board.findEmployee(orgTask.employeeId, organizationId)
+    : undefined;
+  const verdict = reviewPermission(reviewer, { organizationId, executor });
+  if (!verdict.allowed) {
+    throw new BoardError(verdict.reason, 'BOARD_FORBIDDEN');
+  }
+}
+
 /** Accept a reviewed run: task → done (worktree archived), card → done. */
 export async function acceptBoardReviewRoute(
   deps: BoardRunDeps,
@@ -296,6 +374,12 @@ export async function acceptBoardReviewRoute(
 ): Promise<unknown> {
   try {
     const id = (request.params as { id: string }).id;
+    const body = (request.body ?? {}) as { reviewer?: unknown };
+    await authorizeReview(
+      deps,
+      id,
+      typeof body.reviewer === 'string' && body.reviewer.trim() ? body.reviewer.trim() : undefined,
+    );
     deps.org.acceptTaskReview(executionTaskId(deps, id));
     return reply.send(syncBoardTask(deps, id));
   } catch (thrown) {
@@ -311,7 +395,12 @@ export async function rejectBoardReviewRoute(
 ): Promise<unknown> {
   try {
     const id = (request.params as { id: string }).id;
-    const body = (request.body ?? {}) as { note?: unknown };
+    const body = (request.body ?? {}) as { note?: unknown; reviewer?: unknown };
+    await authorizeReview(
+      deps,
+      id,
+      typeof body.reviewer === 'string' && body.reviewer.trim() ? body.reviewer.trim() : undefined,
+    );
     deps.org.rejectTaskReview(executionTaskId(deps, id), typeof body.note === 'string' ? body.note : undefined);
     return reply.send(syncBoardTask(deps, id));
   } catch (thrown) {
@@ -319,10 +408,11 @@ export async function rejectBoardReviewRoute(
   }
 }
 
-export function listBoardParticipantsRoute(
+export async function listBoardParticipantsRoute(
   board: BoardService,
-  _request: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply,
-): unknown {
-  return reply.send({ participants: board.participants() });
+): Promise<unknown> {
+  const organizationId = (request.query as { organizationId?: string }).organizationId?.trim() || undefined;
+  return reply.send({ participants: await board.participants(organizationId) });
 }

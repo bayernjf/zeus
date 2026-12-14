@@ -91,7 +91,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     border: 3px solid transparent; border-radius: 999px; background-clip: padding-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(148,163,184,.42); background-clip: padding-box;
+    background: rgba(148,163,184,.28); background-clip: padding-box;
   }
   button {
     border: 1px solid var(--line); background: var(--panel-2);
@@ -106,6 +106,17 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     box-shadow: 0 6px 20px rgba(37,99,235,.35);
   }
   button.ghost { background: transparent; }
+  /* The supervisor is a separate static shell on another origin, so the way
+     back is a plain link travelling in the query string, not shared state. */
+  a.back {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: transparent;
+    padding: 8px 12px; border-radius: 9px; text-decoration: none;
+    color: inherit; font-size: 13px; white-space: nowrap;
+    transition: border-color .15s;
+  }
+  a.back:hover { border-color: #3b5b8c; }
+  a.back[hidden] { display: none; }
   button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
   .board {
     flex: 1; display: grid; grid-template-columns: repeat(6, minmax(230px, 1fr));
@@ -196,6 +207,57 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .toast.err { border-color: #6b2836; color: #ffd7dd; }
+
+  /* Assignee combobox: same structure and scroll feel as nudge's picker, in
+     this page's palette. Native selects cannot be searched, and the roster is
+     long enough (every adapter plus every position) that typing is the only
+     practical way to pick one. */
+  .assignee { position: relative; }
+  .assignee-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--panel-2); color: var(--text);
+    font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer;
+  }
+  .assignee-btn:hover { border-color: #2c3d5c; }
+  .assignee-btn:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96,165,250,.18); outline: none; }
+  .assignee-btn[aria-expanded="true"] { border-color: var(--accent); }
+  .assignee-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assignee-caret { flex: none; color: var(--muted); font-size: 11px; line-height: 1; }
+  .assignee-menu {
+    position: fixed; z-index: 90; display: flex; flex-direction: column; gap: 6px;
+    padding: 8px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel); box-shadow: 0 18px 40px rgba(0,0,0,.55);
+  }
+  .assignee-menu[hidden] { display: none !important; }
+  .filter-assignee { width: 170px; flex: none; }
+  .assignee-search {
+    flex: 0 0 auto; width: 100%; padding: 6px 9px;
+    border: 1px solid var(--line); border-radius: 7px;
+    background: var(--bg); color: var(--text); font: inherit; font-size: 11.5px; outline: none;
+  }
+  .assignee-search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96,165,250,.18); }
+  .assignee-search::placeholder { color: var(--muted); }
+  .assignee-list {
+    display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px;
+    overflow-y: auto; min-height: 0;
+  }
+  .assignee-list::-webkit-scrollbar { width: 8px; }
+  .assignee-list::-webkit-scrollbar-track { background: transparent; }
+  .assignee-list::-webkit-scrollbar-thumb { background: rgba(148,163,184,.28); border-radius: 99px; }
+  .assignee-list::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,.45); }
+  .assignee-option {
+    display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 7px 8px;
+    border: 0; border-radius: 7px; background: transparent; color: #cbd5e1;
+    font: inherit; font-size: 11.5px; line-height: 1.4; text-align: left; cursor: pointer;
+  }
+  .assignee-option:hover, .assignee-option.active { background: rgba(148,163,184,.12); color: #f8fafc; }
+  .assignee-mark { flex: none; width: 12px; color: var(--accent); visibility: hidden; }
+  .assignee-option[aria-selected="true"] .assignee-mark { visibility: visible; }
+  .assignee-option[aria-selected="true"] { color: #f8fafc; }
+  .assignee-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assignee-empty { padding: 6px 8px; font-size: 11.5px; color: var(--muted); }
   @media (max-width: 900px) {
     .top { flex-direction: column; align-items: flex-start; }
     .board { grid-template-columns: repeat(6, 250px); }
@@ -204,6 +266,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 </head>
 <body>
 <header class="top">
+  <a id="back" class="back" href="#" hidden>← 监督台</a>
   <div class="brand">
     <span class="dot"></span>
     <div>
@@ -212,8 +275,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     </div>
   </div>
   <div class="tools">
+    <select id="org-select" title="组织" hidden></select>
     <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
-    <select id="assignee-filter" style="width: 170px"><option value="">全部负责人</option></select>
+    <div id="assignee-filter" class="assignee filter-assignee"></div>
     <button id="new-btn" class="primary">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌">设置令牌</button>
   </div>
@@ -237,7 +301,12 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加拖拽排序"></div>
     <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
-    <div class="field"><label>负责人</label><select id="c-assignee"><option value="">未分配</option></select></div>
+    <div class="field"><label>负责人</label><div id="c-assignee" class="assignee"></div></div>
+    <div class="field">
+      <label>仓库</label>
+      <select id="c-repo"></select>
+      <p class="hint" id="c-repo-hint" style="margin:6px 0 0;font-size:12px"></p>
+    </div>
     <div class="actions">
       <button id="c-cancel" class="ghost">取消</button>
       <button id="c-submit" class="primary">创建</button>
@@ -257,7 +326,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     <div class="field"><label>标题</label><input id="d-title"></div>
     <div class="field"><label>描述</label><textarea id="d-desc"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="d-accept"></textarea></div>
-    <div class="field"><label>负责人</label><select id="d-assignee"><option value="">未分配</option></select></div>
+    <div class="field"><label>负责人</label><div id="d-assignee" class="assignee"></div></div>
     <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
     <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
     <div class="field"><label>运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
@@ -295,7 +364,13 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     blocked: ['todo', 'in_progress'],
     done: []
   };
-  var state = { tasks: [], participants: [], search: '', assignee: '', detailId: null };
+  var state = {
+    tasks: [], participants: [], search: '', assignee: '', detailId: null,
+    // Organizations are injected by the server; the page always talks to one
+    // org at a time so cards from different orgs never share a column.
+    orgs: Array.isArray(window.__ZEUS_BOARD_ORGS__) ? window.__ZEUS_BOARD_ORGS__ : [],
+    orgId: ''
+  };
   var boardEl = document.getElementById('board');
   var toastTimer = null;
   // Hub mode: the cookie is the credential and /api/auth/me hands over the
@@ -304,6 +379,63 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   var hubCsrf = '';
 
   function token() { return localStorage.getItem('zeus_board_token') || ''; }
+
+  function orgQuery() {
+    return state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : '';
+  }
+
+  // Scope the page to one organization. Resolution order: explicit
+  // ?organizationId= link, then the last org this browser used, then the
+  // first org the server injected. With no injected orgs (memory mode) the
+  // page keeps the historical global view.
+  function initOrgScope() {
+    var select = document.getElementById('org-select');
+    var params = new URLSearchParams(location.search);
+    var asked = params.get('organizationId') || '';
+    if (!state.orgs.length) {
+      select.hidden = true;
+      state.orgId = asked;
+      return;
+    }
+    var known = state.orgs.some(function (org) { return org.id === asked; });
+    var remembered = localStorage.getItem('zeus_board_org') || '';
+    var valid = state.orgs.some(function (org) { return org.id === remembered; });
+    state.orgId = known ? asked : (valid ? remembered : state.orgs[0].id);
+    state.orgs.forEach(function (org) {
+      var option = document.createElement('option');
+      option.value = org.id;
+      option.textContent = org.name + (org.code ? ' · ' + org.code : '');
+      select.append(option);
+    });
+    select.value = state.orgId;
+    select.hidden = false;
+    select.addEventListener('change', function () {
+      if (!select.value || select.value === state.orgId) return;
+      state.orgId = select.value;
+      localStorage.setItem('zeus_board_org', state.orgId);
+      var target = new URL(location.href);
+      target.searchParams.set('organizationId', state.orgId);
+      history.replaceState(null, '', target);
+      state.detailId = null;
+      closeDetail();
+      loadAll().catch(function (error) {
+        if (error.message !== 'unauthorized') toast(error.message, true);
+      });
+    });
+  }
+
+  // The way back is carried in the query string by whoever linked here. Only
+  // http and https are honoured: a javascript: href would run in this origin.
+  function wireBackLink() {
+    var from = new URLSearchParams(location.search).get('from');
+    if (!from) return;
+    var target;
+    try { target = new URL(from, location.href); } catch (error) { return; }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return;
+    var link = document.getElementById('back');
+    link.href = target.href;
+    link.hidden = false;
+  }
   function authed() { return hubAuth ? !!hubCsrf : !!token(); }
   function loginUrl() {
     return '/auth/model-hub/login?return_to=' + encodeURIComponent('/board');
@@ -357,7 +489,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
   function participantLabel(ref) {
     if (!ref) return '未分配';
     var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? '岗位 ' : '';
-    return prefix + (ref.name || ref.id);
+    var label = prefix + (ref.name || ref.id);
+    // A Profile is listed as an agent; the suffix says which CLI will run.
+    return ref.baseAgentId ? label + ' · ' + ref.baseAgentId : label;
   }
 
   function render() {
@@ -393,37 +527,291 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     bindDrag();
   }
 
-  function fillSelect(select, selected) {
-    var html = '<option value="">未分配</option>';
-    state.participants.forEach(function (p) {
-      var value = '@' + p.type + ':' + p.id;
-      html += '<option value="' + esc(value) + '">' + esc(participantLabel(p)) + '</option>';
+  /**
+   * Assignee picker: a searchable list instead of a native select. The roster
+   * mixes adapter ids and positions, and a plain select gives no way to type a
+   * name, no check mark on the current pick and a scrollbar that ignores the
+   * page's palette. Structure and keyboard model follow nudge's combobox.
+   */
+  function createAssigneeCombo(config) {
+    var host = document.getElementById(config.hostId);
+    host.textContent = '';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'assignee-btn';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    var value = document.createElement('span');
+    value.className = 'assignee-value';
+    value.textContent = config.emptyLabel;
+    var caret = document.createElement('span');
+    caret.className = 'assignee-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    caret.textContent = '▾';
+    button.append(value, caret);
+
+    var menu = document.createElement('div');
+    menu.className = 'assignee-menu';
+    menu.hidden = true;
+    var search = document.createElement('input');
+    search.type = 'text';
+    search.className = 'assignee-search';
+    search.placeholder = '搜索负责人…';
+    search.autocomplete = 'off';
+    search.spellcheck = false;
+    var list = document.createElement('div');
+    list.className = 'assignee-list';
+    list.setAttribute('role', 'listbox');
+    menu.append(search, list);
+    host.append(button);
+    // The popover lives on <body>, not in the toolbar: header.top carries a
+    // backdrop-filter, which turns it into the containing block for fixed
+    // descendants and clips them to the 84px bar — the menu rendered as a 6px
+    // white sliver. Anchored to the viewport it also escapes the detail dialog's
+    // own stacking context.
+    document.body.append(menu);
+
+    var picked = null;
+    var visible = [];
+    var activeRow = 0;
+
+    function render() {
+      var term = search.value.trim().toLowerCase();
+      visible = term
+        ? state.participants.filter(function (p) { return participantLabel(p).toLowerCase().indexOf(term) >= 0; })
+        : state.participants.slice();
+      var offset = term ? 0 : 1;
+      activeRow = Math.max(0, Math.min(activeRow, visible.length + offset - 1));
+      list.textContent = '';
+
+      if (offset) {
+        var clearRow = document.createElement('button');
+        clearRow.type = 'button';
+        clearRow.className = 'assignee-option' + (activeRow === 0 ? ' active' : '');
+        clearRow.dataset.clear = '1';
+        clearRow.setAttribute('role', 'option');
+        clearRow.setAttribute('aria-selected', String(picked === null));
+        var clearMark = document.createElement('span');
+        clearMark.className = 'assignee-mark';
+        clearMark.textContent = '✓';
+        var clearName = document.createElement('span');
+        clearName.className = 'assignee-name';
+        clearName.textContent = config.emptyLabel;
+        clearRow.append(clearMark, clearName);
+        list.append(clearRow);
+      }
+
+      if (!visible.length) {
+        var empty = document.createElement('div');
+        empty.className = 'assignee-empty';
+        empty.textContent = term ? '没有匹配的负责人' : '还没有角色：先到「运行时」基于 CLI 建角色';
+        list.append(empty);
+        return;
+      }
+
+      visible.forEach(function (participant, index) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'assignee-option' + (index + offset === activeRow ? ' active' : '');
+        row.dataset.index = String(index);
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', String(picked !== null && participant.type === picked.type && participant.id === picked.id));
+        var mark = document.createElement('span');
+        mark.className = 'assignee-mark';
+        mark.textContent = '✓';
+        var name = document.createElement('span');
+        name.className = 'assignee-name';
+        name.textContent = participantLabel(participant);
+        row.append(mark, name);
+        list.append(row);
+      });
+    }
+
+    function position() {
+      var rect = button.getBoundingClientRect();
+      // The field is full width, but a 670px popover reads as a panel rather
+      // than a picker; cap it and keep the trigger width as the floor.
+      var width = Math.min(Math.max(rect.width, 220), 360, window.innerWidth - 16);
+      menu.style.width = width + 'px';
+      menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
+      var below = window.innerHeight - rect.bottom - 12;
+      var above = rect.top - 12;
+      menu.style.maxHeight = Math.max(140, Math.min(252, Math.max(below, above))) + 'px';
+      if (below >= 150 || below >= above) {
+        menu.style.top = (rect.bottom + 6) + 'px';
+        menu.style.bottom = '';
+      } else {
+        menu.style.top = '';
+        menu.style.bottom = (window.innerHeight - rect.top + 6) + 'px';
+      }
+    }
+
+    function scrollActiveIntoView() {
+      var row = list.querySelector('.assignee-option.active');
+      if (row) row.scrollIntoView({ block: 'nearest' });
+    }
+
+    function open() {
+      search.value = '';
+      activeRow = 0;
+      if (picked) {
+        for (var i = 0; i < state.participants.length; i++) {
+          if (state.participants[i].type === picked.type && state.participants[i].id === picked.id) { activeRow = i + 1; break; }
+        }
+      }
+      render();
+      menu.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      position();
+      search.focus();
+      search.select();
+      scrollActiveIntoView();
+    }
+
+    function close() {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+    }
+
+    function select(participant, silent) {
+      picked = participant;
+      value.textContent = participant ? participantLabel(participant) : config.emptyLabel;
+      if (silent) return;
+      close();
+      button.focus();
+      if (config.onChange) config.onChange(participant);
+    }
+
+    button.addEventListener('click', function () { if (menu.hidden) open(); else close(); });
+    search.addEventListener('input', function () { activeRow = 0; render(); scrollActiveIntoView(); });
+
+    menu.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); button.focus(); return; }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        var rowCount = visible.length + (search.value.trim() ? 0 : 1);
+        if (!rowCount) return;
+        event.preventDefault();
+        var step = event.key === 'ArrowDown' ? 1 : -1;
+        activeRow = (activeRow + step + rowCount) % rowCount;
+        render();
+        scrollActiveIntoView();
+        return;
+      }
+      if (event.key === 'Enter') {
+        var offset = search.value.trim() ? 0 : 1;
+        if (offset && activeRow === 0) { event.preventDefault(); select(null); return; }
+        var participant = visible[activeRow - offset];
+        if (!participant) return;
+        event.preventDefault();
+        select(participant);
+      }
     });
-    select.innerHTML = html;
-    select.value = selected || '';
+
+    list.addEventListener('click', function (event) {
+      var row = event.target.closest ? event.target.closest('.assignee-option') : null;
+      if (!row) return;
+      if (row.dataset.clear) { select(null); return; }
+      var participant = visible[Number(row.dataset.index)];
+      if (participant) select(participant);
+    });
+
+    document.addEventListener('pointerdown', function (event) {
+      if (menu.hidden) return;
+      var path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      if (path.indexOf(host) >= 0 || path.indexOf(menu) >= 0) return;
+      if (host.contains(event.target) || menu.contains(event.target)) return;
+      close();
+    });
+    window.addEventListener('resize', close);
+    // scrollIntoView on the active row scrolls the list itself; a capture-phase
+    // listener that ignores the host would close the menu the moment it opens.
+    window.addEventListener('scroll', function (event) {
+      if (menu.hidden) return;
+      var target = event.target;
+      if (target && target.nodeType === 1 && (host.contains(target) || menu.contains(target))) return;
+      close();
+    }, true);
+
+    return {
+      select: function (participant, silent) { select(participant, silent); },
+      selected: function () { return picked; },
+      reset: function () { picked = null; value.textContent = config.emptyLabel; },
+      close: close,
+    };
   }
 
-  function refreshFilters() {
-    var filter = document.getElementById('assignee-filter');
-    var current = filter.value;
-    var html = '<option value="">全部负责人</option>';
-    var seen = {};
-    state.participants.forEach(function (p) {
-      if (seen[p.id]) return;
-      seen[p.id] = true;
-      html += '<option value="' + esc(p.id) + '">' + esc(participantLabel(p)) + '</option>';
+  // The detail panel picks who will run a card; the toolbar picks whose cards
+  // are shown; the create dialog picks an assignee up front. Same widget, so the
+  // three can never drift apart again.
+  var assigneeCombo = createAssigneeCombo({ hostId: 'd-assignee', emptyLabel: '未分配' });
+  var createCombo = createAssigneeCombo({ hostId: 'c-assignee', emptyLabel: '未分配' });
+  var filterCombo = createAssigneeCombo({
+    hostId: 'assignee-filter',
+    emptyLabel: '全部负责人',
+    onChange: function (participant) {
+      state.assignee = participant ? participant.id : '';
+      render();
+    },
+  });
+
+  /**
+   * The toolbar combo reads state.participants live, so a refresh only has to
+   * drop a selection whose participant disappeared (a deleted position, a
+   * runtime removed from the registry) rather than rebuild an option list.
+   */
+  function syncFilterCombo() {
+    if (!state.assignee) return;
+    var alive = false;
+    for (var i = 0; i < state.participants.length; i++) {
+      if (state.participants[i].id === state.assignee) { alive = true; break; }
+    }
+    if (alive) return;
+    state.assignee = '';
+    filterCombo.reset();
+  }
+
+  /**
+   * Cards whose run is still marked running are the ones whose org task may
+   * already have settled. Nothing in the org layer pushes back to the board, so
+   * without this the card sits on In Progress until a human presses sync, and a
+   * finished run reads as a hung one. The sync itself is cheap: the route reads
+   * the org task and only writes when the status or the evidence text changed.
+   */
+  function syncLiveCards(tasks) {
+    var live = tasks.filter(function (task) { return task.status === 'in_progress' && task.execution; });
+    if (!live.length) return Promise.resolve(false);
+    return Promise.all(live.map(function (task) {
+      return api('/api/v1/board/tasks/' + encodeURIComponent(task.id) + '/sync', { method: 'POST', body: {} })
+        .then(function () { return true; })
+        .catch(function () { return false; });
+    })).then(function (results) {
+      return results.some(function (moved) { return moved; });
     });
-    filter.innerHTML = html;
-    filter.value = current;
+  }
+
+  function paint(tasks, participants) {
+    state.tasks = tasks;
+    state.participants = participants;
+    syncFilterCombo();
+    render();
+    if (state.detailId) openDetail(state.detailId, true);
   }
 
   function loadAll() {
-    return Promise.all([api('/api/v1/board/tasks'), api('/api/v1/board/participants')]).then(function (res) {
-      state.tasks = res[0].tasks || [];
-      state.participants = res[1].participants || [];
-      refreshFilters();
-      render();
-      if (state.detailId) openDetail(state.detailId, true);
+    return Promise.all([
+      api('/api/v1/board/tasks' + orgQuery()),
+      api('/api/v1/board/participants' + orgQuery())
+    ]).then(function (res) {
+      var tasks = res[0].tasks || [];
+      var participants = res[1].participants || [];
+      return syncLiveCards(tasks).then(function (moved) {
+        if (!moved) { paint(tasks, participants); return; }
+        // Re-read so the columns show the settled statuses the sync just wrote.
+        return api('/api/v1/board/tasks' + orgQuery()).then(function (again) {
+          paint(again.tasks || tasks, participants);
+        });
+      });
     });
   }
 
@@ -492,7 +880,15 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       return '<option value="' + col[0] + '"' + (disabled ? ' disabled' : '') + '>' + col[1] + '</option>';
     }).join('');
     statusSelect.value = task.status;
-    fillSelect(document.getElementById('d-assignee'), task.assignee ? '@' + task.assignee.type + ':' + task.assignee.id : '');
+    var held = task.assignee;
+    var roster = null;
+    for (var pi = 0; pi < state.participants.length; pi++) {
+      var candidate = state.participants[pi];
+      if (held && candidate.type === held.type && candidate.id === held.id) { roster = candidate; break; }
+    }
+    // A silent repaint comes from the 8s poll. Closing here would slam the
+    // picker shut while the user is scrolling it.
+    assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null), silent);
     document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
     loadArtifacts(id);
     var reviewable = task.status === 'in_review' && !!task.execution;
@@ -506,7 +902,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       chip.style.display = 'none';
     }
     var repo = document.getElementById('d-repo');
-    if (!repo.value) repo.value = localStorage.getItem('zeus_board_repo') || (task.execution ? task.execution.repo : '');
+    if (!repo.value) {
+      repo.value = task.repo || localStorage.getItem('zeus_board_repo') || (task.execution ? task.execution.repo : '');
+    }
     if (task.execution && !document.getElementById('d-ref').value) {
       document.getElementById('d-ref').value = task.execution.baseRef;
     }
@@ -515,12 +913,14 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 
   function closeDetail() {
     state.detailId = null;
+    assigneeCombo.close();
     document.getElementById('detail').classList.add('hidden');
   }
 
   function saveDetail() {
     if (!state.detailId) return;
-    var assignee = document.getElementById('d-assignee').value;
+    var pickedAssignee = assigneeCombo.selected();
+    var assignee = pickedAssignee ? '@' + pickedAssignee.type + ':' + pickedAssignee.id : '';
     api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId), {
       method: 'PATCH',
       body: {
@@ -578,34 +978,96 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
+  // The repo menu is the kernel's allow-list, not a copy kept here: a repo the
+  // worktree manager would refuse must not be selectable. A path configured but
+  // missing on disk stays visible (disabled) so the typo is visible too.
+  var repoCatalogue = [];
+
+  function renderRepoOptions() {
+    var select = document.getElementById('c-repo');
+    select.textContent = '';
+    var blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = '（暂不指定，运行前再填）';
+    select.append(blank);
+    repoCatalogue.forEach(function (repo) {
+      var option = document.createElement('option');
+      option.value = repo.path;
+      var label = repo.name + (repo.branch ? ' · ' + repo.branch : '');
+      if (!repo.exists) label += ' · 路径不存在';
+      else if (repo.dirty) label += ' · 有未提交改动';
+      option.textContent = label;
+      option.disabled = !repo.exists;
+      select.append(option);
+    });
+    var last = localStorage.getItem('zeus_board_repo') || '';
+    var usable = repoCatalogue.some(function (repo) { return repo.path === last && repo.exists; });
+    if (usable) select.value = last;
+    syncRepoHint();
+  }
+
+  function syncRepoHint() {
+    var hint = document.getElementById('c-repo-hint');
+    var chosen = document.getElementById('c-repo').value;
+    var repo = repoCatalogue.filter(function (entry) { return entry.path === chosen; })[0];
+    // A worktree is cut from HEAD, so uncommitted work in the base repo never
+    // reaches the task. Saying it here is cheaper than debugging it later.
+    hint.textContent = repo && repo.dirty
+      ? '该仓有未提交改动，worktree 从 ' + (repo.branch || 'HEAD') + ' 的 HEAD 拉出，这些改动不会带进去。'
+      : '';
+  }
+
+  function loadRepoCatalogue() {
+    return api('/api/v1/apollo/repos')
+      .then(function (data) {
+        repoCatalogue = (data && data.repos) || [];
+        renderRepoOptions();
+      })
+      .catch(function (error) {
+        repoCatalogue = [];
+        renderRepoOptions();
+        if (error.message !== 'unauthorized') toast('仓库列表读取失败：' + error.message, true);
+      });
+  }
+
   function createTask() {
     var title = document.getElementById('c-title').value.trim();
+    var repo = document.getElementById('c-repo').value;
     if (!title) { toast('标题不能为空', true); return; }
-    api('/api/v1/board/tasks', {
-      method: 'POST',
-      body: {
-        title: title,
-        description: document.getElementById('c-desc').value.trim() || undefined,
-        acceptance: document.getElementById('c-accept').value.trim() || undefined,
-        assignee: document.getElementById('c-assignee').value || undefined
-      }
-    }).then(function () {
+    var body = {
+      title: title,
+      description: document.getElementById('c-desc').value.trim() || undefined,
+      acceptance: document.getElementById('c-accept').value.trim() || undefined,
+      assignee: createCombo.selected()
+        ? '@' + createCombo.selected().type + ':' + createCombo.selected().id
+        : undefined
+    };
+    if (state.orgId) body.organizationId = state.orgId;
+    if (repo) body.repo = repo;
+    api('/api/v1/board/tasks', { method: 'POST', body: body }).then(function () {
+      if (repo) localStorage.setItem('zeus_board_repo', repo);
       document.getElementById('create').classList.add('hidden');
       document.getElementById('c-title').value = '';
       document.getElementById('c-desc').value = '';
       document.getElementById('c-accept').value = '';
-      document.getElementById('c-assignee').value = '';
+      createCombo.reset();
+      createCombo.close();
       toast('已创建');
       return loadAll();
     }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
   document.getElementById('new-btn').addEventListener('click', function () {
-    fillSelect(document.getElementById('c-assignee'), '');
+    createCombo.reset();
     document.getElementById('create').classList.remove('hidden');
     document.getElementById('c-title').focus();
+    // Refreshed on every open: a repo added to the allow-list since the page
+    // loaded should be selectable without a reload.
+    loadRepoCatalogue();
   });
+  document.getElementById('c-repo').addEventListener('change', syncRepoHint);
   document.getElementById('c-cancel').addEventListener('click', function () {
+    createCombo.close();
     document.getElementById('create').classList.add('hidden');
   });
   document.getElementById('c-submit').addEventListener('click', createTask);
@@ -623,10 +1085,26 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     state.search = this.value;
     render();
   });
-  document.getElementById('assignee-filter').addEventListener('change', function () {
-    state.assignee = this.value;
-    render();
+  // Escape closes the topmost panel. The detail panel goes through closeDetail
+  // so state.detailId is cleared; hiding it alone would let the 8s refresh
+  // reopen it.
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    if (!document.getElementById('detail').classList.contains('hidden')) { closeDetail(); return; }
+    var panels = ['agent', 'create'];
+    for (var i = 0; i < panels.length; i++) {
+      var el = document.getElementById(panels[i]);
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        // The popovers live on <body>, so hiding their dialog does not take the
+        // open menu with it.
+        assigneeCombo.close();
+        createCombo.close();
+        return;
+      }
+    }
   });
+
   document.getElementById('token-btn').addEventListener('click', showAuth);
   document.getElementById('auth-save').addEventListener('click', function () {
     localStorage.setItem('zeus_board_token', document.getElementById('auth-token').value.trim());
@@ -647,6 +1125,9 @@ export const BOARD_PAGE_HTML = `<!doctype html>
     if (!authed() || state.detailId || document.hidden) return;
     loadAll().catch(function () {});
   }, 8000);
+
+  initOrgScope();
+  wireBackLink();
 
   if (hubAuth) {
     // Hide the token controls: pasting a bearer into localStorage while a

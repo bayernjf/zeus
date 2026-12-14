@@ -10,6 +10,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
 import type { OrgTaskExecutorV2 } from '../src/core/org/execution/contract.js';
+import type { Employee } from '../src/core/org/roster.js';
+
+const APOLLO_EMPLOYEE_ID = 'emp-apollo-1';
+function apolloEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: APOLLO_EMPLOYEE_ID, organizationId,
+    staffId: 'apl001', name: 'Apollo', nameNorm: 'apollo', type: 'agent', status: 'active',
+    profile: { runtimeId: 'codex', allowedTools: ['apollo:run-codex'] },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
 import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
 import { migrate, openSqlite } from '../src/core/persistence/index.js';
 import { SqliteApolloRunStore, type ApolloRunRecord } from '../src/execution/apollo/store/run-evidence.js';
@@ -71,6 +82,7 @@ function setup(): {
   const { repo, base } = makeRepo();
   const db = openSqlite(join(tempDir('zeus-review-db-'), 'zeus.sqlite'));
   migrate(db);
+  let currentOrgId = '';
   let seq = 0;
   const org = new OrgService({
     store: new MemoryOrgStore(),
@@ -78,20 +90,13 @@ function setup(): {
     toolInvoker: new ApolloToolInvoker(),
     clock: () => '2026-12-05T00:00:00.000Z',
     newId: prefix => `${prefix}-${++seq}`,
+    roster: {
+      getEmployee: id => apolloEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => apolloEmployee(orgId),
+    },
   });
   const organization = org.createOrganization({ name: 'Review', scaleTier: 'single' });
-  const department = org.createDepartment({
-    organizationId: organization.id,
-    name: 'Delivery',
-    mission: 'ship reviewed work',
-  });
-  const position = org.createPosition({
-    organizationId: organization.id,
-    departmentId: department.id,
-    name: 'Builder',
-    allowedTools: ['apollo:run-codex'],
-  });
-  org.assignAgent(position.id, { agentId: 'codex' });
+  currentOrgId = organization.id;
   const dir = tempDir('zeus-review-stores-');
   const roles = new RoleStore(dir);
   const teams = new TeamStore(dir, id => roles.getRole(id));
@@ -140,6 +145,7 @@ describe('apollo review gate', () => {
       (
         await service.createTask({
           organizationId,
+          employeeId: APOLLO_EMPLOYEE_ID,
           title: 'Review me',
           runtimeId: 'codex',
           instruction: 'write a change',
@@ -193,6 +199,7 @@ describe('apollo review gate', () => {
     );
     const task = await service.createTask({
       organizationId,
+      employeeId: APOLLO_EMPLOYEE_ID,
       title: 'Executor review',
       runtimeId: 'codex',
       instruction: 'change a file',
@@ -221,6 +228,7 @@ describe('apollo review gate', () => {
     try {
       const acceptedTask = await service.createTask({
         organizationId,
+        employeeId: APOLLO_EMPLOYEE_ID,
         title: 'HTTP accept',
         runtimeId: 'codex',
         instruction: 'accept me',
@@ -241,6 +249,7 @@ describe('apollo review gate', () => {
 
       const rejectedTask = await service.createTask({
         organizationId,
+        employeeId: APOLLO_EMPLOYEE_ID,
         title: 'HTTP reject',
         runtimeId: 'codex',
         instruction: 'reject me',
@@ -269,6 +278,7 @@ describe('apollo review gate', () => {
     const { service, organizationId, repo } = setup();
     const task = await service.createTask({
       organizationId,
+      employeeId: APOLLO_EMPLOYEE_ID,
       title: 'Provision me',
       runtimeId: 'codex',
       instruction: 'provision',
@@ -289,6 +299,7 @@ describe('apollo review gate', () => {
 
     const dirty = await service.createTask({
       organizationId,
+      employeeId: APOLLO_EMPLOYEE_ID,
       title: 'Delete dirty',
       runtimeId: 'codex',
       instruction: 'provision then delete',
@@ -305,6 +316,7 @@ describe('apollo review gate', () => {
     const { service, org, organizationId, runs, repo, base } = await setup();
     const created = await service.createTask({
       organizationId,
+      employeeId: APOLLO_EMPLOYEE_ID,
       title: 'Reject me',
       runtimeId: 'codex',
       instruction: 'write a change',

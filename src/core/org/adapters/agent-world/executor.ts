@@ -73,13 +73,11 @@ const WORKFLOW_CHECKPOINT: Record<AgentWorldWorkflow, { grade: Grade; impact: 'e
  */
 function usageDimensionsFor(ctx: ExecutorContext): {
   taskId: string;
-  positionId?: string;
   departmentId?: string;
 } {
   return {
     taskId: ctx.task.id,
-    ...(ctx.task.positionId ? { positionId: ctx.task.positionId } : {}),
-    ...(ctx.position.departmentId ? { departmentId: ctx.position.departmentId } : {}),
+    ...(ctx.target.departmentId ? { departmentId: ctx.target.departmentId } : {}),
   };
 }
 

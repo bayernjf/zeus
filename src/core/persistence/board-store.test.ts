@@ -14,6 +14,7 @@ function sample(overrides: Partial<BoardTask> = {}): BoardTask {
     assignee: { type: 'agent', id: 'codex', name: 'codex' },
     origin: { type: 'human', id: 'cli', name: 'cli' },
     acceptance: 'tests pass',
+    repo: '/tmp/repo',
     evidence: 'run org-t-1 · done',
     dependsOn: ['b-000'],
     execution: { orgTaskId: 'org-t-1', repo: '/tmp/repo', baseRef: 'dev', runtimeId: 'codex' },
@@ -46,6 +47,17 @@ describe('SqliteBoardStore', () => {
     const loaded = store.get('b-001');
     expect(loaded).toEqual(sample());
     expect(store.list()).toHaveLength(1);
+  });
+
+  it('keeps the card repo across a reopen', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    new SqliteBoardStore(db).put(sample());
+    const reopened = new SqliteBoardStore(db);
+    expect(reopened.get('b-001')?.repo).toBe('/tmp/repo');
+    // A card without one must not come back with a phantom empty string.
+    reopened.put(sample({ id: 'b-002', repo: undefined }));
+    expect(reopened.get('b-002')?.repo).toBeUndefined();
   });
 
   it('upserts and deletes', () => {
@@ -108,5 +120,19 @@ describe('SqliteBoardStore', () => {
     expect(loaded.execution).toBeUndefined();
     // SQLite cannot tell "absent" from null; the column reads back as null.
     expect(loaded.evidence).toBeNull();
+  });
+
+  it('round-trips organization_id and filters the list by org', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    store.put(sample({ id: 'b-001', organizationId: 'org-a' }));
+    store.put(sample({ id: 'b-002', organizationId: 'org-b' }));
+    store.put(sample({ id: 'b-003' })); // legacy card, no org
+
+    expect(store.get('b-001')?.organizationId).toBe('org-a');
+    expect(store.list('org-a').map((t) => t.id)).toEqual(['b-001']);
+    expect(store.list('org-b').map((t) => t.id)).toEqual(['b-002']);
+    expect(store.list().map((t) => t.id)).toEqual(['b-001', 'b-002', 'b-003']);
   });
 });

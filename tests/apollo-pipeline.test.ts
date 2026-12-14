@@ -12,6 +12,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
 import type { OrgTaskExecutorV2 } from '../src/core/org/execution/contract.js';
+import type { Employee } from '../src/core/org/roster.js';
+
+const APOLLO_EMPLOYEE_ID = 'emp-apollo-1';
+function apolloEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: APOLLO_EMPLOYEE_ID, organizationId,
+    staffId: 'apl001', name: 'Apollo', nameNorm: 'apollo', type: 'agent', status: 'active',
+    profile: { runtimeId: 'codex', allowedTools: ['apollo:run-codex'] },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
 import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
 import { migrate, openSqlite } from '../src/core/persistence/index.js';
 import { SqliteApolloRunStore } from '../src/execution/apollo/store/run-evidence.js';
@@ -110,26 +121,20 @@ async function setup(options: { failSteps?: Set<string> } = {}): Promise<{
   const repo = makeRepo();
   const db = openSqlite(join(tempDir('zeus-pipeline-db-'), 'zeus.sqlite'));
   migrate(db);
+  let currentOrgId = '';
   let seq = 0;
   const org = new OrgService({
     store: new MemoryOrgStore(),
     workspaces: new GitWorktreeManager({ root: tempDir('zeus-pipeline-worktrees-'), allowedRepos: [repo] }),
     clock: () => '2026-12-05T00:00:00.000Z',
     newId: prefix => `${prefix}-${++seq}`,
+    roster: {
+      getEmployee: id => apolloEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => apolloEmployee(orgId),
+    },
   });
   const organization = org.createOrganization({ name: 'Pipeline', scaleTier: 'single' });
-  const department = org.createDepartment({
-    organizationId: organization.id,
-    name: 'Delivery',
-    mission: 'run pipelines',
-  });
-  const position = org.createPosition({
-    organizationId: organization.id,
-    departmentId: department.id,
-    name: 'Builder',
-    allowedTools: [],
-  });
-  org.assignAgent(position.id, { agentId: 'codex' });
+  currentOrgId = organization.id;
   const runs = new SqliteApolloRunStore(db);
   const handoffs = new SqliteApolloHandoffStore(db);
   const controlDir = tempDir('zeus-pipeline-control-');
@@ -164,6 +169,7 @@ async function createPipeline(
 ): Promise<string> {
   const task = await setupResult.service.createTask({
     organizationId: setupResult.organizationId,
+    employeeId: APOLLO_EMPLOYEE_ID,
     title: 'Pipeline task',
     runtimeId: 'codex',
     instruction: 'root instruction',
@@ -333,6 +339,7 @@ describe('apollo serial pipeline', () => {
       instruction: 'parallel root',
       baseRepo: setupResult.repo,
       baseRef: 'HEAD',
+      employeeId: APOLLO_EMPLOYEE_ID,
       teamId: setupResult.teamId,
     });
 
@@ -358,6 +365,7 @@ describe('apollo serial pipeline', () => {
       instruction: 'parallel root',
       baseRepo: setupResult.repo,
       baseRef: 'HEAD',
+      employeeId: APOLLO_EMPLOYEE_ID,
       teamId: setupResult.teamId,
     });
 
@@ -408,6 +416,7 @@ describe('apollo serial pipeline', () => {
       instruction: 'coordinator root',
       baseRepo: setupResult.repo,
       baseRef: 'HEAD',
+      employeeId: APOLLO_EMPLOYEE_ID,
       teamId: setupResult.teamId,
     });
 

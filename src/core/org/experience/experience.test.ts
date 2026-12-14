@@ -5,35 +5,42 @@
  */
 import { describe, expect, it } from 'vitest';
 import { OrgService, type OrgTask, type OrgTaskExecutor, type OrgTaskOutcome } from '../index.js';
+import type { Employee } from '../roster.js';
 import { deriveCandidateDrafts } from './rules.js';
 
 const SKILL = 'content-production';
+const OPS_EMPLOYEE_ID = 'emp-ops-1';
+
+function opsEmployee(organizationId: string): Employee[] {
+  return [{
+    format: 'zeus-employee', version: 1, id: OPS_EMPLOYEE_ID, organizationId,
+    staffId: 'ops001', name: 'Ops', nameNorm: 'ops', type: 'agent', status: 'active',
+    // The catalog fit check requires the SOP's channel tools; the executor
+    // itself never calls them here, so the timeout path stays the subject.
+    profile: { runtimeId: 'agent-1', allowedTools: ['agent-world:run-graph', 'agent-world:get-run', 'agent-world:resume-run'] },
+    createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z',
+  }];
+}
 
 function setup(deadlineMs = 60_000) {
+  let currentOrgId = '';
   let seq = 0;
   const service = new OrgService({
     clock: () => new Date().toISOString(),
     newId: prefix => `${prefix}-${++seq}`,
     taskDeadlineMs: deadlineMs,
+    roster: {
+      getEmployee: id => opsEmployee(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => opsEmployee(orgId),
+    },
   });
   const org = service.createOrganization({ name: '经验账本', scaleTier: 'small' });
-  const dept = service.createDepartment({ organizationId: org.id, name: '内容', mission: 'm' });
-  const position = service.createPosition({
-    organizationId: org.id,
-    departmentId: dept.id,
-    name: '内容专员',
-    requiredSkills: [SKILL],
-    // The catalog fit check requires the SOP's channel tools; the executor
-    // itself never calls them here, so the timeout path stays the subject.
-    allowedTools: ['agent-world:run-graph', 'agent-world:get-run', 'agent-world:resume-run'],
-    decisionScope: 'D0',
-  });
-  service.assignAgent(position.id, { agentId: 'agent-1' });
+  currentOrgId = org.id;
   return { service, org };
 }
 
 function taskOf(service: OrgService, orgId: string, title: string) {
-  return service.createTask({ organizationId: orgId, title, payload: {}, requiredSkill: SKILL });
+  return service.createTask({ organizationId: orgId, title, payload: {}, requiredSkill: SKILL, employeeId: OPS_EMPLOYEE_ID });
 }
 
 describe('experience candidate rules (F4.2 auto stage)', () => {
@@ -132,6 +139,7 @@ describe('OrgService experience wiring (F4.2)', () => {
       title: '需要隔离工作区的任务',
       payload: {},
       requiredSkill: SKILL,
+      employeeId: OPS_EMPLOYEE_ID,
       workspace: { baseRepo: 'git@example.invalid:repo.git' },
     });
     const executor: OrgTaskExecutor = { run: async () => ({ outcome: 'complete' }) };
@@ -178,16 +186,6 @@ describe('OrgService experience wiring (F4.2)', () => {
     expect(() => service.promoteExperience('exp-missing')).toThrowError(/not found/i);
 
     const other = service.createOrganization({ name: '无技能', scaleTier: 'small' });
-    const dept = service.createDepartment({ organizationId: other.id, name: '杂', mission: 'm' });
-    const position = service.createPosition({
-      organizationId: other.id,
-      departmentId: dept.id,
-      name: '杂工',
-      requiredSkills: ['misc'],
-      allowedTools: [],
-      decisionScope: 'D0',
-    });
-    service.assignAgent(position.id, { agentId: 'agent-2' });
     const task = service.createTask({
       organizationId: other.id,
       title: '无目录技能',

@@ -12,6 +12,9 @@ import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import {
   DecisionAuditChain,
+  MemoryOrgStore,
+  MemoryRosterStore,
+  RosterService,
   DecisionService,
   MemoryDecisionStore,
   OrgService,
@@ -30,6 +33,7 @@ interface Stack {
   app: FastifyInstance;
   port: number;
   orgId: string;
+  employeeId: string;
   worker: TaskWorker;
 }
 
@@ -42,8 +46,16 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2'):
     recordStore: new MemoryDecisionStore(),
     audit: new DecisionAuditChain(new Ed25519MemorySigner('audit-seal-org-worker')),
   });
+  const orgStore = new MemoryOrgStore();
+  const rosterStore = new MemoryRosterStore();
+  const roster = new RosterService({ store: rosterStore, orgs: orgStore });
   const org = new OrgService({
+    store: orgStore,
     decisions,
+    roster: {
+      getEmployee: id => rosterStore.getEmployee(id),
+      listEmployees: organizationId => rosterStore.listEmployees(organizationId),
+    },
     retryPolicy: { ...FAST },
     taskDeadlineMs: 60_000,
   });
@@ -55,6 +67,7 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2'):
     internalToken: TOKEN,
     decisionService: decisions,
     orgService: org,
+    rosterService: roster,
     orgExecutor: executor,
     orgTaskWorker: worker,
   });
@@ -63,22 +76,20 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2'):
 
   const headers = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
   const org0 = await fetch(`http://127.0.0.1:${port}/api/v1/org/organizations`, {
-    method: 'POST', headers, body: JSON.stringify({ name: '自营', scaleTier: 'small' }),
+    method: 'POST', headers, body: JSON.stringify({ name: '自营', scaleTier: 'small', code: 'tst' }),
   }).then((r) => r.json());
-  const dept = await fetch(`http://127.0.0.1:${port}/api/v1/org/departments`, {
-    method: 'POST', headers, body: JSON.stringify({ organizationId: org0.id, name: '运营', mission: 'm' }),
+  const team = await fetch(`http://127.0.0.1:${port}/api/v1/org/teams`, {
+    method: 'POST', headers, body: JSON.stringify({ organizationId: org0.id, name: '运营' }),
   }).then((r) => r.json());
-  const pos = await fetch(`http://127.0.0.1:${port}/api/v1/org/positions`, {
+  const employee = await fetch(`http://127.0.0.1:${port}/api/v1/org/employees`, {
     method: 'POST', headers,
     body: JSON.stringify({
-      organizationId: org0.id, departmentId: dept.id, name: '运营专员',
-      requiredSkills: ['ops'], allowedTools: ['refund.issue'], decisionScope: scope,
+      organizationId: org0.id, teamId: team.id, name: '运营专员', type: 'agent',
+      profile: { runtimeId: 'codex', skills: [], allowedTools: ['refund.issue'] },
     }),
   }).then((r) => r.json());
-  await fetch(`http://127.0.0.1:${port}/api/v1/org/positions/${pos.id}/assign-agent`, {
-    method: 'POST', headers, body: JSON.stringify({ agentId: 'agent-1' }),
-  });
-  return { app, port, orgId: org0.id as string, worker };
+  expect(scope).toBeTruthy();
+  return { app, port, orgId: org0.id as string, employeeId: employee.id as string, worker };
 }
 
 async function api(port: number, path: string, init: { method?: string; body?: unknown } = {}) {
@@ -111,7 +122,7 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
     const stack = await startStack(executor, 'D0');
     try {
       const created = await api(stack.port, '/api/v1/org/tasks', {
-        method: 'POST', body: { organizationId: stack.orgId, title: '上架', payload: {}, requiredSkill: 'ops' },
+        method: 'POST', body: { organizationId: stack.orgId, title: '上架', payload: {}, employeeId: stack.employeeId },
       });
       const id = (created.body as OrgTask).id;
       const dispatched = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
@@ -144,7 +155,7 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
     try {
       const created = await api(stack.port, '/api/v1/org/tasks', {
         method: 'POST',
-        body: { organizationId: stack.orgId, title: '退款 1200', payload: { amount: 1200 }, requiredSkill: 'ops' },
+        body: { organizationId: stack.orgId, title: '退款 1200', payload: { amount: 1200 }, employeeId: stack.employeeId },
       });
       const id = (created.body as OrgTask).id;
       const dispatched = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });

@@ -112,7 +112,12 @@ export function planApolloRun(args: Record<string, unknown>): ApolloPlan {
 export class ApolloToolInvoker implements ToolInvoker {
   async invoke(tool: string, args: Record<string, unknown>, _ctx: ExecutorContext): Promise<EffectResult> {
     if (tool === APOLLO_PLAN_TOOL || runtimeIdFromTool(tool) !== null) {
-      const runtimeId = tool === APOLLO_PLAN_TOOL ? asString(args.runtimeId, 'runtimeId') : runtimeIdFromTool(tool)!;
+      // The tool name carries the id the position granted (a Profile id), while
+      // argv has to come from the adapter underneath it. An explicit runtimeId
+      // therefore wins over the name; only a bare `apollo:run-<id>` call with no
+      // argument falls back to the tool suffix.
+      const explicit = typeof args.runtimeId === 'string' && args.runtimeId ? args.runtimeId : null;
+      const runtimeId = tool === APOLLO_PLAN_TOOL ? asString(args.runtimeId, 'runtimeId') : (explicit ?? runtimeIdFromTool(tool)!);
       return planApolloRun({ ...args, runtimeId });
     }
     if (tool === APOLLO_PROBE_TOOL) {
