@@ -83,4 +83,15 @@ export class SqliteSkillCatalogStore {
     const rows = this.db.prepare('SELECT * FROM skill_registry ORDER BY name').all() as Row[];
     return rows.map(rowToSpec);
   }
+
+  listIds(): string[] {
+    const rows = this.db.prepare('SELECT id FROM skill_registry').all() as Row[];
+    return rows.map(row => String(row.id));
+  }
+
+  markDeprecated(id: string, now: string): void {
+    this.db
+      .prepare("UPDATE skill_registry SET status = 'deprecated', updated_at = ? WHERE id = ?")
+      .run(now, id);
+  }
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSkillDoc, scanSkillDirectory, syncSkillCatalog } from './skill-catalog.js';
+import type { SkillSourceSpec } from './skill-catalog.js';
 
 const DOC = (frontmatter: string, body = 'Instructions body.') => `---\n${frontmatter}\n---\n${body}\n`;
 
@@ -60,6 +61,18 @@ describe('parseSkillDoc', () => {
   it('rejects an empty Instructions body', () => {
     const parsed = parseSkillDoc('---\nname: a\ndescription: d\n---\n   \n', '/s/a');
     expect(parsed).toEqual({ error: 'SKILL.md has an empty Instructions body' });
+  });
+
+  it('reads an explicit deprecated status', () => {
+    const spec = parseSkillDoc(DOC('name: a\ndescription: d\nstatus: deprecated'), '/s/a');
+    expect('error' in spec).toBe(false);
+    if ('error' in spec) return;
+    expect(spec.status).toBe('deprecated');
+  });
+
+  it('rejects an invalid status', () => {
+    const parsed = parseSkillDoc(DOC('name: a\ndescription: d\nstatus: archived'), '/s/a');
+    expect(parsed).toEqual({ error: 'SKILL.md has invalid status "archived" (expected active or deprecated)' });
   });
 });
 
@@ -129,27 +142,67 @@ describe('scanSkillDirectory', () => {
 });
 
 describe('syncSkillCatalog', () => {
+  function registry(initialIds: string[] = []) {
+    const upserted: Array<{ id: string; at: string }> = [];
+    const deprecated: Array<{ id: string; at: string }> = [];
+    const ids = new Set(initialIds);
+    return {
+      upserted,
+      deprecated,
+      upsert: (candidate: SkillSourceSpec, now: string) => {
+        upserted.push({ id: candidate.id, at: now });
+        ids.add(candidate.id);
+      },
+      listIds: () => [...ids],
+      markDeprecated: (id: string, now: string) => deprecated.push({ id, at: now }),
+    };
+  }
+
   it('upserts every discovered spec and reports document errors without aborting', () => {
     const spec = parseSkillDoc(DOC('name: docs\ndescription: 文档'), '/skills/docs');
     if ('error' in spec) throw new Error(spec.error);
-    const upserted: Array<{ id: string; at: string }> = [];
+    const reg = registry();
     const result = syncSkillCatalog(
       '/skills',
-      { upsert: (candidate, now) => upserted.push({ id: candidate.id, at: now }) },
+      reg,
       '2026-12-14T00:00:00.000Z',
       () => ({ skills: [spec], errors: ['broken has no SKILL.md'] }),
     );
     expect(result).toEqual({ discovered: 1, errors: ['broken has no SKILL.md'] });
-    expect(upserted).toEqual([{ id: 'docs', at: '2026-12-14T00:00:00.000Z' }]);
+    expect(reg.upserted).toEqual([{ id: 'docs', at: '2026-12-14T00:00:00.000Z' }]);
+    expect(reg.deprecated).toEqual([]);
   });
 
-  it('is a no-op write when the directory yields nothing', () => {
-    let calls = 0;
-    const result = syncSkillCatalog('/empty', { upsert: () => { calls += 1; } }, 'now', () => ({
-      skills: [],
-      errors: [],
-    }));
+  it('is a no-op write when the directory yields nothing and the registry is empty', () => {
+    const reg = registry();
+    const result = syncSkillCatalog('/empty', reg, 'now', () => ({ skills: [], errors: [] }));
     expect(result).toEqual({ discovered: 0, errors: [] });
-    expect(calls).toBe(0);
+    expect(reg.upserted).toEqual([]);
+    expect(reg.deprecated).toEqual([]);
+  });
+
+  it('deprecates a persisted skill whose SKILL.md left the directory', () => {
+    const reg = registry(['gone']);
+    const result = syncSkillCatalog(
+      '/skills',
+      reg,
+      '2026-12-14T00:00:00.000Z',
+      () => ({ skills: [], errors: [] }),
+    );
+    expect(result).toEqual({ discovered: 0, errors: [] });
+    expect(reg.deprecated).toEqual([{ id: 'gone', at: '2026-12-14T00:00:00.000Z' }]);
+  });
+
+  it('keeps the registry state when the directory itself is unreadable', () => {
+    const reg = registry(['docs']);
+    const result = syncSkillCatalog(
+      '/nope',
+      reg,
+      'now',
+      () => ({ skills: [], errors: ['skills directory not readable: /nope'], dirError: 'skills directory not readable: /nope' }),
+    );
+    expect(result.discovered).toBe(0);
+    expect(reg.upserted).toEqual([]);
+    expect(reg.deprecated).toEqual([]);
   });
 });

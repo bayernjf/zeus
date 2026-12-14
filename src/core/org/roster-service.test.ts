@@ -363,4 +363,17 @@ describe('RosterService skills_json', () => {
       expect.objectContaining({ message: expect.stringContaining('unknown skill "ghost"') }),
     );
   });
+
+  it('rejects a non-array skills value instead of crashing', () => {
+    const service = withCatalog([spec('docs')]);
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'Coder',
+        type: 'agent',
+        teamId: 'team-1',
+        profile: { runtimeId: 'codex', skills: 'docs' as unknown as string[] },
+      }),
+    ).toThrow(expect.objectContaining({ message: expect.stringContaining('must be an array of skill ids') }));
+  });
 });

@@ -288,8 +288,11 @@ export class RosterService {
    * explicit "no declared skills"; a non-empty list without a wired catalog is
    * refused rather than persisted unverifiable.
    */
-  private validateSkills(skills: readonly unknown[] | undefined): string[] | undefined {
+  private validateSkills(skills: unknown | undefined): string[] | undefined {
     if (skills === undefined) return undefined;
+    if (!Array.isArray(skills)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.skills must be an array of skill ids');
+    }
     const trimmed = skills.map(skill => (typeof skill === 'string' ? skill.trim() : skill));
     if (trimmed.some(skill => typeof skill !== 'string' || skill === '')) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.skills must be non-empty skill ids');

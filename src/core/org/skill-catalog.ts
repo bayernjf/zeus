@@ -45,6 +45,12 @@ export type SkillCatalogScanResult = {
   skills: SkillSourceSpec[];
   /** Non-fatal per-skill parse/validation failures (bad frontmatter, empty body…). */
   errors: string[];
+  /**
+   * Set when the directory itself could not be read. A sync must keep the
+   * registry's last state in that case rather than treating the empty result
+   * as "every skill disappeared".
+   */
+  dirError?: string;
 };
 
 /**
@@ -58,6 +64,10 @@ export interface SkillLookup {
 /** Write side used by the startup scan to mirror SKILL.md into the registry. */
 export interface SkillRegistryWriter {
   upsert(spec: SkillSourceSpec, now: string): void;
+  /** Ids already persisted, so a sync can deprecate entries that left the directory. */
+  listIds(): string[];
+  /** Mark a previously-discovered skill as deprecated (its SKILL.md is gone). */
+  markDeprecated(id: string, now: string): void;
 }
 
 export type SkillCatalogSyncResult = {
@@ -79,7 +89,18 @@ export function syncSkillCatalog(
   scan: (dir: string) => SkillCatalogScanResult = scanSkillDirectory,
 ): SkillCatalogSyncResult {
   const result = scan(dir);
-  for (const spec of result.skills) registry.upsert(spec, now);
+  const seen = new Set<string>();
+  for (const spec of result.skills) {
+    registry.upsert(spec, now);
+    seen.add(spec.id);
+  }
+  // A directory-level failure means we could not see what is actually there;
+  // keep the registry's last state instead of deprecating every entry.
+  if (!result.dirError) {
+    for (const id of registry.listIds()) {
+      if (!seen.has(id)) registry.markDeprecated(id, now);
+    }
+  }
   return { discovered: result.skills.length, errors: result.errors };
 }
 
@@ -144,6 +165,11 @@ export function parseSkillDoc(raw: string, sourceDir: string): SkillSourceSpec |
   const instructions = lines.slice(close + 1).join('\n').trim();
   if (!instructions) return { error: 'SKILL.md has an empty Instructions body' };
 
+  const statusRaw = frontmatter.get('status')?.trim().toLowerCase();
+  if (statusRaw && statusRaw !== 'active' && statusRaw !== 'deprecated') {
+    return { error: `SKILL.md has invalid status "${statusRaw}" (expected active or deprecated)` };
+  }
+
   const sha = createHash('sha256').update(raw).digest('hex');
   return {
     id: name,
@@ -154,7 +180,7 @@ export function parseSkillDoc(raw: string, sourceDir: string): SkillSourceSpec |
     sourceDir,
     contentSha: sha,
     instructions,
-    status: 'active',
+    status: statusRaw === 'deprecated' ? 'deprecated' : 'active',
   };
 }
 
@@ -179,7 +205,8 @@ export function scanSkillDirectory(
   try {
     entries = readdir(dir);
   } catch {
-    return { skills, errors: [`skills directory not readable: ${dir}`] };
+    const dirError = `skills directory not readable: ${dir}`;
+    return { skills, errors: [dirError], dirError };
   }
 
   for (const entry of entries.sort()) {
