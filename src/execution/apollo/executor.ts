@@ -214,8 +214,14 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     }
     // The prefix lives on the instruction, not in the adapter: every runtime
     // already accepts a prompt, and none of them should learn about Profiles or
-    // employees. An employee's profile prompt is applied before the Profile one.
-    const prefix = [employee?.systemPrompt?.trim(), preset.promptPrefix]
+    // employees. An employee's profile prompt is applied first, then the
+    // resolved SKILL.md Instructions of its declared skills (phase-3 §3), then
+    // the Profile preset.
+    const prefix = [
+      employee?.systemPrompt?.trim(),
+      ...(ctx.target.skillInstructions ?? []).map(instructions => instructions.trim()),
+      preset.promptPrefix,
+    ]
       .filter((value): value is string => Boolean(value))
       .join('\n\n');
     const instruction = prefix ? `${prefix}\n\n${payload.instruction}` : payload.instruction;

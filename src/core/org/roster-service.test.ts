@@ -257,3 +257,110 @@ describe('RosterService employees', () => {
     expect(updated.staffId).toBe(a.staffId); // immutable
   });
 });
+
+describe('RosterService skills_json', () => {
+  const spec = (id: string, status: 'active' | 'deprecated' = 'active') => ({
+    id,
+    name: id,
+    description: `${id} skill`,
+    version: '0.1.0',
+    tags: [],
+    sourceDir: `/skills/${id}`,
+    contentSha: `sha-${id}`,
+    instructions: `${id} instructions`,
+    status,
+  });
+
+  function withCatalog(entries: ReturnType<typeof spec>[]) {
+    let seq = 0;
+    const orgs = new MemoryOrgStore();
+    const store = new MemoryRosterStore();
+    const service = new RosterService({
+      store,
+      orgs,
+      clock: () => AT,
+      newId: prefix => `${prefix}-${++seq}`,
+      skills: { get: id => entries.find(entry => entry.id === id) },
+    });
+    orgs.putOrganization({
+      format: 'zeus-organization',
+      version: 1,
+      id: 'org-1',
+      name: 'Test Org',
+      scaleTier: 'small',
+      code: 'tst',
+      createdAt: AT,
+    });
+    service.createTeam({ organizationId: 'org-1', name: 'Engineering' });
+    return service;
+  }
+
+  const agent = (service: RosterService, skills: string[]) =>
+    service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Coder',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex', skills },
+    });
+
+  it('accepts ids that resolve to active catalog entries and normalizes the list', () => {
+    const service = withCatalog([spec('docs'), spec('writing')]);
+    const created = agent(service, [' docs ', 'writing', 'docs']);
+    expect(created.profile?.skills).toEqual(['docs', 'writing']);
+  });
+
+  it('rejects an id that is not in the catalog', () => {
+    const service = withCatalog([spec('docs')]);
+    expect(() => agent(service, ['docs', 'ghost'])).toThrow(
+      expect.objectContaining({
+        code: EC.VALIDATION_FAILED,
+        message: expect.stringContaining('unknown skill "ghost"'),
+      }),
+    );
+  });
+
+  it('rejects a deprecated skill id', () => {
+    const service = withCatalog([spec('docs', 'deprecated')]);
+    expect(() => agent(service, ['docs'])).toThrow(
+      expect.objectContaining({ message: expect.stringContaining('deprecated skill "docs"') }),
+    );
+  });
+
+  it('fails closed on a non-empty list when no catalog is wired, and accepts an empty list', () => {
+    const { service } = setup();
+    makeTeam(service);
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'Coder',
+        type: 'agent',
+        teamId: 'team-1',
+        profile: { runtimeId: 'codex', skills: ['docs'] },
+      }),
+    ).toThrow(expect.objectContaining({ message: expect.stringContaining('no skill catalog is configured') }));
+
+    const empty = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Coder',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex', skills: [] },
+    });
+    expect(empty.profile?.skills).toEqual([]);
+  });
+
+  it('re-validates skills on update', () => {
+    const service = withCatalog([spec('docs')]);
+    const created = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Coder',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex', skills: ['docs'] },
+    });
+    expect(() => service.updateEmployee(created.id, { profile: { skills: ['ghost'] } })).toThrow(
+      expect.objectContaining({ message: expect.stringContaining('unknown skill "ghost"') }),
+    );
+  });
+});

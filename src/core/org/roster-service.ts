@@ -11,6 +11,7 @@
  * during initialization).
  */
 import { normalizeName, AGENT_CONCURRENCY_MIN, AGENT_CONCURRENCY_MAX } from './roster.js';
+import type { SkillLookup } from './skill-catalog.js';
 import type {
   CreateEmployeeInput,
   CreateTeamInput,
@@ -34,6 +35,13 @@ export interface RosterServiceDeps {
   orgs: OrgStore;
   clock?: () => string;
   newId?: (prefix: string) => string;
+  /**
+   * Employee skill catalog (phase-3 §3). When wired, an agent profile's
+   * `skills_json` ids are checked against the registry on every write; without
+   * it, a non-empty skills list fails closed rather than persisting unverifiable
+   * ids.
+   */
+  skills?: SkillLookup;
 }
 
 const VALID_TYPES: EmployeeType[] = ['agent', 'human'];
@@ -45,12 +53,14 @@ export class RosterService {
   private readonly orgs: OrgStore;
   private readonly clock: () => string;
   private readonly newId: (prefix: string) => string;
+  private readonly skills: SkillLookup | undefined;
 
   constructor(deps: RosterServiceDeps) {
     this.store = deps.store;
     this.orgs = deps.orgs;
     this.clock = deps.clock ?? (() => new Date().toISOString());
     this.newId = deps.newId ?? ((prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
+    this.skills = deps.skills;
   }
 
   // ── Teams ─────────────────────────────────────────────────────────────
@@ -260,7 +270,8 @@ export class RosterService {
           `profile.concurrency must be ${AGENT_CONCURRENCY_MIN}-${AGENT_CONCURRENCY_MAX}`,
         );
       }
-      return profile;
+      const skills = this.validateSkills(profile.skills);
+      return { ...profile, ...(skills !== undefined ? { skills } : {}) };
     }
     // human
     const { runtimeId, skills, systemPrompt, model, temperature, maxTokens, allowedTools, blockedTools, budget, concurrency, ...humanOnly } = profile ?? {};
@@ -269,6 +280,41 @@ export class RosterService {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'human employee profile may only carry role/contact/bio');
     }
     return Object.keys(humanOnly).length ? (humanOnly as EmployeeProfile) : undefined;
+  }
+
+  /**
+   * `skills_json` contract (design-org-model-phase3 §3): every id must resolve
+   * to an active entry in the employee skill catalog. An empty list is the
+   * explicit "no declared skills"; a non-empty list without a wired catalog is
+   * refused rather than persisted unverifiable.
+   */
+  private validateSkills(skills: readonly unknown[] | undefined): string[] | undefined {
+    if (skills === undefined) return undefined;
+    const trimmed = skills.map(skill => (typeof skill === 'string' ? skill.trim() : skill));
+    if (trimmed.some(skill => typeof skill !== 'string' || skill === '')) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.skills must be non-empty skill ids');
+    }
+    const unique: string[] = [];
+    for (const id of trimmed as string[]) {
+      if (!unique.includes(id)) unique.push(id);
+    }
+    if (unique.length === 0) return [];
+    if (!this.skills) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        'profile.skills is set but no skill catalog is configured; scan a skills directory before assigning ids',
+      );
+    }
+    for (const id of unique) {
+      const spec = this.skills.get(id);
+      if (!spec) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, `profile.skills references unknown skill "${id}"`);
+      }
+      if (spec.status !== 'active') {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, `profile.skills references deprecated skill "${id}"`);
+      }
+    }
+    return unique;
   }
 
   private assertReportToValid(

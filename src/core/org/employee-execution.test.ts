@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryOrgStore, OrgService, ORG_ERROR_CODES } from './index.js';
 import type { Employee } from './roster.js';
+import type { SkillLookup, SkillSourceSpec } from './skill-catalog.js';
 import type { ExecutorContext, OrgTaskExecutorV2 } from './execution/index.js';
 
 const AT = '2026-12-14T00:00:00.000Z';
@@ -37,12 +38,13 @@ interface Harness {
   store: MemoryOrgStore;
 }
 
-function harness(employees: Employee[], roster = true): Harness {
+function harness(employees: Employee[], roster = true, skills?: SkillLookup): Harness {
   let seq = 0;
   const store = new MemoryOrgStore();
   const service = new OrgService({
     store,
     ...(roster ? { roster: { getEmployee: (id: string) => employees.find((e) => e.id === id) } } : {}),
+    ...(skills ? { skills } : {}),
     clock: () => AT,
     newId: prefix => `${prefix}-${++seq}`,
     retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
@@ -161,5 +163,62 @@ describe('employee dispatch fail-closed', () => {
         payload: { system: 'apollo', runtimeId: 'codex', instruction: 'x' },
       }),
     ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.EMPLOYEE_NOT_FOUND }));
+  });
+});
+
+describe('employee dispatch skills', () => {
+  const spec = (
+    id: string,
+    status: 'active' | 'deprecated' = 'active',
+    instructions = `${id} instructions`,
+  ): SkillSourceSpec => ({
+    id,
+    name: id,
+    description: `${id} skill`,
+    version: '0.1.0',
+    tags: [],
+    sourceDir: `/skills/${id}`,
+    contentSha: `sha-${id}`,
+    instructions,
+    status,
+  });
+  const lookup = (entries: SkillSourceSpec[]): SkillLookup => ({
+    get: id => entries.find(entry => entry.id === id),
+  });
+
+  it('injects the resolved SKILL.md Instructions into the run target', async () => {
+    const { service } = harness(
+      [employee({ profile: { runtimeId: 'codex', skills: ['docs'] } })],
+      true,
+      lookup([spec('docs', 'active', 'Follow the docs checklist.')]),
+    );
+    const task = createTask(service);
+    let seen: ExecutorContext | undefined;
+    const executor: OrgTaskExecutorV2 = {
+      run: async ctx => {
+        seen = ctx;
+        return { outcome: 'complete' };
+      },
+    };
+    await service.dispatch(task.id, executor);
+    expect(seen?.target.skillInstructions).toEqual(['Follow the docs checklist.']);
+  });
+
+  it('fails closed when a declared skill has left the catalog', () => {
+    const { service } = harness(
+      [employee({ profile: { runtimeId: 'codex', skills: ['docs'] } })],
+      true,
+      lookup([]),
+    );
+    const task = createTask(service);
+    expect(() => service.claim(task.id)).toThrow(/unknown skill "docs"/);
+    expect(service.getTask(task.id).status).toBe('pending');
+  });
+
+  it('fails closed when skills are declared and no catalog is wired', () => {
+    const { service } = harness([employee({ profile: { runtimeId: 'codex', skills: ['docs'] } })]);
+    const task = createTask(service);
+    expect(() => service.claim(task.id)).toThrow(/no skill catalog is configured/);
+    expect(service.getTask(task.id).status).toBe('pending');
   });
 });

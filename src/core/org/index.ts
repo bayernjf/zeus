@@ -111,8 +111,15 @@ export { MemoryRosterStore } from './roster-store.js';
 export type { RosterStore } from './roster-store.js';
 export { migrateOrgModelPhase2 } from './migrate-phase2.js';
 export type { Phase2MigrationDeps, Phase2MigrationResult } from './migrate-phase2.js';
-export { parseSkillDoc, scanSkillDirectory } from './skill-catalog.js';
-export type { SkillSourceSpec, SkillCatalogScanResult, SkillStatus } from './skill-catalog.js';
+export { parseSkillDoc, scanSkillDirectory, syncSkillCatalog } from './skill-catalog.js';
+export type {
+  SkillSourceSpec,
+  SkillCatalogScanResult,
+  SkillStatus,
+  SkillLookup,
+  SkillRegistryWriter,
+  SkillCatalogSyncResult,
+} from './skill-catalog.js';
 export { reviewPermission, escalateForDecision } from './authority.js';
 export type { ReviewVerdict, ReviewSubject } from './authority.js';
 export type {

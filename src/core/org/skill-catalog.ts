@@ -47,6 +47,42 @@ export type SkillCatalogScanResult = {
   errors: string[];
 };
 
+/**
+ * Read side of the catalog used by the write (roster) and execution (org
+ * service) paths. `status` decides whether a profile may reference the id.
+ */
+export interface SkillLookup {
+  get(id: string): SkillSourceSpec | undefined;
+}
+
+/** Write side used by the startup scan to mirror SKILL.md into the registry. */
+export interface SkillRegistryWriter {
+  upsert(spec: SkillSourceSpec, now: string): void;
+}
+
+export type SkillCatalogSyncResult = {
+  /** Skills discovered and persisted. */
+  discovered: number;
+  /** Non-fatal document problems, reported but never fatal to boot. */
+  errors: string[];
+};
+
+/**
+ * Discover `<dir>/<name>/SKILL.md` documents and mirror them into the registry.
+ * Boot calls this once; a missing/unreadable directory is reported as one
+ * error rather than aborting the process (the registry keeps its last state).
+ */
+export function syncSkillCatalog(
+  dir: string,
+  registry: SkillRegistryWriter,
+  now: string,
+  scan: (dir: string) => SkillCatalogScanResult = scanSkillDirectory,
+): SkillCatalogSyncResult {
+  const result = scan(dir);
+  for (const spec of result.skills) registry.upsert(spec, now);
+  return { discovered: result.skills.length, errors: result.errors };
+}
+
 const DEFAULT_VERSION = '0.1.0';
 
 /** One parsed `key: value` line inside the frontmatter block. */

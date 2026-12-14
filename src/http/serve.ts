@@ -22,7 +22,7 @@
  */
 import { createRequire } from 'node:module';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import {
@@ -96,12 +96,14 @@ import {
   SqliteDecisionWebhookStore,
   SqliteBoardStore,
   SqliteRosterStore,
+  SqliteSkillCatalogStore,
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import { BoardService } from '../board/service.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
 import { createAuditGate } from '../core/org/audit-gate.js';
+import { syncSkillCatalog } from '../core/org/skill-catalog.js';
 import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
 import type { EmployeeProfileLookup } from '../execution/apollo/executor.js';
 import { GitWorktreeManager } from '../core/org/index.js';
@@ -455,6 +457,7 @@ async function main(): Promise<void> {
     let recordStore: import('../core/decision-service/store.js').DecisionRecordStore;
     let orgStore: OrgStore | undefined;
     let rosterStore: SqliteRosterStore | undefined;
+    let skillCatalogStore: SqliteSkillCatalogStore | undefined;
     let db: import('node:sqlite').DatabaseSync | undefined;
     if (dbFile) {
       db = openSqlite(dbFile);
@@ -468,7 +471,23 @@ async function main(): Promise<void> {
       orgStore = new SqliteOrgStore(db);
       rosterStore = new SqliteRosterStore(db);
       apolloRunsStore = new SqliteApolloRunStore(db);
-      rosterService = new RosterService({ store: rosterStore, orgs: orgStore });
+      // Phase-3 §3: SKILL.md directories are scanned once at boot and mirrored
+      // into `skill_registry`; profile writes and runs resolve ids against it.
+      const skillCatalog = new SqliteSkillCatalogStore(db);
+      const skillsDir = process.env.ZEUS_SKILLS_DIR?.trim() || 'data/skills';
+      if (existsSync(skillsDir)) {
+        const synced = syncSkillCatalog(skillsDir, skillCatalog, new Date().toISOString());
+        log.info('skill-catalog', 'skills scanned', {
+          dir: skillsDir,
+          discovered: synced.discovered,
+          errors: synced.errors.length,
+        });
+        for (const problem of synced.errors) log.warn('skill-catalog', problem);
+      } else {
+        log.info('skill-catalog', 'skills directory absent; the registry keeps its last state', { dir: skillsDir });
+      }
+      rosterService = new RosterService({ store: rosterStore, orgs: orgStore, skills: skillCatalog });
+      skillCatalogStore = skillCatalog;
       // Subscriptions persist across restarts; the operator-managed registry
       // and routes are always mounted in durable mode (Active work 276).
       decisionWebhookStore = new SqliteDecisionWebhookStore(db);
@@ -540,6 +559,8 @@ async function main(): Promise<void> {
       decisions: decisionService,
       // Phase-2: employee-assigned tasks resolve their profile runtime here.
       ...(rosterService ? { roster: rosterService } : {}),
+      // Phase-3: declared employee skills resolve to SKILL.md Instructions here.
+      ...(skillCatalogStore ? { skills: skillCatalogStore } : {}),
       // T0-M4: board-card runs feed the same zeus_branches_* families the ops
       // dashboard already reads, so a card run is visible as a branch.
       ...(runtime.metrics ? { metrics: runtime.metrics } : {}),

@@ -53,6 +53,12 @@ export interface ExecutionTarget {
   allowedTools: readonly string[];
   /** Department dimension for decision usage records (optional). */
   departmentId?: string;
+  /**
+   * Resolved `SKILL.md` Instructions for the employee's declared skills
+   * (phase-3 §3). Adapters with a prompt channel prepend these; a run whose
+   * declared skill cannot be resolved fails closed before reaching one.
+   */
+  skillInstructions?: readonly string[];
 }
 
 /** Decision request from the executor; domain is prefilled by the runner. */

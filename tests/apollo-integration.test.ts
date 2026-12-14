@@ -133,6 +133,8 @@ interface ApolloRunOptions {
   decisions: DecisionPort;
   allowedTools?: string[];
   decisionScope?: Grade;
+  /** Phase-3 §3: resolved SKILL.md Instructions carried on the run target. */
+  skillInstructions?: readonly string[];
   actionStore?: InMemoryActionStore;
   resumed?: boolean;
   lastDecision?: DecisionRecord;
@@ -152,7 +154,10 @@ function apolloParams(opts: ApolloRunOptions): RunTaskParams {
       opts.payload ?? apolloPayload(opts.runtimeId),
       opts.workspacePath === undefined ? '/tmp/w' : opts.workspacePath,
     ),
-    target: makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
+    target: {
+      ...makePosition(opts.allowedTools ?? [APOLLO_PLAN_TOOL, runTool], opts.decisionScope ?? 'D2'),
+      ...(opts.skillInstructions ? { skillInstructions: opts.skillInstructions } : {}),
+    },
     agentId: 'agent-1',
     executor: new ApolloOrgTaskExecutor(opts.spawn, opts.executorOptions ?? {}),
     decisions: opts.decisions,
@@ -303,6 +308,24 @@ describe('apollo execution module hard checks', () => {
     expect(second.outcome).toBe('complete');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.cwd).toBe('/tmp/w');
+  });
+
+  it('H7: resolved skill Instructions prefix the instruction handed to the adapter', async () => {
+    const { spawn, calls } = recordingSpawn();
+    const r = await runTask(
+      apolloParams({
+        runtimeId: 'codex',
+        spawn,
+        decisions: makeDecisions(),
+        skillInstructions: ['Follow the docs checklist.', 'Cite every claim.'],
+      }),
+    );
+    expect(r.outcome).toBe('complete');
+    expect(calls).toHaveLength(1);
+    const argv = calls[0]!.command.join(' ');
+    expect(argv).toContain('Follow the docs checklist.');
+    expect(argv).toContain('Cite every claim.');
+    expect(argv.indexOf('Follow the docs checklist.')).toBeLessThan(argv.indexOf('write a file'));
   });
 
   it('H6: toolPolicy=unsupported adapters stay behind tool-guard and grade D3', () => {

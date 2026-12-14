@@ -74,6 +74,7 @@ import { MemoryExperienceStore, type ExperienceStore } from './experience/store.
 import { describeAuditGateFailure, type AuditGate, type AuditGateResult } from './audit-gate.js';
 import type { ExperienceCandidate, PositionSopView } from './experience/types.js';
 import { decisionScopeForEmployee, isValidOrgCode, type Employee } from './roster.js';
+import type { SkillLookup } from './skill-catalog.js';
 
 /**
  * How one task executes (phase 2): an employee task runs on its
@@ -153,6 +154,12 @@ export interface OrgServiceDeps {
    * dispatch fails closed (the pre-phase-2 position path is unaffected).
    */
   roster?: RosterReader;
+  /**
+   * Employee skill catalog (phase-3 §3). Execution resolves an employee's
+   * `profile.skills` ids against it and injects the SKILL.md Instructions into
+   * the run target. Absent → an employee that declares skills fails closed.
+   */
+  skills?: SkillLookup;
   decisions?: DecisionService;
   clock?: () => string;
   /** Id generator (tests inject a deterministic counter). */
@@ -238,6 +245,7 @@ function requireString(v: unknown, field: string): string {
 export class OrgService {
   private readonly store: OrgStore;
   private readonly roster: RosterReader | undefined;
+  private readonly skills: SkillLookup | undefined;
   private readonly decisions: DecisionService | undefined;
   private readonly clock: () => string;
   private readonly newId: (prefix: string) => string;
@@ -268,6 +276,7 @@ export class OrgService {
   constructor(deps: OrgServiceDeps = {}) {
     this.store = deps.store ?? new MemoryOrgStore();
     this.roster = deps.roster;
+    this.skills = deps.skills;
     this.decisions = deps.decisions;
     this.clock = deps.clock ?? (() => new Date().toISOString());
     this.newId = deps.newId ?? ((prefix: string) => `${prefix}-${Date.now().toString(36)}-${(this.counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`);
@@ -896,15 +905,52 @@ export class OrgService {
       `apollo:run-${runtimeId}`,
       ...(employee.profile?.allowedTools ?? []),
     ].filter((tool, index, all) => all.indexOf(tool) === index && !blocked.includes(tool));
+    const skillInstructions = this.resolveSkillInstructions(employee);
     return {
       target: {
         decisionScope: decisionScopeForEmployee(employee),
         allowedTools,
         ...(employee.teamId ? { departmentId: employee.teamId } : {}),
+        ...(skillInstructions.length ? { skillInstructions } : {}),
       },
       agentId: runtimeId,
       employee,
     };
+  }
+
+  /**
+   * Resolve an employee's declared `profile.skills` ids to SKILL.md
+   * Instructions (phase-3 §3). Fail-closed: a declared id that is missing or
+   * deprecated at run time stops the run before any tool is invoked, because the
+   * profile was written against a catalog that has since drifted.
+   */
+  private resolveSkillInstructions(employee: Employee): string[] {
+    const ids = employee.profile?.skills ?? [];
+    if (ids.length === 0) return [];
+    if (!this.skills) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `employee ${employee.staffId} declares skills but no skill catalog is configured`,
+      );
+    }
+    const instructions: string[] = [];
+    for (const id of ids) {
+      const spec = this.skills.get(id);
+      if (!spec) {
+        throw new OrgServiceError(
+          EC.VALIDATION_FAILED,
+          `employee ${employee.staffId} references unknown skill "${id}"`,
+        );
+      }
+      if (spec.status !== 'active') {
+        throw new OrgServiceError(
+          EC.VALIDATION_FAILED,
+          `employee ${employee.staffId} references deprecated skill "${id}"`,
+        );
+      }
+      if (spec.instructions.trim()) instructions.push(spec.instructions);
+    }
+    return instructions;
   }
 
   /** Legacy path: the bound position is the authority surface. */

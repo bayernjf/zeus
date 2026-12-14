@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSkillDoc, scanSkillDirectory } from './skill-catalog.js';
+import { parseSkillDoc, scanSkillDirectory, syncSkillCatalog } from './skill-catalog.js';
 
 const DOC = (frontmatter: string, body = 'Instructions body.') => `---\n${frontmatter}\n---\n${body}\n`;
 
@@ -125,5 +125,31 @@ describe('scanSkillDirectory', () => {
     );
     expect(result.skills).toEqual([]);
     expect(result.errors).toEqual(['skills directory not readable: /nope']);
+  });
+});
+
+describe('syncSkillCatalog', () => {
+  it('upserts every discovered spec and reports document errors without aborting', () => {
+    const spec = parseSkillDoc(DOC('name: docs\ndescription: 文档'), '/skills/docs');
+    if ('error' in spec) throw new Error(spec.error);
+    const upserted: Array<{ id: string; at: string }> = [];
+    const result = syncSkillCatalog(
+      '/skills',
+      { upsert: (candidate, now) => upserted.push({ id: candidate.id, at: now }) },
+      '2026-12-14T00:00:00.000Z',
+      () => ({ skills: [spec], errors: ['broken has no SKILL.md'] }),
+    );
+    expect(result).toEqual({ discovered: 1, errors: ['broken has no SKILL.md'] });
+    expect(upserted).toEqual([{ id: 'docs', at: '2026-12-14T00:00:00.000Z' }]);
+  });
+
+  it('is a no-op write when the directory yields nothing', () => {
+    let calls = 0;
+    const result = syncSkillCatalog('/empty', { upsert: () => { calls += 1; } }, 'now', () => ({
+      skills: [],
+      errors: [],
+    }));
+    expect(result).toEqual({ discovered: 0, errors: [] });
+    expect(calls).toBe(0);
   });
 });
