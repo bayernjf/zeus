@@ -34,7 +34,7 @@
 | P4-01 | 通用定时任务（`scheduled_prompts` + `/scheduled` 控制台） | done | p1 | self | - | 迁移 0027 建表；6 条路由（list/get/create/patch/delete/run）；30s runner（本地分钟窗口幂等、错窗不补跑）；`/scheduled` 页面含新建/编辑/启停/立即运行/结果回看，看板头部加菜单入口；新增 21 条单测；全量 **3355/3355**、doc-consistency 18/18、operator-surface-coverage 10/10、typecheck/build 过；真机 `sp-mxnizbj5-0001`（每天 20:00 Asia/Shanghai，@tst1）手动 fire 出 `b-032`/`b-033`，均 in_review、gate fast 1/1，模型按指令产出英语单词表格 | 2026-12-15 |
 | P4-02 | 定时任务补三条行业标配（运行历史 / 跑完通知 / 自然语言时间） | done | p1 | self | - | 迁移 0028 `scheduled_prompt_runs`；`GET /:id/runs` + `POST /parse` 两条路由（路由 215 → **217**：7 公开 + 210 bearer，定时任务分组 6 → 8）；runner 与手动 run 都写 run 行（含失败，带 windowKey/trigger）；页面行加「历史」抽屉、未读红点（localStorage `zeus_sched_seen`，看过即消）、新建/编辑表单加「用一句话说时间」解析回填；`parseScheduleText` 纯规则解析（中文数字/时段修正/工作日·周末·周X集合），新增 8 条单测；全量 **3363/3363**、doc-consistency 18/18、operator-surface 10/10；真机：0028 已进运行库、parse 返回 `每周一三五 20:00`、手动 run 写 `spr-mxnk5dr3-0001`（`b-034`）、页面实测未读点→点历史→消点→点卡片开结果 | 2026-12-15 |
 | P4-03 | 定时任务不再建卡：到点直接让运行时回答（`P4-01`/`P4-02` 的链路返工） | done | p1 | self | - | 迁移 0029（`scheduled_prompts.runtime`、`scheduled_prompt_runs.output/runtime/duration_ms`）；新 `core/org/scheduled-prompt-exec.ts`（直接 spawn 运行时，10 分钟超时、64KB 上限、剥掉 CLI 开头的 `{\"type\":\"session\"}` 横幅、每次跑在 `data/prompt-runs/<id>/<ts>/` 临时目录）；runner 的 fire 契约从「回卡片号」改成「回答案正文」；页面去掉「负责人/仓库」，换成「运行时」下拉，行内「上次 … 查看结果」，历史行显示「查看 N 字 · 运行时」，结果弹窗把 Markdown 表格渲染成真表格并可一键复制全文；`GET /api/v1/scheduled-prompts` 顺手带上 `runtimes`（不新增路由，路由仍 217）；新增 `scheduled-prompt-exec.test.ts` 6 例 + 重写 runner 测试；全量 **3370/3370**、config-surface / doc-consistency 绿；真机 `sp-mxnizbj5-0001` 设 `runtime=doubao`，`spr-mxnlcdny-0001` 13 秒跑出 10 个单词表格 | 2026-12-15 |
-| P4-04 | 定时任务收尾与验收（P4-03 已落码，功能未算结束） | planned | p1 | owner | P4-03 | ① **待 operator 验收**：`/scheduled` 只看过截图，没在真浏览器点过新建/编辑/暂停/立即运行/复制全文；② **第一次定时触发未验证**：至今所有 run 都是 `trigger:'manual'`，20:00 自动触发需确认 run 行自动写入、`trigger:'schedule'`、未读点出现、失败不重试；③ **`POST /:id/run` 是同步的**：最长等 10 分钟，按钮一直「运行中…」，浏览器断开就看不到结果——应改 202 + 轮询/SSE，或至少给进度提示与超时兜底；④ **旧 run 行无 output**（0029 之前只有 `card_id`），历史里显示「无输出」，需兜底成「旧版卡片运行，见 b-0xx」或直接隐藏；⑤ 「立即运行」成功后只弹 toast，不自动打开结果，验收时确认这个手感是否够；⑥ 运行时失败文案（如 auriga 没额度）是否讲得清、要不要一键换运行时重跑（落点：本节 P4-03 章节、真机 `scheduled_prompt_runs` 表） | 2026-12-15 |
+| P4-04 | 定时任务收尾（**只剩 operator 验收**，②–⑥ 已做并真机验证） | planned | p1 | owner | P4-03 | ① 待 operator 在 `/scheduled` 真机点一遍（新建/编辑/暂停/立即运行/复制全文）；~~② 定时触发~~ **已验证**：临时建 02:28 任务，runner 自动跑出 `spr-mxnlvdfd-0002`（`trigger:schedule`、doubao、310 字），验完已删任务；~~③ 同步阻塞~~ **已改**：`POST /:id/run` 默认 202 `{pending:true}` + 页面每 2s 轮询 `/runs`，`{wait:true}` 保留同步形状给脚本；真机点「立即运行」14.5s 后自动弹出结果（run 13s），curl 侧 26ms 拿到 202；~~④ 旧行无 output~~ **已改**：有 `card_id` 的旧行显示「旧版卡片运行 · b-0xx」；~~⑤ 不自动打开结果~~ **已改**：轮询到新 run 自动 openRunOutput；~~⑥ 失败文案~~ **已改**：失败弹窗给「换 doubao 重跑」按钮（先 PATCH runtime 再重跑）。新增 `tests/scheduled-prompts-http.test.ts` 4 例；全量 **3374/3374**（317 文件） | 2026-12-15 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -172,6 +172,17 @@
 - 失败不重试：窗口过了就等下次；失败原因写 `last_error` 显示在列表行。
 - ~~纯问答类任务仍会为一张卡切 worktree（约 60MB 归档），是否给定时任务开「无 repo 纯生成」模式未定。~~ **P4-03 已改**：定时任务不再建卡、不切 worktree。
 
+
+### 定时任务收尾（2026-12-15 02:3x，P4-04）
+
+P4-03 落码后还剩六件事，这轮做掉五件，只剩 operator 自己点一遍。
+
+- **异步 run**：`POST /api/v1/scheduled-prompts/:id/run` 默认 202 `{pending:true}`，runtime 在后台跑，run 行完成时落库；`{wait:true}` 保留旧的同步形状（脚本/测试用）。页面点「立即运行」后每 2 秒轮询 `/runs`，看到新行自动弹结果，按钮期间显示「运行中…」，11 分钟兜底提示。真机：curl 26ms 拿到 202，13 秒后 run 行出现；页面点击到弹窗 14.5 秒。
+- **自动触发实测**：临时建一条「下一分钟」的任务（doubao，3 个单词），runner 在 02:28 自动跑出 `spr-mxnlvdfd-0002`，`trigger:'schedule'`、310 字、内容正确；验完删除临时任务。这是第一次真实的 `trigger:schedule` 行。
+- **旧行兜底**：0029 之前的 run 只有 `card_id`，历史里改显示「旧版卡片运行 · b-0xx」，不再冒充「无输出」。
+- **失败可重跑**：结果弹窗里失败且运行时不是 doubao 时，显示「换 doubao 重跑」，点了先 PATCH runtime 再触发一次。
+
+新增 `tests/scheduled-prompts-http.test.ts` 4 例（202 立即返回、后台落库、`wait:true` 同步形状、失败 400 仍是 run 行、未知 id 404）。全量 **3374/3374**。
 
 ### 定时任务改为直接出答案（2026-12-15 02:2x，P4-03）
 

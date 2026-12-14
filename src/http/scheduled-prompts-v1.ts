@@ -125,6 +125,10 @@ export function deleteScheduledPromptRoute(
 /**
  * Fire once, now: spawn the runtime, keep the answer. The window key is left
  * untouched so an ad-hoc run does not swallow the scheduled one later the same day.
+ *
+ * The default is 202 + `pending: true`: a runtime may think for minutes and a
+ * browser tab will not wait that long. Callers that genuinely want the answer in
+ * the same response (scripts, tests) pass `{ wait: true }` and keep the old shape.
  */
 export async function runScheduledPromptRoute(
   deps: ScheduledPromptDeps,
@@ -136,26 +140,41 @@ export async function runScheduledPromptRoute(
   if (!prompt) {
     return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
   }
-  try {
-    const fired = await deps.fire(prompt);
-    const firedAt = new Date().toISOString();
-    deps.store.recordManualRun(prompt.id, { at: firedAt });
-    const run = deps.store.recordRun({
-      promptId: prompt.id,
-      firedAt,
-      output: fired.output,
-      ...(fired.runtime ? { runtime: fired.runtime } : {}),
-      ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
-      trigger: 'manual',
-    });
-    return reply.code(202).send({ id: prompt.id, firedAt, run });
-  } catch (thrown) {
-    const message = thrown instanceof Error ? thrown.message : String(thrown);
-    const firedAt = new Date().toISOString();
-    deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
-    deps.store.recordRun({ promptId: prompt.id, firedAt, error: message, trigger: 'manual' });
-    return reply.code(400).send({ code: 'SCHEDULED_PROMPT_FIRE_FAILED', message });
+  const wait = ((request.body ?? {}) as { wait?: unknown }).wait === true;
+  const firedAt = new Date().toISOString();
+
+  const runOnce = async (): Promise<{ ok: boolean; run: unknown; error?: string }> => {
+    try {
+      const fired = await deps.fire(prompt);
+      deps.store.recordManualRun(prompt.id, { at: firedAt });
+      const run = deps.store.recordRun({
+        promptId: prompt.id,
+        firedAt,
+        output: fired.output,
+        ...(fired.runtime ? { runtime: fired.runtime } : {}),
+        ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
+        trigger: 'manual',
+      });
+      return { ok: true, run };
+    } catch (thrown) {
+      const message = thrown instanceof Error ? thrown.message : String(thrown);
+      deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
+      const run = deps.store.recordRun({ promptId: prompt.id, firedAt, error: message, trigger: 'manual' });
+      return { ok: false, run, error: message };
+    }
+  };
+
+  if (!wait) {
+    // Detached on purpose: the answer lands on the run row, and the UI polls.
+    void runOnce().catch(() => undefined);
+    return reply.code(202).send({ id: prompt.id, firedAt, pending: true });
   }
+
+  const outcome = await runOnce();
+  if (!outcome.ok) {
+    return reply.code(400).send({ code: 'SCHEDULED_PROMPT_FIRE_FAILED', message: outcome.error ?? 'failed' });
+  }
+  return reply.code(202).send({ id: prompt.id, firedAt, run: outcome.run });
 }
 
 /** Newest-first run history; the UI opens it as a drawer per prompt. */
