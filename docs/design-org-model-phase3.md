@@ -222,6 +222,7 @@ skill_registry(
 - **接线状态（2026-12-14）**：`escalateForDecision` 已接生产入口 `OrgService.claimResume`——审批前若决策 grade 高于执行员工自身 ceiling，必须由 `reportTo` 链上第一个活跃 owner/admin 签；找不到则 fail-closed 并给出可读原因（`decision grade D3 exceeds tst1's ceiling D2 and must be approved by tst4 (Michael)`）。
   - `RosterReader` 增加可选 `listEmployees(orgId)`，供升级链遍历；未装配时升级审批一律 fail-closed。
   - `reportTo` 缺省语义对齐 `roster.ts` 的「缺省=向 org owner 汇报」：没有 `reportTo` 时升级目标就是该 org 唯一的活跃 owner/admin；org 有多个 owner/admin 时不猜（返回 undefined → fail-closed）。
+  - 旁路已堵：`POST /api/v1/decisions/:id/approval` 可以绕过 org 审批入口直接结算决策，因此 `claimResume` 在**没有** `approval` 参数时会复核决策记录上最后一个 approver——不合规同样拒绝，任务停在 `awaiting_decision`。
   - 前置数据已补：`org:tier0-daily` 新增 human owner `tst4`（Michael），此前该 org 无任何 owner/admin，硬启用会让 D3 决策永久无法结算。
   - 未改 position 兼容路径：无 `employeeId` 的历史任务不走此判定，随 P3-07 一并退役。
 

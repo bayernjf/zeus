@@ -1153,10 +1153,14 @@ export class OrgService {
     }
     let decision: DecisionRecord | undefined;
     if (this.decisions && approval) {
-      await this.assertApprovalAuthority(task0, approval);
+      await this.assertApprovalAuthority(task0, approval.approver);
       decision = await this.decisions.approve(task0.decisionId, approval);
     } else if (this.decisions) {
       decision = await this.decisions.get(task0.decisionId);
+      // The decision may have been settled straight through the decision face,
+      // bypassing this route's approval argument. Judge whoever signed it.
+      const settledBy = decision?.approvals?.at(-1)?.approver;
+      if (settledBy) await this.assertApprovalAuthority(task0, settledBy);
     }
     const task = this.transition(task0, 'running', 'resumed after decision');
     return { task, ...(decision ? { decision } : {}) };
@@ -1168,14 +1172,14 @@ export class OrgService {
    * below the ceiling keep the plain single-operator approval. Position-path
    * tasks (no employee) are untouched — that path is retired with P3-07.
    */
-  private async assertApprovalAuthority(task: OrgTask, approval: ApprovalRequest): Promise<void> {
+  private async assertApprovalAuthority(task: OrgTask, approver: string): Promise<void> {
     if (!task.employeeId || !task.decisionId || !this.roster || !this.decisions) return;
     const employee = this.roster.getEmployee(task.employeeId);
     if (!employee) return;
     const record = await this.decisions.get(task.decisionId);
     if (!record) return;
     const employees = this.roster.listEmployees?.(employee.organizationId) ?? [];
-    const verdict = approvalAuthority(employee, record.grade, approval.approver, employees);
+    const verdict = approvalAuthority(employee, record.grade, approver, employees);
     if (!verdict.allowed) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, verdict.reason);
     }
