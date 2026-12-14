@@ -15,6 +15,7 @@ import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
 import type { Employee } from '../core/org/roster.js';
 import type { OrgTask } from '../core/org/types.js';
 import type { TaskWorker } from '../core/org/task-worker.js';
+import type { ApolloRunStore } from '../execution/apollo/store/run-evidence.js';
 import { mapOrgTaskStatus, type BoardTask } from './model.js';
 import type { BoardService } from './service.js';
 
@@ -23,6 +24,8 @@ export interface BoardRunDeps {
   org: OrgService;
   executor?: OrgTaskExecutor | undefined;
   worker?: TaskWorker | undefined;
+  /** Optional apollo run store; when wired, sync surfaces the run output tail in evidence. */
+  runs?: ApolloRunStore | undefined;
 }
 
 export interface RunBoardTaskOptions {
@@ -209,7 +212,10 @@ export async function runBoardTask(
   return deps.board.get(id);
 }
 
-function summarize(orgTask: OrgTask): string {
+/** Tail of a run's output surfaced in card evidence (failure root cause lives here). */
+const RUN_OUTPUT_TAIL_CHARS = 2000;
+
+function summarize(orgTask: OrgTask, runs?: ApolloRunStore): string {
   const parts = [
     `run ${orgTask.id} · ${orgTask.status}`,
     `attempts ${orgTask.attempts ?? 0}`,
@@ -229,6 +235,20 @@ function summarize(orgTask: OrgTask): string {
     const result = JSON.stringify(orgTask.result);
     parts.push(`result: ${result.length > 500 ? `${result.slice(0, 500)}…` : result}`);
   }
+  // The run's stdout+stderr (bound to 64 KB) is the only place a failure's real
+  // cause lands; the org task error is just "exited with code N". Surface the
+  // tail of the latest run so the board shows why a run failed, not only that
+  // it failed.
+  const lastRun = runs?.listRuns(orgTask.id).at(-1);
+  const output = lastRun?.artifacts.output?.trim();
+  const outputTruncated = lastRun?.artifacts.outputTruncated ?? false;
+  if (output) {
+    const tailed = output.length > RUN_OUTPUT_TAIL_CHARS;
+    const shown = tailed ? output.slice(-RUN_OUTPUT_TAIL_CHARS) : output;
+    const note = tailed || outputTruncated ? ' (tail)' : '';
+    parts.push(`output${note}:`);
+    parts.push(`${tailed ? '…' : ''}${shown}`);
+  }
   return parts.join('\n');
 }
 
@@ -246,6 +266,6 @@ export function syncBoardTask(deps: BoardRunDeps, id: string): SyncResult {
   const orgTask = deps.org.getTask(task.execution.orgTaskId);
   const next = mapOrgTaskStatus(orgTask.status);
   deps.board.setStatus(id, next);
-  deps.board.setEvidence(id, summarize(orgTask));
+  deps.board.setEvidence(id, summarize(orgTask, deps.runs));
   return { task: deps.board.get(id), orgStatus: orgTask.status };
 }

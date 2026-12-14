@@ -36,7 +36,7 @@ import { readAuditLog } from '../dispatch/audit.js';
 import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
-import type { OrgService, OrgTaskExecutor, RosterService, TaskLifecycleService, TaskWorker } from '../core/index.js';
+import type { ApolloRunStore, OrgService, OrgTaskExecutor, RosterService, TaskLifecycleService, TaskWorker } from '../core/index.js';
 import {
   addWebhookRoute,
   approvalRoute,
@@ -330,6 +330,9 @@ export type HttpDeps = {
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
+  /** apollo run store, read by board sync to surface the run output tail in
+   *  card evidence. Optional; absent, evidence keeps its pre-output shape. */
+  apolloRunsStore?: ApolloRunStore;
   /** apollo control-plane API (task projection/audit/export/budget) over the
    *  org task model. Mounts `/api/v1/apollo/*` only when provided. */
   apolloTaskLifecycle?: TaskLifecycleService;
@@ -3581,6 +3584,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         org: deps.orgService,
         ...(deps.orgExecutor ? { executor: deps.orgExecutor } : {}),
         ...(deps.orgTaskWorker ? { worker: deps.orgTaskWorker } : {}),
+        ...(deps.apolloRunsStore ? { runs: deps.apolloRunsStore } : {}),
       };
       // With hub auth configured the page boots in session mode: it asks
       // /api/auth/me first and never prompts for the operator token. The flag

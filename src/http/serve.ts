@@ -78,6 +78,7 @@ import {
   hostSpawn,
   ExecutorError,
   createLocalSecretBackend,
+  type ApolloRunStore,
   type OrgTaskExecutor,
   type ToolInvoker,
 } from '../core/index.js';
@@ -435,6 +436,7 @@ async function main(): Promise<void> {
   let boardService: BoardService | undefined;
   let apolloTaskLifecycle: TaskLifecycleService | undefined;
   let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
+  let apolloRunsStore: ApolloRunStore | undefined;
   // Service/durable-mode assembly. Decoupled from the operator credential
   // (M0 finding): ZEUS_DURABLE=1 opts in explicitly and ZEUS_DB_FILE keeps the
   // durable SQLite path. ZEUS_INTERNAL_TOKEN remains a compatibility fallback
@@ -465,6 +467,7 @@ async function main(): Promise<void> {
       recordStore = new SqliteDecisionStore(db);
       orgStore = new SqliteOrgStore(db);
       rosterStore = new SqliteRosterStore(db);
+      apolloRunsStore = new SqliteApolloRunStore(db);
       rosterService = new RosterService({ store: rosterStore, orgs: orgStore });
       // Subscriptions persist across restarts; the operator-managed registry
       // and routes are always mounted in durable mode (Active work 276).
@@ -1034,6 +1037,7 @@ async function main(): Promise<void> {
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
     ...(rosterService ? { rosterService } : {}),
     ...(boardService ? { boardService } : {}),
+    ...(apolloRunsStore ? { apolloRunsStore } : {}),
     ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
     ...(apolloControlPlane ? { apolloControlPlane } : {}),
   }, {

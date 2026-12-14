@@ -3,6 +3,7 @@ import type { OrgService, OrgTaskExecutor } from '../core/org/org-service.js';
 import type { Employee } from '../core/org/roster.js';
 import type { OrgTask } from '../core/org/types.js';
 import type { TaskWorker } from '../core/org/task-worker.js';
+import type { ApolloRunStore } from '../execution/apollo/store/run-evidence.js';
 import { BoardExecutionError, runBoardTask, syncBoardTask } from './exec.js';
 import { BoardService } from './service.js';
 import { MemoryBoardStore } from './store.js';
@@ -291,5 +292,77 @@ describe('syncBoardTask', () => {
     const cards = board();
     const card = await cards.create({ title: 'no run' });
     expect(() => syncBoardTask({ board: cards, org: fake.org }, card.id)).toThrow(/no linked run/);
+  });
+
+  function runsWithOutput(orgTaskId: string, output: string, outputTruncated = false): ApolloRunStore {
+    return {
+      listRuns: () => [
+        {
+          id: `${orgTaskId}:codex`,
+          orgTaskId,
+          runtimeId: 'codex',
+          roleId: null,
+          status: 'failed',
+          command: 'codex …',
+          runtimeVersion: null,
+          usage: { inputTokens: null, outputTokens: null, costUsd: null },
+          artifacts: {
+            output,
+            outputTruncated,
+            exitCode: 1,
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            startedAt: '2026-12-05T00:00:00.000Z',
+            completedAt: '2026-12-05T00:00:01.000Z',
+            durationMs: 1000,
+          },
+          createdAt: '2026-12-05T00:00:00.000Z',
+          updatedAt: '2026-12-05T00:00:01.000Z',
+        },
+      ],
+    } as unknown as ApolloRunStore;
+  }
+
+  it('surfaces the run output tail in evidence when a run store is wired', async () => {
+    const fake = fakeOrg();
+    const cards = board();
+    const card = await cards.create({
+      title: 'flaky',
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
+    });
+    await runBoardTask({ board: cards, org: fake.org, executor }, card.id, { repo: '/tmp/repo' });
+    const orgTask = fake.tasks.get('org-t-1')!;
+    orgTask.status = 'failed';
+    const cause = 'model endpoint timed out: connect ETIMEDOUT';
+
+    const synced = syncBoardTask(
+      { board: cards, org: fake.org, runs: runsWithOutput(orgTask.id, cause) },
+      card.id,
+    );
+    expect(synced.task.evidence).toContain('output:');
+    expect(synced.task.evidence).toContain(cause);
+  });
+
+  it('truncates a long run output to its tail and flags it', async () => {
+    const fake = fakeOrg();
+    const cards = board();
+    const card = await cards.create({
+      title: 'noisy',
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
+    });
+    await runBoardTask({ board: cards, org: fake.org, executor }, card.id, { repo: '/tmp/repo' });
+    const orgTask = fake.tasks.get('org-t-1')!;
+    orgTask.status = 'failed';
+    const output = `HEAD-UNIQUE-TOKEN${'X'.repeat(3000)}`;
+
+    const synced = syncBoardTask(
+      { board: cards, org: fake.org, runs: runsWithOutput(orgTask.id, output) },
+      card.id,
+    );
+    expect(synced.task.evidence).toContain('output (tail):');
+    expect(synced.task.evidence).toContain('…');
+    expect(synced.task.evidence).not.toContain('HEAD-UNIQUE-TOKEN');
+    expect(synced.task.evidence).toContain('X'.repeat(200));
   });
 });
