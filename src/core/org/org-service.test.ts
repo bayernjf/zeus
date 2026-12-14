@@ -77,7 +77,10 @@ function makeServiceWithRoster(employees: (orgId: string) => Employee[]) {  let 
   const store = new MemoryOrgStore();
   const service = new OrgService({
     store,
-    roster: { getEmployee: id => employees(currentOrgId).find(e => e.id === id) },
+    roster: {
+      getEmployee: id => employees(currentOrgId).find(e => e.id === id),
+      listEmployees: orgId => employees(orgId),
+    },
     clock: () => '2026-10-22T00:00:00.000Z',
     newId: prefix => `${prefix}-${++seq}`,
     retryPolicy: { ...FAST_RETRY },
@@ -347,6 +350,67 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     expect(resumed.task.transitions.map(t => t.status)).toEqual([
       'pending', 'dispatched', 'running', 'awaiting_decision', 'running', 'done',
     ]);
+  });
+
+  it('requires the escalated owner to sign a decision above the executor ceiling (P3-03)', async () => {
+    const worker = employee({ organizationId: 'org:unset' });
+    const owner: Employee = {
+      format: 'zeus-employee', version: 1, id: 'emp-owner', organizationId: 'org:unset',
+      staffId: 'own1', name: 'Owner', nameNorm: 'owner', type: 'human',
+      authority: { org: 'owner' }, status: 'active',
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    };
+    let seq = 0;
+    const store = new MemoryOrgStore();
+    let currentOrgId = '';
+    const people = (): Employee[] => [owner, worker].map(e => ({ ...e, organizationId: currentOrgId }));
+    const service = new OrgService({
+      store,
+      decisions: makeDecisionService(),
+      roster: {
+        getEmployee: id => people().find(e => e.id === id),
+        listEmployees: () => people(),
+      },
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    currentOrgId = org.id;
+    expect(currentOrgId).toBeTruthy();
+
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '对外发布',
+      payload: {},
+      employeeId: worker.id,
+    });
+    const executor: OrgTaskExecutor = {
+      run: async ctx => {
+        await ctx.requestDecision({
+          intent: 'publish',
+          impact: 'external',
+          reversibility: 'irreversible',
+          idempotencyKey: 'publish-once',
+        });
+        return { outcome: 'complete', result: { published: true } };
+      },
+    };
+    const paused = await service.dispatch(task.id, executor);
+    expect(paused.task.status).toBe('awaiting_decision');
+    expect(paused.decision?.grade).toBe('D3');
+
+    // A plain operator string is refused: it names nobody on the escalation chain.
+    await expect(
+      service.resume(task.id, executor, { decision: 'approve', approver: 'ops-lead' }),
+    ).rejects.toThrow(/must be approved by own1/);
+    expect(service.getTask(task.id).status).toBe('awaiting_decision');
+
+    // The escalated owner unlocks it.
+    const resumed = await service.resume(task.id, executor, { decision: 'approve', approver: 'own1' });
+    expect(resumed.task.status).toBe('done');
+    expect(resumed.task.result).toEqual({ published: true });
   });
 
   it('refuses to resume an archived legacy task (P3-05)', async () => {

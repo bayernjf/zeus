@@ -121,4 +121,37 @@ describe('SqliteRosterStore', () => {
 
     db.close();
   });
+
+  it('does not surface agent-only profile columns on a human employee', async () => {
+    const db = openSqlite(await freshFile());
+    migrate(db);
+    db.exec(`INSERT INTO organizations (id, name, scale_tier, code, employee_seq, created_at)
+      VALUES ('org-bay', 'Bay', 'single', 'bay', 0, '${TS}');`);
+
+    const store = new SqliteRosterStore(db);
+    store.putEmployee({
+      format: 'zeus-employee',
+      version: 1,
+      id: 'emp-human',
+      organizationId: 'org-bay',
+      staffId: 'bay1',
+      name: 'Michael',
+      nameNorm: 'michael',
+      type: 'human',
+      authority: { org: 'owner' },
+      status: 'active',
+      profile: { role: 'owner' },
+      createdAt: TS,
+      updatedAt: TS,
+    });
+
+    // The profile row still carries the agent-only NOT NULL defaults
+    // (skills_json '[]', concurrency 2); a human must not read them back or
+    // every human update would be refused by validateProfile.
+    const human = store.getEmployee('emp-human');
+    expect(human?.profile).toEqual({ role: 'owner' });
+    expect(human?.profile?.skills).toBeUndefined();
+    expect(human?.profile?.concurrency).toBeUndefined();
+    db.close();
+  });
 });

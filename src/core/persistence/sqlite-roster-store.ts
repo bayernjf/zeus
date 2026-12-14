@@ -44,14 +44,16 @@ function rowToTeam(row: Row): Team {
   };
 }
 
-function rowToProfile(row: Row | undefined): EmployeeProfile | undefined {
+function rowToProfile(
+  row: Row | undefined,
+  type: EmployeeType,
+): EmployeeProfile | undefined {
   if (!row) return undefined;
   const role = str(row.role);
   const runtimeId = str(row.runtime_id);
   const systemPrompt = str(row.system_prompt);
   const model = str(row.model);
   const bio = str(row.bio);
-  const skills = parse<string[]>(row.skills_json) ?? [];
   const allowedTools = parse<string[]>(row.allowed_tools_json);
   const blockedTools = parse<string[]>(row.blocked_tools_json);
   const credentialRefs = parse<string[]>(row.credential_refs_json);
@@ -59,10 +61,17 @@ function rowToProfile(row: Row | undefined): EmployeeProfile | undefined {
   const contact = parse<{ email?: string; phone?: string }>(row.contact_json);
   const temperature = typeof row.temperature === 'number' ? row.temperature : undefined;
   const maxTokens = typeof row.max_tokens === 'number' ? row.max_tokens : undefined;
-  const concurrency = typeof row.concurrency === 'number' ? row.concurrency : undefined;
+  // The profile row is shared by both employee types, and its agent-only columns
+  // carry NOT NULL defaults (`skills_json '[]'`, `concurrency 2`). Reading them
+  // back for a human would hand `validateProfile` fields a human may not carry,
+  // making every human employee un-updatable — so agent-only settings are only
+  // surfaced for agents.
+  const agentOnly = type === 'agent';
+  const skills = agentOnly ? parse<string[]>(row.skills_json) ?? [] : undefined;
+  const concurrency = agentOnly && typeof row.concurrency === 'number' ? row.concurrency : undefined;
   return {
     ...(role !== undefined ? { role } : {}),
-    skills,
+    ...(skills !== undefined ? { skills } : {}),
     ...(runtimeId !== undefined ? { runtimeId } : {}),
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
     ...(model !== undefined ? { model } : {}),
@@ -79,7 +88,8 @@ function rowToProfile(row: Row | undefined): EmployeeProfile | undefined {
 }
 
 function rowToEmployee(row: Row, profileRow: Row | undefined): Employee {
-  const profile = rowToProfile(profileRow);
+  const type = row.type as EmployeeType;
+  const profile = rowToProfile(profileRow, type);
   const teamId = str(row.team_id);
   const authority = parse<EmployeeAuthority>(row.authority_json);
   const reportTo = str(row.report_to);
@@ -92,7 +102,7 @@ function rowToEmployee(row: Row, profileRow: Row | undefined): Employee {
     staffId: String(row.staff_id),
     name: String(row.name),
     nameNorm: String(row.name_norm),
-    type: row.type as EmployeeType,
+    type,
     ...(authority !== undefined ? { authority } : {}),
     ...(reportTo !== undefined ? { reportTo } : {}),
     status: (row.status as EmployeeStatus) ?? 'active',

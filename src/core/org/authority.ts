@@ -15,6 +15,8 @@
  * grade-guard path through it is a separate slice.
  */
 import type { Employee } from './roster.js';
+import { decisionScopeForEmployee } from './roster.js';
+import type { Grade } from '../types.js';
 
 export type ReviewVerdict =
   | { allowed: true }
@@ -75,16 +77,22 @@ export function defaultReviewer(employees: readonly Employee[]): Employee | unde
 
 /**
  * Walk `employee.reportTo` upward to the first employee whose org authority is
- * owner/admin. Returns undefined when the chain never reaches one (fail-closed);
- * a cycle (which the roster write path already forbids) also returns undefined.
+ * owner/admin. An employee with no `reportTo` reports to the org owner
+ * (roster.ts, `Employee.reportTo`), so that case resolves to the org's unique
+ * active owner/admin. A chain that ends at a non-owner fails closed, as does a
+ * cycle (which the roster write path already forbids).
  */
 export function escalateForDecision(
   employee: Employee,
   employees: readonly Employee[],
 ): Employee | undefined {
+  if (!employee.reportTo) {
+    const owner = defaultReviewer(employees.filter(e => e.organizationId === employee.organizationId));
+    return owner && owner.id !== employee.id ? owner : undefined;
+  }
   const byId = new Map(employees.map(e => [e.id, e]));
   const seen = new Set<string>([employee.id]);
-  let cursor: Employee | undefined = employee.reportTo ? byId.get(employee.reportTo) : undefined;
+  let cursor: Employee | undefined = byId.get(employee.reportTo);
   while (cursor) {
     if (seen.has(cursor.id)) return undefined;
     seen.add(cursor.id);
@@ -92,4 +100,39 @@ export function escalateForDecision(
     cursor = cursor.reportTo ? byId.get(cursor.reportTo) : undefined;
   }
   return undefined;
+}
+
+const GRADE_ORDER: readonly Grade[] = ['D0', 'D1', 'D2', 'D3'];
+const rank = (grade: Grade): number => GRADE_ORDER.indexOf(grade);
+
+/**
+ * Who may settle a decision the executor cannot settle itself (design-org-model
+ * phase3 §4.2). A decision at or below the employee's own ceiling stays with the
+ * normal single-operator approval; anything above it must be signed by the
+ * owner/admin reached through `reportTo`, and fails closed when no such person
+ * is reachable.
+ */
+export function approvalAuthority(
+  employee: Employee,
+  decisionGrade: Grade,
+  approver: string,
+  employees: readonly Employee[],
+): ReviewVerdict {
+  const ceiling = decisionScopeForEmployee(employee);
+  if (rank(decisionGrade) <= rank(ceiling)) return { allowed: true };
+  const escalated = escalateForDecision(employee, employees);
+  if (!escalated) {
+    return {
+      allowed: false,
+      reason: `decision grade ${decisionGrade} exceeds ${employee.staffId}'s ceiling ${ceiling} and no active owner/admin is reachable through reportTo`,
+    };
+  }
+  const named = employees.find(e => e.staffId === approver) ?? employees.find(e => e.id === approver);
+  if (!named || named.id !== escalated.id) {
+    return {
+      allowed: false,
+      reason: `decision grade ${decisionGrade} exceeds ${employee.staffId}'s ceiling ${ceiling} and must be approved by ${escalated.staffId} (${escalated.name}), not "${approver}"`,
+    };
+  }
+  return { allowed: true };
 }

@@ -74,6 +74,7 @@ import { MemoryExperienceStore, type ExperienceStore } from './experience/store.
 import { describeAuditGateFailure, type AuditGate, type AuditGateResult } from './audit-gate.js';
 import type { ExperienceCandidate, PositionSopView } from './experience/types.js';
 import { decisionScopeForEmployee, isValidOrgCode, type Employee } from './roster.js';
+import { approvalAuthority } from './authority.js';
 import type { SkillLookup } from './skill-catalog.js';
 
 /**
@@ -144,6 +145,12 @@ export function normalizePositionBudget(input: unknown): PositionBudget | undefi
  */
 export interface RosterReader {
   getEmployee(id: string): Employee | undefined;
+  /**
+   * Full roster of one org, backing the `reportTo` escalation walk that decides
+   * who may settle a decision beyond the executor's own ceiling. Absent → that
+   * walk cannot run and elevated approvals fail closed.
+   */
+  listEmployees?(organizationId: string): readonly Employee[];
 }
 
 export interface OrgServiceDeps {
@@ -1146,12 +1153,32 @@ export class OrgService {
     }
     let decision: DecisionRecord | undefined;
     if (this.decisions && approval) {
+      await this.assertApprovalAuthority(task0, approval);
       decision = await this.decisions.approve(task0.decisionId, approval);
     } else if (this.decisions) {
       decision = await this.decisions.get(task0.decisionId);
     }
     const task = this.transition(task0, 'running', 'resumed after decision');
     return { task, ...(decision ? { decision } : {}) };
+  }
+
+  /**
+   * D3 escalation (§4.2): a decision above the executing employee's own ceiling
+   * must be signed by the owner/admin reached through `reportTo`. Decisions at or
+   * below the ceiling keep the plain single-operator approval. Position-path
+   * tasks (no employee) are untouched — that path is retired with P3-07.
+   */
+  private async assertApprovalAuthority(task: OrgTask, approval: ApprovalRequest): Promise<void> {
+    if (!task.employeeId || !task.decisionId || !this.roster || !this.decisions) return;
+    const employee = this.roster.getEmployee(task.employeeId);
+    if (!employee) return;
+    const record = await this.decisions.get(task.decisionId);
+    if (!record) return;
+    const employees = this.roster.listEmployees?.(employee.organizationId) ?? [];
+    const verdict = approvalAuthority(employee, record.grade, approval.approver, employees);
+    if (!verdict.allowed) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, verdict.reason);
+    }
   }
 
   /**

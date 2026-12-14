@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Employee } from './roster.js';
-import { defaultReviewer, escalateForDecision, reviewPermission } from './authority.js';
+import {
+  approvalAuthority,
+  defaultReviewer,
+  escalateForDecision,
+  reviewPermission,
+} from './authority.js';
 
 function emp(overrides: Partial<Employee> & { id: string; staffId: string }): Employee {
   return {
@@ -114,5 +119,36 @@ describe('defaultReviewer', () => {
   it('ignores a disabled owner', () => {
     const off = emp({ id: 'e-off', staffId: 'off1', authority: { org: 'owner' }, status: 'disabled' });
     expect(defaultReviewer([off, member])).toBeUndefined();
+  });
+});
+
+describe('approvalAuthority', () => {
+  it('lets any approver settle a decision at or below the executor ceiling', () => {
+    expect(approvalAuthority(agentA, 'D2', 'anyone', [owner, agentA])).toEqual({ allowed: true });
+  });
+
+  it('requires the escalated owner above the ceiling (staffId or internal id)', () => {
+    expect(approvalAuthority(agentA, 'D3', 'own1', [owner, agentA])).toEqual({ allowed: true });
+    expect(approvalAuthority(agentA, 'D3', 'e-owner', [owner, agentA])).toEqual({ allowed: true });
+  });
+
+  it('refuses a different approver above the ceiling', () => {
+    const verdict = approvalAuthority(agentA, 'D3', 'mem1', [owner, member, agentA]);
+    expect(verdict.allowed).toBe(false);
+    if (!verdict.allowed) expect(verdict.reason).toContain('must be approved by own1');
+  });
+
+  it('fails closed when no owner/admin is reachable', () => {
+    expect(approvalAuthority(agentA, 'D3', 'own1', [member, agentA]).allowed).toBe(false);
+  });
+});
+
+describe('escalateForDecision without reportTo', () => {
+  it('treats a missing reportTo as reporting to the org owner', () => {
+    expect(escalateForDecision(agentA, [owner, agentA])?.staffId).toBe('own1');
+  });
+
+  it('does not guess when the org has several owner/admin', () => {
+    expect(escalateForDecision(agentA, [owner, admin, agentA])).toBeUndefined();
   });
 });
