@@ -103,6 +103,11 @@ export interface ScheduledPromptStore {
   recordRun(run: RecordRunInput): ScheduledPromptRun;
   /** Newest first. */
   listRuns(promptId: string, limit?: number): ScheduledPromptRun[];
+  /**
+   * One run by id. Export needs it because listRuns is windowed: a run older
+   * than the window would otherwise 404 on a perfectly valid id.
+   */
+  getRun(promptId: string, runId: string): ScheduledPromptRun | undefined;
 }
 
 let counter = 0;
@@ -317,19 +322,30 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         LIMIT ?`,
       )
       .all(promptId, limit) as Row[];
-    return rows.map(row => ({
-      id: String(row.id),
-      promptId: String(row.prompt_id),
-      firedAt: String(row.fired_at),
-      windowKey: optionalText(row.window_key),
-      cardId: optionalText(row.card_id),
-      error: optionalText(row.error),
-      output: optionalText(row.output),
-      runtime: optionalText(row.runtime),
-      durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
-      trigger: row.trigger === 'manual' ? 'manual' : 'schedule',
-    }));
+    return rows.map(runFromRow);
   }
+
+  getRun(promptId: string, runId: string): ScheduledPromptRun | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM scheduled_prompt_runs WHERE prompt_id = ? AND id = ?')
+      .get(promptId, runId) as Row | undefined;
+    return row ? runFromRow(row) : undefined;
+  }
+}
+
+function runFromRow(row: Row): ScheduledPromptRun {
+  return {
+    id: String(row.id),
+    promptId: String(row.prompt_id),
+    firedAt: String(row.fired_at),
+    windowKey: optionalText(row.window_key),
+    cardId: optionalText(row.card_id),
+    error: optionalText(row.error),
+    output: optionalText(row.output),
+    runtime: optionalText(row.runtime),
+    durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
+    trigger: row.trigger === 'manual' ? 'manual' : 'schedule',
+  };
 }
 
 export class MemoryScheduledPromptStore implements ScheduledPromptStore {
@@ -412,5 +428,9 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
 
   listRuns(promptId: string, limit = 20): ScheduledPromptRun[] {
     return this.runs.filter(run => run.promptId === promptId).slice(0, limit);
+  }
+
+  getRun(promptId: string, runId: string): ScheduledPromptRun | undefined {
+    return this.runs.find(run => run.promptId === promptId && run.id === runId);
   }
 }

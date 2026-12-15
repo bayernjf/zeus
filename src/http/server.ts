@@ -106,6 +106,7 @@ import {
   createScheduledPromptRoute,
   deleteScheduledPromptRoute,
   getScheduledPromptRoute,
+  exportScheduledPromptRunRoute,
   listScheduledPromptRunsRoute,
   listScheduledPromptsRoute,
   parseScheduledPromptTextRoute,
@@ -3405,6 +3406,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           runScheduledPromptRoute(scheduledDeps, request, reply));
         app.get('/api/v1/scheduled-prompts/:id/runs', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           listScheduledPromptRunsRoute(scheduledDeps, request, reply));
+        app.get('/api/v1/scheduled-prompts/:id/runs/:runId/export', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+          exportScheduledPromptRunRoute(scheduledDeps, request, reply));
         app.post('/api/v1/scheduled-prompts/parse', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           parseScheduledPromptTextRoute(scheduledDeps, request, reply));
       }

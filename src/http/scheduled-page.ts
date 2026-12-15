@@ -272,6 +272,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     <div class="pre" id="r-body">加载中…</div>
     <div class="actions">
       <button id="r-copy" class="ghost" style="margin-right:auto">复制全文</button>
+      <button id="r-export" class="ghost">下载 .md</button>
       <button id="r-retry" class="ghost" hidden>换 doubao 重跑</button>
       <button id="r-close" class="ghost">关闭</button>
     </div>
@@ -302,7 +303,8 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     seen: {},
     historyId: null,
     currentOutput: '',
-    currentPromptId: null
+    currentPromptId: null,
+    currentRunId: null
   };
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
@@ -785,8 +787,12 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
         : runs[0];
       if (!run) {
         document.getElementById('r-body').textContent = '还没有跑过。';
+        state.currentRunId = null;
+        document.getElementById('r-export').disabled = true;
         return;
       }
+      state.currentRunId = run.id;
+      document.getElementById('r-export').disabled = false;
       document.getElementById('r-meta').textContent =
         fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? '手动' : '定时') +
         (run.runtime ? ' · ' + run.runtime : '') +
@@ -864,6 +870,42 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       } else {
         fallback();
       }
+    });
+    // The file comes from the server so the name and the header travel with it:
+    // a markdown body the browser re-encodes would be a second implementation.
+    document.getElementById('r-export').addEventListener('click', function () {
+      var promptId = state.currentPromptId;
+      var runId = state.currentRunId;
+      if (!promptId || !runId) return;
+      var headers = {};
+      if (hubAuth) {
+        if (hubCsrf) headers['x-zeus-csrf'] = hubCsrf;
+      } else {
+        headers.authorization = 'Bearer ' + token();
+      }
+      fetch('/api/v1/scheduled-prompts/' + encodeURIComponent(promptId) + '/runs/' + encodeURIComponent(runId) + '/export', { headers: headers })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          var name = 'scheduled-run.md';
+          var disposition = res.headers.get('content-disposition') || '';
+          var star = /filename\\*=UTF-8''([^;]+)/i.exec(disposition);
+          if (star) {
+            try { name = decodeURIComponent(star[1]); } catch (error) { /* keep fallback */ }
+          }
+          return res.blob().then(function (blob) { return { blob: blob, name: name }; });
+        })
+        .then(function (file) {
+          var url = URL.createObjectURL(file.blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = file.name;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          toast('已下载 ' + file.name);
+        })
+        .catch(function (error) { toast('下载失败：' + error.message, true); });
     });
     document.getElementById('h-close').addEventListener('click', closeHistory);
     // A history row opens that exact run's answer.
