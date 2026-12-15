@@ -12,7 +12,7 @@
  * accepted), 2 when the run failed, 1 on a setup error.
  *
  * Required env:
- *   ZEUS_BASE_URL   default http://127.0.0.1:8790
+ *   ZEUS_BASE_URL   default http://127.0.0.1:8787
  *   ZEUS_INTERNAL_TOKEN
  * Optional:
  *   TIER0_DAILY_REPO   default /Users/jiangfeng/000mycodes/bayjf
@@ -26,7 +26,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const BASE = (process.env.ZEUS_BASE_URL || 'http://127.0.0.1:8790').replace(/\/$/, '');
+const BASE = (process.env.ZEUS_BASE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const TOKEN = process.env.ZEUS_INTERNAL_TOKEN || '';
 const REPO = process.env.TIER0_DAILY_REPO || '/Users/jiangfeng/000mycodes/bayjf';
 const OUT = process.env.TIER0_DAILY_OUT || '/Users/jiangfeng/000mycodes/zeus/data/daily';
