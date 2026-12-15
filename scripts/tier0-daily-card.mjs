@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * T0-M3 daily fixed card: create the bayjf doc-index card, dispatch it to
- * auriga, wait for the run to park in review, and leave the gate report on the
- * card.
+ * T0-M3 daily fixed card: create the bayjf doc-index card, dispatch it to the
+ * configured employee, wait for the run to park in review, and leave the gate
+ * report on the card. The executor is an employee resolved by baseAgentId, so
+ * swapping runtimes is a one-variable change (TIER0_DAILY_RUNTIME, default
+ * codebuddy) and does not touch the card shape.
  *
  * Approval is switched by TIER0_DAILY_ACCEPT: off by default (the card parks in
  * review for a human), on in the launchd wrapper so an unattended 09:00 run
@@ -17,6 +19,7 @@
  *   TIER0_DAILY_OUT    default <zeus>/data/daily
  *   TIER0_DAILY_TIMEOUT_MS default 900000 (15 min)
  *   TIER0_DAILY_ACCEPT default off; 1 accepts the card once it is in_review
+ *   TIER0_DAILY_RUNTIME default codebuddy; which agent employee takes the card
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,6 +33,10 @@ const ORG = 'org:tier0-daily';
 // T0-M8: an unattended 09:00 run should close its own loop. Default stays off so
 // a manual run still parks in review for a human.
 const ACCEPT = ['1', 'true', 'yes', 'on'].includes(String(process.env.TIER0_DAILY_ACCEPT || '').trim().toLowerCase());
+// Which agent employee takes the daily card. codebuddy is the default because it
+// is the runtime that actually rewrites files end to end on this machine; doubao
+// stays available by setting TIER0_DAILY_RUNTIME=doubao.
+const RUNTIME = (process.env.TIER0_DAILY_RUNTIME || 'codebuddy').trim();
 
 if (!TOKEN) {
   console.error('ZEUS_INTERNAL_TOKEN is required');
@@ -103,14 +110,15 @@ async function main() {
   await api('/api/v1/org/organizations', { method: 'POST', body: { id: ORG, name: 'Tier 0 每日卡', scaleTier: 'single' } });
   const roster = await api(`/api/v1/board/participants?organizationId=${encodeURIComponent(ORG)}`);
   const participants = Array.isArray(roster.body?.participants) ? roster.body.participants : [];
-  const auriga = participants.find((p) => p.type === 'agent' && p.baseAgentId === 'auriga');
-  if (!auriga?.id) {
-    log('setup', { organization: ORG, error: 'no agent employee with runtime auriga in roster; run roster initialization first' });
+  const executor = participants.find((p) => p.type === 'agent' && p.baseAgentId === RUNTIME);
+  if (!executor?.id) {
+    const seen = participants.filter((p) => p.type === 'agent').map((p) => p.baseAgentId).join(', ') || 'none';
+    log('setup', { organization: ORG, error: `no agent employee with runtime ${RUNTIME} in roster (have: ${seen})`, wanted: RUNTIME });
     save();
     process.exit(1);
   }
-  const assigneeRef = `agent:${auriga.id}`;
-  log('setup', { organization: ORG, assignee: assigneeRef, runtime: auriga.baseAgentId });
+  const assigneeRef = `agent:${executor.id}`;
+  log('setup', { organization: ORG, assignee: assigneeRef, runtime: executor.baseAgentId });
 
   // One card per day. A same-day rerun reuses an open/reviewed card; a blocked
   // card is never re-run in place (its run stays bound to the failed org task),

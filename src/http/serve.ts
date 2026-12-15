@@ -872,6 +872,12 @@ async function main(): Promise<void> {
           runsRoot: process.env.ZEUS_PROMPT_RUNS_DIR?.trim()
             || join(dbFile ? dirname(dbFile) : process.cwd(), 'prompt-runs'),
           defaultRuntime: process.env.ZEUS_SCHEDULED_RUNTIME?.trim() || 'doubao',
+          // A throttled primary must not leave the 09:00 row dead: try the other
+          // installed CLI once. ZEUS_SCHEDULED_FALLBACK_RUNTIME='' disables it.
+          fallbackRuntime:
+            process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME === undefined
+              ? 'doubao'
+              : process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME.trim(),
         });
         const fire = (prompt: ScheduledPrompt) => promptExecutor.run(prompt);
         scheduledPrompts = {
