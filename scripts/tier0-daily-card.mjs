@@ -19,8 +19,8 @@
  *   TIER0_DAILY_OUT    default <zeus>/data/daily
  *   TIER0_DAILY_TIMEOUT_MS default 900000 (15 min)
  *   TIER0_DAILY_ACCEPT default off; 1 accepts the card once it is in_review
- *   TIER0_DAILY_RUNTIME default codebuddy; which agent employee takes the card
- *   TIER0_DAILY_FALLBACK_RUNTIME default doubao; used from attempt 2 onwards,
+ *   TIER0_DAILY_RUNTIME default doubao; which agent employee takes the card
+ *   TIER0_DAILY_FALLBACK_RUNTIME default codebuddy; used from attempt 2 onwards,
  *     so a throttled primary does not burn all retries on the same 429
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -35,14 +35,14 @@ const ORG = 'org:tier0-daily';
 // T0-M8: an unattended 09:00 run should close its own loop. Default stays off so
 // a manual run still parks in review for a human.
 const ACCEPT = ['1', 'true', 'yes', 'on'].includes(String(process.env.TIER0_DAILY_ACCEPT || '').trim().toLowerCase());
-// Which agent employee takes the daily card. codebuddy is the default because it
-// is the runtime that actually rewrites files end to end on this machine; doubao
-// stays available by setting TIER0_DAILY_RUNTIME=doubao.
-const RUNTIME = (process.env.TIER0_DAILY_RUNTIME || 'codebuddy').trim();
+// Which agent employee takes the daily card. doubao is the default: it carries
+// its own account and is not subject to codebuddy's hourly quota (which returned
+// 429 for two hours straight on 2026-12-15). codebuddy is the second choice.
+const RUNTIME = (process.env.TIER0_DAILY_RUNTIME || 'doubao').trim();
 // The 09:00 run is unattended: if the primary runtime is throttled, retrying the
 // same account three times just records the same 429 three times. From the
 // second attempt the card goes to this runtime instead (empty disables).
-const FALLBACK_RUNTIME = (process.env.TIER0_DAILY_FALLBACK_RUNTIME ?? 'doubao').trim();
+const FALLBACK_RUNTIME = (process.env.TIER0_DAILY_FALLBACK_RUNTIME ?? 'codebuddy').trim();
 
 if (!TOKEN) {
   console.error('ZEUS_INTERNAL_TOKEN is required');
