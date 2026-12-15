@@ -100,6 +100,7 @@ import {
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import { BoardService } from '../board/service.js';
+import { syncBoardTask } from '../board/exec.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
 import { createAuditGate } from '../core/org/audit-gate.js';
@@ -442,6 +443,12 @@ async function main(): Promise<void> {
   // apollo delivery board: durable SQLite cards when a DB is open, in-memory
   // otherwise. Mounted with the org face so a card always has a run arm.
   let boardService: BoardService | undefined;
+  /**
+   * Late-bound board projection. The worker is built before the board service
+   * exists (the board needs a roster, the worker does not), so the worker holds
+   * this indirection instead of a hard dependency. Set once the board is up.
+   */
+  let projectSettledTask: ((orgTaskId: string) => void) | undefined;
   /** Scheduled prompts face, mounted only when an org and board were assembled. */
   let scheduledPrompts: ScheduledPromptDeps | undefined;
   let scheduledPromptRunner: ScheduledPromptRunner | undefined;
@@ -777,6 +784,10 @@ async function main(): Promise<void> {
             error: error instanceof Error ? error.message : String(error),
             stack: error instanceof Error ? error.stack : undefined,
           }),
+        // A finished run used to sit in in_progress until somebody opened the
+        // board page (which syncs on load). Push the state instead: the card is
+        // the only place the operator sees the outcome.
+        onSettled: (orgTaskId) => projectSettledTask?.(orgTaskId),
       });
       orgTaskWorker.start();
       log.info('org-service', 'assembled', {
@@ -851,7 +862,37 @@ async function main(): Promise<void> {
             ? rosterStore.listEmployees(organizationId)
             : rosterStore.listAllEmployees()
           : [],
+      // A card that names no org still has to land somewhere visible; the first
+      // organization is the same fallback scheduled prompts already use.
+      defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
     });
+    // Now that both halves exist, wire the push side: a settled org task walks
+    // back to its card without waiting for anyone to open the board page.
+    {
+      const board = boardService;
+      const org = orgService;
+      projectSettledTask = (orgTaskId: string) => {
+        const card = board.list().find((candidate) => candidate.execution?.orgTaskId === orgTaskId);
+        if (!card) return;
+        try {
+          syncBoardTask(
+            {
+              board,
+              org,
+              ...(apolloRunsStore ? { runs: apolloRunsStore } : {}),
+            },
+            card.id,
+          );
+        } catch (error) {
+          // A projection that throws must not read as a failed run.
+          log.warn('board-service', 'projection failed', {
+            card: card.id,
+            orgTaskId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      };
+    }
     log.info('board-service', 'assembled', {
       store: db ? 'sqlite' : 'memory',
       page: '/board',
