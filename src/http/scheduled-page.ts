@@ -337,7 +337,7 @@ ${ZEUS_FAVICON_LINK}
     return !!(prompt.lastFiredAt && state.seen[prompt.id] !== prompt.lastFiredAt);
   }
 
-  function token() { return localStorage.getItem('zeus_board_token') || ''; }
+  function token() { return window.__ZEUS_PAGE_TOKEN__ || localStorage.getItem('zeus_board_token') || ''; }
   function authed() { return hubAuth ? !!hubCsrf : !!token(); }
   function loginUrl() { return '/auth/model-hub/login?return_to=' + encodeURIComponent('/scheduled'); }
   function orgQuery() { return state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : ''; }

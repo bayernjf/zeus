@@ -593,9 +593,9 @@ describe('documentation consistency', () => {
       ...readFileSync('src/http/server.ts', 'utf8').matchAll(/app\.(get|post|put|delete|patch)\(\s*'([^']+)'/g),
     ].map(match => match[2] ?? '');
     const publicPaths = new Set(['/healthz', '/metrics', '/api/roster/public', '/api/roster/keys', '/api/audit/summary',
-    // The board and scheduled pages are public HTML shells; their data faces
-    // are bearer-scoped.
-    '/board', '/scheduled']);
+    // The board, scheduled console and supervisor are public HTML shells; their
+    // data faces are bearer-scoped.
+    '/board', '/scheduled', '/supervisor']);
     const publicCount = routes.filter(path => publicPaths.has(path)).length;
     const bearerCount = routes.length - publicCount;
 

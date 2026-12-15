@@ -435,7 +435,7 @@ ${ZEUS_FAVICON_LINK}
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
 
-  function token() { return localStorage.getItem('zeus_board_token') || ''; }
+  function token() { return window.__ZEUS_PAGE_TOKEN__ || localStorage.getItem('zeus_board_token') || ''; }
 
   function orgQuery() {
     return state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : '';

@@ -146,6 +146,8 @@ import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
 import { SCHEDULED_PAGE_HTML } from './scheduled-page.js';
+import { readFileSync } from 'node:fs';
+import { ZEUS_FAVICON_LINK } from './page-icon.js';
 import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HUB_STATE_TTL_SECONDS, HubAuthError } from './hub-auth.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
@@ -3348,14 +3350,55 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           '\\u003c',
         )};</script>`;
       };
+      // The Web supervisor: zeus's own console (monitor / oversight / org /
+      // runtimes / catalog / memory / roster / audit / grants). It used to ship
+      // as a loose file that only opened through `python -m http.server 5173
+      // --directory web`, so the product had no address of its own and every
+      // API call needed a CORS whitelist. Served from here it shares the
+      // origin with the API — no whitelist, no second process.
+      app.get('/supervisor', async (_request: FastifyRequest, reply: FastifyReply) => {
+        const html = supervisorPageHtml();
+        if (html === undefined) {
+          return reply
+            .code(404)
+            .send({ message: 'web/supervisor/index.html not found', error: 'Not Found', statusCode: 404 });
+        }
+        // Served from the same origin as the API it drives, so the page needs
+        // no hand-typed address and no CORS whitelist. The operator token is
+        // injected the same way the board page's org list is: the process
+        // already holds it, and asking the operator to paste it into a second
+        // page is what kept this console half-connected.
+        const connScript = deps.internalToken
+          ? `<script>window.__ZEUS_SUPERVISOR_CONN__=${JSON.stringify({
+              token: deps.internalToken,
+            }).replace(/</g, '\\u003c')};</script>`
+          : '';
+        return reply
+          .type('text/html; charset=utf-8')
+          .send(html.replace('</head>', `${ZEUS_FAVICON_LINK}${connScript}</head>`));
+      });
       app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
         const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
       // The scheduled-prompt console: same credentials as the board, different
       // job — this is where a recurring prompt is authored, paused and fired.
-      app.get('/scheduled', async (_request: FastifyRequest, reply: FastifyReply) => {
-        const html = SCHEDULED_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
+      app.get('/scheduled', async (request: FastifyRequest, reply: FastifyReply) => {
+        // Embedded in the supervisor's own content area (`?embed=1`). There the
+        // host already holds the operator token, so this hands the same token
+        // down instead of booting the hub sign-in: a sign-in redirect inside an
+        // iframe replaces the panel with a login form, which reads as "the
+        // console is gone" rather than "you are signed out".
+        const embedded = (request.query as Record<string, unknown>).embed === '1';
+        const embeddedToken =
+          embedded && deps.internalToken
+            ? `<script>window.__ZEUS_PAGE_TOKEN__=${JSON.stringify(deps.internalToken).replace(
+                /</g,
+                '\\u003c',
+              )};</script>`
+            : '';
+        const authScript = embedded && deps.internalToken ? embeddedToken : boardAuthScript;
+        const html = SCHEDULED_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -3645,6 +3688,23 @@ export const DEFAULT_HTTP_PORT = 8787;
  *  ephemeral port (tests, probes) pass `port: 0` and read the bound port back
  *  from `app.server.address()`. Enterprise sits behind a gateway
  *  (design-http-transport §2.1). */
+let supervisorHtmlCache: string | undefined;
+/** The supervisor page as shipped in `web/`. Read once: it is a build-time
+ *  artefact of this repo, not something the process writes. */
+function supervisorPageHtml(): string | undefined {
+  if (supervisorHtmlCache !== undefined) return supervisorHtmlCache;
+  try {
+    // `dist/http/server.js` and `src/http/server.ts` both sit one level under
+    // the package root, so `../../web` resolves identically in build and test.
+    supervisorHtmlCache = readFileSync(
+      new URL('../../web/supervisor/index.html', import.meta.url),
+      'utf8',
+    );
+  } catch {
+    return undefined;
+  }
+  return supervisorHtmlCache;
+}
 export async function startServer(deps: HttpDeps, options: StartOptions = {}): Promise<FastifyInstance> {
   const app = await createHttpServer(deps);
   await app.listen({ host: options.host ?? DEFAULT_HTTP_HOST, port: options.port ?? DEFAULT_HTTP_PORT });
