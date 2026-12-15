@@ -595,7 +595,11 @@ describe('documentation consistency', () => {
     const publicPaths = new Set(['/healthz', '/metrics', '/api/roster/public', '/api/roster/keys', '/api/audit/summary',
     // The board, scheduled console and supervisor are public HTML shells; their
     // data faces are bearer-scoped.
-    '/board', '/scheduled', '/supervisor']);
+    '/board', '/scheduled', '/supervisor',
+    // The shared design tokens file those pages link. Public by nature: it is
+    // CSS, carries no state, and both pages fetch it before any token exists.
+    '/zeus-tokens.css',
+  ]);
     const publicCount = routes.filter(path => publicPaths.has(path)).length;
     const bearerCount = routes.length - publicCount;
 

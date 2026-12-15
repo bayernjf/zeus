@@ -110,7 +110,9 @@ describe('web supervisor UX foundations', () => {
 
   it('ships the confirm dialog root and light/dark theme toggle', () => {
     expect(HTML).toContain('id="dlgRoot"');
-    expect(HTML).toContain('href="../zeus-tokens.css"');
+    // Absolute: both pages are served at a path without a directory
+    // (`/supervisor`, `/portal`), so a relative ../ tokens link would miss.
+    expect(HTML).toContain('href="/zeus-tokens.css"');
     expect(HTML).toContain('id="btnTheme"');
     expect(HTML).toContain('id="btnLang"');
     expect(HTML).toContain('zeus-supervisor-theme');

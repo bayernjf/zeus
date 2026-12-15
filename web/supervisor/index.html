@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zeus 监督台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f1419'/%3E%3Cpath d='M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z' fill='none' stroke='%23e2a336' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='11.5' r='2' fill='%23e2a336'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="../zeus-tokens.css">
+<link rel="stylesheet" href="/zeus-tokens.css">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
@@ -2422,11 +2422,14 @@
     });
   }
 
-  // 主题初始化（先于首帧，避免闪烁）：显式存储 > 系统偏好
+  // 主题初始化（先于首帧，避免闪烁）：只认显式存储。
+  // 不跟 prefers-color-scheme：这个面板的 token 与视觉都以深底为准，浅色是
+  // 操作者自己切换后的次要主题。跟随系统会有一个很具体的问题——面板从旧地址
+  // （python http.server 的 :5173）搬到内核托管（:8787）后是另一个 origin，
+  // localStorage 是空的，这时候跟随系统就会让老用户一打开就发现「深色没了」。
   try {
     const savedTheme = localStorage.getItem(LS_THEME);
-    const preferLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-    document.documentElement.dataset.theme = savedTheme || (preferLight ? 'light' : 'dark');
+    document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
   } catch { document.documentElement.dataset.theme = 'dark'; }
   setTimeout(function initChrome() {
     applyI18n();

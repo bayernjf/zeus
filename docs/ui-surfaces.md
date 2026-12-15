@@ -48,3 +48,26 @@
 1. **需要一个菜单项**（人要在面板里点它）→ 进宿主侧栏：`VIEWS` 加键、加 `<section id="view-x" hidden>`、`route()` 接上。自身不发请求的视图要顺手 `setConn(true)`，否则冷启动状态灯不会亮（`#connText` 若挂 `data-i18n`，还会被 `applyI18n` 覆盖回初始文案，已去掉该属性）。
 2. **还需要独立地址**（分享、从 nudge 跳转、被外部链接）→ 保留自己的页面路由，同时提供 `?embed=1` 供宿主嵌入。
 3. **不需要被人在浏览器里看**（纯 API / MCP / CLI）→ 不进 UI 层，按 `tests/operator-surface-coverage.test.ts` 的规则登记为页面壳或 API-only。
+
+## 7. 从静态站搬到内核托管时，静态资源要一起搬
+
+页面本身托管了，不等于它引用的东西也托管了。`web/supervisor/index.html` 与 `web/portal/index.html` 的第 8 行都是 `<link rel="stylesheet" href="/zeus-tokens.css">`，这份文件是**全部颜色 token 的定义处**：
+
+- 在 `python -m http.server --directory web` 下，页面是 `/supervisor/index.html`，`../zeus-tokens.css` 能解析到。
+- 在内核托管的 `/supervisor` 下，页面没有目录层级，同一个相对链接落到 `/zeus-tokens.css` → 404。
+- 缺它的后果不是「稍微难看」：所有 `var(--…)` 失效，整个面板变成**无样式的白底黑字**，看起来就像「深色主题被删了」。
+
+所以宿主要同时提供 `GET /zeus-tokens.css`（`readWebAsset('zeus-tokens.css')`，一次读入缓存，缺失返 404 不崩），两个页面的引用改成绝对路径 `/zeus-tokens.css`。**以后再托管任何 `web/` 下的页面，先把它引用的资源列一遍。**
+
+## 8. 主题：默认深色，不跟随系统
+
+```
+document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
+```
+
+只认 localStorage 里显式存的 `light`，其余一律深色。不跟 `prefers-color-scheme`，原因很具体：
+
+- 面板的主色、token 与截图都以深底为准，浅色是操作者自己切换后的次要主题。
+- 从 `:5173`（python http.server）搬到 `:8787`（内核托管）是**换 origin**，localStorage 是空的。这时候跟随系统，系统设为浅色的机器一打开就发现「深色没了」——2026-12-16 实际发生过一次。
+
+左下角「深色 / 浅色」按钮仍然可切，切了会写 `zeus-supervisor-theme` 并保持。

@@ -3377,6 +3377,22 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           .type('text/html; charset=utf-8')
           .send(html.replace('</head>', `${ZEUS_FAVICON_LINK}${connScript}</head>`));
       });
+      // The supervisor draws every colour from this file. Under the old setup
+      // (`python -m http.server --directory web`) the page sat at
+      // `/supervisor/index.html` and its `../zeus-tokens.css` resolved; served
+      // from here the page is `/supervisor`, so the same relative link lands on
+      // `/zeus-tokens.css` — which 404s. Missing it does not degrade gracefully:
+      // every `var(--…)` becomes invalid and the console renders as unstyled
+      // black-on-white, which reads as "the dark theme is gone".
+      app.get('/zeus-tokens.css', async (_request: FastifyRequest, reply: FastifyReply) => {
+        const css = readWebAsset('zeus-tokens.css');
+        if (css === undefined) {
+          return reply
+            .code(404)
+            .send({ message: 'web/zeus-tokens.css not found', error: 'Not Found', statusCode: 404 });
+        }
+        return reply.type('text/css; charset=utf-8').send(css);
+      });
       app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
         const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
@@ -3704,6 +3720,20 @@ function supervisorPageHtml(): string | undefined {
     return undefined;
   }
   return supervisorHtmlCache;
+}
+const webAssetCache = new Map<string, string>();
+/** A static file under `web/`, cached after the first read. Undefined when the
+ *  file is missing, so the caller can answer 404 instead of a 500. */
+function readWebAsset(relativePath: string): string | undefined {
+  const hit = webAssetCache.get(relativePath);
+  if (hit !== undefined) return hit;
+  try {
+    const text = readFileSync(new URL(`../../web/${relativePath}`, import.meta.url), 'utf8');
+    webAssetCache.set(relativePath, text);
+    return text;
+  } catch {
+    return undefined;
+  }
 }
 export async function startServer(deps: HttpDeps, options: StartOptions = {}): Promise<FastifyInstance> {
   const app = await createHttpServer(deps);
