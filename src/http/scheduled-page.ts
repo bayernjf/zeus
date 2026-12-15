@@ -51,6 +51,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
   .brand .dot::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: #070b16; }
   h1 { margin: 0; font-size: 17px; letter-spacing: .2px; }
   .sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
   .nav { display: flex; gap: 4px; margin-left: 8px; }
   .nav a {
     padding: 6px 12px; border-radius: 9px; text-decoration: none;
@@ -607,7 +608,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
         state.runs = runs;
         if (button) { button.disabled = false; button.textContent = '立即运行'; }
         return boot().then(function () {
-          if (fresh.error) toast('运行失败：' + fresh.error, true);
+          if (fresh.error) toast('运行失败' + (fresh.failureLabel ? '（' + fresh.failureLabel + '）' : '') + '：' + fresh.error, true);
           else toast('已生成 ' + (fresh.output || '').length + ' 字');
           openRunOutput(id, fresh.id);
           return null;
@@ -672,16 +673,24 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
           tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : '');
           tag.textContent = run.trigger === 'manual' ? '手动' : '定时';
           row.append(when, tag);
-          if (run.output) {
+          if (run.output || run.error) {
             var link = document.createElement('a');
-            link.textContent = '查看 ' + run.output.length + ' 字' + (run.runtime ? ' · ' + run.runtime : '');
+            // A failed run used to be dead text: the hint lived only in the
+            // hover title, and the dialog's failure branch was unreachable from
+            // history. Both kinds open the same pane now.
+            link.textContent = run.output
+              ? '查看 ' + run.output.length + ' 字' + (run.runtime ? ' · ' + run.runtime : '')
+              : '查看失败详情' + (run.failureLabel ? '（' + run.failureLabel + '）' : '');
             link.setAttribute('data-run', run.id);
             row.append(link);
           }
           if (run.error) {
             var err = document.createElement('span');
             err.className = 'err';
-            err.textContent = run.error;
+            // The kind is the part the reader acts on; the raw message is the
+            // evidence. Both live in the row, the hint on hover.
+            if (run.failureHint) err.title = run.failureHint;
+            err.textContent = (run.failureLabel ? '[' + run.failureLabel + '] ' : '') + run.error;
             row.append(err);
           }
           if (!run.output && !run.error) {
@@ -800,7 +809,9 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       state.currentOutput = run.output || '';
       state.currentPromptId = promptId;
       document.getElementById('r-body').innerHTML = run.error
-        ? '<p>运行失败：' + esc(run.error) + '</p>'
+        ? '<p>运行失败' + (run.failureLabel ? '（' + esc(run.failureLabel) + '）' : '') +
+          '：' + esc(run.error) + '</p>' +
+          (run.failureHint ? '<p class="hint">怎么处理：' + esc(run.failureHint) + '</p>' : '')
         : renderMarkdownLite(state.currentOutput);
       var retry = document.getElementById('r-retry');
       var canSwap = !!run.error && (prompt.runtime || 'doubao') !== 'doubao';

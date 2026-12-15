@@ -6,7 +6,10 @@
  * tasks or worktrees, because a scheduled question has nobody to review it.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { ScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
+import type {
+  ScheduledPromptRun,
+  ScheduledPromptStore,
+} from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import type { ScheduledPromptFire } from '../core/org/scheduled-prompt-runner.js';
 import type {
   CreateScheduledPromptInput,
@@ -14,6 +17,7 @@ import type {
   UpdateScheduledPromptInput,
 } from '../core/org/scheduled-prompts.js';
 import { nextRunAt, parseScheduleText } from '../core/org/scheduled-prompts.js';
+import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS, classifyRunFailure } from '../core/org/run-failure.js';
 import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
 
 export interface ScheduledPromptDeps {
@@ -160,7 +164,13 @@ export async function runScheduledPromptRoute(
     } catch (thrown) {
       const message = thrown instanceof Error ? thrown.message : String(thrown);
       deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
-      const run = deps.store.recordRun({ promptId: prompt.id, firedAt, error: message, trigger: 'manual' });
+      const run = deps.store.recordRun({
+        promptId: prompt.id,
+        firedAt,
+        error: message,
+        failureKind: classifyRunFailure(thrown),
+        trigger: 'manual',
+      });
       return { ok: false, run, error: message };
     }
   };
@@ -191,7 +201,22 @@ export function listScheduledPromptRunsRoute(
   const { limit } = (request.query ?? {}) as { limit?: string };
   const parsed = Number(limit);
   const bounded = Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 100) : 20;
-  return reply.send({ runs: deps.store.listRuns(id, bounded) });
+  // The label and the "what to do" hint ride along with the row: the page is a
+  // single inline script and cannot import the taxonomy, and duplicating seven
+  // strings there guarantees they drift.
+  return reply.send({ runs: deps.store.listRuns(id, bounded).map(withFailureHelp) });
+}
+
+function withFailureHelp(run: ScheduledPromptRun): ScheduledPromptRun & {
+  failureLabel?: string;
+  failureHint?: string;
+} {
+  if (!run.failureKind) return run;
+  return {
+    ...run,
+    failureLabel: RUN_FAILURE_LABELS[run.failureKind],
+    failureHint: RUN_FAILURE_HINTS[run.failureKind],
+  };
 }
 
 /**

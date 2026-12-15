@@ -6,6 +6,7 @@
  * read and review. Sharing one table would blur those two delivery models.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { isRunFailureKind, type RunFailureKind } from '../org/run-failure.js';
 import {
   normalizeCreateInput,
   normalizeRuntime,
@@ -65,6 +66,8 @@ export interface ScheduledPromptRun {
   /** Legacy card id from before 0029; scheduled runs answer with text now. */
   cardId?: string | undefined;
   error?: string | undefined;
+  /** Why it failed, so two failures that need opposite fixes look different. */
+  failureKind?: RunFailureKind | undefined;
   /** The answer the runtime printed. Empty for failures and legacy card runs. */
   output?: string | undefined;
   runtime?: string | undefined;
@@ -78,6 +81,7 @@ export interface RecordRunInput {
   windowKey?: string | undefined;
   cardId?: string | undefined;
   error?: string | undefined;
+  failureKind?: RunFailureKind | undefined;
   output?: string | undefined;
   runtime?: string | undefined;
   durationMs?: number | undefined;
@@ -295,8 +299,8 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     this.db
       .prepare(
         `INSERT INTO scheduled_prompt_runs
-          (id, prompt_id, fired_at, window_key, card_id, error, output, runtime, duration_ms, trigger)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, prompt_id, fired_at, window_key, card_id, error, failure_kind, output, runtime, duration_ms, trigger)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -305,6 +309,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         run.windowKey ?? null,
         run.cardId ?? null,
         run.error ?? null,
+        run.failureKind ?? null,
         run.output ?? null,
         run.runtime ?? null,
         run.durationMs ?? null,
@@ -341,6 +346,7 @@ function runFromRow(row: Row): ScheduledPromptRun {
     windowKey: optionalText(row.window_key),
     cardId: optionalText(row.card_id),
     error: optionalText(row.error),
+    failureKind: isRunFailureKind(row.failure_kind) ? row.failure_kind : undefined,
     output: optionalText(row.output),
     runtime: optionalText(row.runtime),
     durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,

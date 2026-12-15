@@ -69,7 +69,13 @@ describe('ScheduledPromptRunner', () => {
     const second = await runner.tick(new Date('2026-12-15T12:00:30Z'));
 
     expect(first.failed).toEqual([
-      { id: created.id, name: '每日英语单词', error: 'runtime "doubao" exited 1: quota exhausted' },
+      {
+        id: created.id,
+        name: '每日英语单词',
+        error: 'runtime "doubao" exited 1: quota exhausted',
+        // "quota exhausted" is a throttle story: the fix is to wait, not to debug.
+        failureKind: 'rate_limit',
+      },
     ]);
     expect(second.failed).toEqual([]);
     expect(fire).toHaveBeenCalledTimes(1);

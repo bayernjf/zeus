@@ -8,6 +8,7 @@
  * stays a thin wrapper around it.
  */
 import type { ScheduledPrompt } from './scheduled-prompts.js';
+import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS } from './run-failure.js';
 import type { ScheduledPromptRun } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 export interface ExportOptions {
@@ -71,7 +72,10 @@ export function exportRunFilename(
 }
 
 function statusLine(run: ScheduledPromptRun): string {
-  if (run.error) return `失败：${run.error}`;
+  if (run.error) {
+    const label = run.failureKind ? RUN_FAILURE_LABELS[run.failureKind] : '';
+    return label ? `失败（${label}）：${run.error}` : `失败：${run.error}`;
+  }
   if (run.output && run.output.trim()) return '成功';
   return '成功（没有产出文本）';
 }
@@ -96,6 +100,7 @@ export function exportRunMarkdown(
     `- 运行时间：${stamp(run.firedAt, zone)}（${zone}）`,
     `- 运行时：${run.runtime ?? '未记录'}${run.durationMs != null ? ` · ${Math.round(run.durationMs / 1000)} 秒` : ''}`,
     `- 状态：${statusLine(run)}`,
+    ...(run.error && run.failureKind ? [`- 怎么处理：${RUN_FAILURE_HINTS[run.failureKind]}`] : []),
     '',
     '---',
     '',
