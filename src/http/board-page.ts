@@ -11,6 +11,7 @@
  *     once and keeps it in localStorage. Service credentials are not usable
  *     from a browser, so this page is for the local operator.
  */
+import { ZEUS_FAVICON_LINK } from './page-icon.js';
 
 export const BOARD_PAGE_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -18,6 +19,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Apollo Board · zeus</title>
+${ZEUS_FAVICON_LINK}
 <style>
   :root {
     --bg: #070b16;
