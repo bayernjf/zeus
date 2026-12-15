@@ -105,6 +105,12 @@ export interface ScheduledPromptStore {
   recordManualRun(id: string, ran: { at: string; cardId?: string; error?: string }): void;
   /** Append to the prompt's run history. Never throws on a missing prompt. */
   recordRun(run: RecordRunInput): ScheduledPromptRun;
+  /**
+   * Drop run rows whose prompt no longer exists; returns how many went away.
+   * Deleting a prompt already cascades, so this only repairs damage from before
+   * that existed — but it is cheap and idempotent, so boot calls it once.
+   */
+  deleteOrphans(): number;
   /** Newest first. */
   listRuns(promptId: string, limit?: number): ScheduledPromptRun[];
   /**
@@ -168,8 +174,34 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
   };
 }
 
+/**
+ * Runs kept per prompt. A daily prompt writes ~365 rows a year at under 1 KB
+ * each, so this is a leak stopper rather than a capacity lever — but a run row
+ * is only interesting while the answer is still something you might compare
+ * against, and nobody scrolls 500 entries.
+ */
+export const DEFAULT_PROMPT_RUN_KEEP = 200;
+
+export interface ScheduledPromptStoreOptions {
+  /**
+   * How many runs to keep per prompt. Older rows are trimmed on write, so the
+   * table cannot grow without bound on an unattended process.
+   */
+  keepRuns?: number | undefined;
+}
+
 export class SqliteScheduledPromptStore implements ScheduledPromptStore {
-  constructor(private readonly db: DatabaseSync) {}
+  private readonly keepRuns: number;
+
+  constructor(
+    private readonly db: DatabaseSync,
+    options: ScheduledPromptStoreOptions = {},
+  ) {
+    this.keepRuns =
+      options.keepRuns !== undefined && Number.isFinite(options.keepRuns) && options.keepRuns > 0
+        ? Math.floor(options.keepRuns)
+        : DEFAULT_PROMPT_RUN_KEEP;
+  }
 
   list(organizationId?: string): ScheduledPrompt[] {
     const rows = organizationId
@@ -260,8 +292,23 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
   }
 
   delete(id: string): boolean {
+    // Cascade: a run row without its prompt is unreachable from every surface
+    // (the page lists runs per prompt), so leaving it is a table that only
+    // grows. Three such rows had already accumulated before this existed.
+    this.db.prepare('DELETE FROM scheduled_prompt_runs WHERE prompt_id = ?').run(id);
     const result = this.db.prepare('DELETE FROM scheduled_prompts WHERE id = ?').run(id);
     return Number(result.changes) > 0;
+  }
+
+  /**
+   * Drop run rows whose prompt no longer exists. Cheap, idempotent, and safe to
+   * call on boot: it repairs damage done before the cascade existed.
+   */
+  deleteOrphans(): number {
+    const result = this.db
+      .prepare('DELETE FROM scheduled_prompt_runs WHERE prompt_id NOT IN (SELECT id FROM scheduled_prompts)')
+      .run();
+    return Number(result.changes) || 0;
   }
 
   markFired(
@@ -315,7 +362,24 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         run.durationMs ?? null,
         run.trigger,
       );
+    this.trimRuns(run.promptId);
     return { id, ...run };
+  }
+
+  /** Keep the newest `keepRuns` rows of one prompt; ties break on insertion order. */
+  private trimRuns(promptId: string): void {
+    this.db
+      .prepare(
+        `DELETE FROM scheduled_prompt_runs
+         WHERE prompt_id = ?
+           AND id NOT IN (
+             SELECT id FROM scheduled_prompt_runs
+             WHERE prompt_id = ?
+             ORDER BY fired_at DESC, rowid DESC
+             LIMIT ?
+           )`,
+      )
+      .run(promptId, promptId, this.keepRuns);
   }
 
   listRuns(promptId: string, limit = 20): ScheduledPromptRun[] {
@@ -357,6 +421,14 @@ function runFromRow(row: Row): ScheduledPromptRun {
 export class MemoryScheduledPromptStore implements ScheduledPromptStore {
   private readonly prompts = new Map<string, ScheduledPrompt>();
   private readonly runs: ScheduledPromptRun[] = [];
+  private readonly keepRuns: number;
+
+  constructor(options: ScheduledPromptStoreOptions = {}) {
+    this.keepRuns =
+      options.keepRuns !== undefined && Number.isFinite(options.keepRuns) && options.keepRuns > 0
+        ? Math.floor(options.keepRuns)
+        : DEFAULT_PROMPT_RUN_KEEP;
+  }
 
   list(organizationId?: string): ScheduledPrompt[] {
     const all = [...this.prompts.values()];
@@ -393,7 +465,22 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
   }
 
   delete(id: string): boolean {
-    return this.prompts.delete(id);
+    const existed = this.prompts.delete(id);
+    // Cascade, same as the SQLite store: a run without its prompt is
+    // unreachable from the page, which lists runs one prompt at a time.
+    for (let at = this.runs.length - 1; at >= 0; at -= 1) {
+      if (this.runs[at]?.promptId === id) this.runs.splice(at, 1);
+    }
+    return existed;
+  }
+
+  deleteOrphans(): number {
+    const before = this.runs.length;
+    for (let at = this.runs.length - 1; at >= 0; at -= 1) {
+      const run = this.runs[at];
+      if (run && !this.prompts.has(run.promptId)) this.runs.splice(at, 1);
+    }
+    return before - this.runs.length;
   }
 
   markFired(
@@ -428,7 +515,16 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
     const id = `spr-${Date.parse(run.firedAt).toString(36)}-${String(++counter).padStart(4, '0')}`;
     const record: ScheduledPromptRun = { id, ...run };
     this.runs.unshift(record);
-    if (this.runs.length > 500) this.runs.length = 500;
+    // Trim per prompt, not globally: one busy prompt must not evict another's
+    // history (the old global cap of 500 did exactly that).
+    const mine = this.runs.filter(candidate => candidate.promptId === run.promptId);
+    if (mine.length > this.keepRuns) {
+      const doomed = new Set(mine.slice(this.keepRuns).map(candidate => candidate.id));
+      for (let at = this.runs.length - 1; at >= 0; at -= 1) {
+        const candidate = this.runs[at];
+        if (candidate && doomed.has(candidate.id)) this.runs.splice(at, 1);
+      }
+    }
     return record;
   }
 
