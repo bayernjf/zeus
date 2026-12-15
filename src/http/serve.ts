@@ -903,7 +903,16 @@ async function main(): Promise<void> {
     // Nothing here touches the board, the org task queue or a git worktree — a
     // "list ten words every evening" job has no reviewer and no repository.
     if (orgService) {
-      const scheduledStore = db ? new SqliteScheduledPromptStore(db) : new MemoryScheduledPromptStore();
+      const runKeep = Number(process.env.ZEUS_PROMPT_RUN_KEEP);
+      const keepRuns = Number.isInteger(runKeep) && runKeep > 0 ? runKeep : undefined;
+      const scheduledStore = db
+        ? new SqliteScheduledPromptStore(db, keepRuns !== undefined ? { keepRuns } : {})
+        : new MemoryScheduledPromptStore(keepRuns !== undefined ? { keepRuns } : {});
+      // Runs whose prompt was deleted before the cascade existed are unreachable
+      // from every surface. One cheap sweep on boot, and the count is logged so a
+      // regression (cascade removed) shows up as a non-zero number next restart.
+      const orphans = scheduledStore.deleteOrphans();
+      if (orphans > 0) log.info('scheduled-prompts', 'dropped orphan runs', { orphans });
       const defaultOrganizationId =
         process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
       if (defaultOrganizationId) {

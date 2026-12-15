@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryScheduledPromptStore } from './sqlite-scheduled-prompt-store.js';
+import { migrate, openSqlite } from './index.js';
+import {
+  DEFAULT_PROMPT_RUN_KEEP,
+  MemoryScheduledPromptStore,
+  SqliteScheduledPromptStore,
+} from './sqlite-scheduled-prompt-store.js';
 import type { CreateScheduledPromptInput } from '../org/scheduled-prompts.js';
+
+/** Same store backed by a real schema, so the SQL paths are not untested. */
+function sqliteStore(options: { keepRuns?: number } = {}): SqliteScheduledPromptStore {
+  const db = openSqlite(':memory:');
+  migrate(db);
+  return new SqliteScheduledPromptStore(db, options);
+}
 
 const input: CreateScheduledPromptInput = {
   organizationId: 'org:test',
@@ -73,5 +85,72 @@ describe('scheduled prompt run history', () => {
       store.recordRun({ promptId: created.id, firedAt: `2026-12-15T1${i}:00:00Z`, trigger: 'schedule' });
     }
     expect(store.listRuns(created.id, 2)).toHaveLength(2);
+  });
+});
+
+describe('run history has a floor and a ceiling', () => {
+  it('deleting a prompt takes its runs with it (both stores)', () => {
+    const memory = new MemoryScheduledPromptStore();
+    const sqlite = sqliteStore();
+    for (const store of [memory, sqlite]) {
+      const kept = store.create(input, new Date('2026-12-01T00:00:00Z'));
+      const doomed = store.create({ ...input, name: '要被删的' }, new Date('2026-12-01T00:00:00Z'));
+      store.recordRun({ promptId: kept.id, firedAt: '2026-12-15T12:00:00Z', trigger: 'schedule' });
+      store.recordRun({ promptId: doomed.id, firedAt: '2026-12-15T12:00:00Z', trigger: 'schedule' });
+
+      expect(store.delete(doomed.id)).toBe(true);
+      // A run without its prompt is unreachable from the page, which lists runs
+      // one prompt at a time; leaving it is a table that only grows.
+      expect(store.listRuns(doomed.id)).toEqual([]);
+      expect(store.listRuns(kept.id)).toHaveLength(1);
+    }
+  });
+
+  it('trims the oldest runs past the keep limit, newest survive', () => {
+    const store = sqliteStore({ keepRuns: 3 });
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    for (let i = 0; i < 6; i += 1) {
+      store.recordRun({ promptId: created.id, firedAt: `2026-12-15T1${i}:00:00Z`, trigger: 'schedule' });
+    }
+    const runs = store.listRuns(created.id, 50);
+    expect(runs).toHaveLength(3);
+    expect(runs.map((run) => run.firedAt)).toEqual([
+      '2026-12-15T15:00:00Z',
+      '2026-12-15T14:00:00Z',
+      '2026-12-15T13:00:00Z',
+    ]);
+  });
+
+  it('trims per prompt: one chatty prompt must not evict another history', () => {
+    const store = sqliteStore({ keepRuns: 2 });
+    const quiet = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    const chatty = store.create({ ...input, name: '话多的' }, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({ promptId: quiet.id, firedAt: '2026-12-15T09:00:00Z', trigger: 'schedule' });
+    for (let i = 0; i < 5; i += 1) {
+      store.recordRun({ promptId: chatty.id, firedAt: `2026-12-15T1${i}:00:00Z`, trigger: 'schedule' });
+    }
+    expect(store.listRuns(quiet.id)).toHaveLength(1);
+    expect(store.listRuns(chatty.id)).toHaveLength(2);
+  });
+
+  it('sweeps runs whose prompt is gone (damage from before the cascade)', () => {
+    const memory = new MemoryScheduledPromptStore();
+    const sqlite = sqliteStore();
+    for (const store of [memory, sqlite]) {
+      const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+      store.recordRun({ promptId: created.id, firedAt: '2026-12-15T12:00:00Z', trigger: 'schedule' });
+      // Simulate an orphan written by a build that deleted prompts without
+      // touching runs: record under an id no prompt owns.
+      store.recordRun({ promptId: 'sp-already-deleted', firedAt: '2026-12-15T12:00:00Z', trigger: 'schedule' });
+
+      expect(store.deleteOrphans()).toBe(1);
+      expect(store.listRuns(created.id)).toHaveLength(1);
+      // Idempotent: a second sweep finds nothing.
+      expect(store.deleteOrphans()).toBe(0);
+    }
+  });
+
+  it('defaults to a limit that is a leak stopper, not a budget', () => {
+    expect(DEFAULT_PROMPT_RUN_KEEP).toBe(200);
   });
 });
