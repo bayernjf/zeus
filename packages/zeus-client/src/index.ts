@@ -197,7 +197,7 @@ export class ZeusClientError extends Error {
 // ---------------------------------------------------------------------------
 
 export interface ZeusClientOptions {
-  /** e.g. http://127.0.0.1:8790 - no trailing slash required. */
+  /** e.g. http://127.0.0.1:8787 - no trailing slash required. */
   baseUrl: string;
   /** Bearer token sent as `Authorization: Bearer <token>`. */
   token: string;
