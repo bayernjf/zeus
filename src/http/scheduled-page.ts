@@ -6,12 +6,14 @@
  * board's credential handling (hub session or pasted operator token) so a
  * browser that can see cards can also manage what creates them.
  */
+import { ZEUS_FAVICON_LINK } from './page-icon.js';
 export const SCHEDULED_PAGE_HTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>定时任务 · zeus</title>
+${ZEUS_FAVICON_LINK}
 <style>
   :root {
     --bg: #070b16;
