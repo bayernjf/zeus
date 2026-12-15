@@ -866,12 +866,23 @@ async function main(): Promise<void> {
       const defaultOrganizationId =
         process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
       if (defaultOrganizationId) {
+        const scheduledRuntime = process.env.ZEUS_SCHEDULED_RUNTIME?.trim() || 'doubao';
         const promptExecutor = createPromptExecutor({
           spawn: hostSpawn,
           resolveAdapter: id => runtimeRegistry.get(id),
           runsRoot: process.env.ZEUS_PROMPT_RUNS_DIR?.trim()
             || join(dbFile ? dirname(dbFile) : process.cwd(), 'prompt-runs'),
-          defaultRuntime: process.env.ZEUS_SCHEDULED_RUNTIME?.trim() || 'doubao',
+          defaultRuntime: scheduledRuntime,
+          // A throttled primary must not leave the 09:00 row dead: try the other
+          // installed CLI once. The default is whichever of the two is not the
+          // primary, so flipping ZEUS_SCHEDULED_RUNTIME keeps a working pair.
+          // ZEUS_SCHEDULED_FALLBACK_RUNTIME='' disables the fallback.
+          fallbackRuntime:
+            process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME === undefined
+              ? scheduledRuntime === 'doubao'
+                ? 'codebuddy'
+                : 'doubao'
+              : process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME.trim(),
         });
         const fire = (prompt: ScheduledPrompt) => promptExecutor.run(prompt);
         scheduledPrompts = {

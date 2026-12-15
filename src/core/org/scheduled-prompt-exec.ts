@@ -10,6 +10,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RuntimeCommandPolicy } from '../../execution/apollo/agent-runtime/runtime-registry.js';
+import { describeRateLimit, detectRateLimit } from '../../execution/apollo/agent-runtime/rate-limit.js';
 import type { ScheduledPrompt } from './scheduled-prompts.js';
 
 export interface PromptSpawnResult {
@@ -47,6 +48,13 @@ export interface PromptExecutorDeps {
   runsRoot: string;
   /** Runtime used when the prompt does not name one. */
   defaultRuntime: string;
+  /**
+   * Runtime tried once when the primary one is throttled. A scheduled prompt is
+   * unattended: if codebuddy answers 429 at 09:00 nobody is there to press retry,
+   * so the row would just read "failed" for a reason the operator cannot act on.
+   * Empty disables the fallback.
+   */
+  fallbackRuntime?: string | undefined;
   timeoutMs?: number | undefined;
   now?: (() => Date) | undefined;
 }
@@ -55,6 +63,17 @@ export interface PromptExecutorDeps {
 export const DEFAULT_PROMPT_RUN_TIMEOUT_MS = 10 * 60_000;
 /** Same cap the apollo run store uses, so a chatty runtime cannot bloat SQLite. */
 export const PROMPT_OUTPUT_LIMIT = 64_000;
+
+/** Throttled provider: the CLI exited 0 but never ran the prompt. */
+export class PromptRateLimited extends Error {
+  constructor(
+    message: string,
+    readonly runtime: string,
+  ) {
+    super(message);
+    this.name = 'PromptRateLimited';
+  }
+}
 
 /**
  * Some CLIs open with machine chatter (`{"type":"session","session_id":…}`)
@@ -86,47 +105,68 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_PROMPT_RUN_TIMEOUT_MS;
   const now = deps.now ?? (() => new Date());
 
+  async function attempt(runtime: string, prompt: ScheduledPrompt): Promise<PromptRunResult> {
+    const adapter = deps.resolveAdapter(runtime);
+    if (!adapter) {
+      throw new Error(`scheduled prompt names runtime "${runtime}", which is not registered`);
+    }
+    const startedAt = now();
+    // A fresh directory per run keeps the runtime's own droppings (it may write
+    // files even for a pure question) away from the repository.
+    const dir = join(deps.runsRoot, prompt.id, startedAt.toISOString().replace(/[:.]/g, '-'));
+    mkdirSync(dir, { recursive: true });
+
+    const argv = adapter.buildCommand(prompt.prompt, dir);
+    adapter.materialize?.(prompt.prompt, dir);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const result = await deps.spawn(argv, { cwd: dir, signal: controller.signal, timeoutMs });
+      const text = stripRuntimeBanner(result.output.trim());
+      if (result.timedOut) {
+        throw new Error(
+          `runtime "${runtime}" timed out after ${Math.round(timeoutMs / 1000)}s${text ? `: ${text.slice(-400)}` : ''}`,
+        );
+      }
+      if ((result.exitCode ?? 1) !== 0) {
+        throw new Error(
+          `runtime "${runtime}" exited ${String(result.exitCode)}${text ? `: ${text.slice(-400)}` : ' with no output'}`,
+        );
+      }
+      // A throttled CLI exits 0 with a 429 sentence and no answer; treat that as
+      // a failure so the row and the fallback below can act on it.
+      const throttle = detectRateLimit(text);
+      if (throttle.limited) throw new PromptRateLimited(describeRateLimit(throttle, runtime), runtime);
+      if (!text) throw new Error(`runtime "${runtime}" produced no output`);
+      return {
+        output: text.length > PROMPT_OUTPUT_LIMIT ? text.slice(0, PROMPT_OUTPUT_LIMIT) : text,
+        runtime,
+        durationMs: Math.max(0, Date.parse(result.completedAt) - Date.parse(result.startedAt)),
+        exitCode: result.exitCode,
+        dir,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     async run(prompt: ScheduledPrompt): Promise<PromptRunResult> {
-      const runtime = (prompt.runtime ?? '').trim() || deps.defaultRuntime;
-      const adapter = deps.resolveAdapter(runtime);
-      if (!adapter) {
-        throw new Error(`scheduled prompt names runtime "${runtime}", which is not registered`);
-      }
-      const startedAt = now();
-      // A fresh directory per run keeps the runtime's own droppings (it may write
-      // files even for a pure question) away from the repository.
-      const dir = join(deps.runsRoot, prompt.id, startedAt.toISOString().replace(/[:.]/g, '-'));
-      mkdirSync(dir, { recursive: true });
-
-      const argv = adapter.buildCommand(prompt.prompt, dir);
-      adapter.materialize?.(prompt.prompt, dir);
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const primary = (prompt.runtime ?? '').trim() || deps.defaultRuntime;
       try {
-        const result = await deps.spawn(argv, { cwd: dir, signal: controller.signal, timeoutMs });
-        const text = stripRuntimeBanner(result.output.trim());
-        if (result.timedOut) {
-          throw new Error(
-            `runtime "${runtime}" timed out after ${Math.round(timeoutMs / 1000)}s${text ? `: ${text.slice(-400)}` : ''}`,
-          );
+        return await attempt(primary, prompt);
+      } catch (error) {
+        const fallback = (deps.fallbackRuntime ?? '').trim();
+        const retryable = error instanceof PromptRateLimited && fallback.length > 0 && fallback !== primary;
+        if (!retryable) throw error;
+        try {
+          return await attempt(fallback, prompt);
+        } catch (second) {
+          const first = error instanceof Error ? error.message : String(error);
+          const next = second instanceof Error ? second.message : String(second);
+          throw new Error(`${first}；备用运行时 "${fallback}" 同样没跑成：${next}`);
         }
-        if ((result.exitCode ?? 1) !== 0) {
-          throw new Error(
-            `runtime "${runtime}" exited ${String(result.exitCode)}${text ? `: ${text.slice(-400)}` : ' with no output'}`,
-          );
-        }
-        if (!text) throw new Error(`runtime "${runtime}" produced no output`);
-        return {
-          output: text.length > PROMPT_OUTPUT_LIMIT ? text.slice(0, PROMPT_OUTPUT_LIMIT) : text,
-          runtime,
-          durationMs: Math.max(0, Date.parse(result.completedAt) - Date.parse(result.startedAt)),
-          exitCode: result.exitCode,
-          dir,
-        };
-      } finally {
-        clearTimeout(timer);
       }
     },
   };

@@ -22,6 +22,7 @@ import { GRADE_RAISE_ARG, gradeAtLeast } from '../../core/org/sop/catalog.js';
 import { APOLLO_PLAN_TOOL, apolloRunTool, runtimeIdFromTool, type ApolloPlan } from './invoker.js';
 import { requiredGradeForRun } from './authority.js';
 import { runtimeRegistry } from './agent-runtime/runtime-registry.js';
+import { describeRateLimit, detectRateLimit } from './agent-runtime/rate-limit.js';
 import {
   resolveExecutionPreset,
   type AgentProfileLookup,
@@ -366,6 +367,26 @@ export class ApolloOrgTaskExecutor implements OrgTaskExecutorV2 {
     })) as unknown as ApolloRunRecord;
 
     const budgetStatus: ApolloBudgetStatus = evaluateBudget([...priorRuns, evidence], budget);
+
+    // Exit 0 is not proof the runtime did anything: a throttled provider answers
+    // with a 429 sentence and still exits 0 (codebuddy 2.191.0, b-040 on
+    // 2026-12-15). Trusting the code there turns a dead run into a green review,
+    // so the output is checked first.
+    if (result.exitCode === 0) {
+      const throttle = detectRateLimit(result.output);
+      if (throttle.limited) {
+        throw ExecutorError.business(describeRateLimit(throttle, plan.runtime.id), {
+          detail: {
+            runtimeId: plan.runtime.id,
+            exitCode: result.exitCode,
+            rateLimited: true,
+            resetAt: throttle.resetAt ?? null,
+            output: result.output.slice(0, 2000),
+            runId: evidence.id,
+          },
+        });
+      }
+    }
 
     if (result.exitCode !== 0) {
       throw ExecutorError.business(

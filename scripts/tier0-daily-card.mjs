@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * T0-M3 daily fixed card: create the bayjf doc-index card, dispatch it to
- * auriga, wait for the run to park in review, and leave the gate report on the
- * card.
+ * T0-M3 daily fixed card: create the bayjf doc-index card, dispatch it to the
+ * configured employee, wait for the run to park in review, and leave the gate
+ * report on the card. The executor is an employee resolved by baseAgentId, so
+ * swapping runtimes is a one-variable change (TIER0_DAILY_RUNTIME, default
+ * codebuddy) and does not touch the card shape.
  *
  * Approval is switched by TIER0_DAILY_ACCEPT: off by default (the card parks in
  * review for a human), on in the launchd wrapper so an unattended 09:00 run
@@ -17,6 +19,9 @@
  *   TIER0_DAILY_OUT    default <zeus>/data/daily
  *   TIER0_DAILY_TIMEOUT_MS default 900000 (15 min)
  *   TIER0_DAILY_ACCEPT default off; 1 accepts the card once it is in_review
+ *   TIER0_DAILY_RUNTIME default doubao; which agent employee takes the card
+ *   TIER0_DAILY_FALLBACK_RUNTIME default codebuddy; used from attempt 2 onwards,
+ *     so a throttled primary does not burn all retries on the same 429
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,6 +35,14 @@ const ORG = 'org:tier0-daily';
 // T0-M8: an unattended 09:00 run should close its own loop. Default stays off so
 // a manual run still parks in review for a human.
 const ACCEPT = ['1', 'true', 'yes', 'on'].includes(String(process.env.TIER0_DAILY_ACCEPT || '').trim().toLowerCase());
+// Which agent employee takes the daily card. doubao is the default: it carries
+// its own account and is not subject to codebuddy's hourly quota (which returned
+// 429 for two hours straight on 2026-12-15). codebuddy is the second choice.
+const RUNTIME = (process.env.TIER0_DAILY_RUNTIME || 'doubao').trim();
+// The 09:00 run is unattended: if the primary runtime is throttled, retrying the
+// same account three times just records the same 429 three times. From the
+// second attempt the card goes to this runtime instead (empty disables).
+const FALLBACK_RUNTIME = (process.env.TIER0_DAILY_FALLBACK_RUNTIME ?? 'codebuddy').trim();
 
 if (!TOKEN) {
   console.error('ZEUS_INTERNAL_TOKEN is required');
@@ -103,14 +116,23 @@ async function main() {
   await api('/api/v1/org/organizations', { method: 'POST', body: { id: ORG, name: 'Tier 0 每日卡', scaleTier: 'single' } });
   const roster = await api(`/api/v1/board/participants?organizationId=${encodeURIComponent(ORG)}`);
   const participants = Array.isArray(roster.body?.participants) ? roster.body.participants : [];
-  const auriga = participants.find((p) => p.type === 'agent' && p.baseAgentId === 'auriga');
-  if (!auriga?.id) {
-    log('setup', { organization: ORG, error: 'no agent employee with runtime auriga in roster; run roster initialization first' });
+  const findByRuntime = (runtime) => participants.find((p) => p.type === 'agent' && p.baseAgentId === runtime);
+  const seenRuntimes = participants.filter((p) => p.type === 'agent').map((p) => p.baseAgentId).join(', ') || 'none';
+  const executor = findByRuntime(RUNTIME);
+  if (!executor?.id) {
+    log('setup', { organization: ORG, error: `no agent employee with runtime ${RUNTIME} in roster (have: ${seenRuntimes})`, wanted: RUNTIME });
     save();
     process.exit(1);
   }
-  const assigneeRef = `agent:${auriga.id}`;
-  log('setup', { organization: ORG, assignee: assigneeRef, runtime: auriga.baseAgentId });
+  /** Which employee takes this attempt: primary first, fallback from attempt 2. */
+  const pickAssignee = (attempt) => {
+    if (attempt > 1 && FALLBACK_RUNTIME && FALLBACK_RUNTIME !== RUNTIME) {
+      const backup = findByRuntime(FALLBACK_RUNTIME);
+      if (backup?.id) return { ref: `agent:${backup.id}`, runtime: backup.baseAgentId };
+    }
+    return { ref: `agent:${executor.id}`, runtime: executor.baseAgentId };
+  };
+  log('setup', { organization: ORG, assignee: `agent:${executor.id}`, runtime: executor.baseAgentId, fallback: FALLBACK_RUNTIME || null, have: seenRuntimes });
 
   // One card per day. A same-day rerun reuses an open/reviewed card; a blocked
   // card is never re-run in place (its run stays bound to the failed org task),
@@ -123,6 +145,7 @@ async function main() {
   let lastOrgStatus = null;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const assignee = pickAssignee(attempt);
     const listed = await api('/api/v1/board/tasks');
     const tasks = Array.isArray(listed.body) ? listed.body : (listed.body?.tasks ?? []);
     const sameDay = tasks.filter((task) => task.title === title || task.title.startsWith(`${title}（重试`));
@@ -130,14 +153,14 @@ async function main() {
     let card = reusable;
     if (!reusable) {
       const retry = sameDay.length;
-      const cardTitle = retry > 0 ? `${title}（重试 ${retry}）` : title;
+      const cardTitle = retry > 0 ? `${title}（重试 ${retry}·${assignee.runtime}）` : title;
       const created = await api('/api/v1/board/tasks', {
         method: 'POST',
         body: {
           title: cardTitle,
           description: `Run \`npm run doc:index\` to regenerate docs/000MYCODES_DOC_INDEX.md, then \`npm run check:doc-index\`. Append a line "- ${date} doc-index: refreshed" (index changed) or "- ${date} doc-index: no-change" to docs/tier0/daily-log.md, creating the file with a "# Tier 0 每日跑穿记录" heading if it is missing. Commit everything with message "docs(daily): ${date}". Do not touch any other file.`,
           acceptance: 'check:doc-index passes, the daily-log line for the date exists, and the change is committed',
-          assignee: assigneeRef,
+          assignee: assignee.ref,
           status: 'todo',
         },
       });
@@ -148,7 +171,7 @@ async function main() {
       }
       card = created.body;
     }
-    log('card', { id: card.id, reused: Boolean(reusable), status: card.status, attempt });
+    log('card', { id: card.id, reused: Boolean(reusable), status: card.status, attempt, assignee: assignee.ref, runtime: assignee.runtime });
     if (card.status === 'in_review' || card.status === 'done') {
       log('already', { status: card.status });
       // A previous run may have parked in review with no one watching (T0-M8).

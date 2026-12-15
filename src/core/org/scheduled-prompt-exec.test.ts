@@ -95,3 +95,54 @@ describe('createPromptExecutor', () => {
     await expect(executor(spawn).run(prompt())).rejects.toThrow(/produced no output/);
   });
 });
+// 2026-12-15: codebuddy answered a throttled request with "429 您的使用量已超出
+// 频率限制" and exit 0, and the card walked into review as if it had worked.
+const THROTTLED =
+  '429 您的使用量已超出频率限制，将在 2026-12-15 14:07:01 UTC+8 重置，您也可以切换其他模型继续使用。';
+
+describe('throttled provider is a failure, not an answer', () => {
+  it('is rejected even though the CLI exited 0', async () => {
+    const spawn = vi.fn(async () => ok(THROTTLED));
+    await expect(executor(spawn).run(prompt())).rejects.toThrow(/被限流/);
+  });
+
+  it('keeps the provider reset time in the message', async () => {
+    const spawn = vi.fn(async () => ok(THROTTLED));
+    await expect(executor(spawn).run(prompt())).rejects.toThrow(/2026-12-15 14:07:01 UTC\+8/);
+  });
+
+  it('retries once on the fallback runtime and reports which one answered', async () => {
+    const spawn = vi
+      .fn()
+      .mockResolvedValueOnce(ok(THROTTLED))
+      .mockResolvedValueOnce(ok('十个单词：deadline、stakeholder……'));
+    const ex = createPromptExecutor({
+      spawn: spawn as never,
+      resolveAdapter: id =>
+        id === 'codebuddy'
+          ? { id: 'codebuddy', buildCommand: (t: string) => ['codebuddy', '-p', t] }
+          : { id: 'doubao', buildCommand: (t: string) => ['doubao', '-p', t] },
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-prompt-runs-')),
+      defaultRuntime: 'codebuddy',
+      fallbackRuntime: 'doubao',
+      now: () => new Date('2026-12-15T12:00:00.000Z'),
+    });
+    const result = await ex.run(prompt({ runtime: 'codebuddy' }));
+    expect(result.runtime).toBe('doubao');
+    expect(result.output).toContain('deadline');
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry when no fallback is configured', async () => {
+    const spawn = vi.fn(async () => ok(THROTTLED));
+    await expect(executor(spawn).run(prompt())).rejects.toThrow(/被限流/);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an ordinary answer alone', async () => {
+    const spawn = vi.fn(async () => ok('1. deadline 截止日期\n例句：The deadline is Friday.'));
+    const result = await executor(spawn).run(prompt());
+    expect(result.output).toContain('deadline');
+    expect(result.runtime).toBe('doubao');
+  });
+});
