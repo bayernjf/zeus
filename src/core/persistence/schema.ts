@@ -41,6 +41,7 @@ export const MIGRATION_0027_SCHEDULED_PROMPTS = '0027_scheduled_prompts';
 export const MIGRATION_0028_SCHEDULED_PROMPT_RUNS = '0028_scheduled_prompt_runs';
 export const MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT = '0029_scheduled_prompt_output';
 export const MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND = '0030_scheduled_prompt_failure_kind';
+export const MIGRATION_0031_CHAT = '0031_chat';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -862,6 +863,39 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       // "CLI logged out, log in once" were indistinguishable. The kind is the
       // part the reader acts on; the message stays as the evidence.
       addColumnIfMissing(db, 'scheduled_prompt_runs', 'failure_kind', 'TEXT');
+    },
+  },
+  {
+    id: MIGRATION_0031_CHAT,
+    up: (db) => {
+      // T0-M9a: the office's direct-message face. One row per conversation
+      // window (employee + runtime), one row per turn message. `runtime` and
+      // `duration_ms` mirror the scheduled-prompt run columns so the reader can
+      // tell which harness answered (and after a fallback, which one really did).
+      db.exec(`CREATE TABLE IF NOT EXISTS conversations (
+        id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL,
+        organization_id TEXT,
+        runtime_id TEXT,
+        title TEXT,
+        harness_session_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_conversations_employee
+        ON conversations(employee_id, updated_at DESC);`);
+      db.exec(`CREATE TABLE IF NOT EXISTS messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        runtime TEXT,
+        duration_ms INTEGER,
+        failure_kind TEXT,
+        created_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_conversation
+        ON messages(conversation_id, created_at);`);
     },
   },
 ];

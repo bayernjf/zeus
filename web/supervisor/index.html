@@ -196,6 +196,35 @@
     .btn, .btn.small, .cm-gate, .nav-item { min-height: 44px; }
     .btn.small, .cm-gate { padding: 8px 12px; }
   }
+
+  /* ===== T0-M9b/M9c: office chat view ===== */
+  .chat-layout { display: flex; gap: 14px; min-height: 460px; }
+  .chat-people { width: 210px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .chat-person { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+  .chat-person.active { border-color: var(--accent); }
+  .chat-person small { color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  .chat-person[disabled] { opacity: .5; cursor: not-allowed; }
+  .chat-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .chat-who { display: flex; align-items: baseline; gap: 8px; }
+  .chat-head-actions { display: flex; align-items: center; gap: 8px; }
+  .chat-log { flex: 1; min-height: 240px; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .chat-msg { max-width: 82%; padding: 8px 11px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; }
+  .chat-msg.user { align-self: flex-end; background: var(--panel-2); border: 1px solid var(--line); }
+  .chat-msg.agent { align-self: flex-start; border: 1px solid var(--line); }
+  .chat-msg.system { align-self: center; max-width: 100%; color: var(--warn); font-size: 12px; }
+  .chat-msg .meta { display: block; margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 10px; }
+  .chat-compose { display: flex; flex-direction: column; gap: 6px; }
+  .chat-input-wrap { position: relative; }
+  .chat-input-wrap textarea { width: 100%; resize: vertical; }
+  .chat-skill-menu { position: absolute; left: 0; right: 0; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); z-index: 20; }
+  .chat-skill-item { display: block; width: 100%; text-align: left; padding: 7px 10px; background: none; border: none; color: var(--text); cursor: pointer; }
+  .chat-skill-item.sel, .chat-skill-item:hover { background: var(--panel-2); }
+  .chat-skill-item small { display: block; color: var(--text-3); font-size: 11px; }
+  .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 11px; }
+  .chat-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0; }
+  .chat-compose-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  @media (max-width: 760px) { .chat-layout { flex-direction: column; } .chat-people { width: auto; flex-direction: row; overflow-x: auto; } }
 </style>
 </head>
 <body>
@@ -207,6 +236,7 @@
     </div>
     <a class="nav-item" id="navBoard" target="_blank" rel="noopener" href="#"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.board">Apollo 看板</span><span aria-hidden="true" style="color:var(--text-3);font-size:11px;margin-left:auto">↗</span></a>
     <a class="nav-item" data-view="scheduled" href="#/scheduled"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.scheduled">定时任务</span></a>
+    <a class="nav-item" data-view="chat" href="#/chat"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.chat">对话</span></a>
     <a class="nav-item" data-view="monitor" href="#/monitor"><span class="dot"></span><span data-i18n="nav.monitor">监控</span></a>
     <a class="nav-item" data-view="oversight" href="#/oversight"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.oversight">裁决</span><span class="badge" id="escBadge"></span></a>
     <a class="nav-item" data-view="grants" href="#/grants"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.grants">授权</span></a>
@@ -333,6 +363,39 @@
       <div class="panel" style="margin-top:14px">
         <h2><span data-i18n="recent.title">最近意图</span> <span class="hint" data-i18n="recent.hint">本浏览器记录</span></h2>
         <div class="body" id="recentBody"></div>
+      </div>
+    </section>
+
+
+    <!-- ===== 视图：对话（员工 × 运行时，T0-M9b/M9c） ===== -->
+    <section id="view-chat" hidden>
+      <div class="panel">
+        <h2><span data-i18n="chat.title">对话</span> <span class="hint" data-i18n="chat.hint">选一名 agent 员工，一对一对话；输入 / 调出技能</span></h2>
+        <div class="body chat-layout">
+          <aside class="chat-people" id="chatPeople"></aside>
+          <div class="chat-pane">
+            <div class="chat-head">
+              <div class="chat-who"><strong id="chatWho">—</strong><span class="hint" id="chatRuntime"></span></div>
+              <div class="chat-head-actions">
+                <label class="hint" for="chatRuntimeSel" data-i18n="chat.runtime">运行时</label>
+                <select id="chatRuntimeSel"></select>
+                <button class="btn small" id="chatNew" data-i18n="chat.new">新对话</button>
+              </div>
+            </div>
+            <div class="chat-log" id="chatLog"></div>
+            <div class="chat-compose">
+              <div class="chat-skills" id="chatSkillChips"></div>
+              <div class="chat-input-wrap">
+                <textarea id="chatInput" rows="2" data-i18n-ph="chat.placeholder" placeholder="说点什么…（/ 调出技能）"></textarea>
+                <div id="chatSkillMenu" class="chat-skill-menu" hidden></div>
+              </div>
+              <div class="chat-compose-actions">
+                <span class="hint" id="chatStatus"></span>
+                <button class="btn primary" id="chatSend" data-i18n="chat.send">发送</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -824,6 +887,7 @@
     "zh-CN": {
       "app.brand": "Zeus 监督台",
       "nav.scheduled": "定时任务",
+      "nav.chat": "对话",
       "nav.monitor": "监控",
       "nav.board": "Apollo 看板",
       "board.needConn": "先连接内核，才知道看板在哪",
@@ -835,6 +899,21 @@
       "nav.roster": "名册",
       "nav.connect": "连接",
       "nav.audit": "审计",
+      "chat.title": "对话",
+      "chat.hint": "选一名 agent 员工，一对一对话；输入 / 调出技能",
+      "chat.new": "新对话",
+      "chat.send": "发送",
+      "chat.placeholder": "说点什么…（/ 调出技能）",
+      "chat.runtime": "运行时",
+      "chat.peopleEmpty": "名册里还没有可用的 agent 员工",
+      "chat.runtimeUnavailable": "运行时不可用",
+      "chat.pickEmployee": "在左边选一名员工开始对话",
+      "chat.empty": "还没有消息，说点什么吧",
+      "chat.thinking": "正在等 {name}（{runtime}）回话…",
+      "chat.loadFail": "加载对话失败：{msg}",
+      "chat.sendFail": "发送失败：{msg}",
+      "chat.emptyInput": "说点什么再发送",
+      "chat.chipRemove": "移除技能",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的角色",
       "rt.createTitle": "基于该 CLI 新建角色",
@@ -1574,6 +1653,7 @@
       "app.tagline": "Monitoring · adjudication · grants · org · connector drive",
       "app.apiOnly": "UI consumes existing HTTP APIs only",
       "nav.scheduled": "Scheduled",
+      "nav.chat": "Chat",
       "nav.monitor": "Monitor",
       "nav.board": "Apollo board",
       "board.needConn": "Connect to the kernel first, then the board has an address",
@@ -1585,6 +1665,21 @@
       "nav.roster": "Roster",
       "nav.connect": "Connect",
       "nav.audit": "Audit",
+      "chat.title": "Chat",
+      "chat.hint": "Pick an agent employee and talk one-to-one; type / for skills",
+      "chat.new": "New conversation",
+      "chat.send": "Send",
+      "chat.placeholder": "Say something… (/ for skills)",
+      "chat.runtime": "Runtime",
+      "chat.peopleEmpty": "No active agent employees in the roster",
+      "chat.runtimeUnavailable": "runtime unavailable",
+      "chat.pickEmployee": "Pick an employee on the left to start",
+      "chat.empty": "No messages yet — say something",
+      "chat.thinking": "Waiting for {name} ({runtime})…",
+      "chat.loadFail": "Failed to load chat: {msg}",
+      "chat.sendFail": "Send failed: {msg}",
+      "chat.emptyInput": "Type something before sending",
+      "chat.chipRemove": "Remove skill",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; click to see the roles built on a CLI",
       "rt.createTitle": "New role on this CLI",
@@ -2461,6 +2556,17 @@
     skillsCache: [],
     connectorsCache: [],
     mtList: [],
+    chatEmployees: [],
+    chatRuntimes: [],
+    chatEmployeeId: null,
+    chatConversationId: null,
+    chatConversation: null,
+    chatMessages: [],
+    chatSending: false,
+    chatPendingSkills: [],
+    chatSkills: [],
+    chatSkillItems: [],
+    chatSkillIndex: 0,
   };
 
   function loadConn() {
@@ -2564,7 +2670,7 @@
     }
     return text;
   }
-  const VIEWS = { scheduled: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, roster: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, roster: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
     let target = VIEWS[h] ? h : 'monitor';
@@ -4221,6 +4327,7 @@
       else if (view === 'runtimes') await loadRuntimes();
       else if (view === 'catalog') await loadCatalog();
       else if (view === 'memory') await loadMemory();
+      else if (view === 'chat') await loadChat();
       else if (view === 'roster') await loadRoster();
       else if (view === 'intent') await loadIntent(state.intentId);
       setConn(true);
@@ -4247,6 +4354,8 @@
         $('memSummary').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'roster') {
         $('rosterBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
+      } else if (view === 'chat') {
+        $('chatLog').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'intent') {
         $('intentMeta').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       }
@@ -4982,6 +5091,319 @@
       $('mtSkill').value = ''; $('mtVersion').value = ''; $('mtMentor').value = ''; $('mtLearner').value = '';
       await loadMentorships();
     } catch (e) { toast(t('mt.actionFailed', { action: t('mt.openRun'), msg: e.message }), 'bad'); }
+  });
+
+  // ===== Office chat (T0-M9b / T0-M9c) =====
+  function chatRuntimeOptions() {
+    const sel = $('chatRuntimeSel');
+    if (!sel) return;
+    const current = state.chatConversation ? state.chatConversation.runtimeId : '';
+    sel.innerHTML = (state.chatRuntimes || []).map(id =>
+      `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(id)}</option>`
+    ).join('');
+    sel.disabled = !state.chatConversation || state.chatSending;
+  }
+
+  function renderChatPeople() {
+    const el = $('chatPeople');
+    if (!el) return;
+    const employees = state.chatEmployees || [];
+    if (!employees.length) { el.innerHTML = emptyRow(t('chat.peopleEmpty')); return; }
+    el.innerHTML = employees.map(e => {
+      const active = e.id === state.chatEmployeeId ? ' active' : '';
+      const unavailable = e.runtimeAvailable ? '' : ' · ' + t('chat.runtimeUnavailable');
+      return `<button type="button" class="chat-person${active}" data-employee-id="${esc(e.id)}"${e.runtimeAvailable ? '' : ' disabled'}>`
+        + `<span>${esc(e.name)}</span><small>${esc(e.runtimeId)}${esc(unavailable)}</small></button>`;
+    }).join('');
+  }
+
+  function renderChatWho() {
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    $('chatWho').textContent = emp ? emp.name : '—';
+    $('chatRuntime').textContent = emp ? emp.runtimeId : '';
+    chatRuntimeOptions();
+  }
+
+  function renderChatThread() {
+    const log = $('chatLog');
+    if (!log) return;
+    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); return; }
+    const msgs = state.chatMessages || [];
+    if (!msgs.length) { log.innerHTML = emptyRow(t('chat.empty')); return; }
+    log.innerHTML = msgs.map(m => {
+      const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
+      let meta = '';
+      if (m.role === 'agent') {
+        const parts = [m.runtime || ''];
+        if (typeof m.durationMs === 'number' && m.durationMs > 0) parts.push(Math.round(m.durationMs / 1000) + 's');
+        meta = `<span class="meta">${esc(parts.filter(Boolean).join(' · '))}</span>`;
+      } else if (m.role === 'system' && m.failureKind) {
+        meta = `<span class="meta">${esc(m.failureKind)}</span>`;
+      }
+      return `<div class="chat-msg ${cls}">${esc(m.content)}${meta}</div>`;
+    }).join('');
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function renderChatChips() {
+    const el = $('chatSkillChips');
+    if (!el) return;
+    el.innerHTML = (state.chatPendingSkills || []).map(s =>
+      `<span class="chat-chip">/${esc(s.id)}<button type="button" data-chip-id="${esc(s.id)}" aria-label="${esc(t('chat.chipRemove'))}">×</button></span>`
+    ).join('');
+  }
+
+  function renderChatCompose() {
+    const sending = !!state.chatSending;
+    const input = $('chatInput');
+    const send = $('chatSend');
+    if (input) input.disabled = sending || !state.chatConversationId;
+    if (send) send.disabled = sending || !state.chatConversationId;
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    const status = $('chatStatus');
+    if (status) {
+      if (sending && emp) {
+        status.textContent = t('chat.thinking', {
+          name: emp.name,
+          runtime: (state.chatConversation && state.chatConversation.runtimeId) || emp.runtimeId,
+        });
+      } else {
+        status.textContent = state.chatConversationId ? '' : t('chat.pickEmployee');
+      }
+    }
+    chatRuntimeOptions();
+  }
+
+  async function loadChat() {
+    const data = await api('GET', '/api/v1/chat/employees');
+    state.chatEmployees = (data && data.employees) || [];
+    state.chatRuntimes = (data && data.runtimes) || [];
+    renderChatPeople();
+    renderChatWho();
+    renderChatCompose();
+    if (!state.chatConversationId) renderChatThread();
+  }
+
+  async function openChatEmployee(employeeId) {
+    if (!employeeId) return;
+    const emp = (state.chatEmployees || []).find(e => e.id === employeeId);
+    if (!emp) return;
+    state.chatEmployeeId = employeeId;
+    renderChatPeople();
+    try {
+      const list = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(employeeId)}`);
+      let conv = list && list.conversations && list.conversations[0];
+      if (!conv) {
+        const created = await api('POST', '/api/v1/chat/conversations', { employeeId });
+        conv = created && created.conversation;
+      }
+      state.chatConversationId = conv ? conv.id : null;
+      state.chatConversation = conv || null;
+      await loadChatThread();
+    } catch (e) {
+      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function loadChatThread() {
+    const id = state.chatConversationId;
+    if (!id) {
+      state.chatMessages = [];
+      renderChatThread();
+      renderChatWho();
+      renderChatCompose();
+      return;
+    }
+    const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`);
+    state.chatConversation = (data && data.conversation) || state.chatConversation;
+    state.chatMessages = (data && data.messages) || [];
+    renderChatThread();
+    renderChatWho();
+    renderChatCompose();
+  }
+
+  async function newChatConversation() {
+    if (!state.chatEmployeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    try {
+      const created = await api('POST', '/api/v1/chat/conversations', { employeeId: state.chatEmployeeId });
+      const conv = created && created.conversation;
+      if (!conv) return;
+      state.chatConversationId = conv.id;
+      state.chatConversation = conv;
+      state.chatMessages = [];
+      state.chatPendingSkills = [];
+      renderChatChips();
+      renderChatThread();
+      renderChatWho();
+      renderChatCompose();
+    } catch (e) {
+      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function changeChatRuntime() {
+    const id = state.chatConversationId;
+    if (!id) return;
+    const runtimeId = $('chatRuntimeSel').value;
+    try {
+      const updated = await api('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(id)}`, { runtimeId });
+      if (updated && updated.conversation) state.chatConversation = updated.conversation;
+      renderChatWho();
+      renderChatCompose();
+    } catch (e) {
+      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+      chatRuntimeOptions();
+    }
+  }
+
+  async function sendChat() {
+    if (state.chatSending) return;
+    const el = $('chatInput');
+    const raw = el.value.trim();
+    if (!raw) return;
+    if (!state.chatConversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    const skills = (state.chatPendingSkills || []).map(s => s.id);
+    let content = raw;
+    for (const id of skills) content = content.split('/' + id).join('');
+    content = content.replace(/\s{2,}/g, ' ').trim();
+    if (!content) { toast(t('chat.emptyInput'), 'bad'); return; }
+    state.chatSending = true;
+    closeChatSkillMenu();
+    renderChatCompose();
+    try {
+      const res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(state.chatConversationId)}/messages`, { content, skillIds: skills });
+      el.value = '';
+      state.chatPendingSkills = [];
+      renderChatChips();
+      state.chatSending = false;
+      await loadChatThread();
+      if (res && res.reply && res.reply.role === 'system') toast(res.reply.content, 'bad');
+    } catch (e) {
+      state.chatSending = false;
+      renderChatCompose();
+      toast(t('chat.sendFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  // ===== Slash skill menu (T0-M9c) =====
+  function chatSlashMatch() {
+    const el = $('chatInput');
+    if (!el) return null;
+    const pos = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+    const before = el.value.slice(0, pos);
+    const m = /(?:^|\s)\/([^\s/]*)$/.exec(before);
+    if (!m) return null;
+    const query = m[1] || '';
+    return { query, start: pos - query.length - 1, end: pos };
+  }
+
+  function closeChatSkillMenu() {
+    const menu = $('chatSkillMenu');
+    if (!menu) return;
+    menu.hidden = true;
+    menu.innerHTML = '';
+    state.chatSkillItems = [];
+    state.chatSkillIndex = 0;
+  }
+
+  function renderChatSkillMenu() {
+    const menu = $('chatSkillMenu');
+    if (!menu) return;
+    const items = state.chatSkillItems || [];
+    if (!items.length) { closeChatSkillMenu(); return; }
+    menu.hidden = false;
+    menu.innerHTML = items.map((s, i) => {
+      const sel = i === state.chatSkillIndex ? ' sel' : '';
+      return `<button type="button" class="chat-skill-item${sel}" data-idx="${i}"><span>${esc(s.id)}</span><small>${esc(s.description || '')}</small></button>`;
+    }).join('');
+  }
+
+  async function updateChatSlashMenu() {
+    const m = chatSlashMatch();
+    if (!m) { closeChatSkillMenu(); return; }
+    if (!state.chatSkills.length) {
+      try {
+        const data = await api('GET', '/api/skills');
+        state.chatSkills = ((data && data.skills) || []).filter(s => !s.status || s.status === 'active');
+      } catch (e) {
+        closeChatSkillMenu();
+        return;
+      }
+    }
+    const q = m.query.toLowerCase();
+    state.chatSkillItems = state.chatSkills.filter(s => {
+      const id = String(s.id || '').toLowerCase();
+      const name = String(s.name || '').toLowerCase();
+      const desc = String(s.description || '').toLowerCase();
+      return !q || id.includes(q) || name.includes(q) || desc.includes(q);
+    }).slice(0, 20);
+    state.chatSkillIndex = 0;
+    renderChatSkillMenu();
+  }
+
+  function selectChatSkill(idx) {
+    const item = state.chatSkillItems[idx];
+    const m = chatSlashMatch();
+    const el = $('chatInput');
+    if (!item) { closeChatSkillMenu(); return; }
+    el.value = m
+      ? el.value.slice(0, m.start) + '/' + item.id + ' ' + el.value.slice(m.end)
+      : el.value + '/' + item.id + ' ';
+    if (!state.chatPendingSkills.some(s => s.id === item.id)) state.chatPendingSkills.push({ id: item.id });
+    renderChatChips();
+    closeChatSkillMenu();
+    el.focus();
+  }
+
+  function chatInputKeydown(ev) {
+    if (ev.isComposing) return;
+    const menu = $('chatSkillMenu');
+    const open = menu && !menu.hidden && (state.chatSkillItems || []).length > 0;
+    if (open) {
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        state.chatSkillIndex = (state.chatSkillIndex + 1) % state.chatSkillItems.length;
+        renderChatSkillMenu();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        state.chatSkillIndex = (state.chatSkillIndex - 1 + state.chatSkillItems.length) % state.chatSkillItems.length;
+        renderChatSkillMenu();
+      } else if (ev.key === 'Enter' || ev.key === 'Tab') {
+        ev.preventDefault();
+        selectChatSkill(state.chatSkillIndex);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeChatSkillMenu();
+      }
+      return;
+    }
+    if (ev.key === 'Enter' && !ev.shiftKey) {
+      ev.preventDefault();
+      sendChat();
+    }
+  }
+
+  $('chatSend').addEventListener('click', sendChat);
+  $('chatNew').addEventListener('click', newChatConversation);
+  $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
+  $('chatInput').addEventListener('input', updateChatSlashMenu);
+  $('chatInput').addEventListener('keydown', chatInputKeydown);
+  $('chatSkillMenu').addEventListener('mousedown', function (ev) {
+    const item = ev.target && ev.target.closest ? ev.target.closest('.chat-skill-item') : null;
+    if (!item) return;
+    ev.preventDefault();
+    selectChatSkill(Number(item.dataset.idx));
+  });
+  $('chatSkillChips').addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('[data-chip-id]') : null;
+    if (!btn) return;
+    state.chatPendingSkills = state.chatPendingSkills.filter(s => s.id !== btn.dataset.chipId);
+    renderChatChips();
+  });
+  $('chatPeople').addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-person') : null;
+    if (!btn || btn.disabled) return;
+    openChatEmployee(btn.dataset.employeeId);
   });
 
   function startPoll() {

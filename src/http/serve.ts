@@ -122,6 +122,10 @@ import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
 import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
 import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
+import { SqliteChatStore } from '../core/persistence/sqlite-chat-store.js';
+import { MemoryChatStore } from '../core/org/chat-store.js';
+import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
+import type { ChatDeps } from './chat-v1.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../../package.json') as { version: string };
@@ -451,6 +455,8 @@ async function main(): Promise<void> {
   let projectSettledTask: ((orgTaskId: string) => void) | undefined;
   /** Scheduled prompts face, mounted only when an org and board were assembled. */
   let scheduledPrompts: ScheduledPromptDeps | undefined;
+  /** T0-M9a: office chat windows, mounted when the org face exists. */
+  let chat: ChatDeps | undefined;
   let scheduledPromptRunner: ScheduledPromptRunner | undefined;
   let apolloTaskLifecycle: TaskLifecycleService | undefined;
   let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
@@ -962,6 +968,52 @@ async function main(): Promise<void> {
       }
     }
 
+    // T0-M9a/M9b: office chat windows (employee × runtime). Durable when a DB
+    // is open; employees come from the same roster the board dispatches
+    // through, and the runtime list is the registry — never a hard-coded pair.
+    if (orgService) {
+      const chatRunsRoot =
+        process.env.ZEUS_CHAT_RUNS_DIR?.trim()
+        || join(dbFile ? dirname(dbFile) : process.cwd(), 'chat-runs');
+      const chatDefaultRuntime = process.env.ZEUS_CHAT_DEFAULT_RUNTIME?.trim() || 'doubao';
+      const chatFallbackRuntime =
+        process.env.ZEUS_CHAT_FALLBACK_RUNTIME === undefined
+          ? chatDefaultRuntime === 'doubao'
+            ? 'codebuddy'
+            : 'doubao'
+          : process.env.ZEUS_CHAT_FALLBACK_RUNTIME.trim();
+      const chatTimeoutRaw = Number(process.env.ZEUS_CHAT_TURN_TIMEOUT_MS);
+      const chatTimeoutMs = Number.isFinite(chatTimeoutRaw) && chatTimeoutRaw > 0 ? chatTimeoutRaw : undefined;
+      const boardBaseUrl = `http://127.0.0.1:${process.env.ZEUS_PORT?.trim() || '8787'}`;
+      const boardToken = process.env.ZEUS_BOARD_TOKEN ?? process.env.ZEUS_INTERNAL_TOKEN ?? '';
+      const turnExecutor = createChatTurnExecutor({
+        spawn: hostSpawn,
+        resolveAdapter: id => runtimeRegistry.get(id),
+        runsRoot: chatRunsRoot,
+        defaultRuntime: chatDefaultRuntime,
+        fallbackRuntime: chatFallbackRuntime,
+        ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
+        env: () => ({
+          ZEUS_BOARD_URL: boardBaseUrl,
+          ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
+        }),
+      });
+      chat = {
+        store: db ? new SqliteChatStore(db) : new MemoryChatStore(),
+        employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
+        runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+        defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
+        turnExecutor,
+        ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),
+      };
+      log.info('chat', 'assembled', {
+        store: db ? 'sqlite' : 'memory',
+        defaultRuntime: chatDefaultRuntime,
+        fallbackRuntime: chatFallbackRuntime || 'off',
+        runsRoot: chatRunsRoot,
+      });
+    }
+
     // Apollo control plane: task projection/audit/export/budget over the same
     // org task model. Roles/teams live beside the SQLite file as user-level
     // JSON stores; without a DB there is no durable run evidence, so the API
@@ -1174,6 +1226,7 @@ async function main(): Promise<void> {
     ...(rosterService ? { rosterService } : {}),
     ...(boardService ? { boardService } : {}),
     ...(scheduledPrompts ? { scheduledPrompts } : {}),
+    ...(chat ? { chat } : {}),
     ...(apolloRunsStore ? { apolloRunsStore } : {}),
     ...(apolloTaskLifecycle ? { apolloTaskLifecycle } : {}),
     ...(apolloControlPlane ? { apolloControlPlane } : {}),

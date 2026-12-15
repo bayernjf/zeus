@@ -115,6 +115,16 @@ import {
 } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import {
+  createChatConversationRoute,
+  getChatConversationRoute,
+  listChatConversationsRoute,
+  listChatEmployeesRoute,
+  listChatMessagesRoute,
+  patchChatConversationRoute,
+  postChatMessageRoute,
+} from './chat-v1.js';
+import type { ChatDeps } from './chat-v1.js';
+import {
   apolloMetricsRoute,
   apolloTaskBudgetRoute,
   cancelApolloTaskRoute,
@@ -342,6 +352,8 @@ export type HttpDeps = {
    * board uses is reused.
    */
   scheduledPrompts?: ScheduledPromptDeps;
+  /** T0-M9a: office chat windows (employee × runtime). Mounts `/api/v1/chat/*`. */
+  chat?: ChatDeps;
   /** apollo run store, read by board sync to surface the run output tail in
    *  card evidence. Optional; absent, evidence keeps its pre-output shape. */
   apolloRunsStore?: ApolloRunStore;
@@ -3484,6 +3496,26 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         app.post('/api/v1/scheduled-prompts/parse', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           parseScheduledPromptTextRoute(scheduledDeps, request, reply));
       }
+    }
+
+    // T0-M9a: office chat windows (employee × runtime). Same bearer face and
+    // scopes as the board; mounted when the chat store is assembled.
+    if (deps.chat) {
+      const chat = deps.chat;
+      app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatEmployeesRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createChatConversationRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatConversationsRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getChatConversationRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatMessagesRoute(chat, request, reply));
+      app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        patchChatConversationRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        postChatMessageRoute(chat, request, reply));
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and
