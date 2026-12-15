@@ -284,8 +284,8 @@ ${ZEUS_FAVICON_LINK}
     </div>
   </div>
   <nav class="nav">
-    <a href="/board" class="active">项目看板</a>
-    <a href="/scheduled">定时任务</a>
+    <a href="/app" class="active">项目看板</a>
+    <a href="/app?tab=scheduled">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" title="组织" hidden></select>
@@ -361,6 +361,12 @@ ${ZEUS_FAVICON_LINK}
 
 <script>
 (function () {
+  // Embedded under /app: the shell owns navigation, so this page's own nav is
+  // a second, competing one. Drop it; everything else stays untouched.
+  if (new URLSearchParams(location.search).has('embed')) {
+    var ownNav = document.querySelector('header.top nav.nav');
+    if (ownNav) ownNav.remove();
+  }
   var COLS = [
     ['backlog', 'Backlog', '#64748b'],
     ['todo', 'Todo', '#38bdf8'],
