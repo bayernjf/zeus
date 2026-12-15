@@ -441,7 +441,7 @@ function resolveCommentAuthor(
   const rawName = typeof body.authorName === 'string' && body.authorName.trim() ? body.authorName.trim() : undefined;
   if (rawName) return { authorKind, authorId, authorName: rawName };
   if (authorKind === 'agent') {
-    const match = (deps.employees?.() ?? []).find((e) => e.id === authorId || e.name === authorId);
+    const match = (deps.employees?.() ?? []).find((e) => e.id === authorId || e.staffId === authorId || e.name === authorId);
     return { authorKind, authorId, authorName: match ? match.name : authorId };
   }
   return { authorKind, authorId, authorName: '我' };

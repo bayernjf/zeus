@@ -8,6 +8,7 @@ import {
   listChatConversationsRoute,
   listChatEmployeesRoute,
   listChatMessagesRoute,
+  listChatSkillsRoute,
   patchChatConversationRoute,
   postChatMessageRoute,
   type ChatDeps,
@@ -245,5 +246,16 @@ describe('POST chat messages (T0-M9b)', () => {
     expect(r.statusCode).toBe(200);
     const input = run.mock.calls[0]?.[0] as unknown as { skills: { id: string; instructions: string }[] };
     expect(input.skills).toEqual([{ id: 'apollo-board', instructions: 'BOARD-MANUAL' }]);
+  });
+  it('lists only active employee skills for the / picker', () => {
+    const out = reply();
+    const skills = [
+      { id: 'docs', name: 'docs', description: '文档', version: '0.1.0', tags: [], sourceDir: '/x', contentSha: 'a', instructions: 'x', status: 'active' as const },
+      { id: 'old', name: 'old', description: '旧', version: '0.1.0', tags: [], sourceDir: '/y', contentSha: 'b', instructions: 'y', status: 'deprecated' as const },
+    ];
+    const deps = makeDeps({ listSkills: () => skills });
+    listChatSkillsRoute(deps, request({}), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect((out.r.body as { skills: { id: string }[] }).skills.map(s => s.id)).toEqual(['docs']);
   });
 });

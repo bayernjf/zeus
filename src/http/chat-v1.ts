@@ -37,6 +37,8 @@ export interface ChatDeps {
   turnExecutor?: ChatTurnExecutor | undefined;
   /** M9b: resolve a selected skill id to its manual. */
   skills?: ((id: string) => SkillSourceSpec | undefined) | undefined;
+  /** M9c: the employee skill catalogue backing the `/` picker. */
+  listSkills?: (() => SkillSourceSpec[]) | undefined;
 }
 
 const DEFAULT_RUNTIME = 'doubao';
@@ -52,6 +54,25 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
 
 function notFound(reply: FastifyReply, id: string): unknown {
   return reply.code(404).send({ code: 'CONVERSATION_NOT_FOUND', message: `conversation not found: ${id}` });
+}
+
+/** M9c: active employee skills for the chat input's `/` popup. */
+export function listChatSkillsRoute(
+  deps: ChatDeps,
+  _request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const skills = (deps.listSkills?.() ?? [])
+    .filter(skill => skill.status === 'active')
+    .map(skill => ({
+      id: skill.id,
+      name: skill.name,
+      description: skill.description,
+      version: skill.version,
+      tags: skill.tags,
+      status: skill.status,
+    }));
+  return reply.send({ skills });
 }
 
 export function listChatEmployeesRoute(

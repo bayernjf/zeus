@@ -1013,6 +1013,7 @@ async function main(): Promise<void> {
         defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
         turnExecutor,
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),
+        ...(skillCatalogStore ? { listSkills: () => skillCatalogStore?.list() ?? [] } : {}),
       };
       log.info('chat', 'assembled', {
         store: db ? 'sqlite' : 'memory',

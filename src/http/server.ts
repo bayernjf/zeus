@@ -122,6 +122,7 @@ import {
   getChatConversationRoute,
   listChatConversationsRoute,
   listChatEmployeesRoute,
+  listChatSkillsRoute,
   listChatMessagesRoute,
   patchChatConversationRoute,
   postChatMessageRoute,
@@ -3517,6 +3518,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       const chat = deps.chat;
       app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatEmployeesRoute(chat, request, reply));
+      app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatSkillsRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createChatConversationRoute(chat, request, reply));
       app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>

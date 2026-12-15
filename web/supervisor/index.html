@@ -5323,7 +5323,7 @@
     if (!m) { closeChatSkillMenu(); return; }
     if (!state.chatSkills.length) {
       try {
-        const data = await api('GET', '/api/skills');
+        const data = await api('GET', '/api/v1/chat/skills');
         state.chatSkills = ((data && data.skills) || []).filter(s => !s.status || s.status === 'active');
       } catch (e) {
         closeChatSkillMenu();
