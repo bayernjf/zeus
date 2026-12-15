@@ -9,7 +9,7 @@
  *
  * Commands:
  *   board task new <title> [--desc …] [--accept …] [--assignee @agent:x]
- *                          [--status backlog|todo] [--depends b-001,b-002]
+ *                          [--status backlog|todo] [--depends b-001,b-002] [--from @agent:x]
  *   board task list [--status …] [--assignee id] [--json]
  *   board task show <id> [--json]
  *   board task move <id> <status>
@@ -34,7 +34,7 @@ const DEFAULT_BASE_URL = 'http://127.0.0.1:8787';
 
 const USAGE = `usage: zeus board <command> [options]
 
-  task new <title>       create a card (--desc, --accept, --assignee @agent:x, --status, --depends)
+  task new <title>       create a card (--desc, --accept, --assignee @agent:x, --status, --depends, --from @agent:x)
   task list              list cards (--status, --assignee, --json)
   task show <id>         show one card (--json)
   task move <id> <status>  move across the six columns
@@ -185,6 +185,7 @@ async function runTaskCommand(
           description: str(flags, 'desc'),
           acceptance: str(flags, 'accept'),
           assignee: str(flags, 'assignee'),
+          origin: str(flags, 'from'),
           status: str(flags, 'status'),
           dependsOn,
         },
