@@ -594,8 +594,8 @@ describe('documentation consistency', () => {
     ].map(match => match[2] ?? '');
     const publicPaths = new Set(['/healthz', '/metrics', '/api/roster/public', '/api/roster/keys', '/api/audit/summary',
     // The board and scheduled pages are public HTML shells; their data faces
-    // are bearer-scoped.
-    '/board', '/scheduled']);
+    // are bearer-scoped. /app is the shell that hosts both of them.
+    '/board', '/scheduled', '/app']);
     const publicCount = routes.filter(path => publicPaths.has(path)).length;
     const bearerCount = routes.length - publicCount;
 

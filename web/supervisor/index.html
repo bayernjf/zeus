@@ -2570,7 +2570,7 @@
   }
   window.addEventListener('hashchange', route);
 
-  // The delivery board is a page the kernel serves itself (/board), not a view
+  // The delivery board and the scheduled console live in one shell (/app), not a view
   // of this static shell. The entry can only know where it lives once a base
   // URL is stored, so the href is resolved on click rather than at render.
   $('navBoard').addEventListener('click', (event) => {
@@ -2578,7 +2578,7 @@
     // Carry this shell's address along so the board can offer a way back: the
     // two pages sit on different origins and share no storage.
     event.currentTarget.href =
-      state.conn.base.replace(/\/+$/, '') + '/board?from=' + encodeURIComponent(location.href);
+      state.conn.base.replace(/\/+$/, '') + '/app?from=' + encodeURIComponent(location.href);
   });
 
   // ===== 派发意图 =====

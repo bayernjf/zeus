@@ -146,6 +146,7 @@ import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
 import { SCHEDULED_PAGE_HTML } from './scheduled-page.js';
+import { APP_SHELL_PAGE_HTML } from './app-shell-page.js';
 import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HUB_STATE_TTL_SECONDS, HubAuthError } from './hub-auth.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
@@ -3357,6 +3358,13 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       app.get('/scheduled', async (_request: FastifyRequest, reply: FastifyReply) => {
         const html = SCHEDULED_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
+      });
+      // One URL for both faces. The board and the scheduled console are separate
+      // single-file documents, so the shell stacks them as two frames under a
+      // shared tab bar instead of merging 2,200 lines of template. /board and
+      // /scheduled stay reachable as deep links and as the shell's frame sources.
+      app.get('/app', async (_request: FastifyRequest, reply: FastifyReply) => {
+        return reply.type('text/html; charset=utf-8').send(APP_SHELL_PAGE_HTML);
       });
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardParticipantsRoute(board, request, reply));

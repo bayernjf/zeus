@@ -128,7 +128,7 @@ ${ZEUS_FAVICON_LINK}
   a.back[hidden] { display: none; }
   button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
   .board {
-    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(230px, 1fr));
+    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr));
     gap: 14px; padding: 18px 22px 28px; overflow-x: auto; align-items: start;
   }
   .col {
@@ -159,8 +159,11 @@ ${ZEUS_FAVICON_LINK}
   }
   .card:active { cursor: grabbing; }
   .card.dragging { opacity: .4; }
-  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6; }
+  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; min-width: 0; }
+  /* Six columns have to share the panel's content area, so the card id keeps
+     its width and the assignee chip is the one that gets clipped. */
+  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6;
+    flex: 0 0 auto; white-space: nowrap; }
   .chip {
     font-size: 10px; padding: 1px 6px; border-radius: 999px;
     border: 1px solid #2b3d5c; color: #a9bcd9; background: rgba(96,165,250,.08);
@@ -284,8 +287,8 @@ ${ZEUS_FAVICON_LINK}
     </div>
   </div>
   <nav class="nav">
-    <a href="/board" class="active">项目看板</a>
-    <a href="/scheduled">定时任务</a>
+    <a href="/app" class="active">项目看板</a>
+    <a href="/app?tab=scheduled">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" title="组织" hidden></select>
@@ -361,6 +364,17 @@ ${ZEUS_FAVICON_LINK}
 
 <script>
 (function () {
+  // Embedded under /app: the shell owns navigation, so this page's own nav is
+  // a second, competing one. Drop it; everything else stays untouched.
+  if (new URLSearchParams(location.search).has('embed')) {
+    // The shell already owns navigation and carries the zeus brand, so both
+    // this page's nav and its own title block would be a second, competing
+    // header. Drop them; the tool row and the content are what stays.
+    var ownNav = document.querySelector('header.top nav.nav');
+    if (ownNav) ownNav.remove();
+    var ownBrand = document.querySelector('header.top .brand');
+    if (ownBrand) ownBrand.remove();
+  }
   var COLS = [
     ['backlog', 'Backlog', '#64748b'],
     ['todo', 'Todo', '#38bdf8'],
