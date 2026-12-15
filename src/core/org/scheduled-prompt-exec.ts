@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RuntimeCommandPolicy } from '../../execution/apollo/agent-runtime/runtime-registry.js';
 import { describeRateLimit, detectRateLimit } from '../../execution/apollo/agent-runtime/rate-limit.js';
+import { classifyRunFailure, RunFailure } from './run-failure.js';
 import type { ScheduledPrompt } from './scheduled-prompts.js';
 
 export interface PromptSpawnResult {
@@ -65,12 +66,12 @@ export const DEFAULT_PROMPT_RUN_TIMEOUT_MS = 10 * 60_000;
 export const PROMPT_OUTPUT_LIMIT = 64_000;
 
 /** Throttled provider: the CLI exited 0 but never ran the prompt. */
-export class PromptRateLimited extends Error {
+export class PromptRateLimited extends RunFailure {
   constructor(
     message: string,
     readonly runtime: string,
   ) {
-    super(message);
+    super('rate_limit', message);
     this.name = 'PromptRateLimited';
   }
 }
@@ -108,7 +109,10 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
   async function attempt(runtime: string, prompt: ScheduledPrompt): Promise<PromptRunResult> {
     const adapter = deps.resolveAdapter(runtime);
     if (!adapter) {
-      throw new Error(`scheduled prompt names runtime "${runtime}", which is not registered`);
+      throw new RunFailure(
+        'runtime_missing',
+        `scheduled prompt names runtime "${runtime}", which is not registered`,
+      );
     }
     const startedAt = now();
     // A fresh directory per run keeps the runtime's own droppings (it may write
@@ -125,12 +129,14 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
       const result = await deps.spawn(argv, { cwd: dir, signal: controller.signal, timeoutMs });
       const text = stripRuntimeBanner(result.output.trim());
       if (result.timedOut) {
-        throw new Error(
+        throw new RunFailure(
+          'timeout',
           `runtime "${runtime}" timed out after ${Math.round(timeoutMs / 1000)}s${text ? `: ${text.slice(-400)}` : ''}`,
         );
       }
       if ((result.exitCode ?? 1) !== 0) {
-        throw new Error(
+        throw new RunFailure(
+          'exit_error',
           `runtime "${runtime}" exited ${String(result.exitCode)}${text ? `: ${text.slice(-400)}` : ' with no output'}`,
         );
       }
@@ -138,7 +144,7 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
       // a failure so the row and the fallback below can act on it.
       const throttle = detectRateLimit(text);
       if (throttle.limited) throw new PromptRateLimited(describeRateLimit(throttle, runtime), runtime);
-      if (!text) throw new Error(`runtime "${runtime}" produced no output`);
+      if (!text) throw new RunFailure('empty_output', `runtime "${runtime}" produced no output`);
       return {
         output: text.length > PROMPT_OUTPUT_LIMIT ? text.slice(0, PROMPT_OUTPUT_LIMIT) : text,
         runtime,
@@ -165,7 +171,14 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
         } catch (second) {
           const first = error instanceof Error ? error.message : String(error);
           const next = second instanceof Error ? second.message : String(second);
-          throw new Error(`${first}；备用运行时 "${fallback}" 同样没跑成：${next}`);
+          // Keep the second failure's class when it has one: "primary was
+          // throttled, the fallback timed out" is a timeout story, not a
+          // throttle story, and the operator acts on the last thing that broke.
+          throw new RunFailure(
+            classifyRunFailure(second),
+            `${first}；备用运行时 "${fallback}" 同样没跑成：${next}`,
+            { cause: second },
+          );
         }
       }
     },

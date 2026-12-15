@@ -11,6 +11,7 @@ import {
   isDue,
   type ScheduledPrompt,
 } from './scheduled-prompts.js';
+import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 /** What one fire produced: the runtime's answer, not a card. */
@@ -24,7 +25,7 @@ export type ScheduledPromptFire = (prompt: ScheduledPrompt) => Promise<Scheduled
 
 export interface ScheduledPromptTickResult {
   fired: { id: string; name: string; runtime?: string | undefined; chars: number }[];
-  failed: { id: string; name: string; error: string }[];
+  failed: { id: string; name: string; error: string; failureKind: RunFailureKind }[];
 }
 
 export interface ScheduledPromptRunnerDeps {
@@ -114,12 +115,20 @@ export class ScheduledPromptRunner {
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
+          const failureKind = classifyRunFailure(error);
           // Record the failure so a broken task does not retry every tick and
           // flood the board; the operator sees it on the row and next window.
           const at = now.toISOString();
           this.store.markFired(prompt.id, { key, at, error: message });
-          this.store.recordRun({ promptId: prompt.id, firedAt: at, windowKey: key, error: message, trigger: 'schedule' });
-          result.failed.push({ id: prompt.id, name: prompt.name, error: message });
+          this.store.recordRun({
+            promptId: prompt.id,
+            firedAt: at,
+            windowKey: key,
+            error: message,
+            failureKind,
+            trigger: 'schedule',
+          });
+          result.failed.push({ id: prompt.id, name: prompt.name, error: message, failureKind });
           this.onError?.(prompt, error);
         }
       }

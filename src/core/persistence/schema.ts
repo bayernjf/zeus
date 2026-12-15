@@ -40,6 +40,7 @@ export const MIGRATION_0026_DROP_POSITION_SCHEMA = '0026_drop_position_schema';
 export const MIGRATION_0027_SCHEDULED_PROMPTS = '0027_scheduled_prompts';
 export const MIGRATION_0028_SCHEDULED_PROMPT_RUNS = '0028_scheduled_prompt_runs';
 export const MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT = '0029_scheduled_prompt_output';
+export const MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND = '0030_scheduled_prompt_failure_kind';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -204,6 +205,7 @@ CREATE TABLE IF NOT EXISTS scheduled_prompt_runs (
   window_key TEXT,
   card_id TEXT,
   error TEXT,
+  failure_kind TEXT,
   output TEXT,
   runtime TEXT,
   duration_ms INTEGER,
@@ -851,6 +853,15 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       addColumnIfMissing(db, 'scheduled_prompt_runs', 'output', 'TEXT');
       addColumnIfMissing(db, 'scheduled_prompt_runs', 'runtime', 'TEXT');
       addColumnIfMissing(db, 'scheduled_prompt_runs', 'duration_ms', 'INTEGER');
+    },
+  },
+  {
+    id: MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
+    up: (db) => {
+      // A failed run used to keep one string, so "throttled, wait an hour" and
+      // "CLI logged out, log in once" were indistinguishable. The kind is the
+      // part the reader acts on; the message stays as the evidence.
+      addColumnIfMissing(db, 'scheduled_prompt_runs', 'failure_kind', 'TEXT');
     },
   },
 ];
