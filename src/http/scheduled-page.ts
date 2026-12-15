@@ -296,8 +296,13 @@ ${ZEUS_FAVICON_LINK}
   // Embedded under /app: the shell owns navigation, so this page's own nav is
   // a second, competing one. Drop it; everything else stays untouched.
   if (new URLSearchParams(location.search).has('embed')) {
+    // The shell already owns navigation and carries the zeus brand, so both
+    // this page's nav and its own title block would be a second, competing
+    // header. Drop them; the tool row and the content are what stays.
     var ownNav = document.querySelector('header.top nav.nav');
     if (ownNav) ownNav.remove();
+    var ownBrand = document.querySelector('header.top .brand');
+    if (ownBrand) ownBrand.remove();
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var state = {
