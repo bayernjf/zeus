@@ -308,7 +308,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 <div id="create" class="overlay hidden">
   <div class="modal">
     <h2>新建任务</h2>
-    <p class="hint">卡片先落在 Backlog；指派负责人后进入 Todo。</p>
+    <p class="hint">卡片先落在 Backlog；指派负责人后进入 Todo。不想切窗口时可以用 nudge 对着页面建卡：它是本地未打包的扩展，加载步骤见 nudge 仓 README 的「分发」一节。</p>
     <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加拖拽排序"></div>
     <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>

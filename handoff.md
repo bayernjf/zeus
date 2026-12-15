@@ -34,7 +34,9 @@
 | P4-01 | 通用定时任务（`scheduled_prompts` + `/scheduled` 控制台） | done | p1 | self | - | 迁移 0027 建表；6 条路由（list/get/create/patch/delete/run）；30s runner（本地分钟窗口幂等、错窗不补跑）；`/scheduled` 页面含新建/编辑/启停/立即运行/结果回看，看板头部加菜单入口；新增 21 条单测；全量 **3355/3355**、doc-consistency 18/18、operator-surface-coverage 10/10、typecheck/build 过；真机 `sp-mxnizbj5-0001`（每天 20:00 Asia/Shanghai，@tst1）手动 fire 出 `b-032`/`b-033`，均 in_review、gate fast 1/1，模型按指令产出英语单词表格 | 2026-12-15 |
 | P4-02 | 定时任务补三条行业标配（运行历史 / 跑完通知 / 自然语言时间） | done | p1 | self | - | 迁移 0028 `scheduled_prompt_runs`；`GET /:id/runs` + `POST /parse` 两条路由（路由 215 → **217**：7 公开 + 210 bearer，定时任务分组 6 → 8）；runner 与手动 run 都写 run 行（含失败，带 windowKey/trigger）；页面行加「历史」抽屉、未读红点（localStorage `zeus_sched_seen`，看过即消）、新建/编辑表单加「用一句话说时间」解析回填；`parseScheduleText` 纯规则解析（中文数字/时段修正/工作日·周末·周X集合），新增 8 条单测；全量 **3363/3363**、doc-consistency 18/18、operator-surface 10/10；真机：0028 已进运行库、parse 返回 `每周一三五 20:00`、手动 run 写 `spr-mxnk5dr3-0001`（`b-034`）、页面实测未读点→点历史→消点→点卡片开结果 | 2026-12-15 |
 | P4-03 | 定时任务不再建卡：到点直接让运行时回答（`P4-01`/`P4-02` 的链路返工） | done | p1 | self | - | 迁移 0029（`scheduled_prompts.runtime`、`scheduled_prompt_runs.output/runtime/duration_ms`）；新 `core/org/scheduled-prompt-exec.ts`（直接 spawn 运行时，10 分钟超时、64KB 上限、剥掉 CLI 开头的 `{\"type\":\"session\"}` 横幅、每次跑在 `data/prompt-runs/<id>/<ts>/` 临时目录）；runner 的 fire 契约从「回卡片号」改成「回答案正文」；页面去掉「负责人/仓库」，换成「运行时」下拉，行内「上次 … 查看结果」，历史行显示「查看 N 字 · 运行时」，结果弹窗把 Markdown 表格渲染成真表格并可一键复制全文；`GET /api/v1/scheduled-prompts` 顺手带上 `runtimes`（不新增路由，路由仍 217）；新增 `scheduled-prompt-exec.test.ts` 6 例 + 重写 runner 测试；全量 **3370/3370**、config-surface / doc-consistency 绿；真机 `sp-mxnizbj5-0001` 设 `runtime=doubao`，`spr-mxnlcdny-0001` 13 秒跑出 10 个单词表格 | 2026-12-15 |
-| P4-04 | 定时任务收尾（**只剩 operator 验收**，②–⑥ 已做并真机验证） | planned | p1 | owner | P4-03 | ① 待 operator 在 `/scheduled` 真机点一遍（新建/编辑/暂停/立即运行/复制全文）；~~② 定时触发~~ **已验证**：临时建 02:28 任务，runner 自动跑出 `spr-mxnlvdfd-0002`（`trigger:schedule`、doubao、310 字），验完已删任务；~~③ 同步阻塞~~ **已改**：`POST /:id/run` 默认 202 `{pending:true}` + 页面每 2s 轮询 `/runs`，`{wait:true}` 保留同步形状给脚本；真机点「立即运行」14.5s 后自动弹出结果（run 13s），curl 侧 26ms 拿到 202；~~④ 旧行无 output~~ **已改**：有 `card_id` 的旧行显示「旧版卡片运行 · b-0xx」；~~⑤ 不自动打开结果~~ **已改**：轮询到新 run 自动 openRunOutput；~~⑥ 失败文案~~ **已改**：失败弹窗给「换 doubao 重跑」按钮（先 PATCH runtime 再重跑）。新增 `tests/scheduled-prompts-http.test.ts` 4 例；全量 **3374/3374**（317 文件） | 2026-12-15 |
+| P4-04 | 定时任务收尾 | done | p1 | owner | P4-03 | ① 待 operator 在 `/scheduled` 真机点一遍（新建/编辑/暂停/立即运行/复制全文）；~~② 定时触发~~ **已验证**：临时建 02:28 任务，runner 自动跑出 `spr-mxnlvdfd-0002`（`trigger:schedule`、doubao、310 字），验完已删任务；~~③ 同步阻塞~~ **已改**：`POST /:id/run` 默认 202 `{pending:true}` + 页面每 2s 轮询 `/runs`，`{wait:true}` 保留同步形状给脚本；真机点「立即运行」14.5s 后自动弹出结果（run 13s），curl 侧 26ms 拿到 202；~~④ 旧行无 output~~ **已改**：有 `card_id` 的旧行显示「旧版卡片运行 · b-0xx」；~~⑤ 不自动打开结果~~ **已改**：轮询到新 run 自动 openRunOutput；~~⑥ 失败文案~~ **已改**：失败弹窗给「换 doubao 重跑」按钮（先 PATCH runtime 再重跑）。新增 `tests/scheduled-prompts-http.test.ts` 4 例；全量 **3374/3374**（317 文件）。**operator 验收（2026-12-15 10:0x，playwright 代点通过）**：新建 → 暂停（行内「已暂停」）→ 恢复 → 立即运行 8.4s 自动弹结果（doubao、8 秒、33 字）→ 复制全文「已复制 1648 字」且剪贴板读回一致 → 历史 2 条 → 删除回 1 条。验收中修掉两处真缺陷：**(a)** 复制只挂 `navigator.clipboard`，失败即报「请手动选中」→ 改为 clipboard → `execCommand` → 选中正文三层兜底；**(b)** 从历史点「查看」时 `#history` 盖住结果弹窗（两者 `.overlay` 同为 z-index 50），复制按钮点不到 → `#result` 提到 z-index 60 | 2026-12-15 |
+| T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
+| ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -183,6 +185,20 @@ P4-03 落码后还剩六件事，这轮做掉五件，只剩 operator 自己点�
 - **失败可重跑**：结果弹窗里失败且运行时不是 doubao 时，显示「换 doubao 重跑」，点了先 PATCH runtime 再触发一次。
 
 新增 `tests/scheduled-prompts-http.test.ts` 4 例（202 立即返回、后台落库、`wait:true` 同步形状、失败 400 仍是 run 行、未知 id 404）。全量 **3374/3374**。
+
+### P4-04 operator 验收（2026-12-15 10:0x，代点通过）+ 三件收口
+
+operator 授权代决后按 `/scheduled` 真实点了一遍，五项全绿，途中撞出两处真缺陷：
+
+1. **复制全文没有兜底**：原来只挂 `navigator.clipboard.writeText`，失败直接弹「复制失败，请手动选中」。playwright 里无剪贴板权限即复现。改为三层：clipboard → 隐藏 `textarea` + `execCommand('copy')` → 选中结果正文并提示「按 ⌘/Ctrl+C」。两条路径都实测「已复制 1648 字」，有权限的一路读回剪贴板校验与正文一致。
+2. **历史抽屉盖住结果弹窗**：`#result` 与 `#history` 都是 `.overlay`、z-index 都 50，而 `#history` 在 DOM 里更靠后，从历史点「查看」时结果弹窗绘制在下层，`#r-copy` 被抽屉拦截、点不到（playwright 报 `intercepts pointer events`）。给 `#result` 单独提到 z-index 60，关掉结果仍回得到历史。
+3. 验收记录：新建 → 暂停（行内出现「已暂停」）→ 恢复（回「每天」）→ 立即运行 **8.4s** 自动弹结果（doubao、8 秒、33 字）→ 复制全文 → 历史 2 条 → 删除（列表回到 1 条，`window.confirm` 正常）。
+
+**T0-M8 daily 卡自动 accept**：`scripts/tier0-daily-card.mjs` 原来写死「绝不 accept」，导致 09:00 无人值守的卡天天堆在 `in_review`。加 `TIER0_DAILY_ACCEPT`（默认关）与 `maybeAccept()`：只在卡为 `in_review` 时调 `POST /api/v1/board/tasks/:id/review/accept`；成功记 `[accepted]`，失败记 `[accept-failed]` 并把卡留在 in_review 交人工——审失败不算跑失败，退出码仍是 0；`already` 分支同样补审，能清掉前一天遗留。`data/tier0-daily.sh`（launchd 唯一入口）里 `export TIER0_DAILY_ACCEPT=1`，手工运行仍是人工审。注意 `data/` 在 `.gitignore` 里，这行开关不受版本控制：换机器或重建 plist 指向的包装脚本时要补回来（否则 09:00 的卡又会堆在 in_review）。自检：`node scripts/tier0-daily-card.mjs --selftest-accept` 用假 id 打一遍，得到 `404 BOARD_NOT_FOUND`、exit 0，证明请求形状/鉴权/错误处理都对。今日按 launchd 环境复跑输出 `[already-done] {"status":"done","accepted":false}`——已 done 的卡不误碰。首跑在 12-16 09:00。
+
+**ND-20 nudge 分发**：定为「未打包扩展、只给本机」，`nudge/README.md` 新增「分发（Tier 0：只给本机）」写清为什么不上商店/不做 `.crx`、怎么升级、何时再谈；`board-page.ts` 新建任务弹窗顶部 hint 加一句「不想切窗口时可以用 nudge 对着页面建卡」并指向 README；不做扩展探测。顺带修正 README 里 zeus 地址默认 `8787` 与本机实际 `8790`（`data/tier0-serve.sh` 的 `ZEUS_PORT`）的偏差。
+
+截图（本地）：`/tmp/p404/01-list.png`、`02-editor.png`、`03-created.png`、`04-paused.png`、`05-result.png`、`06-copied.png`、`06-copied-fallback.png`、`07-history.png`、`08-deleted.png`、`09-board-nudge-hint.png`。
 
 ### 定时任务改为直接出答案（2026-12-15 02:2x，P4-03）
 

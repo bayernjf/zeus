@@ -2,10 +2,12 @@
 /**
  * T0-M3 daily fixed card: create the bayjf doc-index card, dispatch it to
  * auriga, wait for the run to park in review, and leave the gate report on the
- * card for a human to accept in /board.
+ * card.
  *
- * This script never accepts the review: approval is the human step. It exits
- * 0 when the card reached in_review, 2 when the run failed, 1 on a setup error.
+ * Approval is switched by TIER0_DAILY_ACCEPT: off by default (the card parks in
+ * review for a human), on in the launchd wrapper so an unattended 09:00 run
+ * closes its own loop. It exits 0 when the card reached in_review (or was
+ * accepted), 2 when the run failed, 1 on a setup error.
  *
  * Required env:
  *   ZEUS_BASE_URL   default http://127.0.0.1:8790
@@ -14,6 +16,7 @@
  *   TIER0_DAILY_REPO   default /Users/jiangfeng/000mycodes/bayjf
  *   TIER0_DAILY_OUT    default <zeus>/data/daily
  *   TIER0_DAILY_TIMEOUT_MS default 900000 (15 min)
+ *   TIER0_DAILY_ACCEPT default off; 1 accepts the card once it is in_review
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,6 +27,9 @@ const REPO = process.env.TIER0_DAILY_REPO || '/Users/jiangfeng/000mycodes/bayjf'
 const OUT = process.env.TIER0_DAILY_OUT || '/Users/jiangfeng/000mycodes/zeus/data/daily';
 const TIMEOUT_MS = Number(process.env.TIER0_DAILY_TIMEOUT_MS || 900000);
 const ORG = 'org:tier0-daily';
+// T0-M8: an unattended 09:00 run should close its own loop. Default stays off so
+// a manual run still parks in review for a human.
+const ACCEPT = ['1', 'true', 'yes', 'on'].includes(String(process.env.TIER0_DAILY_ACCEPT || '').trim().toLowerCase());
 
 if (!TOKEN) {
   console.error('ZEUS_INTERNAL_TOKEN is required');
@@ -56,6 +62,24 @@ async function api(path, { method = 'GET', body } = {}) {
   let parsed = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
   return { status: res.status, body: parsed };
+}
+
+/**
+ * Accept the card when the wrapper asked for it. Returns true only when the
+ * accept call itself succeeded; a failed accept leaves the card in review for a
+ * human and never turns the run into a failure.
+ */
+async function maybeAccept(card, why) {
+  if (!ACCEPT || !card?.id || card.status !== 'in_review') return false;
+  const accepted = await api(`/api/v1/board/tasks/${card.id}/review/accept`, { method: 'POST', body: {} });
+  const ok = accepted.status >= 200 && accepted.status < 300;
+  log(ok ? 'accepted' : 'accept-failed', {
+    card: card.id,
+    why,
+    status: accepted.status,
+    ...(ok ? {} : { body: accepted.body }),
+  });
+  return ok;
 }
 
 async function main() {
@@ -127,6 +151,9 @@ async function main() {
     log('card', { id: card.id, reused: Boolean(reusable), status: card.status, attempt });
     if (card.status === 'in_review' || card.status === 'done') {
       log('already', { status: card.status });
+      // A previous run may have parked in review with no one watching (T0-M8).
+      const accepted = await maybeAccept(card, 'already');
+      log('already-done', { status: card.status, accepted });
       save();
       process.exit(0);
     }
@@ -163,7 +190,8 @@ async function main() {
       const artifacts = await api(`/api/v1/board/tasks/${card.id}/artifacts`);
       const names = (artifacts.body?.artifacts ?? []).map((artifact) => artifact.name);
       log('artifacts', { status: artifacts.status, names });
-      log('next', { action: 'human review in /board', card: card.id });
+      const accepted = await maybeAccept(card, 'run');
+      log('next', { action: accepted ? 'accepted automatically' : 'human review in /board', card: card.id });
       save();
       process.exit(0);
     }
@@ -178,6 +206,14 @@ async function main() {
   log('failed', { cardStatus: lastCard, orgStatus: lastOrgStatus, attempts });
   save();
   process.exit(2);
+}
+
+// Proves the accept request shape, auth header and error handling without
+// touching a real card: a missing id must come back 404, not throw.
+if (process.argv.includes('--selftest-accept')) {
+  const probe = await api('/api/v1/board/tasks/__selftest__/review/accept', { method: 'POST', body: {} });
+  console.log('[selftest-accept]', JSON.stringify({ status: probe.status, body: probe.body }));
+  process.exit(probe.status === 404 ? 0 : 1);
 }
 
 main().catch((error) => {
