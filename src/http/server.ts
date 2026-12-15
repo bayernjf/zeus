@@ -511,6 +511,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     ...(deps.version ? { version: deps.version } : {}),
     ts: now().toISOString(),
   }));
+  // 这个进程对外的门。HTTP 面一直是 API 优先——页面是后来的附属品，早年还得
+  // 靠 `python -m http.server` 另起一个静态站才有界面（audit-2026-09 §B-35：
+  // 「Web 监督台的启动路径在运行手册里不存在」），所以 `/` 从来没有人定义过，
+  // 落到了 Fastify 的 404 JSON。现在面板由内核托管，门就该指过去：打开地址看
+  // 到的应该是 zeus，而不是一段 "Route GET:/ not found"。
+  // 页面缺失时保持原来的 404 —— 不带 web/ 的部署仍然是一个纯 API 进程。
+  app.get('/', async (_request: FastifyRequest, reply: FastifyReply) => {
+    if (supervisorPageHtml() === undefined) {
+      return reply
+        .code(404)
+        .send({ message: 'Route GET:/ not found', error: 'Not Found', statusCode: 404 });
+    }
+    return reply.redirect('/supervisor', 302);
+  });
 
   // Scraper face (design-observability §6): the same snapshot /api/metrics
   // answers as JSON, in Prometheus text format. Deliberately outside the

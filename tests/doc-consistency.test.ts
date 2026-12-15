@@ -599,6 +599,8 @@ describe('documentation consistency', () => {
     // The shared design tokens file those pages link. Public by nature: it is
     // CSS, carries no state, and both pages fetch it before any token exists.
     '/zeus-tokens.css',
+    // The door: 302 to the panel when web/ ships, 404 on a bare API deploy.
+    '/',
   ]);
     const publicCount = routes.filter(path => publicPaths.has(path)).length;
     const bearerCount = routes.length - publicCount;

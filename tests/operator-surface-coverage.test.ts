@@ -325,6 +325,8 @@ const READ_PROTOCOL_FACES = new Set([
   // itself. Nothing fetches either HTML from a script.
   'GET /scheduled',
   'GET /supervisor',
+  // The door itself: a 302 to the panel, no body of its own.
+  'GET /',
   'GET /api/audit/summary',
   'GET /.well-known/agent-card.json',
   'GET /mcp',
