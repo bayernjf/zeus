@@ -183,8 +183,8 @@ ${ZEUS_FAVICON_LINK}
     </div>
   </div>
   <nav class="nav">
-    <a href="/app">项目看板</a>
-    <a href="/app?tab=scheduled" class="active">定时任务</a>
+    <a href="/board">项目看板</a>
+    <a href="/scheduled" class="active">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" style="width:auto" hidden></select>
@@ -293,16 +293,12 @@ ${ZEUS_FAVICON_LINK}
 
 <script>
 (function () {
-  // Embedded under /app: the shell owns navigation, so this page's own nav is
-  // a second, competing one. Drop it; everything else stays untouched.
+  /* 被看板以 ?embed=1 嵌进“定时任务”视图时，收掉自己的页头与菜单——
+     标题与切换由宿主面板提供，这里只留内容，避免两层导航。 */
   if (new URLSearchParams(location.search).has('embed')) {
-    // The shell already owns navigation and carries the zeus brand, so both
-    // this page's nav and its own title block would be a second, competing
-    // header. Drop them; the tool row and the content are what stays.
-    var ownNav = document.querySelector('header.top nav.nav');
-    if (ownNav) ownNav.remove();
-    var ownBrand = document.querySelector('header.top .brand');
-    if (ownBrand) ownBrand.remove();
+    /* 收起来而不是删掉：本页脚本按 id 绑按钮，删了会拿到 null。 */
+    var top = document.querySelector('header.top');
+    if (top) top.style.display = 'none';
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var state = {

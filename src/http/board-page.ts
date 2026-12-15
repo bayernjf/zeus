@@ -128,7 +128,7 @@ ${ZEUS_FAVICON_LINK}
   a.back[hidden] { display: none; }
   button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
   .board {
-    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr));
+    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(230px, 1fr));
     gap: 14px; padding: 18px 22px 28px; overflow-x: auto; align-items: start;
   }
   .col {
@@ -159,11 +159,8 @@ ${ZEUS_FAVICON_LINK}
   }
   .card:active { cursor: grabbing; }
   .card.dragging { opacity: .4; }
-  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; min-width: 0; }
-  /* Six columns have to share the panel's content area, so the card id keeps
-     its width and the assignee chip is the one that gets clipped. */
-  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6;
-    flex: 0 0 auto; white-space: nowrap; }
+  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6; }
   .chip {
     font-size: 10px; padding: 1px 6px; border-radius: 999px;
     border: 1px solid #2b3d5c; color: #a9bcd9; background: rgba(96,165,250,.08);
@@ -270,6 +267,13 @@ ${ZEUS_FAVICON_LINK}
   .assignee-option[aria-selected="true"] { color: #f8fafc; }
   .assignee-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .assignee-empty { padding: 6px 8px; font-size: 11.5px; color: var(--muted); }
+  /* 定时任务是这个面板里的第二个视图，不整页跳走：切换只是把它显出来，
+     看板的 DOM 与筛选状态留在内存里，切回来原样可见。 */
+  #view-scheduled { flex: 1; display: flex; min-height: 0; }
+  #view-scheduled[hidden] { display: none; }
+  #board[hidden] { display: none; }
+  .tools[hidden] { display: none; }
+  #scheduled-frame { flex: 1; width: 100%; border: 0; min-height: 72vh; }
   @media (max-width: 900px) {
     .top { flex-direction: column; align-items: flex-start; }
     .board { grid-template-columns: repeat(6, 250px); }
@@ -282,13 +286,13 @@ ${ZEUS_FAVICON_LINK}
   <div class="brand">
     <span class="dot"></span>
     <div>
-      <h1>Apollo · 项目看板</h1>
-      <p class="sub">zeus 交付看板 · 人 + Agent 项目管理</p>
+      <h1 id="brand-title">Apollo · 项目看板</h1>
+      <p class="sub" id="brand-sub">zeus 交付看板 · 人 + Agent 项目管理</p>
     </div>
   </div>
   <nav class="nav">
-    <a href="/app" class="active">项目看板</a>
-    <a href="/app?tab=scheduled">定时任务</a>
+    <a href="/board" class="active" id="nav-board">项目看板</a>
+    <a href="/scheduled" id="nav-scheduled">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" title="组织" hidden></select>
@@ -299,6 +303,9 @@ ${ZEUS_FAVICON_LINK}
   </div>
 </header>
 <main id="board" class="board"></main>
+<section id="view-scheduled" hidden>
+  <iframe id="scheduled-frame" title="定时任务"></iframe>
+</section>
 <div id="toast" class="toast"></div>
 
 <div id="auth" class="overlay hidden">
@@ -364,17 +371,40 @@ ${ZEUS_FAVICON_LINK}
 
 <script>
 (function () {
-  // Embedded under /app: the shell owns navigation, so this page's own nav is
-  // a second, competing one. Drop it; everything else stays untouched.
-  if (new URLSearchParams(location.search).has('embed')) {
-    // The shell already owns navigation and carries the zeus brand, so both
-    // this page's nav and its own title block would be a second, competing
-    // header. Drop them; the tool row and the content are what stays.
-    var ownNav = document.querySelector('header.top nav.nav');
-    if (ownNav) ownNav.remove();
-    var ownBrand = document.querySelector('header.top .brand');
-    if (ownBrand) ownBrand.remove();
+  /* 视图切换：定时任务是这个面板里的一个菜单，点开在面板内展开，
+     不整页跳走；看板的 DOM、筛选与滚动位都留在内存里。 */
+  var VIEWS = {
+    board: ['zeus 交付看板 · 人 + Agent 项目管理', 'Apollo · 项目看板'],
+    scheduled: ['到点出文本 · 不进看板', 'zeus · 定时任务']
+  };
+  function showView(name) {
+    var sched = name === 'scheduled';
+    var v = VIEWS[sched ? 'scheduled' : 'board'];
+    document.getElementById('board').hidden = sched;
+    document.querySelector('.tools').hidden = sched;
+    document.getElementById('view-scheduled').hidden = !sched;
+    document.getElementById('nav-board').classList.toggle('active', !sched);
+    document.getElementById('nav-scheduled').classList.toggle('active', sched);
+    document.getElementById('brand-title').textContent = v[1];
+    document.getElementById('brand-sub').textContent = v[0];
+    if (sched) {
+      var f = document.getElementById('scheduled-frame');
+      if (!f.getAttribute('src')) f.setAttribute('src', '/scheduled?embed=1');
+    }
+    var want = sched ? '/board#scheduled' : '/board';
+    if (location.pathname + location.hash !== want) history.replaceState(null, '', want);
   }
+  function viewFromHash() { return location.hash === '#scheduled' ? 'scheduled' : 'board'; }
+  document.getElementById('nav-scheduled').addEventListener('click', function (e) {
+    e.preventDefault();
+    showView('scheduled');
+  });
+  document.getElementById('nav-board').addEventListener('click', function (e) {
+    e.preventDefault();
+    showView('board');
+  });
+  window.addEventListener('hashchange', function () { showView(viewFromHash()); });
+  if (location.hash === '#scheduled') showView('scheduled');
   var COLS = [
     ['backlog', 'Backlog', '#64748b'],
     ['todo', 'Todo', '#38bdf8'],
