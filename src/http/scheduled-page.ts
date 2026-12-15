@@ -114,6 +114,9 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
     overflow: auto;
   }
   .overlay.hidden { display: none; }
+  /* The result pane opens on top of the history drawer: viewing a run from
+     history must leave the copy button clickable. */
+  #result { z-index: 60; }
   .modal {
     width: min(680px, 100%); background: var(--panel); border: 1px solid var(--line);
     border-radius: 18px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.55);
@@ -831,10 +834,35 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
       var text = state.currentOutput || '';
       if (!text) return;
       var done = function () { toast('已复制 ' + text.length + ' 字'); };
+      // 三层兜底：clipboard API → execCommand → 选中正文等用户自己按 ⌘C。
+      var fallback = function () {
+        try {
+          var box = document.createElement('textarea');
+          box.value = text;
+          box.setAttribute('readonly', 'readonly');
+          box.style.position = 'fixed';
+          box.style.top = '-1000px';
+          box.style.opacity = '0';
+          document.body.appendChild(box);
+          box.focus();
+          box.select();
+          var ok = document.execCommand && document.execCommand('copy');
+          document.body.removeChild(box);
+          if (ok) { done(); return; }
+        } catch (error) { /* fall through to selection */ }
+        try {
+          var range = document.createRange();
+          range.selectNodeContents(document.getElementById('r-body'));
+          var sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } catch (error) { /* nothing else to try */ }
+        toast('已选中正文，按 ⌘/Ctrl+C 复制', true);
+      };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(function () { toast('复制失败，请手动选中', true); });
+        navigator.clipboard.writeText(text).then(done, fallback);
       } else {
-        toast('当前浏览器不支持自动复制', true);
+        fallback();
       }
     });
     document.getElementById('h-close').addEventListener('click', closeHistory);
