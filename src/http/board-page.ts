@@ -207,6 +207,12 @@ ${ZEUS_FAVICON_LINK}
     font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #b9c9e4;
     max-height: 220px; overflow: auto;
   }
+  .comments { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; max-height: 220px; overflow: auto; }
+  .comment { border: 1px solid #1d2a42; border-radius: 8px; padding: 8px 10px; background: #0b1322; }
+  .comment-meta { font-size: 11px; color: #8ea2c0; margin-bottom: 3px; }
+  .comment-body { white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+  .comment-row { display: flex; gap: 8px; }
+  .comment-row input { flex: 1; }
   .toast {
     position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
     background: #101a2c; border: 1px solid #2a3d5c; color: #dce7fb;
@@ -352,6 +358,14 @@ ${ZEUS_FAVICON_LINK}
     <div class="field"><label>负责人</label><div id="d-assignee" class="assignee"></div></div>
     <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
     <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
+    <div class="field">
+      <label>留言</label>
+      <div id="d-comments" class="comments">还没有留言</div>
+      <div class="comment-row">
+        <input id="d-comment-input" placeholder="写留言…（人和 agent 都能在这张卡上留言）">
+        <button id="d-comment-send" class="ghost">留言</button>
+      </div>
+    </div>
     <div class="field"><label>运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
     <div class="row">
       <div class="field"><label>Base ref</label><input id="d-ref" placeholder="HEAD"></div>
@@ -939,6 +953,36 @@ ${ZEUS_FAVICON_LINK}
     }).catch(function () { el.textContent = '加载失败'; });
   }
 
+  function loadComments(id) {
+    var el = document.getElementById('d-comments');
+    if (!el) return;
+    api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/comments').then(function (data) {
+      if (state.detailId !== id) return;
+      var list = (data && data.comments) || [];
+      if (!list.length) { el.textContent = '还没有留言'; return; }
+      el.innerHTML = list.map(function (c) {
+        var who = c.authorKind === 'agent' ? c.authorName + ' · agent' : c.authorName;
+        return '<div class="comment"><div class="comment-meta">' + esc(who) + ' · ' + esc(c.createdAt) + '</div>'
+          + '<div class="comment-body">' + esc(c.content) + '</div></div>';
+      }).join('');
+      el.scrollTop = el.scrollHeight;
+    }).catch(function () { el.textContent = '加载失败'; });
+  }
+
+  function sendComment() {
+    if (!state.detailId) return;
+    var input = document.getElementById('d-comment-input');
+    var content = input.value.trim();
+    if (!content) return;
+    api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/comments', {
+      method: 'POST',
+      body: { content: content, authorKind: 'human', authorId: 'operator' }
+    }).then(function () {
+      input.value = '';
+      loadComments(state.detailId);
+    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
   function openDetail(id, silent) {
     var task = null;
     for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) task = state.tasks[i];
@@ -968,6 +1012,7 @@ ${ZEUS_FAVICON_LINK}
     assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null), silent);
     document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
     loadArtifacts(id);
+    loadComments(id);
     var reviewable = task.status === 'in_review' && !!task.execution;
     document.getElementById('d-accept-review').classList.toggle('hidden', !reviewable);
     document.getElementById('d-reject-review').classList.toggle('hidden', !reviewable);
@@ -1153,6 +1198,13 @@ ${ZEUS_FAVICON_LINK}
   document.getElementById('d-save').addEventListener('click', saveDetail);
   document.getElementById('d-run').addEventListener('click', runDetail);
   document.getElementById('d-sync').addEventListener('click', syncDetail);
+  document.getElementById('d-comment-send').addEventListener('click', sendComment);
+  document.getElementById('d-comment-input').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      sendComment();
+    }
+  });
   document.getElementById('d-accept-review').addEventListener('click', function () { reviewDetail('accept'); });
   document.getElementById('d-reject-review').addEventListener('click', function () { reviewDetail('reject'); });
   document.getElementById('d-status').addEventListener('change', function () {

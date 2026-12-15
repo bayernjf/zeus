@@ -123,9 +123,12 @@ import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
 import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import { SqliteChatStore } from '../core/persistence/sqlite-chat-store.js';
+import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-comment-store.js';
+import { MemoryBoardCommentStore } from '../board/comment-store.js';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
 import type { ChatDeps } from './chat-v1.js';
+import type { BoardCommentRouteDeps } from './board-v1.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../../package.json') as { version: string };
@@ -447,6 +450,7 @@ async function main(): Promise<void> {
   // apollo delivery board: durable SQLite cards when a DB is open, in-memory
   // otherwise. Mounted with the org face so a card always has a run arm.
   let boardService: BoardService | undefined;
+  let boardComments: BoardCommentRouteDeps | undefined;
   /**
    * Late-bound board projection. The worker is built before the board service
    * exists (the board needs a roster, the worker does not), so the worker holds
@@ -903,6 +907,10 @@ async function main(): Promise<void> {
       store: db ? 'sqlite' : 'memory',
       page: '/board',
     });
+    boardComments = {
+      comments: db ? new SqliteBoardCommentStore(db) : new MemoryBoardCommentStore(),
+      employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
+    };
 
     // Operator-defined scheduled prompts. A fire answers the prompt directly:
     // the runtime is spawned in a scratch directory and its text is the product.
@@ -1225,6 +1233,7 @@ async function main(): Promise<void> {
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
     ...(rosterService ? { rosterService } : {}),
     ...(boardService ? { boardService } : {}),
+    ...(boardComments ? { boardComments } : {}),
     ...(scheduledPrompts ? { scheduledPrompts } : {}),
     ...(chat ? { chat } : {}),
     ...(apolloRunsStore ? { apolloRunsStore } : {}),

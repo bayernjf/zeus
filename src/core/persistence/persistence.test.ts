@@ -40,6 +40,7 @@ import {
   MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
   MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
   MIGRATION_0031_CHAT,
+  MIGRATION_0032_BOARD_TASK_COMMENTS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -141,6 +142,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
       MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
       MIGRATION_0031_CHAT,
+      MIGRATION_0032_BOARD_TASK_COMMENTS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -175,6 +177,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
       MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
       MIGRATION_0031_CHAT,
+      MIGRATION_0032_BOARD_TASK_COMMENTS,
     ]);
     db.close();
   });

@@ -42,6 +42,7 @@ export const MIGRATION_0028_SCHEDULED_PROMPT_RUNS = '0028_scheduled_prompt_runs'
 export const MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT = '0029_scheduled_prompt_output';
 export const MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND = '0030_scheduled_prompt_failure_kind';
 export const MIGRATION_0031_CHAT = '0031_chat';
+export const MIGRATION_0032_BOARD_TASK_COMMENTS = '0032_board_task_comments';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -896,6 +897,24 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_conversation
         ON messages(conversation_id, created_at);`);
+    },
+  },
+  {
+    id: MIGRATION_0032_BOARD_TASK_COMMENTS,
+    up: (db) => {
+      // T0-M9e: a board card's own thread. Humans and agent employees write
+      // into the same table; `author_kind` records which, nothing more.
+      db.exec(`CREATE TABLE IF NOT EXISTS board_task_comments (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        author_kind TEXT NOT NULL,
+        author_id TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_board_task_comments_task
+        ON board_task_comments(task_id, created_at);`);
     },
   },
 ];

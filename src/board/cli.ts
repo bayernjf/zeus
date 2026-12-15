@@ -14,6 +14,7 @@
  *   board task show <id> [--json]
  *   board task move <id> <status>
  *   board task claim <id>                 # alias: move → in_progress
+ *   board task comment <id> <text> [--from @agent:x]   # comment on a card's thread
  *   board task edit <id> [--title …] [--desc …] [--accept …] [--assignee @…|none]
  *   board task run <id> --repo <path> [--ref <ref>] [--instruction "…"]
  *   board task sync <id>
@@ -38,6 +39,7 @@ const USAGE = `usage: zeus board <command> [options]
   task show <id>         show one card (--json)
   task move <id> <status>  move across the six columns
   task claim <id>        shorthand for move → in_progress
+  task comment <id> <text>  comment on a card (--from @agent:<id> | @human:<id>)
   task edit <id>         edit title/desc/accept/assignee
   task run <id>          dispatch a run (--repo required, --ref, --instruction)
   task sync <id>         project the run state back onto the card
@@ -275,6 +277,21 @@ async function runTaskCommand(
         stdout: `[${res.task.status}] ${res.task.id} ${res.task.title} (run ${res.orgStatus})\n${res.task.evidence ?? ''}\n`,
         stderr: '',
       };
+    }
+    case 'comment': {
+      const [id, ...textParts] = rest;
+      const content = textParts.join(' ').trim();
+      if (!id || !content) return usageFail('task comment needs <id> <text>');
+      const from = str(flags, 'from') ?? '@human:operator';
+      const match = /^@(human|agent):(.+)$/.exec(from.trim());
+      if (!match) return usageFail('--from must look like @agent:<id> or @human:<id>');
+      const authorKind = match[1] as 'human' | 'agent';
+      const authorId = match[2]!.trim();
+      const comment = await client.request<{ id: string; taskId: string; authorName: string }>(
+        `/tasks/${encodeURIComponent(id)}/comments`,
+        { method: 'POST', body: { content, authorKind, authorId } },
+      );
+      return { code: 0, stdout: `commented on ${id} as ${comment.authorName} (${comment.id})\n`, stderr: '' };
     }
     case 'status': {
       const id = rest[0];

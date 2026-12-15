@@ -95,6 +95,8 @@ import {
   getBoardTaskRoute,
   listBoardArtifactsRoute,
   listBoardParticipantsRoute,
+  listBoardTaskCommentsRoute,
+  createBoardTaskCommentRoute,
   listBoardTasksRoute,
   moveBoardTaskRoute,
   patchBoardTaskRoute,
@@ -102,6 +104,7 @@ import {
   runBoardTaskRoute,
   syncBoardTaskRoute,
 } from './board-v1.js';
+import type { BoardCommentRouteDeps } from './board-v1.js';
 import {
   createScheduledPromptRoute,
   deleteScheduledPromptRoute,
@@ -346,6 +349,8 @@ export type HttpDeps = {
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
+  /** T0-M9e: per-card comment thread (mounted with the board API). */
+  boardComments?: BoardCommentRouteDeps;
   /**
    * Operator-defined scheduled prompts. The HTTP face only manages the saved
    * instruction; firing is injected by the process so the same dispatcher the
@@ -3471,6 +3476,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         acceptBoardReviewRoute(boardDeps, request, reply));
       app.post('/api/v1/board/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         rejectBoardReviewRoute(boardDeps, request, reply));
+      // T0-M9e: the card's own thread — humans and agent employees comment alike.
+      if (deps.boardComments) {
+        const commentDeps = deps.boardComments;
+        app.get('/api/v1/board/tasks/:id/comments', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+          listBoardTaskCommentsRoute(board, commentDeps, request, reply));
+        app.post('/api/v1/board/tasks/:id/comments', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          createBoardTaskCommentRoute(board, commentDeps, request, reply));
+      }
 
       // Scheduled prompts: a saved instruction plus a local-time trigger. A fire
       // goes through the same create + dispatch path as a hand-made card, so the
