@@ -748,6 +748,26 @@ export const BOARD_PAGE_HTML = `<!doctype html>
       select: function (participant, silent) { select(participant, silent); },
       selected: function () { return picked; },
       reset: function () { picked = null; value.textContent = config.emptyLabel; },
+      /**
+       * Pre-pick an agent by name when nothing is chosen yet. The create dialog
+       * uses this for the roster default: filing a card should not need a second
+       * click just to name the obvious runner. A renamed employee silently falls
+       * back to unassigned rather than pinning a stale id.
+       */
+      prefer: function (name) {
+        if (picked) return;
+        var want = String(name || '').toLowerCase();
+        if (!want) return;
+        for (var i = 0; i < state.participants.length; i += 1) {
+          var person = state.participants[i];
+          if (person.type === 'agent' && String(person.name || '').toLowerCase() === want) {
+            picked = person;
+            value.textContent = participantLabel(person);
+            render();
+            return;
+          }
+        }
+      },
       close: close,
     };
   }
@@ -1070,6 +1090,7 @@ export const BOARD_PAGE_HTML = `<!doctype html>
 
   document.getElementById('new-btn').addEventListener('click', function () {
     createCombo.reset();
+    createCombo.prefer('doubao');
     document.getElementById('create').classList.remove('hidden');
     document.getElementById('c-title').focus();
     // Refreshed on every open: a repo added to the allow-list since the page
