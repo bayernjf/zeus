@@ -14,6 +14,7 @@ import type {
   UpdateScheduledPromptInput,
 } from '../core/org/scheduled-prompts.js';
 import { nextRunAt, parseScheduleText } from '../core/org/scheduled-prompts.js';
+import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
 
 export interface ScheduledPromptDeps {
   store: ScheduledPromptStore;
@@ -191,6 +192,36 @@ export function listScheduledPromptRunsRoute(
   const parsed = Number(limit);
   const bounded = Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 100) : 20;
   return reply.send({ runs: deps.store.listRuns(id, bounded) });
+}
+
+/**
+ * One run as a downloadable markdown file.
+ *
+ * The answer only ever existed as text in SQLite and on the clipboard; the
+ * daily word list is the obvious thing to keep. Rendering lives in
+ * `scheduled-run-export` so the file shape is pinned by tests.
+ *
+ * Failure runs export too: the header carries the error, which beats a file
+ * with an empty body and no explanation.
+ */
+export function exportScheduledPromptRunRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { id, runId } = request.params as { id: string; runId: string };
+  const prompt = deps.store.get(id);
+  if (!prompt) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  const run = deps.store.getRun(id, runId);
+  if (!run) {
+    return reply.code(404).send({ code: 'SCHEDULED_RUN_NOT_FOUND', message: `scheduled run not found: ${runId}` });
+  }
+  const filename = exportRunFilename(prompt, run);
+  reply.header('content-type', 'text/markdown; charset=utf-8');
+  reply.header('content-disposition', contentDisposition(filename));
+  return reply.send(exportRunMarkdown(prompt, run));
 }
 /**
  * Preview-only parse of "每天晚上八点" into the same fields the form submits.
