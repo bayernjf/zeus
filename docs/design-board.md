@@ -1,6 +1,6 @@
 # 交付看板（apollo 产品面回归）设计
 
-> 状态：**已落码（2026-12-05）** · 对应实现 `src/board/`、`src/http/board-v1.ts`、`src/http/board-page.ts`、迁移 `0014_board_tasks`
+> 状态：**已落码（2026-12-05，2026-12-15 补投影推送与建卡归属）** · 对应实现 `src/board/`、`src/http/board-v1.ts`、`src/http/board-page.ts`、迁移 `0014_board_tasks`
 > 关系：apollo 内核已作为 zeus 本机执行臂迁入（`src/execution/apollo/`）；本文只记产品面里**看板 + CLI** 的回归。
 > 角色/岗位/runtime 的边界以 [design-profile-role-model.md](design-profile-role-model.md) 为准；本文的 `@agent` / `@role` 写法是兼容期现状，目标引用见该文 §4.1。
 
@@ -34,6 +34,13 @@ cancelled                → todo
 
 操作者拖拽仍受六态转移表约束（`src/board/model.ts`）：`backlog→todo`、`todo→in_progress|blocked`、`in_progress→in_review|todo|blocked`、`in_review→done|in_progress|blocked`、`blocked→todo|in_progress`、`done` 终态。运行同步是**投影**，允许跳列（例如 `todo` 直接 `done`），因此走 `setStatus` 而不是 `move`。
 
+投影有两条触发路径，缺一条就会「跑完了但卡还停着」：
+
+- **拉**：页面加载时 `syncLiveCards` 逐张 `POST /api/v1/board/tasks/:id/sync`，CLI `zeus board task status` 同路。
+- **推**（2026-12-15 补）：`TaskWorker` 的 `onSettled` 在任务离开 worker 时回调，`serve.ts` 把该 org task 投影回它的卡。
+
+推路径补上之前，从 nudge 或 curl 派发的卡在没人打开看板页时会永远停在 `in_progress`，而它的 org task 早已 `review`——活干完了、看不出来。
+
 ## 三、数据模型与迁移
 
 `board_tasks`（迁移 `0014_board_tasks`，基线 schema 同步建表）：
@@ -41,6 +48,7 @@ cancelled                → todo
 | 列 | 说明 |
 |---|---|
 | `id` | `b-001` 递增；看板规模小，内存扫描取下一个 |
+| `organization_id` | 卡归属的组织；缺省时按 §四 的规则解析，不留空 |
 | `title` / `description` / `acceptance` | 卡片正文与验收标准 |
 | `status` | 六态之一 |
 | `assignee_json` / `origin_json` | `ParticipantRef {type,id,name}` |
@@ -57,12 +65,20 @@ cancelled                → todo
 |---|---|---|
 | GET | `/board` | 单文件看板页（无构建步骤） |
 | GET | `/api/v1/board/tasks?status=` | 列卡 |
-| POST | `/api/v1/board/tasks` | 建卡（`assignee` 传角色/岗位引用；runtime 引用拒绝） |
+| POST | `/api/v1/board/tasks` | 建卡（`assignee` 传角色/岗位引用；runtime 引用拒绝；不传 `organizationId` 时按下面的规则解析，不留空） |
 | GET/PATCH | `/api/v1/board/tasks/:id` | 读 / 改标题、描述、验收、负责人 |
 | POST | `/api/v1/board/tasks/:id/move` | 六态转移（非法转移 409） |
 | POST | `/api/v1/board/tasks/:id/run` | 派发运行（`repo` 必填，`baseRef`/`instruction` 可选） |
 | POST | `/api/v1/board/tasks/:id/sync` | 把 org 任务状态投影回卡片 |
 | GET | `/api/v1/board/participants` | 可选负责人（角色 + 岗位） |
+
+**建卡落哪个组织**（2026-12-15 收口，此前不传就是空，卡在页面上永远看不见）：
+
+1. 请求显式给了 `organizationId`：用它，且必须是该组织的成员/员工；传空串直接 400，不猜。
+2. 没给但有 `assignee`：用该 employee 自己的 `organizationId`——活在哪个人身上，卡就归哪个组织。
+3. 都没有：落进程默认组织（第一个组织）。
+
+连带一条既有语义：`dependsOn` 只认同组织的卡，跨组织不连（`service.test.ts` 的 org isolation 用例钉着）。所以「带 org 的卡依赖一张无 org 的老卡」不会连成依赖，那张老卡得先补 org。
 
 页面是深色六列看板：列头色条与计数、搜索、负责人过滤、新建弹窗、详情弹窗（改字段/换列/填仓库与 base ref/派发/同步/看证据）、拖拽换列、8 秒轮询。卡片展示两层：负责人（角色/岗位）与其 base runtime（绿色 `↗ <runtime>`）；runtime 是执行属性，不是可选负责人。页面自身不带登录态：首次打开要求输入 operator token，存 `localStorage`，所有请求带 `Authorization: Bearer`。
 
@@ -82,8 +98,11 @@ cancelled                → todo
    - `idempotencyKey = board:<cardId>:run:<attempt>`。
 5. 有 worker：`claim` + `enqueue`，HTTP 返回 202；无 worker：`dispatch` 同步执行。
 6. 写 `execution`，再按 org 任务当前状态投影卡片；dispatch 抛错时卡片落 `blocked` 并写证据，不把卡留在 `in_progress`。
+7. worker 路径的收尾在 `TaskWorker`：任务离开 worker 时 `onSettled` 回调，把终态推回卡片（见 §二）。投影自身抛错只记 warn，不会把一次成功的跑改判成失败。
 
 ## 六、参与者
+
+> **现行口径（2026-12 阶段二迁移后）**：候选人已从「角色 / 岗位」换成 **employee**（agent 员工 + human 员工），`assignee` 是 `{type:'agent'|'human', id: staffId, name}`，运行用的 runtime 取该员工 `profile.runtimeId`。本节以下保留的是迁移前的兼容语义，仅供读旧数据时对照；现行模型见 [design-org-model-phase2.md](design-org-model-phase2.md)，迁移执行记录见 handoff 的 P2-01～P2-08。
 
 zeus 没有 apollo 的 `agent-roles.json` / `agent-teams.json`。看板的候选人只有**角色（Profile）**与**岗位（Position）**，runtime 不再出现：
 
@@ -115,13 +134,14 @@ CLI 只走 HTTP，不开第二个 SQLite 写者；默认 `http://127.0.0.1:8787`
 
 ## 八、验证
 
-- 单测/契约：`src/board/*.test.ts` 32 例、`src/core/persistence/board-store.test.ts` 4 例、`tests/board-http.test.ts` 4 例；文档/可驱动面门禁随批更新。
+- 单测/契约：`src/board/*.test.ts`、`src/core/persistence/board-store.test.ts`、`tests/board-http.test.ts` 合计 **64 例**（7 文件）；`src/core/org/task-worker.test.ts` **17 例**，其中三条钉 `onSettled`——成功回调、失败仍回调、回调抛错不改变任务终态。文档/可驱动面门禁随批更新。
 - 真实 e2e（2026-12-05）：临时 SQLite + 临时 git 仓 + 岗位绑 `codex`；CLI 建卡 `b-001` → `task run`（`task-mx9j175k-04ge1`）→ 轮询 `sync` 由 `running` 到 `done`；codex 在工作树写入 `BOARD_E2E.md`（`board run ok`）并提交，归档 `task-mx9j175k-04ge1.tar.gz`；卡片 `evidence` 记录 exit 0、worktree、result。
+- 自动回流 e2e（2026-12-15）：`b-048` 建卡**不传 org** → 自动落 `org:tier0-daily`；`POST .../run` 后 **30 秒**自行从 `in_progress` 进 `in_review`，evidence 带 gate `fast 1/1` 与 worktree，全程零手动 sync，`In Progress` 列归零。对照：同批 `b-046`（codebuddy 运行时）在推路径上线前停在 `in_progress`，而它的 org task 26 秒就已 `review`——正是这条 e2e 要防的形态。
 - 已验证的失败路径：缺 worktree 配置 → claim 失败、卡片 `blocked` 并带 `no workspace manager configured`；非法转移 409；无执行臂 503；依赖未完成 409。
 
 ## 九、边界
 
-- 同步是手动/轮询触发，没有 apollo daemon 的自动回写；组织任务自己的 worker 会推进运行，但卡片状态需要一次 `sync`（页面点按钮或 CLI `status`）。
+- 同步有两条触发路径：worker 收敛时推送（`onSettled`，2026-12-15 起）与页面/CLI 拉取。两条都走同一个 `syncBoardTask` 投影，结果一致；区别只是「谁来踢一脚」。推送在进程内，不依赖 apollo daemon。
 - `awaiting_decision` 映射到 `in_review` 只是状态投影，不提供审批按钮；D2 审批仍走既有 decision API。
 - 看板不建模 team/step/handoff，也不承担 Blueprint/Apply/Release。
 - 页面 token 存 `localStorage`；共享机器上应由操作者自行清理。
