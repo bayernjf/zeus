@@ -256,3 +256,52 @@ describe('BoardService org isolation (phase 2.6)', () => {
     expect((await board.participants('org-b')).map((p) => p.name)).toEqual(['Bob']);
   });
 });
+
+describe('BoardService org fallback (unowned cards are invisible)', () => {
+  it('files an org-less card under the assignee employee org', async () => {
+    const coder = employee({ id: 'emp-c', organizationId: 'org-c', staffId: 'ccc001' });
+    const board = orgAwareService([coder]);
+
+    const card = await board.create({
+      title: 'no org in the request',
+      assignee: { type: 'agent', id: 'ccc001', name: 'Coder' },
+    });
+
+    // Without this the card exists in the API and nowhere on the board: the
+    // page always scopes to one organization.
+    expect(card.organizationId).toBe('org-c');
+    expect(board.list({}, 'org-c').map((t) => t.id)).toEqual([card.id]);
+  });
+
+  it('falls back to the process default when nobody is assignable', async () => {
+    const board = new BoardService({
+      store: new MemoryBoardStore(),
+      agents: () => ['codex'],
+      employees: async () => [],
+      defaultOrganizationId: () => 'org-default',
+      now: () => '2026-12-05T00:00:00.000Z',
+    });
+
+    const card = await board.create({ title: 'unassigned' });
+    expect(card.organizationId).toBe('org-default');
+  });
+
+  it('still rejects an explicitly empty org instead of guessing', async () => {
+    const board = orgAwareService([employee()]);
+    await expect(board.create({ title: 'bad org', organizationId: '   ' })).rejects.toBeInstanceOf(BoardError);
+  });
+
+  it('keeps an explicit org untouched even when the assignee lives elsewhere', async () => {
+    const coder = employee({ id: 'emp-c', organizationId: 'org-c', staffId: 'ccc001' });
+    const board = orgAwareService([coder]);
+
+    // An explicit org is a statement, not a gap to fill.
+    await expect(
+      board.create({
+        title: 'explicit',
+        organizationId: 'org-other',
+        assignee: { type: 'agent', id: 'ccc001', name: 'Coder' },
+      }),
+    ).rejects.toThrow(/belongs to another organization|not in organization/i);
+  });
+});

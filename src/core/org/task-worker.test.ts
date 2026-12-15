@@ -84,6 +84,86 @@ describe('TaskWorker (T-M7-01/#11 async execution)', () => {
     ]);
   });
 
+  it('notifies onSettled after the task leaves the worker', async () => {
+    const { service, newTask } = setup();
+    const task = newTask();
+    const executor: OrgTaskExecutor = {
+      run: async () => ({ outcome: 'complete', result: { ok: true } }),
+    };
+    const settled: string[] = [];
+    const worker = new TaskWorker({
+      org: service,
+      executor,
+      onSettled: (id) => {
+        // The projection must read a settled task, not a running one: this is
+        // what makes the board card leave in_progress without a page load.
+        expect(service.getTask(id).status).toBe('done');
+        settled.push(id);
+      },
+    });
+    worker.start();
+    service.claim(task.id);
+    worker.enqueue(task.id);
+    await worker.drain();
+    worker.stop();
+
+    expect(settled).toEqual([task.id]);
+  });
+
+  it('still notifies onSettled when the run fails, and does not mask the failure', async () => {
+    const { service, newTask } = setup();
+    const task = newTask();
+    const rejection = new Error('executor exploded');
+    const executor: OrgTaskExecutor = {
+      run: async () => {
+        throw rejection;
+      },
+    };
+    const settled: string[] = [];
+    const worker = new TaskWorker({
+      org: service,
+      executor,
+      onSettled: (id) => settled.push(id),
+    });
+    worker.start();
+    service.claim(task.id);
+    worker.enqueue(task.id);
+    await worker.drain();
+    worker.stop();
+
+    expect(settled).toEqual([task.id]);
+    // runClaimed settles the throw itself, so the task is failed (not running)
+    // by the time the projection runs — that is what turns the card into
+    // `blocked` instead of leaving it in_progress.
+    expect(service.getTask(task.id).status).toBe('failed');
+  });
+
+  it('never lets a throwing onSettled look like a task failure', async () => {
+    const { service, newTask } = setup();
+    const task = newTask();
+    const executor: OrgTaskExecutor = {
+      run: async () => ({ outcome: 'complete', result: { ok: true } }),
+    };
+    const errors: unknown[] = [];
+    const worker = new TaskWorker({
+      org: service,
+      executor,
+      onSettled: () => {
+        throw new Error('projection blew up');
+      },
+      onError: (_id, error) => errors.push(error),
+    });
+    worker.start();
+    service.claim(task.id);
+    worker.enqueue(task.id);
+    await worker.drain();
+    worker.stop();
+
+    // The task settled normally; only the projection complaint was reported.
+    expect(service.getTask(task.id).status).toBe('done');
+    expect(errors.map(e => (e as Error).message)).toEqual(['projection blew up']);
+  });
+
   it('recovers interrupted running tasks on start without an explicit enqueue', async () => {
     const { service, newTask } = setup();
     const task = newTask();

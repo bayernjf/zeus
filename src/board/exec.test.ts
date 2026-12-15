@@ -238,7 +238,10 @@ describe('runBoardTask', () => {
   it('refuses when a dependency is not done', async () => {
     const fake = fakeOrg();
     const cards = board();
-    const dep = await cards.create({ title: 'dep' });
+    // Both cards must land in the same org: a card files itself under its
+    // assignee's org, and dependsOn only links cards of one org (a card with no
+    // org belongs to none, so it would be filtered out of the dependency list).
+    const dep = await cards.create({ title: 'dep', assignee: { type: 'agent', id: 'tst001', name: 'Coder' } });
     const card = await cards.create({
       title: 'blocked by dep',
       assignee: { type: 'agent', id: 'tst001', name: 'Coder' },

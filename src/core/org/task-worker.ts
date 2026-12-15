@@ -37,6 +37,16 @@ export interface TaskWorkerDeps {
   concurrencyLimit?: number;
   /** Notified when a queued task fails to settle; the task itself is failed. */
   onError?: (taskId: string, error: unknown) => void;
+  /**
+   * Called after a task leaves the worker, whatever the outcome.
+   *
+   * The board projects an org task's state onto its card, but only when
+   * somebody asks: the page syncs on load. A card started from nudge or curl
+   * therefore sat in `in_progress` forever while its org task had long since
+   * reached `review` — the work was finished and invisible. This hook is where
+   * that projection gets pushed instead of pulled.
+   */
+  onSettled?: (taskId: string) => void;
   /** Clock/queueing hooks, primarily for tests. */
   setIntervalFn?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   clearIntervalFn?: (handle: ReturnType<typeof setInterval>) => void;
@@ -57,6 +67,7 @@ export class TaskWorker {
   private readonly intervalMs: number;
   private readonly defaultLimit: number;
   private readonly onError: ((taskId: string, error: unknown) => void) | undefined;
+  private readonly onSettled: ((taskId: string) => void) | undefined;
   private readonly setIntervalFn: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   private readonly clearIntervalFn: (handle: ReturnType<typeof setInterval>) => void;
 
@@ -81,6 +92,7 @@ export class TaskWorker {
     this.intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.defaultLimit = deps.concurrencyLimit ?? DEFAULT_CONCURRENCY;
     this.onError = deps.onError;
+    this.onSettled = deps.onSettled;
     this.setIntervalFn = deps.setIntervalFn ?? setInterval;
     this.clearIntervalFn = deps.clearIntervalFn ?? clearInterval;
   }
@@ -253,6 +265,14 @@ export class TaskWorker {
       }
       this.known.delete(taskId);
       this.limitByTask.delete(taskId);
+      // Push the settled state back before the pump refills the slot: whoever
+      // can see the card should see the outcome, not "running" forever.
+      try {
+        this.onSettled?.(taskId);
+      } catch (error) {
+        // A projection failure must never be mistaken for a task failure.
+        this.onError?.(taskId, error);
+      }
       // A settlement frees a slot; re-enter the pump on the microtask queue so
       // the running loop always finishes its own bookkeeping first.
       if (this.started) queueMicrotask(() => void this.pump());

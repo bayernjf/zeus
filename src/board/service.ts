@@ -65,6 +65,12 @@ export interface BoardServiceOptions {
    * runtime never appear. `organizationId` scopes the list to one org.
    */
   employees?: ((organizationId?: string) => Promise<readonly Employee[]>) | undefined;
+  /**
+   * Org a card lands in when neither the request nor the assignee names one.
+   * Without this a card with no org is invisible: the page always scopes to a
+   * single organization, so the card exists in the API and nowhere in the UI.
+   */
+  defaultOrganizationId?: (() => string | undefined) | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -79,12 +85,14 @@ export class BoardService {
   private readonly store: BoardStore;
   private readonly agents: (() => readonly string[]) | undefined;
   private readonly employees: ((organizationId?: string) => Promise<readonly Employee[]>) | undefined;
+  private readonly defaultOrganizationId: (() => string | undefined) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
     this.store = options.store;
     this.agents = options.agents;
     this.employees = options.employees;
+    this.defaultOrganizationId = options.defaultOrganizationId;
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
@@ -104,11 +112,8 @@ export class BoardService {
     if (input.status !== undefined && !isBoardStatus(input.status)) {
       throw new BoardError(`unknown board status: ${input.status}`, 'BOARD_VALIDATION');
     }
-    const organizationId = input.organizationId?.trim() || undefined;
-    if (input.organizationId !== undefined && !organizationId) {
-      throw new BoardError('organizationId must be a non-empty string', 'BOARD_VALIDATION');
-    }
     const assignee = input.assignee;
+    const organizationId = await this.resolveOrganization(input.organizationId, assignee);
     if (assignee) {
       this.assertParticipant(assignee);
       await this.assertParticipantInOrg(assignee, organizationId);
@@ -135,6 +140,35 @@ export class BoardService {
       ...(dependsOn && dependsOn.length ? { dependsOn } : {}),
     };
     return this.store.put(task);
+  }
+
+  /**
+   * The org a new card belongs to.
+   *
+   * An unowned card is invisible: the board page always scopes to a single
+   * organization, so a card with no org exists in the API and nowhere the
+   * operator can see it. Resolve from the assignee first — that employee's org
+   * is where the work actually lives — then from the process default.
+   */
+  private async resolveOrganization(
+    raw: string | undefined,
+    assignee: ParticipantRef | undefined,
+  ): Promise<string | undefined> {
+    if (raw !== undefined) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        throw new BoardError('organizationId must be a non-empty string', 'BOARD_VALIDATION');
+      }
+      return trimmed;
+    }
+    if (assignee && this.employees) {
+      const employees = await this.employees();
+      const match = employees.find(
+        (employee) => employee.id === assignee.id || employee.staffId === assignee.id,
+      );
+      if (match) return match.organizationId;
+    }
+    return this.defaultOrganizationId?.();
   }
 
   update(id: string, patch: UpdateBoardTaskInput): BoardTask {
