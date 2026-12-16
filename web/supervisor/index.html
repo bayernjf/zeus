@@ -265,7 +265,6 @@
     <a class="nav-item" data-view="runtimes" href="#/runtimes"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.runtimes">运行时</span></a>
     <a class="nav-item" data-view="catalog" href="#/catalog"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.catalog">目录</span></a>
     <a class="nav-item" data-view="memory" href="#/memory"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.memory">记忆</span></a>
-    <a class="nav-item" data-view="roster" href="#/roster"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.roster">名册</span></a>
     <a class="nav-item" data-view="audit" href="#/audit"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.audit">审计</span></a>
     <a class="nav-item" data-view="connect" href="#/connect"><span class="dot" style="background:var(--text-3)"></span><span data-i18n="nav.connect">连接</span></a>
     <div class="side-foot">v1.22 · <span data-i18n="app.tagline">监控 · 裁决 · 授权 · 组织 · 连接器驱动</span><br><span data-i18n="app.apiOnly">UI 仅消费现有 HTTP API</span>
@@ -416,34 +415,6 @@
                 <button class="btn primary" id="chatSend" data-i18n="chat.send">发送</button>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== 视图：名册（方案 B 独立视图） ===== -->
-    <section id="view-roster" hidden>
-      <div class="panel">
-        <h2><span data-i18n="roster.title">名册</span> <span class="hint">/api/roster · <span data-i18n="roster.hint">吊销即刻断流 · 恢复为显式审计动作</span></span></h2>
-        <div class="body" id="rosterBody"></div>
-      </div>
-      <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="hint">POST /api/executors · <span data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span></span></h2>
-        <div class="body">
-          <div class="row">
-            <label for="vrCardUrl" data-i18n="roster.regCardUrl">Agent Card URL（必填）</label>
-            <input id="vrCardUrl" autocomplete="off" data-i18n-ph="roster.regCardUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/agent-card">
-          </div>
-          <div class="row">
-            <label for="vrTaskUrl" data-i18n="roster.regTaskUrl">任务端点 URL（可选，缺省用卡片 url）</label>
-            <input id="vrTaskUrl" autocomplete="off" data-i18n-ph="roster.regTaskUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/tasks">
-          </div>
-          <div class="row">
-            <label for="vrToken" data-i18n="roster.regToken">对端凭证（可选，派发时作 bearer 带出）</label>
-            <input id="vrToken" type="password" autocomplete="off">
-          </div>
-          <div class="actions">
-            <button class="btn primary" id="btnExecutorRegister" data-i18n="roster.regRun">注册</button>
           </div>
         </div>
       </div>
@@ -613,6 +584,31 @@
         <h2><span data-i18n="org.title">组织</span> <span class="hint">GET /api/v1/org/organizations · teams · employees</span></h2>
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
+      <div class="panel" style="margin-top:14px">
+        <h2><span data-i18n="org.executorsTitle">执行器接入（A2A Roster）</span> <span class="hint"><span data-i18n="org.executorsHint">这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。</span></span></h2>
+        <div class="body" id="rosterBody"></div>
+      </div>
+      <div class="panel" style="margin-top:14px">
+        <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="hint">POST /api/executors · <span data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span></span></h2>
+        <div class="body">
+          <div class="row">
+            <label for="vrCardUrl" data-i18n="roster.regCardUrl">Agent Card URL（必填）</label>
+            <input id="vrCardUrl" autocomplete="off" data-i18n-ph="roster.regCardUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/agent-card">
+          </div>
+          <div class="row">
+            <label for="vrTaskUrl" data-i18n="roster.regTaskUrl">任务端点 URL（可选，缺省用卡片 url）</label>
+            <input id="vrTaskUrl" autocomplete="off" data-i18n-ph="roster.regTaskUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/tasks">
+          </div>
+          <div class="row">
+            <label for="vrToken" data-i18n="roster.regToken">对端凭证（可选，派发时作 bearer 带出）</label>
+            <input id="vrToken" type="password" autocomplete="off">
+          </div>
+          <div class="actions">
+            <button class="btn primary" id="btnExecutorRegister" data-i18n="roster.regRun">注册</button>
+          </div>
+        </div>
+      </div>
+
       <div class="panel" style="margin-top:14px">
         <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span></span></h2>
         <div class="body">
@@ -929,7 +925,7 @@
       "chat.send": "发送",
       "chat.placeholder": "说点什么…（/ 调出技能）",
       "chat.runtime": "运行时",
-      "chat.peopleEmpty": "名册里还没有可用的 agent 员工",
+      "chat.peopleEmpty": "还没有可用的 agent 员工",
       "chat.conversations": "历史会话",
       "chat.convEmpty": "暂无历史会话",
       "chat.untitled": "新对话",
@@ -1052,6 +1048,8 @@
       "watch.list": "无人值守触发器",
       "watch.tick": "立即评估一次（POST /api/watch-tick）",
       "org.title": "组织编制",
+      "org.executorsTitle": "执行器接入（A2A Roster）",
+      "org.executorsHint": "这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。",
       "org.hint": "部门 / lead / 成员 / 岗位技能",
       "org.createTitle": "新建部门",
       "org.deptName": "部门名",
@@ -1700,7 +1698,7 @@
       "chat.send": "Send",
       "chat.placeholder": "Say something… (/ for skills)",
       "chat.runtime": "Runtime",
-      "chat.peopleEmpty": "No active agent employees in the roster",
+      "chat.peopleEmpty": "No active agent employees",
       "chat.conversations": "Conversations",
       "chat.convEmpty": "No conversations yet",
       "chat.untitled": "New conversation",
@@ -2037,6 +2035,8 @@
       "watch.approved": "Issued new contract {contract} and rebound watch",
       "watch.approveFailed": "approve-contract failed: {msg}",
       "org.title": "Org structure",
+      "org.executorsTitle": "Execution endpoints (A2A roster)",
+      "org.executorsHint": "Dispatchable processes and revocation state live here; employee/position structure is managed in the panel above. They are different layers.",
       "org.hint": "Departments / leads / members / post skills",
       "org.createTitle": "Create department",
       "org.deptName": "Name",
@@ -2703,10 +2703,14 @@
     }
     return text;
   }
-  const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, roster: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
-    let target = VIEWS[h] ? h : 'monitor';
+    // 旧「名册」独立页已并入组织页的执行器接入分区，保留旧链接可达。
+    if (h === 'roster') {
+      history.replaceState(null, '', '#/org');
+    }
+    let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'monitor';
     let intentId = null;
     const m = h.match(/^intent\/(.+)$/);
     if (m) { target = 'intent'; intentId = decodeURIComponent(m[1]); }
@@ -4356,12 +4360,17 @@
       else if (view === 'audit') {
         try { await loadAudit(); } catch (e2) { $('auditBody').innerHTML = emptyRow(t('audit.loadFailed', { msg: e2.message })); }
       }
-      else if (view === 'org') await loadOrg();
+      else if (view === 'org') {
+        await loadOrg();
+        // 执行器名册已并入组织页；它失败时只影响自己的分区，不覆盖组织编制。
+        loadRoster().catch((rosterError) => {
+          $('rosterBody').innerHTML = emptyRow(t('connect.failed', { msg: rosterError.message }));
+        });
+      }
       else if (view === 'runtimes') await loadRuntimes();
       else if (view === 'catalog') await loadCatalog();
       else if (view === 'memory') await loadMemory();
       else if (view === 'chat') await loadChat();
-      else if (view === 'roster') await loadRoster();
       else if (view === 'intent') await loadIntent(state.intentId);
       setConn(true);
     } catch (e) {
@@ -4385,8 +4394,6 @@
         $('catalogConnectorsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'memory') {
         $('memSummary').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
-      } else if (view === 'roster') {
-        $('rosterBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'chat') {
         $('chatLog').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'intent') {
