@@ -21,6 +21,8 @@
   .nav-item.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .nav-item .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .nav-item .badge { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--warn); }
+  .nav-group-label { padding: 12px 12px 3px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .nav-group-label:first-of-type { padding-top: 4px; }
   .side-foot { margin-top: auto; padding: 10px 12px 2px; font-size: 11px; color: var(--text-3); }
 
   .main { padding: 18px 22px 40px; max-width: 1280px; width: 100%; }
@@ -83,13 +85,19 @@
   .tl-body .tl-head { font-family: var(--mono); font-size: 12.5px; }
   .tl-body .tl-detail { font-size: 12px; color: var(--text-2); }
 
-  /* 表单 */
+  /* 表单：基础控件统一深色，避免不在 .form/.audit-filter 里的输入框退回浏览器白底 */
+  input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=file]):not([type=color]),
+  select, textarea {
+    font: inherit; font-size: 13px; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
   .form { display: grid; gap: 10px; }
   .form .row { display: grid; gap: 4px; }
   .form .row.inline { grid-template-columns: 1fr 1fr; gap: 10px; }
   .form label { font-size: 12px; color: var(--text-2); }
-  .form input, .form select, .form textarea { font: inherit; font-size: 13px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
-  .form input:focus, .form select:focus, .form textarea:focus { border-color: var(--accent); }
+  .form input, .form select, .form textarea { font-size: 13px; padding: 6px 10px; }
   .form .actions { display: flex; gap: 8px; margin-top: 2px; }
 
   /* toast */
@@ -183,7 +191,7 @@
   .dlg .dlg-input { display: block; width: calc(100% - 32px); margin: 0 16px 4px; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; resize: vertical; }
 
   /* 键盘可达性：可见焦点环 */
-  .btn:focus-visible, .nav-item:focus-visible, .form input:focus-visible, .form select:focus-visible, .form textarea:focus-visible, .audit-filter input:focus-visible, .audit-filter select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn:focus-visible, .nav-item:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; }
@@ -199,7 +207,13 @@
 
   /* ===== T0-M9b/M9c: office chat view ===== */
   .chat-layout { display: flex; gap: 14px; min-height: 460px; }
-  .chat-people { width: 210px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .chat-people { width: 190px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .chat-convs { width: 210px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .chat-col-title { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 2px 4px; }
+  .chat-conv { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+  .chat-conv.active { border-color: var(--accent); }
+  .chat-conv span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .chat-conv small { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
   .chat-person { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
   .chat-person.active { border-color: var(--accent); }
   .chat-person small { color: var(--text-3); font-family: var(--mono); font-size: 11px; }
@@ -214,6 +228,10 @@
   .chat-msg.agent { align-self: flex-start; border: 1px solid var(--line); }
   .chat-msg.system { align-self: center; max-width: 100%; color: var(--warn); font-size: 12px; }
   .chat-msg .meta { display: block; margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 10px; }
+  .chat-msg code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 4px; }
+  .chat-msg pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 6px; }
+  .chat-msg pre code { border: 0; padding: 0; background: none; }
+  .chat-msg a { color: var(--accent); }
   .chat-compose { display: flex; flex-direction: column; gap: 6px; }
   .chat-input-wrap { position: relative; }
   .chat-input-wrap textarea { width: 100%; resize: vertical; }
@@ -224,7 +242,8 @@
   .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 11px; }
   .chat-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0; }
   .chat-compose-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  @media (max-width: 760px) { .chat-layout { flex-direction: column; } .chat-people { width: auto; flex-direction: row; overflow-x: auto; } }
+  @media (max-width: 1100px) { .chat-convs { width: 180px; } }
+  @media (max-width: 760px) { .chat-layout { flex-direction: column; } .chat-people, .chat-convs { width: auto; flex-direction: row; overflow-x: auto; } .chat-col-title { display: none; } }
 </style>
 </head>
 <body>
@@ -234,9 +253,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="none" stroke="#232d3a"/><path d="M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z" fill="none" stroke="#e2a336" stroke-width="1.6"/><circle cx="12" cy="11.5" r="2" fill="#e2a336"/></svg>
       <span data-i18n="app.brand">Zeus 监督台</span>
     </div>
+    <div class="nav-group-label" data-i18n="nav.groupWork">日常工作</div>
     <a class="nav-item" id="navBoard" target="_blank" rel="noopener" href="#"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.board">Apollo 看板</span><span aria-hidden="true" style="color:var(--text-3);font-size:11px;margin-left:auto">↗</span></a>
     <a class="nav-item" data-view="scheduled" href="#/scheduled"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.scheduled">定时任务</span></a>
     <a class="nav-item" data-view="chat" href="#/chat"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.chat">对话</span></a>
+    <div class="nav-group-label" data-i18n="nav.groupAdmin">管理配置</div>
     <a class="nav-item" data-view="monitor" href="#/monitor"><span class="dot"></span><span data-i18n="nav.monitor">监控</span></a>
     <a class="nav-item" data-view="oversight" href="#/oversight"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.oversight">裁决</span><span class="badge" id="escBadge"></span></a>
     <a class="nav-item" data-view="grants" href="#/grants"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.grants">授权</span></a>
@@ -373,6 +394,7 @@
         <h2><span data-i18n="chat.title">对话</span> <span class="hint" data-i18n="chat.hint">选一名 agent 员工，一对一对话；输入 / 调出技能</span></h2>
         <div class="body chat-layout">
           <aside class="chat-people" id="chatPeople"></aside>
+          <aside class="chat-convs" id="chatConvs"></aside>
           <div class="chat-pane">
             <div class="chat-head">
               <div class="chat-who"><strong id="chatWho">—</strong><span class="hint" id="chatRuntime"></span></div>
@@ -886,6 +908,8 @@
   const RES = {
     "zh-CN": {
       "app.brand": "Zeus 监督台",
+      "nav.groupWork": "日常工作",
+      "nav.groupAdmin": "管理配置",
       "nav.scheduled": "定时任务",
       "nav.chat": "对话",
       "nav.monitor": "监控",
@@ -906,6 +930,9 @@
       "chat.placeholder": "说点什么…（/ 调出技能）",
       "chat.runtime": "运行时",
       "chat.peopleEmpty": "名册里还没有可用的 agent 员工",
+      "chat.conversations": "历史会话",
+      "chat.convEmpty": "暂无历史会话",
+      "chat.untitled": "新对话",
       "chat.runtimeUnavailable": "运行时不可用",
       "chat.pickEmployee": "在左边选一名员工开始对话",
       "chat.empty": "还没有消息，说点什么吧",
@@ -1652,6 +1679,8 @@
       "app.brand": "Zeus Supervisor",
       "app.tagline": "Monitoring · adjudication · grants · org · connector drive",
       "app.apiOnly": "UI consumes existing HTTP APIs only",
+      "nav.groupWork": "Work",
+      "nav.groupAdmin": "Administration",
       "nav.scheduled": "Scheduled",
       "nav.chat": "Chat",
       "nav.monitor": "Monitor",
@@ -1672,6 +1701,9 @@
       "chat.placeholder": "Say something… (/ for skills)",
       "chat.runtime": "Runtime",
       "chat.peopleEmpty": "No active agent employees in the roster",
+      "chat.conversations": "Conversations",
+      "chat.convEmpty": "No conversations yet",
+      "chat.untitled": "New conversation",
       "chat.runtimeUnavailable": "runtime unavailable",
       "chat.pickEmployee": "Pick an employee on the left to start",
       "chat.empty": "No messages yet — say something",
@@ -2559,6 +2591,7 @@
     chatEmployees: [],
     chatRuntimes: [],
     chatEmployeeId: null,
+    chatConversations: [],
     chatConversationId: null,
     chatConversation: null,
     chatMessages: [],
@@ -5117,6 +5150,54 @@
     }).join('');
   }
 
+  function chatConversationTitle(conv) {
+    const title = conv && (conv.title || conv.firstMessagePreview);
+    return title && String(title).trim() ? String(title).trim() : t('chat.untitled');
+  }
+
+  // 轻量 Markdown：先整体转义，再只放行代码块/行内代码/粗体，避免把 agent 输出当 HTML。
+  function formatChatInline(text) {
+    return text.split(/(`[^`\n]+`)/g).map(function (part) {
+      if (/^`[^`\n]+`$/.test(part)) return `<code>${part.slice(1, -1)}</code>`;
+      return part
+        .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+    }).join('');
+  }
+
+  function formatChatBody(content) {
+    const blocks = [];
+    let safe = esc(content);
+    safe = safe.replace(/(?:^|\n)```[^\n]*\n?([\s\S]*?)```(?:\n|$)/g, function (_m, code) {
+      blocks.push(code.replace(/\n$/, ''));
+      return `\u0000BLOCK${blocks.length - 1}\u0000`;
+    });
+    return safe.split(/(\u0000BLOCK\d+\u0000)/g).map(function (segment) {
+      const block = segment.match(/^\u0000BLOCK(\d+)\u0000$/);
+      if (block) return `<pre><code>${blocks[Number(block[1])]}</code></pre>`;
+      return formatChatInline(segment);
+    }).join('');
+  }
+
+  function renderChatConversations() {
+    const el = $('chatConvs');
+    if (!el) return;
+    if (!state.chatEmployeeId) { el.innerHTML = ''; return; }
+    const list = state.chatConversations || [];
+    const head = `<div class="chat-col-title">${esc(t('chat.conversations'))}</div>`;
+    if (!list.length) {
+      el.innerHTML = head + `<div class="empty">${esc(t('chat.convEmpty'))}</div>`;
+      return;
+    }
+    el.innerHTML = head + list.map(c => {
+      const active = c.id === state.chatConversationId ? ' active' : '';
+      const when = c.updatedAt ? fmtTime(c.updatedAt) : '';
+      return `<button type="button" class="chat-conv${active}" data-conv-id="${esc(c.id)}" title="${esc(chatConversationTitle(c))}">`
+        + `<span>${esc(chatConversationTitle(c))}</span><small>${esc(when)}</small></button>`;
+    }).join('');
+  }
+
   function renderChatWho() {
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     $('chatWho').textContent = emp ? emp.name : '—';
@@ -5140,7 +5221,8 @@
       } else if (m.role === 'system' && m.failureKind) {
         meta = `<span class="meta">${esc(m.failureKind)}</span>`;
       }
-      return `<div class="chat-msg ${cls}">${esc(m.content)}${meta}</div>`;
+      const body = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
+      return `<div class="chat-msg ${cls}">${body}${meta}</div>`;
     }).join('');
     log.scrollTop = log.scrollHeight;
   }
@@ -5168,7 +5250,8 @@
           runtime: (state.chatConversation && state.chatConversation.runtimeId) || emp.runtimeId,
         });
       } else {
-        status.textContent = state.chatConversationId ? '' : t('chat.pickEmployee');
+        // 未选员工/会话的引导已显示在消息区，状态栏不再重复同一句话。
+        status.textContent = '';
       }
     }
     chatRuntimeOptions();
@@ -5180,8 +5263,26 @@
     state.chatRuntimes = (data && data.runtimes) || [];
     renderChatPeople();
     renderChatWho();
+    renderChatConversations();
     renderChatCompose();
     if (!state.chatConversationId) renderChatThread();
+  }
+
+  async function refreshChatConversations(selectId) {
+    if (!state.chatEmployeeId) { state.chatConversations = []; renderChatConversations(); return; }
+    const data = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(state.chatEmployeeId)}`);
+    state.chatConversations = (data && data.conversations) || [];
+    if (selectId) state.chatConversationId = selectId;
+    renderChatConversations();
+  }
+
+  async function selectChatConversation(conversationId) {
+    if (!conversationId || conversationId === state.chatConversationId) return;
+    state.chatConversationId = conversationId;
+    state.chatPendingSkills = [];
+    renderChatChips();
+    renderChatConversations();
+    await loadChatThread();
   }
 
   async function openChatEmployee(employeeId) {
@@ -5189,16 +5290,25 @@
     const emp = (state.chatEmployees || []).find(e => e.id === employeeId);
     if (!emp) return;
     state.chatEmployeeId = employeeId;
+    state.chatConversationId = null;
+    state.chatConversation = null;
+    state.chatMessages = [];
+    state.chatConversations = [];
     renderChatPeople();
+    renderChatConversations();
+    renderChatThread();
     try {
       const list = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(employeeId)}`);
-      let conv = list && list.conversations && list.conversations[0];
+      state.chatConversations = (list && list.conversations) || [];
+      let conv = state.chatConversations[0];
       if (!conv) {
         const created = await api('POST', '/api/v1/chat/conversations', { employeeId });
         conv = created && created.conversation;
+        if (conv) state.chatConversations = [conv];
       }
       state.chatConversationId = conv ? conv.id : null;
       state.chatConversation = conv || null;
+      renderChatConversations();
       await loadChatThread();
     } catch (e) {
       toast(t('chat.loadFail', { msg: e.message }), 'bad');
@@ -5217,6 +5327,11 @@
     const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`);
     state.chatConversation = (data && data.conversation) || state.chatConversation;
     state.chatMessages = (data && data.messages) || [];
+    if (state.chatConversation) {
+      const idx = state.chatConversations.findIndex(c => c.id === state.chatConversation.id);
+      if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...state.chatConversation };
+    }
+    renderChatConversations();
     renderChatThread();
     renderChatWho();
     renderChatCompose();
@@ -5230,9 +5345,11 @@
       if (!conv) return;
       state.chatConversationId = conv.id;
       state.chatConversation = conv;
+      state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
       state.chatMessages = [];
       state.chatPendingSkills = [];
       renderChatChips();
+      renderChatConversations();
       renderChatThread();
       renderChatWho();
       renderChatCompose();
@@ -5277,6 +5394,7 @@
       renderChatChips();
       state.chatSending = false;
       await loadChatThread();
+      await refreshChatConversations(state.chatConversationId);
       if (res && res.reply && res.reply.role === 'system') toast(res.reply.content, 'bad');
     } catch (e) {
       state.chatSending = false;
@@ -5404,6 +5522,11 @@
     const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-person') : null;
     if (!btn || btn.disabled) return;
     openChatEmployee(btn.dataset.employeeId);
+  });
+  $('chatConvs').addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-conv') : null;
+    if (!btn) return;
+    selectChatConversation(btn.dataset.convId);
   });
 
   function startPoll() {
