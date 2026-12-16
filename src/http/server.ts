@@ -694,7 +694,26 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         ? 'ok'
         : 'csrf';
     };
+    const bearerFrom = (request: FastifyRequest): string => {
+      const header = request.headers.authorization ?? '';
+      return header.startsWith('Bearer ') ? header.slice(7) : '';
+    };
+    /**
+     * Explicit bearer credentials win over the session cookie. Machine clients
+     * (nudge, CLI) sometimes share a browser profile that also carries a valid
+     * hub cookie; the cookie must not turn their write into a CSRF refusal.
+     * CSRF still applies whenever the cookie is the only credential present.
+     */
     const requireBearer = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+      const presented = bearerFrom(request);
+      if (presented) {
+        if (constantTimeEqual(presented, expected)) return;
+        await reply
+          .code(401)
+          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+          .send({ error: 'unauthorized' });
+        return;
+      }
       const session = hubSessionGate(request);
       if (session === 'ok') return;
       if (session === 'csrf') {
@@ -703,23 +722,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
         return;
       }
-      const header = request.headers.authorization ?? '';
-      const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-      if (!presented) {
-        // RFC 6750 §3: a 401 from a bearer-protected resource carries a
-        // WWW-Authenticate challenge. With no credentials to reject there is no
-        // error code - the challenge alone tells the client to send a token.
-        await reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
-        return;
-      }
-      if (!constantTimeEqual(presented, expected)) {
-        // Credentials were presented and rejected: say so, so a client can tell
-        // "I forgot the token" from "my token is stale" without guessing.
-        await reply
-          .code(401)
-          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
-          .send({ error: 'unauthorized' });
-      }
+      // RFC 6750 §3: a 401 from a bearer-protected resource carries a
+      // WWW-Authenticate challenge. With no credentials to reject there is no
+      // error code - the challenge alone tells the client to send a token.
+      await reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
     };
 
     // Accept the operator bearer token or a service-identity credential that
@@ -733,6 +739,31 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         // authority, so the cookie satisfies every scope rather than one
         // minted scope. Reads need nothing more; writes must echo the seal's
         // CSRF half, which a cross-site form cannot read out of the cookie.
+        // Explicit bearer credentials are checked first so a machine caller
+        // carrying a browser cookie is not blocked by the CSRF gate.
+        const presented = bearerFrom(request);
+        if (presented) {
+          if (constantTimeEqual(presented, expected)) return;
+          if (deps.serviceIdentityVerifyKey) {
+            const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
+            if (
+              claims &&
+              authorizeServiceCredential(
+                claims,
+                'zeus',
+                requiredScope,
+                Math.floor(Date.now() / 1000),
+              )
+            ) {
+              return;
+            }
+          }
+          await reply
+            .code(401)
+            .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+            .send({ error: 'unauthorized' });
+          return;
+        }
         const session = hubSessionGate(request);
         if (session === 'ok') return;
         if (session === 'csrf') {
@@ -741,35 +772,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
             .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
           return;
         }
-        const header = request.headers.authorization ?? '';
-        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-        if (!presented) {
-          await reply
-            .code(401)
-            .header('WWW-Authenticate', 'Bearer')
-            .send({ error: 'unauthorized' });
-          return;
-        }
-        if (constantTimeEqual(presented, expected)) {
-          return;
-        }
-        if (deps.serviceIdentityVerifyKey) {
-          const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
-          if (
-            claims &&
-            authorizeServiceCredential(
-              claims,
-              'zeus',
-              requiredScope,
-              Math.floor(Date.now() / 1000),
-            )
-          ) {
-            return;
-          }
-        }
         await reply
           .code(401)
-          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+          .header('WWW-Authenticate', 'Bearer')
           .send({ error: 'unauthorized' });
       };
 
