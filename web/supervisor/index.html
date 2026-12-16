@@ -659,28 +659,28 @@
         <div class="body" id="rtProfilesBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" style="margin-top:14px" id="rtCreatePanel" hidden>
-        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="hint">POST /api/v1/apollo/profiles</span></h2>
+        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="hint">POST /api/v1/org/employees · type=agent · profile.runtimeId=所选 CLI</span></h2>
         <div class="body">
           <div class="form">
+            <div class="row">
+              <label for="rtOrg" data-i18n="rt.org">所属组织</label>
+              <select id="rtOrg"></select>
+            </div>
+            <div class="row">
+              <label for="rtTeam" data-i18n="rt.team">所属团队</label>
+              <select id="rtTeam"></select>
+            </div>
             <div class="row">
               <label for="rtName" data-i18n="rt.name">名称</label>
               <input id="rtName" autocomplete="off" placeholder="例如：软件开发工程师 A">
             </div>
             <div class="row">
-              <label for="rtId" data-i18n="rt.profileId">标识（可选）</label>
-              <input id="rtId" autocomplete="off" placeholder="se-a / java-b / qa-1 / pm">
-            </div>
-            <div class="row">
-              <label for="rtDesc" data-i18n="rt.desc">描述</label>
-              <input id="rtDesc" autocomplete="off">
+              <label for="rtDesc" data-i18n="rt.desc">业务职务（可选）</label>
+              <input id="rtDesc" autocomplete="off" placeholder="profile.role">
             </div>
             <div class="row">
               <label for="rtPrompt" data-i18n="rt.prompt">系统提示词</label>
               <textarea id="rtPrompt" rows="3"></textarea>
-            </div>
-            <div class="row">
-              <label for="rtCommand" data-i18n="rt.command">命令路径（可选）</label>
-              <input id="rtCommand" autocomplete="off" placeholder="/Users/you/.local/bin/pi">
             </div>
             <div class="actions">
               <button class="btn primary" id="btnRtCreate" data-i18n="rt.createRun">创建</button>
@@ -940,34 +940,33 @@
       "chat.emptyInput": "说点什么再发送",
       "chat.chipRemove": "移除技能",
       "rt.title": "Agent 运行时",
-      "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的角色",
-      "rt.createTitle": "基于该 CLI 新建角色",
+      "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
+      "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
+      "rt.org": "所属组织",
+      "rt.team": "所属团队",
       "rt.name": "名称",
-      "rt.profileId": "标识（可选）",
-      "rt.desc": "描述",
+      "rt.desc": "业务职务（可选）",
       "rt.prompt": "系统提示词",
-      "rt.command": "命令路径（可选）",
-      "rt.badCommand": "命令路径里不能带空格或参数，只填可执行文件路径",
       "rt.createRun": "创建",
       "rt.col.name": "运行时",
       "rt.col.role": "角色",
       "rt.col.version": "版本",
       "rt.col.status": "状态",
       "rt.col.roles": "角色",
-      "rt.col.id": "标识",
-      "rt.col.desc": "描述",
+      "rt.col.id": "工号",
+      "rt.col.team": "团队",
       "rt.col.prompt": "系统提示词",
       "rt.installed": "已安装",
       "rt.builtIn": "built-in",
       "rt.notInstalled": "未安装",
       "rt.viewRoles": "查看角色",
       "rt.rolesOf": "{n} 个角色",
-      "rt.noRoles": "该 CLI 下还没有角色，点下方新建一个。",
+      "rt.noRoles": "该 CLI 下还没有角色（agent employee），点下方新建一个。",
       "rt.noRuntimes": "运行时发现不可用",
       "rt.empty": "没有运行时候选",
       "rt.pickRuntime": "先点击一个运行时",
-      "rt.needName": "给角色起个名字",
-      "rt.badId": "标识只能用小写字母、数字和连字符",
+      "rt.needName": "给员工起个名字",
+      "rt.needTeam": "先选所属组织和团队",
       "rt.created": "已创建角色 {name}",
       "rt.createFailed": "创建失败：{msg}",
       "skill.action.install": "安装",
@@ -1715,34 +1714,33 @@
       "chat.emptyInput": "Type something before sending",
       "chat.chipRemove": "Remove skill",
       "rt.title": "Agent runtimes",
-      "rt.hint": "Probes PATH and the usual install directories; click to see the roles built on a CLI",
-      "rt.createTitle": "New role on this CLI",
+      "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
+      "rt.createTitle": "New role (agent employee) on this CLI",
+      "rt.org": "Organization",
+      "rt.team": "Team",
       "rt.name": "Name",
-      "rt.profileId": "ID (optional)",
-      "rt.desc": "Description",
+      "rt.desc": "Business role (optional)",
       "rt.prompt": "System prompt",
-      "rt.command": "Command path (optional)",
-      "rt.badCommand": "The command override is a single path: no spaces, no arguments",
       "rt.createRun": "Create",
       "rt.col.name": "Runtime",
       "rt.col.role": "Role",
       "rt.col.version": "Version",
       "rt.col.status": "Status",
       "rt.col.roles": "Roles",
-      "rt.col.id": "ID",
-      "rt.col.desc": "Description",
+      "rt.col.id": "Staff ID",
+      "rt.col.team": "Team",
       "rt.col.prompt": "System prompt",
       "rt.installed": "Installed",
       "rt.builtIn": "built-in",
       "rt.notInstalled": "Not installed",
       "rt.viewRoles": "View roles",
       "rt.rolesOf": "{n} roles",
-      "rt.noRoles": "No roles on this CLI yet; create one below.",
+      "rt.noRoles": "No roles (agent employees) on this CLI yet; create one below.",
       "rt.noRuntimes": "Runtime discovery unavailable",
       "rt.empty": "No runtime candidates",
       "rt.pickRuntime": "Pick a runtime first",
-      "rt.needName": "Give the role a name",
-      "rt.badId": "ID must be lowercase letters, digits and hyphens",
+      "rt.needName": "Give the employee a name",
+      "rt.needTeam": "Pick an organization and a team first",
       "rt.created": "Role {name} created",
       "rt.createFailed": "Create failed: {msg}",
       "skill.action.install": "Install",
@@ -2962,20 +2960,39 @@
     }
   }
 
-  // ===== 运行时（Agent Harness）：本机发现 + 基于它建角色 =====
+  // ===== 运行时（Agent Harness）：本机发现 + 基于它建角色（agent employee） =====
   let rtRuntimes = [];
-  let rtProfiles = [];
+  let rtOrganizations = [];
+  let rtTeams = [];
+  let rtEmployees = [];
   let rtSelected = null;
+
+  /** 角色现在是绑定该 CLI 的 agent employee：profile.runtimeId === 运行时 id。 */
+  function rolesOfRuntime(runtimeId) {
+    return rtEmployees.filter(e => e.type === 'agent' && e.profile && e.profile.runtimeId === runtimeId);
+  }
 
   async function loadRuntimes() {
     const el = $('runtimesBody');
     try {
-      const [rtData, pfData] = await Promise.all([
+      const [rtData, orgData] = await Promise.all([
         api('GET', '/api/v1/apollo/runtimes'),
-        api('GET', '/api/v1/apollo/profiles'),
+        api('GET', '/api/v1/org/organizations'),
       ]);
       rtRuntimes = (rtData && rtData.runtimes) || [];
-      rtProfiles = (pfData && pfData.profiles) || [];
+      rtOrganizations = (orgData && orgData.organizations) || [];
+      rtTeams = [];
+      rtEmployees = [];
+      for (const org of rtOrganizations) {
+        const q = '?organizationId=' + encodeURIComponent(org.id);
+        const [tRes, eRes] = await Promise.all([
+          api('GET', '/api/v1/org/teams' + q),
+          api('GET', '/api/v1/org/employees' + q),
+        ]);
+        rtTeams.push(...((tRes && tRes.teams) || []));
+        rtEmployees.push(...((eRes && eRes.employees) || []));
+      }
+      renderRtOrgOptions();
       renderRuntimes();
     } catch (e) {
       if (e.status === 404) { el.innerHTML = emptyRow(t('rt.noRuntimes')); return; }
@@ -2983,12 +3000,29 @@
     }
   }
 
+  function renderRtOrgOptions() {
+    const prev = $('rtOrg').value;
+    $('rtOrg').innerHTML = rtOrganizations
+      .map(o => '<option value="' + esc(o.id) + '">' + esc(o.name) + ' (' + esc(o.id) + ')</option>')
+      .join('');
+    if (prev && [...$('rtOrg').options].some(opt => opt.value === prev)) $('rtOrg').value = prev;
+    renderRtTeamOptions();
+  }
+
+  function renderRtTeamOptions() {
+    const orgId = $('rtOrg').value;
+    const teams = rtTeams.filter(tm => tm.organizationId === orgId);
+    $('rtTeam').innerHTML = teams
+      .map(tm => '<option value="' + esc(tm.id) + '">' + esc(tm.name) + '</option>')
+      .join('');
+  }
+
   function renderRuntimes() {
     const el = $('runtimesBody');
     if (!rtRuntimes.length) { el.innerHTML = emptyRow(t('rt.empty')); return; }
     let rows = '<table><colgroup><col style="width:18%"><col style="width:14%"><col style="width:20%"><col style="width:10%"><col style="width:38%"></colgroup><tr><th>' + esc(t('rt.col.name')) + '</th><th>' + esc(t('rt.col.version')) + '</th><th>' + esc(t('rt.col.status')) + '</th><th>' + esc(t('rt.col.roles')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
     for (const r of rtRuntimes) {
-      const n = rtProfiles.filter(p => p.baseAgentId === r.id).length;
+      const n = rolesOfRuntime(r.id).length;
       const status = r.detected
         ? badge(t('rt.installed'), 'ok') + ' ' + badge(t('rt.builtIn'), 'ok')
         : badge(t('rt.notInstalled'), 'bad');
@@ -3000,14 +3034,17 @@
     el.innerHTML = rows;
   }
 
-  function renderRuntimeProfiles(profiles) {
+  function renderRuntimeProfiles(employees) {
     const el = $('rtProfilesBody');
-    if (!profiles.length) { el.innerHTML = emptyRow(t('rt.noRoles')); return; }
-    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.role')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.desc')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
-    for (const p of profiles) {
-      const prompt = (p.overrides && p.overrides.systemPrompt) || '';
+    if (!employees.length) { el.innerHTML = emptyRow(t('rt.noRoles')); return; }
+    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.role')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.team')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
+    for (const e of employees) {
+      const profile = e.profile || {};
+      const team = rtTeams.find(tm => tm.id === e.teamId);
+      const role = profile.role || e.name;
+      const prompt = profile.systemPrompt || '';
       const shown = prompt ? (prompt.length > 60 ? prompt.slice(0, 60) + '…' : prompt) : '—';
-      rows += '<tr><td>' + esc(p.name) + '</td><td class="mono">@' + esc(p.id) + '</td><td>' + esc(p.description || '—') + '</td><td style="font-size:12px">' + esc(shown) + '</td></tr>';
+      rows += '<tr><td>' + esc(role) + '</td><td class="mono">' + esc(e.staffId) + '</td><td style="font-size:12px">' + esc(team ? team.name : '—') + '</td><td style="font-size:12px">' + esc(shown) + '</td></tr>';
     }
     rows += '</table>';
     el.innerHTML = rows;
@@ -3017,38 +3054,33 @@
     rtSelected = id;
     renderRuntimes();
     const runtime = rtRuntimes.find(r => r.id === id);
-    const profiles = rtProfiles.filter(p => p.baseAgentId === id);
-    $('rtProfilesTitle').textContent = '@' + id + ' · ' + (runtime ? runtime.name : '') + ' · ' + t('rt.rolesOf', { n: profiles.length });
+    const employees = rolesOfRuntime(id);
+    $('rtProfilesTitle').textContent = '@' + id + ' · ' + (runtime ? runtime.name : '') + ' · ' + t('rt.rolesOf', { n: employees.length });
     $('rtProfilesPanel').hidden = false;
     $('rtCreatePanel').hidden = false;
-    renderRuntimeProfiles(profiles);
+    renderRuntimeProfiles(employees);
   }
 
   async function createRuntimeProfile() {
     const name = $('rtName').value.trim();
-    const id = $('rtId').value.trim().toLowerCase();
-    const description = $('rtDesc').value.trim();
+    const role = $('rtDesc').value.trim();
     const prompt = $('rtPrompt').value.trim();
-    const command = $('rtCommand').value.trim();
+    const organizationId = $('rtOrg').value;
+    const teamId = $('rtTeam').value;
     if (!rtSelected) { toast(t('rt.pickRuntime'), 'bad'); return; }
     if (!name) { toast(t('rt.needName'), 'bad'); return; }
-    if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id)) { toast(t('rt.badId'), 'bad'); return; }
-    if (command && /\s/.test(command)) { toast(t('rt.badCommand'), 'bad'); return; }
-    const body = { name: name, baseAgentId: rtSelected };
-    if (id) body.id = id;
-    if (description) body.description = description;
-    const overrides = {};
-    if (prompt) overrides.systemPrompt = prompt;
-    if (command) overrides.command = command;
-    if (Object.keys(overrides).length) body.overrides = overrides;
+    if (!organizationId || !teamId) { toast(t('rt.needTeam'), 'bad'); return; }
+    const profile = { runtimeId: rtSelected };
+    if (role) profile.role = role;
+    if (prompt) profile.systemPrompt = prompt;
+    const body = { organizationId, teamId, name, type: 'agent', profile };
     const btn = $('btnRtCreate');
     btn.disabled = true;
     try {
-      await api('POST', '/api/v1/apollo/profiles', body);
-      $('rtName').value = ''; $('rtId').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = ''; $('rtCommand').value = '';
+      await api('POST', '/api/v1/org/employees', body);
+      $('rtName').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = '';
       toast(t('rt.created', { name: name }), 'ok');
-      const pfData = await api('GET', '/api/v1/apollo/profiles');
-      rtProfiles = (pfData && pfData.profiles) || [];
+      await loadRuntimes();
       selectRuntime(rtSelected);
     } catch (e) {
       toast(t('rt.createFailed', { msg: e.message }), 'bad');
@@ -5008,6 +5040,7 @@
   $('btnRecognize').addEventListener('click', recognizeIntent);
 
   $('btnRtCreate').addEventListener('click', createRuntimeProfile);
+  $('rtOrg').addEventListener('change', renderRtTeamOptions);
 
   $('btnExecutorRegister').addEventListener('click', async function () {
     const cardUrl = $('vrCardUrl').value.trim();
