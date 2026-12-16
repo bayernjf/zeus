@@ -70,14 +70,24 @@ function makeDeps(overrides: Partial<ChatDeps> = {}): ChatDeps {
 }
 
 describe('chat-v1 routes (T0-M9a)', () => {
-  it('lists only active agent employees with runtime availability', () => {
-    const deps = makeDeps({ runtimes: () => ['doubao'] });
+  it('lists active employees, runtime availability and fallback config', () => {
+    const deps = makeDeps({
+      runtimes: () => ['doubao'],
+      defaultRuntime: 'doubao',
+      fallbackRuntime: 'codebuddy',
+    });
     const { r, f } = reply();
     listChatEmployeesRoute(deps, request(), f);
-    const body = r.body as { employees: { id: string; runtimeId: string; runtimeAvailable: boolean }[] };
+    const body = r.body as {
+      employees: { id: string; runtimeId: string; runtimeAvailable: boolean }[];
+      defaultRuntime: string;
+      fallbackRuntime?: string;
+    };
     expect(body.employees.map(e => e.id)).toEqual(['doubao', 'codebuddy']);
     expect(body.employees[0]).toMatchObject({ runtimeId: 'doubao', runtimeAvailable: true });
     expect(body.employees[1]).toMatchObject({ runtimeId: 'codebuddy', runtimeAvailable: false });
+    expect(body.defaultRuntime).toBe('doubao');
+    expect(body.fallbackRuntime).toBe('codebuddy');
   });
 
   it('creates a conversation with the employee runtime by default', () => {
@@ -148,7 +158,14 @@ describe('chat-v1 routes (T0-M9a)', () => {
 
 describe('POST chat messages (T0-M9b)', () => {
   it('records the turn and answers with the agent reply', async () => {
-    const run = vi.fn(async (_input: unknown) => ({ output: '好，这就建卡', runtime: 'doubao', durationMs: 4200, exitCode: 0, dir: '/tmp/x' }));
+    const run = vi.fn(async (_input: unknown) => ({
+      output: '好，这就建卡',
+      runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
+      durationMs: 4200,
+      exitCode: 0,
+      dir: '/tmp/x',
+    }));
     const deps = makeDeps({ turnExecutor: { run } as never });
     const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
 
@@ -156,10 +173,23 @@ describe('POST chat messages (T0-M9b)', () => {
     await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: '帮我建一张卡' } }), f);
 
     expect(r.statusCode).toBe(200);
-    const body = r.body as { userMessage: { role: string; content: string }; reply: { role: string; content: string; runtime: string; durationMs: number } };
+    const body = r.body as {
+      userMessage: { role: string; content: string };
+      reply: { role: string; content: string; runtime: string; requestedRuntime: string; durationMs: number };
+    };
     expect(body.userMessage).toMatchObject({ role: 'user', content: '帮我建一张卡' });
-    expect(body.reply).toMatchObject({ role: 'agent', content: '好，这就建卡', runtime: 'doubao', durationMs: 4200 });
+    expect(body.reply).toMatchObject({
+      role: 'agent',
+      content: '好，这就建卡',
+      runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
+      durationMs: 4200,
+    });
     expect(deps.store.listMessages(conversation.id)).toHaveLength(2);
+    expect(deps.store.listMessages(conversation.id)[1]).toMatchObject({
+      runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
+    });
     expect(deps.store.getConversation(conversation.id)?.title).toBe('帮我建一张卡');
 
     // Second turn carries the first exchange as history.

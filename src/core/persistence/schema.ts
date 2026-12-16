@@ -44,6 +44,7 @@ export const MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND = '0030_scheduled_prom
 export const MIGRATION_0031_CHAT = '0031_chat';
 export const MIGRATION_0032_BOARD_TASK_COMMENTS = '0032_board_task_comments';
 export const MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS = '0033_scheduled_prompt_group_tags_holidays';
+export const MIGRATION_0034_CHAT_REQUESTED_RUNTIME = '0034_chat_requested_runtime';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -930,6 +931,15 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       addColumnIfMissing(db, 'scheduled_prompts', 'group_name', 'TEXT');
       addColumnIfMissing(db, 'scheduled_prompts', 'tags_json', 'TEXT');
       addColumnIfMissing(db, 'scheduled_prompts', 'skip_holidays', 'INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+  {
+    id: MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
+    up: (db) => {
+      // Chat fallback may answer on a different harness than the conversation's
+      // selected runtime. Keep both sides so a waiting-state report can be
+      // reconciled with the persisted agent message after throttling.
+      addColumnIfMissing(db, 'messages', 'requested_runtime', 'TEXT');
     },
   },
 ];

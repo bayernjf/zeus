@@ -29,8 +29,10 @@ export interface ChatMessage {
   conversationId: string;
   role: ChatRole;
   content: string;
-  /** Which runtime answered this turn (after a rate-limit fallback, the backup). */
+  /** Which runtime actually answered this turn (after a fallback, the backup). */
   runtime?: string | undefined;
+  /** Primary runtime selected for the turn before rate-limit fallback. */
+  requestedRuntime?: string | undefined;
   durationMs?: number | undefined;
   /** Failure class for a `system` message; absent on a normal answer. */
   failureKind?: string | undefined;
@@ -55,6 +57,7 @@ export interface AppendMessageInput {
   role: ChatRole;
   content: string;
   runtime?: string | undefined;
+  requestedRuntime?: string | undefined;
   durationMs?: number | undefined;
   failureKind?: string | undefined;
 }
@@ -131,6 +134,7 @@ export class MemoryChatStore implements ChatStore {
       role: input.role,
       content: input.content,
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
       ...(input.failureKind !== undefined ? { failureKind: input.failureKind } : {}),
       createdAt: at,

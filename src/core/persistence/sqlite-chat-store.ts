@@ -45,6 +45,7 @@ function rowToMessage(row: Row): ChatMessage {
     role: String(row.role) as ChatRole,
     content: String(row.content),
     ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
+    ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
     ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
     createdAt: String(row.created_at),
@@ -144,6 +145,7 @@ export class SqliteChatStore implements ChatStore {
       role: input.role,
       content: input.content,
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
       ...(input.failureKind !== undefined ? { failureKind: input.failureKind } : {}),
       createdAt: at,
@@ -151,8 +153,8 @@ export class SqliteChatStore implements ChatStore {
     this.db
       .prepare(
         `INSERT INTO messages (
-          id, conversation_id, role, content, runtime, duration_ms, failure_kind, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, conversation_id, role, content, runtime, requested_runtime, duration_ms, failure_kind, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         message.id,
@@ -160,6 +162,7 @@ export class SqliteChatStore implements ChatStore {
         message.role,
         message.content,
         message.runtime ?? null,
+        message.requestedRuntime ?? null,
         message.durationMs ?? null,
         message.failureKind ?? null,
         message.createdAt,

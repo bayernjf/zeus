@@ -106,6 +106,7 @@ describe('createChatTurnExecutor', () => {
     });
     expect(run.output).toBe('好，这就建卡');
     expect(run.runtime).toBe('doubao');
+    expect(run.requestedRuntime).toBe('doubao');
     expect(run.durationMs).toBe(7000);
     const opts = spawn.mock.calls[0]?.[1];
     expect(opts?.env).toEqual({ ZEUS_BOARD_URL: 'http://127.0.0.1:8787', ZEUS_BOARD_TOKEN: 't' });
@@ -121,6 +122,7 @@ describe('createChatTurnExecutor', () => {
       .mockResolvedValueOnce(ok('备用答案'));
     const run = await executor(spawn).run({ conversation: conversation(), skills: [], history: [], userText: '在吗' });
     expect(run.runtime).toBe('codebuddy');
+    expect(run.requestedRuntime).toBe('doubao');
     expect(run.output).toBe('备用答案');
     expect(spawn.mock.calls[1]?.[0]?.[0]).toBe('codebuddy');
   });

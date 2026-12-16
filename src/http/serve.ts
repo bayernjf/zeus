@@ -1010,6 +1010,8 @@ async function main(): Promise<void> {
         store: db ? new SqliteChatStore(db) : new MemoryChatStore(),
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
         runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+        defaultRuntime: chatDefaultRuntime,
+        fallbackRuntime: chatFallbackRuntime,
         defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
         turnExecutor,
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),

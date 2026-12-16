@@ -14,6 +14,8 @@ describe('SqliteChatStore', () => {
       .prepare("SELECT id FROM schema_migrations WHERE id='0031_chat'")
       .get() as { id: string } | undefined;
     expect(migration?.id).toBe('0031_chat');
+    const columns = db.prepare('PRAGMA table_info(messages)').all() as { name: string }[];
+    expect(columns.map(c => c.name)).toContain('requested_runtime');
   });
 
   it('round-trips a conversation and its messages', () => {
@@ -40,6 +42,7 @@ describe('SqliteChatStore', () => {
       role: 'agent',
       content: '你好，我是 doubao',
       runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
       durationMs: 4200,
     });
     now = new Date('2026-12-16T08:00:06.000Z');
@@ -52,7 +55,12 @@ describe('SqliteChatStore', () => {
 
     const messages = store.listMessages(created.id);
     expect(messages.map(m => m.id)).toEqual([user.id, agent.id, failed.id]);
-    expect(messages[1]).toMatchObject({ role: 'agent', runtime: 'doubao', durationMs: 4200 });
+    expect(messages[1]).toMatchObject({
+      role: 'agent',
+      runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
+      durationMs: 4200,
+    });
     expect(messages[2]).toMatchObject({ role: 'system', failureKind: 'rate_limit' });
     expect(store.getConversation(created.id)?.updatedAt).toBe('2026-12-16T08:00:06.000Z');
   });

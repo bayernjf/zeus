@@ -32,6 +32,10 @@ export interface ChatDeps {
   employees: () => readonly Employee[];
   /** Runtime ids from the registry (source of truth for "can this answer"). */
   runtimes: () => string[];
+  /** Configured default for employees without an explicit profile runtime. */
+  defaultRuntime?: string | undefined;
+  /** Configured one-shot fallback runtime; empty means fallback is disabled. */
+  fallbackRuntime?: string | undefined;
   defaultOrganizationId?: (() => string | undefined) | undefined;
   /** M9b: answers a turn; absent means POST messages answers 503. */
   turnExecutor?: ChatTurnExecutor | undefined;
@@ -43,9 +47,9 @@ export interface ChatDeps {
 
 const DEFAULT_RUNTIME = 'doubao';
 
-function employeeRuntime(employee: Employee): string {
+function employeeRuntime(employee: Employee, defaultRuntime = DEFAULT_RUNTIME): string {
   const id = employee.profile?.runtimeId?.trim();
-  return id || DEFAULT_RUNTIME;
+  return id || defaultRuntime;
 }
 
 function bodyOf(request: FastifyRequest): Record<string, unknown> {
@@ -81,11 +85,13 @@ export function listChatEmployeesRoute(
   reply: FastifyReply,
 ): unknown {
   const runtimes = new Set(deps.runtimes());
+  const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
+  const fallbackRuntime = deps.fallbackRuntime?.trim() || '';
   const employees: ChatEmployeeView[] = deps
     .employees()
     .filter(employee => employee.type === 'agent' && employee.status === 'active')
     .map(employee => {
-      const runtimeId = employeeRuntime(employee);
+      const runtimeId = employeeRuntime(employee, defaultRuntime);
       return {
         id: employee.id,
         name: employee.name,
@@ -94,7 +100,12 @@ export function listChatEmployeesRoute(
         ...(employee.teamId ? { teamId: employee.teamId } : {}),
       };
     });
-  return reply.send({ employees, runtimes: [...runtimes] });
+  return reply.send({
+    employees,
+    runtimes: [...runtimes],
+    defaultRuntime,
+    ...(fallbackRuntime ? { fallbackRuntime } : {}),
+  });
 }
 
 export function createChatConversationRoute(
@@ -111,8 +122,9 @@ export function createChatConversationRoute(
   if (!employee || employee.type !== 'agent') {
     return reply.code(404).send({ code: 'EMPLOYEE_NOT_FOUND', message: `agent employee not found: ${employeeId}` });
   }
+  const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
   const requestedRuntime = typeof body.runtimeId === 'string' && body.runtimeId.trim() ? body.runtimeId.trim() : undefined;
-  const runtimeId = requestedRuntime ?? employeeRuntime(employee);
+  const runtimeId = requestedRuntime ?? employeeRuntime(employee, defaultRuntime);
   if (!deps.runtimes().includes(runtimeId)) {
     return reply.code(400).send({ code: 'RUNTIME_UNKNOWN', message: `runtime is not registered: ${runtimeId}` });
   }
@@ -247,6 +259,7 @@ export async function postChatMessageRoute(
         role: 'agent',
         content: result.output,
         runtime: result.runtime,
+        requestedRuntime: result.requestedRuntime,
         durationMs: result.durationMs,
       });
       return reply.send({ userMessage, reply: agentMessage });

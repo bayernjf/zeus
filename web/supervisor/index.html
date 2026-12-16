@@ -933,6 +933,8 @@
       "chat.pickEmployee": "在左边选一名员工开始对话",
       "chat.empty": "还没有消息，说点什么吧",
       "chat.thinking": "正在等 {name}（{runtime}）回话…",
+      "chat.thinkingFallback": "正在等 {name}（首选 {runtime}）回话…若被限流会自动改用 {fallback}",
+      "chat.runtimeFallback": "{actual} · 备用切换自 {requested}",
       "chat.loadFail": "加载对话失败：{msg}",
       "chat.sendFail": "发送失败：{msg}",
       "chat.emptyInput": "说点什么再发送",
@@ -1706,6 +1708,8 @@
       "chat.pickEmployee": "Pick an employee on the left to start",
       "chat.empty": "No messages yet — say something",
       "chat.thinking": "Waiting for {name} ({runtime})…",
+      "chat.thinkingFallback": "Waiting for {name} (primary {runtime})… if rate-limited, {fallback} is tried once",
+      "chat.runtimeFallback": "{actual} · fallback from {requested}",
       "chat.loadFail": "Failed to load chat: {msg}",
       "chat.sendFail": "Send failed: {msg}",
       "chat.emptyInput": "Type something before sending",
@@ -2590,12 +2594,14 @@
     mtList: [],
     chatEmployees: [],
     chatRuntimes: [],
+    chatDefaultRuntime: '',
+    chatFallbackRuntime: '',
     chatEmployeeId: null,
     chatConversations: [],
     chatConversationId: null,
     chatConversation: null,
     chatMessages: [],
-    chatSending: false,
+    chatSendingByConversation: {},
     chatPendingSkills: [],
     chatSkills: [],
     chatSkillItems: [],
@@ -5134,14 +5140,39 @@
   });
 
   // ===== Office chat (T0-M9b / T0-M9c) =====
+  // CHAT-POLICY-BEGIN
+  function chatEffectiveRuntime(conversation, employee) {
+    return (conversation && conversation.runtimeId)
+      || (employee && employee.runtimeId)
+      || '';
+  }
+
+  function chatFallbackFor(primaryRuntime, configuredFallback) {
+    const fallback = String(configuredFallback || '').trim();
+    return fallback && fallback !== primaryRuntime ? fallback : '';
+  }
+
+  function chatConversationSending(pendingByConversation, conversationId) {
+    return !!conversationId
+      && Object.prototype.hasOwnProperty.call(pendingByConversation || {}, conversationId);
+  }
+
+  function chatTurnIsCurrent(currentState, employeeId, conversationId) {
+    return currentState.chatEmployeeId === employeeId
+      && currentState.chatConversationId === conversationId;
+  }
+  // CHAT-POLICY-END
+
   function chatRuntimeOptions() {
     const sel = $('chatRuntimeSel');
     if (!sel) return;
-    const current = state.chatConversation ? state.chatConversation.runtimeId : '';
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    const current = chatEffectiveRuntime(state.chatConversation, emp);
+    const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
     sel.innerHTML = (state.chatRuntimes || []).map(id =>
       `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(id)}</option>`
     ).join('');
-    sel.disabled = !state.chatConversation || state.chatSending;
+    sel.disabled = !state.chatConversation || activeSending;
   }
 
   function renderChatPeople() {
@@ -5207,8 +5238,9 @@
 
   function renderChatWho() {
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    const runtimeId = chatEffectiveRuntime(state.chatConversation, emp);
     $('chatWho').textContent = emp ? emp.name : '—';
-    $('chatRuntime').textContent = emp ? emp.runtimeId : '';
+    $('chatRuntime').textContent = runtimeId;
     chatRuntimeOptions();
   }
 
@@ -5222,7 +5254,11 @@
       const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
       let meta = '';
       if (m.role === 'agent') {
-        const parts = [m.runtime || ''];
+        const fallbackUsed = m.requestedRuntime && m.runtime && m.requestedRuntime !== m.runtime;
+        const runtimeLabel = fallbackUsed
+          ? t('chat.runtimeFallback', { actual: m.runtime, requested: m.requestedRuntime })
+          : (m.runtime || '');
+        const parts = [runtimeLabel];
         if (typeof m.durationMs === 'number' && m.durationMs > 0) parts.push(Math.round(m.durationMs / 1000) + 's');
         meta = `<span class="meta">${esc(parts.filter(Boolean).join(' · '))}</span>`;
       } else if (m.role === 'system' && m.failureKind) {
@@ -5243,19 +5279,20 @@
   }
 
   function renderChatCompose() {
-    const sending = !!state.chatSending;
+    const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
     const input = $('chatInput');
     const send = $('chatSend');
-    if (input) input.disabled = sending || !state.chatConversationId;
-    if (send) send.disabled = sending || !state.chatConversationId;
+    if (input) input.disabled = activeSending || !state.chatConversationId;
+    if (send) send.disabled = activeSending || !state.chatConversationId;
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     const status = $('chatStatus');
     if (status) {
-      if (sending && emp) {
-        status.textContent = t('chat.thinking', {
-          name: emp.name,
-          runtime: (state.chatConversation && state.chatConversation.runtimeId) || emp.runtimeId,
-        });
+      if (activeSending && emp) {
+        const runtime = chatEffectiveRuntime(state.chatConversation, emp);
+        const fallback = chatFallbackFor(runtime, state.chatFallbackRuntime);
+        status.textContent = fallback
+          ? t('chat.thinkingFallback', { name: emp.name, runtime, fallback })
+          : t('chat.thinking', { name: emp.name, runtime });
       } else {
         // 未选员工/会话的引导已显示在消息区，状态栏不再重复同一句话。
         status.textContent = '';
@@ -5268,6 +5305,8 @@
     const data = await api('GET', '/api/v1/chat/employees');
     state.chatEmployees = (data && data.employees) || [];
     state.chatRuntimes = (data && data.runtimes) || [];
+    state.chatDefaultRuntime = (data && data.defaultRuntime) || '';
+    state.chatFallbackRuntime = (data && data.fallbackRuntime) || '';
     renderChatPeople();
     renderChatWho();
     renderChatConversations();
@@ -5381,32 +5420,46 @@
   }
 
   async function sendChat() {
-    if (state.chatSending) return;
+    const conversationId = state.chatConversationId;
+    if (!conversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    if (chatConversationSending(state.chatSendingByConversation, conversationId)) return;
     const el = $('chatInput');
     const raw = el.value.trim();
     if (!raw) return;
-    if (!state.chatConversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    const employeeId = state.chatEmployeeId;
     const skills = (state.chatPendingSkills || []).map(s => s.id);
     let content = raw;
     for (const id of skills) content = content.split('/' + id).join('');
     content = content.replace(/\s{2,}/g, ' ').trim();
     if (!content) { toast(t('chat.emptyInput'), 'bad'); return; }
-    state.chatSending = true;
+
+    state.chatSendingByConversation = {
+      ...state.chatSendingByConversation,
+      [conversationId]: employeeId,
+    };
     closeChatSkillMenu();
     renderChatCompose();
     try {
-      const res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(state.chatConversationId)}/messages`, { content, skillIds: skills });
-      el.value = '';
-      state.chatPendingSkills = [];
-      renderChatChips();
-      state.chatSending = false;
-      await loadChatThread();
-      await refreshChatConversations(state.chatConversationId);
+      const res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills });
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) {
+        el.value = '';
+        state.chatPendingSkills = [];
+        renderChatChips();
+        await loadChatThread();
+      }
+      if (state.chatEmployeeId === employeeId) {
+        const selectId = chatTurnIsCurrent(state, employeeId, conversationId) ? conversationId : undefined;
+        await refreshChatConversations(selectId);
+      }
       if (res && res.reply && res.reply.role === 'system') toast(res.reply.content, 'bad');
     } catch (e) {
-      state.chatSending = false;
-      renderChatCompose();
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
       toast(t('chat.sendFail', { msg: e.message }), 'bad');
+    } finally {
+      const pending = { ...state.chatSendingByConversation };
+      delete pending[conversationId];
+      state.chatSendingByConversation = pending;
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
     }
   }
 

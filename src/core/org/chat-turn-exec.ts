@@ -112,6 +112,8 @@ export class ChatRateLimited extends RunFailure {
 export interface ChatTurnResult {
   output: string;
   runtime: string;
+  /** Primary runtime selected before a rate-limit fallback. */
+  requestedRuntime: string;
   durationMs: number;
   exitCode: number | null;
   dir: string;
@@ -150,7 +152,7 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
   const timeoutMs = deps.timeoutMs ?? DEFAULT_CHAT_TURN_TIMEOUT_MS;
   const now = deps.now ?? (() => new Date());
 
-  async function attempt(runtime: string, input: ChatTurnInput): Promise<ChatTurnResult> {
+  async function attempt(runtime: string, input: ChatTurnInput): Promise<Omit<ChatTurnResult, 'requestedRuntime'>> {
     const adapter = deps.resolveAdapter(runtime);
     if (!adapter) {
       throw new RunFailure('runtime_missing', `chat names runtime "${runtime}", which is not registered`);
@@ -213,13 +215,13 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
     async run(input: ChatTurnInput): Promise<ChatTurnResult> {
       const primary = (input.runtimeId ?? input.conversation.runtimeId ?? '').trim() || deps.defaultRuntime;
       try {
-        return await attempt(primary, input);
+        return { ...(await attempt(primary, input)), requestedRuntime: primary };
       } catch (error) {
         const fallback = (deps.fallbackRuntime ?? '').trim();
         const retryable = error instanceof ChatRateLimited && fallback.length > 0 && fallback !== primary;
         if (!retryable) throw error;
         try {
-          return await attempt(fallback, input);
+          return { ...(await attempt(fallback, input)), requestedRuntime: primary };
         } catch (second) {
           const first = error instanceof Error ? error.message : String(error);
           const next = second instanceof Error ? second.message : String(second);
