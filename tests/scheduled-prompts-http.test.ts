@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../src/core/persistence/sqlite-scheduled-prompt-store.js';
-import { runScheduledPromptRoute } from '../src/http/scheduled-prompts-v1.js';
+import {
+  createScheduledPromptRoute,
+  parseScheduledPromptTextRoute,
+  runScheduledPromptRoute,
+} from '../src/http/scheduled-prompts-v1.js';
 
 function seed() {
   const store = new MemoryScheduledPromptStore();
@@ -118,5 +122,56 @@ describe('POST /api/v1/scheduled-prompts/:id/run', () => {
 
     expect(state.status).toBe(404);
     expect(fire).not.toHaveBeenCalled();
+  });
+});
+
+describe('scheduled prompt editor fields (P4-05 ③⑤)', () => {
+  it('creates a prompt with group, tags and skipHolidays', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '英语单词',
+          prompt: '列出十个单词',
+          runtime: 'doubao',
+          hourLocal: 9,
+          minuteLocal: 0,
+          timezone: 'Asia/Shanghai',
+          weekdays: [1, 2, 3, 4, 5],
+          group: ' 学习 ',
+          tags: ['英语', '每日', '英语'],
+          skipHolidays: true,
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as {
+      group?: string; tags?: string[]; skipHolidays?: boolean; weekdays?: number[]; runtime?: string;
+    };
+    expect(created.runtime).toBe('doubao');
+    expect(created.group).toBe('学习');
+    expect(created.tags).toEqual(['英语', '每日']);
+    expect(created.skipHolidays).toBe(true);
+    expect(created.weekdays).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('returns timezone and skipHolidays from the one-sentence parser', () => {
+    const { reply, state } = fakeReply();
+    parseScheduledPromptTextRoute(
+      {} as never,
+      { body: { text: '工作日纽约时间早上 9:00' } } as never,
+      reply as never,
+    );
+    expect(state.payload).toMatchObject({
+      hourLocal: 9,
+      minuteLocal: 0,
+      weekdays: [1, 2, 3, 4, 5],
+      timezone: 'America/New_York',
+      skipHolidays: true,
+    });
   });
 });

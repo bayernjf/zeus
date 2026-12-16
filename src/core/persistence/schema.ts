@@ -43,6 +43,7 @@ export const MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT = '0029_scheduled_prompt_out
 export const MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND = '0030_scheduled_prompt_failure_kind';
 export const MIGRATION_0031_CHAT = '0031_chat';
 export const MIGRATION_0032_BOARD_TASK_COMMENTS = '0032_board_task_comments';
+export const MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS = '0033_scheduled_prompt_group_tags_holidays';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -193,6 +194,9 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   last_card_id TEXT,
   last_error TEXT,
   runtime TEXT,
+  group_name TEXT,
+  tags_json TEXT,
+  skip_holidays INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -915,6 +919,17 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_board_task_comments_task
         ON board_task_comments(task_id, created_at);`);
+    },
+  },
+  {
+    id: MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
+    up: (db) => {
+      // P4-05 ③⑤: group + tags make a long list findable, and skip_holidays
+      // opts a prompt into the China statutory calendar (holidays skipped,
+      // makeup workdays counted).
+      addColumnIfMissing(db, 'scheduled_prompts', 'group_name', 'TEXT');
+      addColumnIfMissing(db, 'scheduled_prompts', 'tags_json', 'TEXT');
+      addColumnIfMissing(db, 'scheduled_prompts', 'skip_holidays', 'INTEGER NOT NULL DEFAULT 0');
     },
   },
 ];
