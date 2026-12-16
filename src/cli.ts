@@ -2,7 +2,8 @@
 /**
  * zeus command line: the apollo/agent-ops operator entry point ported onto the
  * zeus kernel. Only commands with a real implementation are dispatched here;
- * `mcp` stays explicit until the C02 bridge lands.
+ * `mcp` stays explicit until the C02 bridge lands. `board` is a thin forwarder
+ * to the board CLI so the documented operator entrypoint works after build.
  */
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
@@ -11,12 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { runDoctor, formatDoctorSummary, type DoctorReport } from './execution/apollo/agent-runtime/doctor.js';
 import { guardedFetch } from './util/outbound-dns.js';
 import { runMcpServer } from './mcp-server.js';
+import { runBoardCli, type BoardCliResult } from './board/cli.js';
 import {
   runConnectorPreflight,
   type ConnectorPreflightReport,
 } from './execution/apollo/policy/connectors.js';
 
-export const USAGE = 'usage: zeus <doctor|serve|export|mcp> [options]\n\n  doctor [--summary]        environment + connector preflight (JSON by default)\n  serve                     start the built HTTP server\n  export <taskId> [--summary] [--out <file>]\n  mcp [--base-url <url>]     stdio MCP bridge for migrated apollo tools';
+export const USAGE = 'usage: zeus <doctor|serve|export|mcp|board> [options]\n\n  doctor [--summary]        environment + connector preflight (JSON by default)\n  serve                     start the built HTTP server\n  export <taskId> [--summary] [--out <file>]\n  mcp [--base-url <url>]     stdio MCP bridge for migrated apollo tools\n  board <command> [options]  Apollo board CLI (task/message/participants/ui)';
 
 export type CliTotals = {
   runs?: number;
@@ -34,6 +36,7 @@ export type CliDeps = {
   runConnectorPreflight?: () => Promise<ConnectorPreflightReport>;
   runServe?: () => Promise<number>;
   runMcp?: (argv: string[], env: NodeJS.ProcessEnv) => Promise<number>;
+  runBoard?: (argv: string[], env: NodeJS.ProcessEnv) => Promise<BoardCliResult>;
   fetchImpl?: typeof fetch;
   writeFileImpl?: typeof writeFile;
   stdout?: (message: string) => void;
@@ -157,12 +160,24 @@ async function runMcpCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<nu
   return 0;
 }
 
+async function runBoardCommand(
+  deps: Required<Pick<CliDeps, 'runBoard' | 'stdout' | 'stderr'>>,
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<number> {
+  const result = await deps.runBoard(argv, env);
+  if (result.stdout) deps.stdout(result.stdout.trimEnd());
+  if (result.stderr) deps.stderr(result.stderr.trimEnd());
+  return result.code;
+}
+
 export async function runZeusCli(argv: string[], overrides: CliDeps = {}): Promise<number> {
   const deps = {
     runDoctor: overrides.runDoctor ?? runDoctor,
     runConnectorPreflight: overrides.runConnectorPreflight ?? runConnectorPreflight,
     runServe: overrides.runServe ?? runServe,
     runMcp: overrides.runMcp ?? runMcpCommand,
+    runBoard: overrides.runBoard ?? ((argv, env) => runBoardCli(argv, { env })),
     fetchImpl: overrides.fetchImpl ?? guardedFetch,
     writeFileImpl: overrides.writeFileImpl ?? writeFile,
     stdout: overrides.stdout ?? ((message: string) => console.log(message)),
@@ -178,6 +193,7 @@ export async function runZeusCli(argv: string[], overrides: CliDeps = {}): Promi
   if (command === 'serve') return deps.runServe();
   if (command === 'export') return runExportCommand(deps, rest);
   if (command === 'mcp') return deps.runMcp(rest, deps.env);
+  if (command === 'board') return runBoardCommand(deps, rest, deps.env);
   deps.stderr(`unknown command: ${command}\n${USAGE}`);
   return 1;
 }
