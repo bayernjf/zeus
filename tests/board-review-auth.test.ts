@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { acceptBoardReviewRoute, rejectBoardReviewRoute } from '../src/http/board-v1.js';
 import type { BoardRunDeps } from '../src/board/exec.js';
 import type { Employee } from '../src/core/org/roster.js';
-import type { OrgTask } from '../src/core/org/types.js';
+import { OrgServiceError, type OrgTask } from '../src/core/org/types.js';
 
 function emp(overrides: Partial<Employee> & { id: string; staffId: string }): Employee {
   return {
@@ -146,4 +146,25 @@ describe('board review authorization (P3-03)', () => {
     expect((r as unknown as { code: ReturnType<typeof vi.fn> }).code).toHaveBeenCalledWith(400);
     expect(accepted).not.toHaveBeenCalled();
   });
-});
+
+
+  it('surfaces a blocked workspace merge as 409 TASK_CONFLICT with the merge details', async () => {
+    const accepted = vi.fn(() => {
+      throw new OrgServiceError('TASK_CONFLICT', 'workspace merge blocked (dirty: base checkout has uncommitted tracked changes); task stays in review', {
+        details: { workspaceMerge: { status: 'dirty', baseBranch: 'dev', detail: 'base checkout has uncommitted tracked changes' } },
+      });
+    });
+    const r = reply() as unknown as FastifyReply & { code: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn> };
+    await acceptBoardReviewRoute(
+      deps(accepted, vi.fn()),
+      { params: { id: 'b-001' }, body: { reviewer: 'own1' } } as unknown as FastifyRequest,
+      r,
+    );
+    expect(r.code).toHaveBeenCalledWith(409);
+    expect(r.send).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'TASK_CONFLICT',
+      message: expect.stringContaining('workspace merge blocked (dirty'),
+      details: { workspaceMerge: expect.objectContaining({ status: 'dirty' }) },
+    }));
+  });
+})

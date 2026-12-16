@@ -130,7 +130,7 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
     expect(result.workspaceMerge?.status).toBe('up-to-date');
   });
 
-  it('aborts a conflicting merge, keeps the worktree and records the files', async () => {
+  it('blocks accept on a conflicting merge, keeps the worktree and reports the files', async () => {
     const repo = makeRepo();
     writeFileSync(join(repo, 'note.md'), 'base-0\n');
     git(repo, 'add', '.');
@@ -152,22 +152,27 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
     git(repo, 'commit', '-qam', 'base moved');
     const baseHead = git(repo, 'rev-parse', 'HEAD');
 
-    const done = service.acceptTaskReview(task.id);
-    const result = done.result as {
-      workspaceArtifact?: string;
-      workspaceMerge?: { status?: string; files?: string[] };
-    };
+    let thrown: unknown;
+    try {
+      service.acceptTaskReview(task.id);
+    } catch (err) {
+      thrown = err;
+    }
+    const details = (thrown as { details?: { workspaceMerge?: { status?: string; files?: string[] } } })?.details;
+    const still = service.getTask(task.id);
 
-    expect(done.status).toBe('done');
-    expect(result.workspaceMerge?.status).toBe('conflict');
-    expect(result.workspaceMerge?.files).toEqual(['note.md']);
-    expect(result.workspaceArtifact).toBeUndefined();
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain('workspace merge blocked (conflict (note.md))');
+    expect(details?.workspaceMerge?.status).toBe('conflict');
+    expect(details?.workspaceMerge?.files).toEqual(['note.md']);
+    expect(still.status).toBe('review');
+    expect(still.result).toBeUndefined();
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(baseHead);
     expect(readFileSync(join(repo, 'note.md'), 'utf8')).toBe('base-1\n');
     expect(existsSync(worktree)).toBe(true);
   });
 
-  it('refuses to merge into a dirty base checkout but still accepts the card', async () => {
+  it('blocks accept when the base checkout is dirty instead of settling silently', async () => {
     const repo = makeRepo();
     const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
     const { service, org } = setupService(manager);
@@ -183,12 +188,19 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
     const dispatched = await service.dispatch(task.id, committingExecutor('daily.md', 'day 1\n'));
     writeFileSync(join(repo, 'README.md'), 'uncommitted\n');
 
-    const done = service.acceptTaskReview(task.id);
-    const result = done.result as { workspaceArtifact?: string; workspaceMerge?: { status?: string } };
+    let thrown: unknown;
+    try {
+      service.acceptTaskReview(task.id);
+    } catch (err) {
+      thrown = err;
+    }
+    const details = (thrown as { details?: { workspaceMerge?: { status?: string; detail?: string } } })?.details;
+    const still = service.getTask(task.id);
 
-    expect(done.status).toBe('done');
-    expect(result.workspaceMerge?.status).toBe('dirty');
-    expect(result.workspaceArtifact).toBeUndefined();
+    expect((thrown as Error).message).toContain('workspace merge blocked (dirty: base checkout has uncommitted tracked changes)');
+    expect(details?.workspaceMerge?.status).toBe('dirty');
+    expect(still.status).toBe('review');
+    expect(still.result).toBeUndefined();
     expect(existsSync(join(repo, 'daily.md'))).toBe(false);
     expect(existsSync(dispatched.task.workspacePath!)).toBe(true);
   });
