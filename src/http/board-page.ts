@@ -128,12 +128,14 @@ ${ZEUS_FAVICON_LINK}
   a.back[hidden] { display: none; }
   button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
   .board {
-    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(230px, 1fr));
+    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(244px, 1fr));
     gap: 14px; padding: 18px 22px 28px; overflow-x: auto; align-items: start;
+    scroll-snap-type: x proximity; scroll-padding-inline: 22px;
   }
   .col {
     background: rgba(15,22,38,.72); border: 1px solid rgba(34,48,74,.75);
     border-radius: 14px; min-height: 140px; display: flex; flex-direction: column;
+    scroll-snap-align: start;
     transition: border-color .15s, background .15s;
   }
   .col.drop-target { border-color: #3b82f6; background: rgba(37,99,235,.10); }
@@ -515,6 +517,14 @@ ${ZEUS_FAVICON_LINK}
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return esc(iso);
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+      + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function toast(message, isError) {
     var el = document.getElementById('toast');
@@ -962,7 +972,7 @@ ${ZEUS_FAVICON_LINK}
       if (!list.length) { el.textContent = '还没有留言'; return; }
       el.innerHTML = list.map(function (c) {
         var who = c.authorKind === 'agent' ? c.authorName + ' · agent' : c.authorName;
-        return '<div class="comment"><div class="comment-meta">' + esc(who) + ' · ' + esc(c.createdAt) + '</div>'
+        return '<div class="comment"><div class="comment-meta">' + esc(who) + ' · ' + fmtDateTime(c.createdAt) + '</div>'
           + '<div class="comment-body">' + esc(c.content) + '</div></div>';
       }).join('');
       el.scrollTop = el.scrollHeight;
@@ -989,7 +999,7 @@ ${ZEUS_FAVICON_LINK}
     if (!task) return;
     state.detailId = id;
     document.getElementById('d-heading').textContent = id + ' · ' + task.title;
-    document.getElementById('d-meta').textContent = '创建 ' + task.createdAt + ' · 更新 ' + task.updatedAt;
+    document.getElementById('d-meta').textContent = '创建 ' + fmtDateTime(task.createdAt) + ' · 更新 ' + fmtDateTime(task.updatedAt);
     document.getElementById('d-title').value = task.title;
     document.getElementById('d-desc').value = task.description || '';
     document.getElementById('d-accept').value = task.acceptance || '';
