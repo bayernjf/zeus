@@ -315,3 +315,36 @@ export async function postChatMessageRoute(
     throw error;
   }
 }
+
+/**
+ * T0-M10a a5: answer a pending permission card on a running turn. This is the
+ * minimal reply path — `AcpClient.answerPermission` is wired through the turn
+ * service, and the stored `chat_events` row flips to `answered`/`cancelled`.
+ * The full permission lifecycle (TTL, first-answer-wins, ask mode) lands in M10c.
+ */
+export function answerChatPermissionRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { turnId, permissionId } = request.params as { turnId: string; permissionId: string };
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
+  }
+  const body = bodyOf(request);
+  const rawOutcome = typeof body.outcome === 'string' ? body.outcome : '';
+  const outcome = rawOutcome === 'cancelled' ? 'cancelled' : rawOutcome === 'selected' ? 'selected' : '';
+  if (!outcome) {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'outcome must be "selected" or "cancelled"' });
+  }
+  const optionId = typeof body.optionId === 'string' && body.optionId.trim() ? body.optionId.trim() : undefined;
+  const answered = turnService.answerPermission(turnId, permissionId, outcome, optionId);
+  if (!answered) {
+    return reply.code(404).send({
+      code: 'PERMISSION_NOT_FOUND',
+      message: `no pending permission ${permissionId} on turn ${turnId}`,
+    });
+  }
+  return reply.send({ answered: true, permissionId, outcome });
+}

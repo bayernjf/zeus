@@ -22,7 +22,7 @@ import { buildChatPrompt, type ChatSkillInput, type ChatTurnExecutor } from './c
 import { classifyRunFailure } from './run-failure.js';
 import { ChatTurnLifecycle, type TurnRegistry } from './chat-turn-lifecycle.js';
 import type { ChatTurnEventHub } from './chat-stream.js';
-import type { ChatMessage, ChatStore, ChatTurn, ChatTurnAttempt, Conversation } from './chat-store.js';
+import type { ChatEvent, ChatMessage, ChatStore, ChatTurn, ChatTurnAttempt, Conversation } from './chat-store.js';
 import type { Employee } from './roster.js';
 
 /** Body text is flushed to the message row at least this often. */
@@ -87,6 +87,24 @@ export class ChatTurnService {
   /** Single-flight: one un-settled turn per conversation. */
   hasRunningTurn(conversationId: string): boolean {
     return this.deps.registry.hasRunningTurn(conversationId);
+  }
+
+  /**
+   * a5: answer a pending permission card on a running turn. Forwards to the ACP
+   * client, flips the stored `chat_events` row to `answered`/`cancelled`, and
+   * forgets the permission. Returns false when the turn or permission is unknown.
+   */
+  answerPermission(turnId: string, permissionId: string, outcome: 'selected' | 'cancelled', optionId?: string): boolean {
+    const entry = this.deps.registry.get(turnId);
+    if (!entry || !entry.pendingPermissionIds.has(permissionId)) return false;
+    this.deps.registry.answerPermission(turnId, permissionId, outcome, optionId);
+    const eventId = this.deps.registry.permissionEventId(turnId, permissionId);
+    if (eventId) {
+      const status = outcome === 'selected' ? 'answered' : 'cancelled';
+      this.deps.store.updateEventStatus(eventId, { status, answeredAt: this.now().toISOString() });
+    }
+    this.deps.registry.forgetPermission(turnId, permissionId);
+    return true;
   }
 
   /** Resolve the runtime for a turn (no fallback yet; that lands in a6). */
@@ -197,8 +215,8 @@ export class ChatTurnService {
     const flushTimer = setInterval(flush, FLUSH_INTERVAL_MS);
     flushTimer.unref();
 
-    const persistEvent = (kind: 'thought' | 'tool_call' | 'tool_update' | 'permission', payload: unknown, status?: 'pending'): void => {
-      this.deps.store.appendEvent({
+    const persistEvent = (kind: 'thought' | 'tool_call' | 'tool_update' | 'permission', payload: unknown, status?: 'pending') => {
+      return this.deps.store.appendEvent({
         turnId: turn.id,
         attemptId: attempt.id,
         conversationId: turn.conversationId,
@@ -215,6 +233,15 @@ export class ChatTurnService {
       ...(this.deps.env ? { env: this.deps.env() } : {}),
       ...(this.deps.spawnImpl ? { spawnImpl: this.deps.spawnImpl } : {}),
     });
+
+    // a5: expose answerPermission so an HTTP route can answer a pending
+    // permission card while this attempt is streaming.
+    const registered = this.deps.registry.get(turn.id);
+    if (registered) {
+      registered.answerPermission = (permissionId, outcome, optionId) => {
+        client.answerPermission(permissionId, outcome === 'cancelled' ? 'cancelled' : 'selected', optionId);
+      };
+    }
 
     client.onEvent(event => {
       if (event.kind === 'message_chunk') {
@@ -305,7 +332,7 @@ export class ChatTurnService {
     turnId: string,
     attempt: { id: string; attempt: number },
     event: AcpChatEvent,
-    persist: (kind: 'thought' | 'tool_call' | 'tool_update' | 'permission', payload: unknown, status?: 'pending') => void,
+    persist: (kind: 'thought' | 'tool_call' | 'tool_update' | 'permission', payload: unknown, status?: 'pending') => ChatEvent,
   ): void {
     switch (event.kind) {
       case 'thought_chunk':
@@ -342,7 +369,12 @@ export class ChatTurnService {
           toolCallId: event.toolCallId,
           options: event.options,
         };
-        persist('permission', payload, 'pending');
+        const persisted = persist('permission', payload, 'pending');
+        // a5: remember the stored row so an answer can flip it to answered/cancelled.
+        if (entry) {
+          const eventIds = entry.permissionEventIds ?? (entry.permissionEventIds = new Map());
+          eventIds.set(event.permissionId, persisted.id);
+        }
         this.deps.hub.publish(turnId, {
           type: 'permission',
           turnId,

@@ -224,6 +224,16 @@ export interface RegisteredTurn {
   employeeId: string;
   controller: AbortController;
   pendingPermissionIds: Set<string>;
+  /**
+   * permissionId → chat_events.id, so an answer can flip the stored permission
+   * row to `answered`/`cancelled`. Lazily created on the first permission event.
+   */
+  permissionEventIds?: Map<string, string>;
+  /**
+   * ACP `answerPermission` bound to the running client (present only while an
+   * ACP attempt is streaming). Absent on the one-shot path and after teardown.
+   */
+  answerPermission?: (permissionId: string, outcome: string, optionId?: string) => void;
 }
 
 /**
@@ -275,6 +285,27 @@ export class TurnRegistry {
 
   pendingPermissionIds(turnId: string): string[] {
     return [...(this.byTurnId.get(turnId)?.pendingPermissionIds ?? [])];
+  }
+
+  /** Forward an operator's permission answer to the running ACP client. */
+  answerPermission(turnId: string, permissionId: string, outcome: string, optionId?: string): boolean {
+    const entry = this.byTurnId.get(turnId);
+    if (!entry?.answerPermission) return false;
+    entry.answerPermission(permissionId, outcome, optionId);
+    return true;
+  }
+
+  /** Map a permission id to its stored chat_events row (for status flips). */
+  permissionEventId(turnId: string, permissionId: string): string | undefined {
+    return this.byTurnId.get(turnId)?.permissionEventIds?.get(permissionId);
+  }
+
+  /** Drop the permission bookkeeping once answered (single-shot). */
+  forgetPermission(turnId: string, permissionId: string): void {
+    const entry = this.byTurnId.get(turnId);
+    if (!entry) return;
+    entry.pendingPermissionIds.delete(permissionId);
+    entry.permissionEventIds?.delete(permissionId);
   }
 }
 
