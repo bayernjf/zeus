@@ -21,6 +21,13 @@ export interface ChatEmployeeView {
   name: string;
   runtimeId: string;
   runtimeAvailable: boolean;
+  /**
+   * Whether the employee's effective runtime is on the chat allow-list. `false`
+   * means the employee stays visible but greyed out (design §2.5.3: "员工不隐藏").
+   */
+  chatEnabled: boolean;
+  /** Human reason shown when `chatEnabled` is false. */
+  chatDisabledReason?: string | undefined;
   teamId?: string | undefined;
 }
 
@@ -30,6 +37,17 @@ export interface ChatDeps {
   employees: () => readonly Employee[];
   /** Runtime ids from the registry (source of truth for "can this answer"). */
   runtimes: () => string[];
+  /**
+   * T0-M10a a6: the chat allow-list (already intersected with the registry).
+   * Absent means "no allow-list gate" — used by tests; serve always supplies it.
+   */
+  allowedRuntimes?: (() => ReadonlySet<string>) | undefined;
+  /**
+   * T0-M10a a6: runtime ids whose registry adapter carries `acp: true`. The
+   * chat shell branches on this to pick the streaming path instead of the
+   * one-shot path (never by hard-coding runtime ids).
+   */
+  acpRuntimes?: (() => string[]) | undefined;
   /** Configured default for employees without an explicit profile runtime. */
   defaultRuntime?: string | undefined;
   /** Configured one-shot fallback runtime; empty means fallback is disabled. */
@@ -60,6 +78,22 @@ function notFound(reply: FastifyReply, id: string): unknown {
   return reply.code(404).send({ code: 'CONVERSATION_NOT_FOUND', message: `conversation not found: ${id}` });
 }
 
+/**
+ * T0-M10a a6: fail-closed allow-list check. The gate only applies when an
+ * allow-list is assembled (serve always supplies one); `false` means the
+ * runtime is registered but not on the chat allow-list.
+ */
+function runtimeNotAllowed(deps: ChatDeps, runtimeId: string): boolean {
+  const allowed = deps.allowedRuntimes;
+  return allowed !== undefined && !allowed().has(runtimeId);
+}
+
+function runtimeNotAllowedReply(reply: FastifyReply, runtimeId: string): unknown {
+  return reply
+    .code(400)
+    .send({ code: 'CHAT_RUNTIME_NOT_ALLOWED', message: `runtime is not allowed in chat: ${runtimeId}` });
+}
+
 /** M9c: active employee skills for the chat input's `/` popup. */
 export function listChatSkillsRoute(
   deps: ChatDeps,
@@ -87,22 +121,29 @@ export function listChatEmployeesRoute(
   const runtimes = new Set(deps.runtimes());
   const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
   const fallbackRuntime = deps.fallbackRuntime?.trim() || '';
+  // The allow-list gate: absent (tests) falls back to "registered = allowed".
+  const allowed = deps.allowedRuntimes?.() ?? runtimes;
+  const acpRuntimes = deps.acpRuntimes?.() ?? [];
   const employees: ChatEmployeeView[] = deps
     .employees()
     .filter(employee => employee.type === 'agent' && employee.status === 'active')
     .map(employee => {
       const runtimeId = employeeRuntime(employee, defaultRuntime);
+      const chatEnabled = allowed.has(runtimeId);
       return {
         id: employee.id,
         name: employee.name,
         runtimeId,
         runtimeAvailable: runtimes.has(runtimeId),
+        chatEnabled,
+        ...(!chatEnabled ? { chatDisabledReason: `本轮不接 ${runtimeId}` } : {}),
         ...(employee.teamId ? { teamId: employee.teamId } : {}),
       };
     });
   return reply.send({
     employees,
     runtimes: [...runtimes],
+    ...(acpRuntimes.length > 0 ? { acpRuntimes } : {}),
     defaultRuntime,
     ...(fallbackRuntime ? { fallbackRuntime } : {}),
   });
@@ -127,6 +168,9 @@ export function createChatConversationRoute(
   const runtimeId = requestedRuntime ?? employeeRuntime(employee, defaultRuntime);
   if (!deps.runtimes().includes(runtimeId)) {
     return reply.code(400).send({ code: 'RUNTIME_UNKNOWN', message: `runtime is not registered: ${runtimeId}` });
+  }
+  if (runtimeNotAllowed(deps, runtimeId)) {
+    return runtimeNotAllowedReply(reply, runtimeId);
   }
   const conversation = deps.store.createConversation({
     employeeId,
@@ -184,6 +228,9 @@ export function patchChatConversationRoute(
     if (!deps.runtimes().includes(runtimeId)) {
       return reply.code(400).send({ code: 'RUNTIME_UNKNOWN', message: `runtime is not registered: ${runtimeId}` });
     }
+    if (runtimeNotAllowed(deps, runtimeId)) {
+      return runtimeNotAllowedReply(reply, runtimeId);
+    }
     patch.runtimeId = runtimeId;
   }
   const conversation: Conversation | undefined = deps.store.updateConversation(id, patch);
@@ -204,6 +251,14 @@ export async function postChatMessageRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
+
+  // T0-M10a a6: re-check the conversation's runtime against the allow-list on
+  // every write. A conversation created while the list was wider (e.g. `*`) must
+  // stop executing once the list narrows, not keep running a now-banned runtime.
+  const conversationRuntime = (conversation.runtimeId ?? '').trim();
+  if (conversationRuntime && runtimeNotAllowed(deps, conversationRuntime)) {
+    return runtimeNotAllowedReply(reply, conversationRuntime);
+  }
 
   const body = bodyOf(request);
   const content = typeof body.content === 'string' ? body.content.trim() : '';

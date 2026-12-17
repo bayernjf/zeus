@@ -17,6 +17,15 @@ export type RuntimeCapabilities = {
   toolPolicy: 'native' | 'wrapper' | 'unsupported';
   /** The Adapter is expected to confine writes to the task worktree. */
   worktreeSafe: boolean;
+  /**
+   * T0-M10a a6: the Adapter speaks ACP v1 over stdio, so the chat turn service
+   * can stream token-by-token instead of buffering one `-p` output. The client
+   * (chat shell) branches on this bit rather than hard-coding runtime ids. The
+   * launch argv lives in `src/core/org/acp-runtime.ts` (`ACP_COMMANDS`) and must
+   * stay in step with this bit: a runtime marked `acp: true` without a command
+   * there, or vice-versa, breaks the streaming path.
+   */
+  acp?: boolean;
 };
 
 export type RuntimeCommandPolicy = {
@@ -207,6 +216,7 @@ runtimeRegistry.register({
     sessionResume: false,
     toolPolicy: 'native',
     worktreeSafe: true,
+    acp: true,
   },
   // CodeBuddy runs non-interactively via `-p`, with permissions bypassed because it executes inside
   // an already-isolated task workspace. `--no-session-persistence` keeps each run stateless. There
@@ -252,6 +262,7 @@ runtimeRegistry.register({
     sessionResume: false,
     toolPolicy: 'native',
     worktreeSafe: true,
+    acp: true,
   },
   // Doubao CLI runs one-shot via `-p`, with `-C` setting the task workspace and an explicit
   // permission mode because the run is already isolated. Re-probed on 2.40.2: the same argv wrote

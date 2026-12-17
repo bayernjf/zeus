@@ -127,6 +127,7 @@ import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-commen
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
+import { resolveChatAllowedRuntimes } from '../core/org/chat-runtime-policy.js';
 import { reconcileInterruptedTurns, TurnRegistry } from '../core/org/chat-turn-lifecycle.js';
 import { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import { ChatTurnService } from '../core/org/chat-turn-service.js';
@@ -993,6 +994,31 @@ async function main(): Promise<void> {
             ? 'codebuddy'
             : 'doubao'
           : process.env.ZEUS_CHAT_FALLBACK_RUNTIME.trim();
+      // T0-M10a a6: the chat allow-list (three states, fail-closed). Resolved
+      // once at boot against the registry; a bare `*` opens to every registered
+      // runtime, an explicit empty string is a config error that allows nothing.
+      const chatAllowlist = resolveChatAllowedRuntimes(
+        process.env.ZEUS_CHAT_ALLOWED_RUNTIMES,
+        runtimeRegistry.list().map(adapter => adapter.id),
+      );
+      if (chatAllowlist.misconfigured) {
+        log.warn('chat', 'ZEUS_CHAT_ALLOWED_RUNTIMES is an empty string; failing closed — no runtime may run in chat');
+      }
+      // Fallback happens inside the one-shot executor, below every HTTP route, so
+      // the route-level allow-list cannot see it. If the configured fallback is
+      // not on the allow-list, treat it as unset: rate-limit means "fail", never
+      // a silent hop to a runtime the operator did not allow (design §2.5.3 #4).
+      const chatFallbackAllowed =
+        chatFallbackRuntime && chatAllowlist.allowed.has(chatFallbackRuntime) ? chatFallbackRuntime : '';
+      if (chatFallbackRuntime && !chatFallbackAllowed) {
+        log.warn('chat', 'fallback runtime is not on the allow-list; fallback disabled', {
+          fallbackRuntime: chatFallbackRuntime,
+        });
+      }
+      const chatAcpRuntimes = runtimeRegistry
+        .list()
+        .filter(adapter => adapter.capabilities.acp === true)
+        .map(adapter => adapter.id);
       const chatTimeoutRaw = Number(process.env.ZEUS_CHAT_TURN_TIMEOUT_MS);
       const chatTimeoutMs = Number.isFinite(chatTimeoutRaw) && chatTimeoutRaw > 0 ? chatTimeoutRaw : undefined;
       const boardBaseUrl = `http://127.0.0.1:${process.env.ZEUS_PORT?.trim() || '8787'}`;
@@ -1002,7 +1028,7 @@ async function main(): Promise<void> {
         resolveAdapter: id => runtimeRegistry.get(id),
         runsRoot: chatRunsRoot,
         defaultRuntime: chatDefaultRuntime,
-        fallbackRuntime: chatFallbackRuntime,
+        fallbackRuntime: chatFallbackAllowed,
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
         env: () => ({
           ZEUS_BOARD_URL: boardBaseUrl,
@@ -1031,8 +1057,10 @@ async function main(): Promise<void> {
         store: chatStore,
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
         runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+        allowedRuntimes: () => chatAllowlist.allowed,
+        acpRuntimes: () => chatAcpRuntimes,
         defaultRuntime: chatDefaultRuntime,
-        fallbackRuntime: chatFallbackRuntime,
+        fallbackRuntime: chatFallbackAllowed,
         defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
         turnService,
         hub: chatHub,
@@ -1047,7 +1075,8 @@ async function main(): Promise<void> {
       log.info('chat', 'assembled', {
         store: db ? 'sqlite' : 'memory',
         defaultRuntime: chatDefaultRuntime,
-        fallbackRuntime: chatFallbackRuntime || 'off',
+        fallbackRuntime: chatFallbackAllowed || 'off',
+        allowedRuntimes: [...chatAllowlist.allowed],
         runsRoot: chatRunsRoot,
       });
     }
