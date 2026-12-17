@@ -234,6 +234,18 @@ export interface RegisteredTurn {
    * ACP attempt is streaming). Absent on the one-shot path and after teardown.
    */
   answerPermission?: (permissionId: string, outcome: string, optionId?: string) => void;
+  /**
+   * M10b b1: ACP `session/cancel` bound to the running client *and* its session
+   * (cancels the current turn only; the session stays open).
+   */
+  cancelSession?: () => void;
+  /**
+   * M10b b1: last-resort teardown. Closing the ACP client terminates the child
+   * process group, so a wedged turn cannot outlive its cancel request.
+   */
+  hardStop?: () => void;
+  /** M10b b1: set by `cancelTurn`; the runner settles the attempt as cancelled. */
+  cancelRequested?: boolean;
 }
 
 /**
@@ -275,6 +287,18 @@ export class TurnRegistry {
     this.byTurnId.get(turnId)?.controller.abort();
   }
 
+  /** M10b b1: flag a running turn as cancel-requested; returns its entry. */
+  requestCancel(turnId: string): RegisteredTurn | undefined {
+    const entry = this.byTurnId.get(turnId);
+    if (entry) entry.cancelRequested = true;
+    return entry;
+  }
+
+  /** M10b b1: whether an operator asked this turn to stop. */
+  isCancelRequested(turnId: string): boolean {
+    return this.byTurnId.get(turnId)?.cancelRequested === true;
+  }
+
   trackPermission(turnId: string, permissionId: string): void {
     this.byTurnId.get(turnId)?.pendingPermissionIds.add(permissionId);
   }
@@ -311,6 +335,9 @@ export class TurnRegistry {
 
 /** Human note for a turn drained by a restart (failureKind 'unknown'). */
 export const INTERRUPTED_TURN_NOTE = '服务重启，这一轮中断了，可以重试';
+
+/** Human note for a turn an operator stopped. */
+export const CANCELLED_TURN_NOTE = '已停止这一轮';
 
 /**
  * Startup reconciliation: any turn still `running` after a restart can never

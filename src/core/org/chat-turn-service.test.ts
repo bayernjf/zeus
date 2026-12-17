@@ -7,7 +7,7 @@ import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { MemoryChatStore, type ChatStore } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
-import { TurnRegistry } from './chat-turn-lifecycle.js';
+import { TurnRegistry, CANCELLED_TURN_NOTE } from './chat-turn-lifecycle.js';
 import { ChatTurnService } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
 
@@ -18,13 +18,14 @@ import type { ChatTurnExecutor } from './chat-turn-exec.js';
  * fake-server tests; here the turn service only ever receives whole strings.
  */
 
-type Scenario = 'streaming' | 'permission' | 'crash';
+type Scenario = 'streaming' | 'permission' | 'crash' | 'hang' | 'wedged';
 
 function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').spawn {
   return ((_command: string, _args: string[], _spawnOptions: Record<string, unknown>) => {
     const stdout = new Readable({ read() {} });
     const stderr = new Readable({ read() {} });
     let pendingPermissionPromptId: number | string | undefined;
+    let hangingPromptId: number | string | undefined;
 
     const push = (message: unknown): void => {
       stdout.push(`${JSON.stringify(message)}\n`);
@@ -57,6 +58,13 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
       } else if (request.method === 'session/new') {
         result = { sessionId: 'fake-session-1', modes: ['default', 'auto'] };
       } else if (request.method === 'session/prompt') {
+        if (scenario === 'hang' || scenario === 'wedged') {
+          // 'hang' honours session/cancel; 'wedged' ignores it and only dies
+          // when the client tears the process group down.
+          pushUpdate('fake-session-1', textChunk('agent_message_chunk', 'partial before stop'));
+          hangingPromptId = request.id;
+          return;
+        }
         if (scenario === 'permission') {
           pushUpdate('fake-session-1', textChunk('agent_message_chunk', 'running a command'));
           push({
@@ -97,6 +105,10 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
             const promptId = pendingPermissionPromptId;
             pendingPermissionPromptId = undefined;
             push({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
+          } else if (scenario === 'hang' && parsed.method === 'session/cancel' && hangingPromptId !== undefined) {
+            const promptId = hangingPromptId;
+            hangingPromptId = undefined;
+            push({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
           } else {
             respond(parsed);
           }
@@ -112,7 +124,7 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
   }) as unknown as typeof import('node:child_process').spawn;
 }
 
-function makeService(overrides: { spawnImpl?: typeof import('node:child_process').spawn; oneShotExecutor?: ChatTurnExecutor } = {}): {
+function makeService(overrides: { spawnImpl?: typeof import('node:child_process').spawn; oneShotExecutor?: ChatTurnExecutor; cancelGraceMs?: number } = {}): {
   store: ChatStore;
   hub: ChatTurnEventHub;
   service: ChatTurnService;
@@ -133,7 +145,7 @@ function makeService(overrides: { spawnImpl?: typeof import('node:child_process'
 function settle(hub: ChatTurnEventHub, turnId: string): Promise<ChatStreamEvent> {
   return new Promise(resolve => {
     const unsubscribe = hub.subscribe(turnId, event => {
-      if (event.type === 'done' || event.type === 'error') {
+      if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled') {
         unsubscribe();
         resolve(event);
       }
@@ -244,5 +256,97 @@ describe('ChatTurnService', () => {
 
     const agent = store.listMessages(conversation.id).find(m => m.role === 'agent');
     expect(agent).toMatchObject({ content: '一次性回答', runtime: 'auriga', status: 'complete' });
+  });
+});
+
+describe('ChatTurnService.cancelTurn (M10b b1)', () => {
+  it('cancels a running turn and settles it cancelled, not failed', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'long answer' });
+    const terminal = settle(hub, turn.id);
+    await until(() => hub.snapshot(turn.id)?.accumulatedText === 'partial before stop');
+
+    const result = service.cancelTurn(turn.id);
+    expect(result.ok).toBe(true);
+    // ① the stop is durable before the agent even acknowledges it.
+    expect(store.getTurn(turn.id)?.cancelRequested).toBe(true);
+
+    expect((await terminal).type).toBe('cancelled');
+    expect(store.getTurn(turn.id)?.status).toBe('cancelled');
+
+    const messages = store.listMessages(conversation.id);
+    const agent = messages.find(m => m.role === 'agent');
+    // The partial body stays on its row; the stop is a reason-only system row.
+    expect(agent).toMatchObject({ content: 'partial before stop', status: 'cancelled' });
+    expect(messages.some(m => m.role === 'system' && m.content === CANCELLED_TURN_NOTE)).toBe(true);
+  });
+
+  it('answers every pending permission with cancelled on the way out', async () => {
+    const { store, service } = makeService({ spawnImpl: fakeAcpSpawn('permission') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'run a command' });
+
+    await until(() => store.listEvents(turn.id).some(e => e.kind === 'permission' && e.status === 'pending'));
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+
+    const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
+    expect(permission?.status).toBe('cancelled');
+    expect(permission?.answeredAt).toBeTruthy();
+  });
+
+  it('kills a wedged turn after the grace period instead of waiting forever', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('wedged'), cancelGraceMs: 20 });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'never answers' });
+    const terminal = settle(hub, turn.id);
+    await until(() => hub.snapshot(turn.id)?.accumulatedText === 'partial before stop');
+
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+    // The agent ignores session/cancel, so only the kill can end this - and the
+    // turn must still read as cancelled rather than as a crash.
+    expect((await terminal).type).toBe('cancelled');
+    expect(store.getTurn(turn.id)?.status).toBe('cancelled');
+  });
+
+  it('refuses to cancel an unknown or already settled turn', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '1+1' });
+    await settle(hub, turn.id);
+
+    expect(service.cancelTurn(turn.id)).toEqual({ ok: false, reason: 'not_running' });
+    expect(service.cancelTurn('no-such-turn')).toEqual({ ok: false, reason: 'not_found' });
+  });
+
+  it('drops the one-shot answer when the turn was stopped meanwhile', async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { store, hub, service } = makeService({
+      oneShotExecutor: {
+        run: async () => {
+          await gate;
+          return { output: '迟到的回答', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 5, exitCode: 0, dir: '/tmp/x' };
+        },
+      },
+    });
+    const conversation = store.createConversation({ employeeId: 'auriga', runtimeId: 'auriga' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'hi' });
+    const terminal = settle(hub, turn.id);
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+    release?.();
+
+    // The one-shot child cannot be interrupted, so its answer arrives anyway -
+    // it must not be published or written as a completed turn.
+    expect((await terminal).type).toBe('cancelled');
+    expect(store.getTurn(turn.id)?.status).toBe('cancelled');
+    expect(hub.snapshot(turn.id)?.accumulatedText).toBe('');
+    const agent = store.listMessages(conversation.id).find(m => m.role === 'agent');
+    expect(agent?.content).toBe('');
   });
 });

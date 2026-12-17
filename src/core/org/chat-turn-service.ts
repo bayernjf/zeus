@@ -20,7 +20,7 @@ import { AcpClient, type AcpChatEvent } from './acp-client.js';
 import { isAcpRuntime, resolveAcpRuntimeCommand } from './acp-runtime.js';
 import { buildChatPrompt, type ChatSkillInput, type ChatTurnExecutor } from './chat-turn-exec.js';
 import { classifyRunFailure } from './run-failure.js';
-import { ChatTurnLifecycle, type TurnRegistry } from './chat-turn-lifecycle.js';
+import { CANCELLED_TURN_NOTE, ChatTurnLifecycle, type TurnRegistry } from './chat-turn-lifecycle.js';
 import type { ChatTurnEventHub } from './chat-stream.js';
 import type { ChatEvent, ChatMessage, ChatStore, ChatTurn, ChatTurnAttempt, Conversation } from './chat-store.js';
 import type { Employee } from './roster.js';
@@ -31,6 +31,12 @@ const FLUSH_INTERVAL_MS = 500;
 const FLUSH_CHAR_THRESHOLD = 2000;
 /** Wall-clock bound for a single attempt (matches the one-shot default). */
 const DEFAULT_TURN_TIMEOUT_MS = 10 * 60_000;
+/**
+ * M10b b1: how long a cancelled turn may keep running before the process group
+ * is killed. `session/cancel` is cooperative, so a wedged agent must not be
+ * able to ignore the stop request forever.
+ */
+const DEFAULT_CANCEL_GRACE_MS = 5_000;
 
 export interface ChatTurnServiceDeps {
   store: ChatStore;
@@ -47,7 +53,13 @@ export interface ChatTurnServiceDeps {
   env?: (() => Record<string, string>) | undefined;
   /** Injection seam for tests; forwarded to the ACP client. */
   spawnImpl?: typeof spawn;
+  /** M10b b1: grace period before a cancelled turn's process group is killed. */
+  cancelGraceMs?: number | undefined;
 }
+
+export type CancelTurnResult =
+  | { ok: true; turn: ChatTurn }
+  | { ok: false; reason: 'not_found' | 'not_running' };
 
 export interface StartChatTurnInput {
   conversation: Conversation;
@@ -76,11 +88,20 @@ export class ChatTurnInProgressError extends Error {
 export class ChatTurnService {
   private readonly now: () => Date;
   private readonly timeoutMs: number;
+  private readonly cancelGraceMs: number;
   private readonly lifecycle: ChatTurnLifecycle;
+  /**
+   * M10b b1: turns an operator stopped. The registry entry is torn down in the
+   * attempt's `finally`, i.e. *before* the failure path runs, so the stop intent
+   * has to outlive the registry - otherwise a killed cancelled turn settles as
+   * a crash. Entries are dropped when the turn settles.
+   */
+  private readonly cancelledTurnIds = new Set<string>();
 
   constructor(private readonly deps: ChatTurnServiceDeps) {
     this.now = deps.now ?? (() => new Date());
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+    this.cancelGraceMs = deps.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS;
     this.lifecycle = new ChatTurnLifecycle({ store: deps.store, now: this.now });
   }
 
@@ -110,6 +131,77 @@ export class ChatTurnService {
   /** Resolve the runtime for a turn (no fallback yet; that lands in a6). */
   resolveRuntime(input: StartChatTurnInput): string {
     return (input.runtimeId ?? input.conversation.runtimeId ?? '').trim() || this.deps.defaultRuntime;
+  }
+
+  /**
+   * M10b b1: stop a running turn. Five steps, in order:
+   *   ① persist `cancel_requested` so a crash mid-cancel still reads as "stopped";
+   *   ② answer every pending permission with `cancelled` (stored row + client);
+   *   ③ send ACP `session/cancel` (current turn only, the session stays open);
+   *   ④ after a grace period, kill the process group if the turn still runs;
+   *   ⑤ the runner settles the turn as `cancelled` once the agent acknowledges,
+   *      the kill lands, or the attempt returns.
+   *
+   * The one-shot path cannot be interrupted (its child is owned by the
+   * executor), so step ③ is a no-op there and step ⑤ happens when it returns.
+   */
+  cancelTurn(turnId: string): CancelTurnResult {
+    const turn = this.deps.store.getTurn(turnId);
+    if (!turn) return { ok: false, reason: 'not_found' };
+    const entry = this.deps.registry.requestCancel(turnId);
+    if (!entry) return { ok: false, reason: 'not_running' };
+
+    this.cancelledTurnIds.add(turnId);
+    this.deps.store.updateTurn(turnId, { cancelRequested: true });
+
+    for (const permissionId of this.deps.registry.pendingPermissionIds(turnId)) {
+      const eventId = this.deps.registry.permissionEventId(turnId, permissionId);
+      if (eventId) {
+        this.deps.store.updateEventStatus(eventId, { status: 'cancelled', answeredAt: this.now().toISOString() });
+      }
+      this.deps.registry.answerPermission(turnId, permissionId, 'cancelled');
+      this.deps.registry.forgetPermission(turnId, permissionId);
+    }
+
+    entry.cancelSession?.();
+
+    const timer = setTimeout(() => {
+      // Still registered = still not settled; escalate to the kill.
+      if (this.deps.registry.get(turnId)) this.deps.registry.get(turnId)?.hardStop?.();
+    }, this.cancelGraceMs);
+    timer.unref?.();
+
+    return { ok: true, turn: this.deps.store.getTurn(turnId) ?? turn };
+  }
+
+  /**
+   * Settle a turn an operator stopped. The partial body stays on its agent row
+   * (status `cancelled`) and a reason-only system row records the stop.
+   */
+  private settleCancelled(
+    turn: ChatTurn,
+    attempt: { id: string; attempt: number },
+    durationMs: number,
+    runtime: string,
+    requestedRuntime: string,
+  ): void {
+    this.lifecycle.finishAttempt({ attemptId: attempt.id, closeReason: 'cancelled', durationMs });
+    this.lifecycle.settleTurn({ turnId: turn.id, status: 'cancelled', reason: CANCELLED_TURN_NOTE });
+    this.deps.hub.publish(turn.id, {
+      type: 'cancelled',
+      turnId: turn.id,
+      attempt: attempt.attempt,
+      durationMs,
+      runtime,
+      requestedRuntime,
+    });
+    this.deps.registry.unregister(turn.id);
+    this.cancelledTurnIds.delete(turn.id);
+  }
+
+  /** Whether an operator asked this turn to stop (survives registry teardown). */
+  private isCancelRequested(turnId: string): boolean {
+    return this.cancelledTurnIds.has(turnId) || this.deps.registry.isCancelRequested(turnId);
   }
 
   /**
@@ -256,16 +348,29 @@ export class ChatTurnService {
     try {
       await client.initialize({ name: 'zeus', version: '0.1.0' });
       const session = await client.newSession({ cwd: attempt.cwd ?? '', mcpServers: [] });
+      // b1: the session id only exists now, so the cancel/kill hooks are bound
+      // here rather than at registration time.
+      const entry = this.deps.registry.get(turn.id);
+      if (entry) {
+        entry.cancelSession = () => client.cancel(session.sessionId);
+        entry.hardStop = () => client.close();
+      }
       const promptText = buildChatPrompt({
         systemPrompt: input.systemPrompt,
         skills: input.skills,
         history: input.history,
         userText: input.userText,
       });
-      await client.prompt(session.sessionId, [{ type: 'text', text: promptText }]);
+      const result = await client.prompt(session.sessionId, [{ type: 'text', text: promptText }]);
 
       flush();
       const durationMs = Math.max(0, this.now().getTime() - startedAt.getTime());
+      // A cancelled prompt answers with stopReason 'cancelled'; the in-process
+      // flag also covers a turn stopped between the last chunk and the answer.
+      if (result.stopReason === 'cancelled' || this.isCancelRequested(turn.id)) {
+        this.settleCancelled(turn, attempt, durationMs, runtime, requestedRuntime);
+        return;
+      }
       this.lifecycle.finishAttempt({ attemptId: attempt.id, closeReason: 'completed', durationMs });
       this.lifecycle.settleTurn({ turnId: turn.id, status: 'completed' });
       this.deps.hub.publish(turn.id, {
@@ -304,6 +409,12 @@ export class ChatTurnService {
         userText: input.userText,
         runtimeId: runtime,
       });
+      // b1: this path owns its child process, so a stop request cannot interrupt
+      // it. The answer is dropped and the turn settles as cancelled instead.
+      if (this.isCancelRequested(turn.id)) {
+        this.settleCancelled(turn, attempt, result.durationMs, result.runtime, result.requestedRuntime);
+        return;
+      }
       this.deps.store.updateMessage(agentMessage.id, {
         content: result.output,
         runtime: result.runtime,
@@ -399,9 +510,16 @@ export class ChatTurnService {
     startedAt: Date,
     error: unknown,
   ): Promise<void> {
+    const durationMs = Math.max(0, this.now().getTime() - startedAt.getTime());
+    // b1: a turn that was stopped and then died (killed by the grace-period
+    // teardown, or the agent rejected the cancel) is a cancellation, not a
+    // failure - never show an error card for a stop the operator asked for.
+    if (this.isCancelRequested(turn.id)) {
+      this.settleCancelled(turn, attempt, durationMs, runtime, requestedRuntime);
+      return;
+    }
     const kind = classifyRunFailure(error);
     const message = error instanceof Error ? error.message : String(error);
-    const durationMs = Math.max(0, this.now().getTime() - startedAt.getTime());
     const closeReason = kind === 'timeout' ? 'timeout' : 'crashed';
 
     this.deps.store.updateMessage(agentMessage.id, {

@@ -59,6 +59,15 @@ export type ChatStreamEvent =
       runtime?: string;
       requestedRuntime?: string;
     }
+  | {
+      /** M10b b1: the operator stopped this turn (not a failure). */
+      type: 'cancelled';
+      turnId: string;
+      attempt: number;
+      durationMs?: number;
+      runtime?: string;
+      requestedRuntime?: string;
+    }
   | { type: 'error'; turnId: string; attempt: number; kind: string; message: string; retryable: boolean };
 
 /** The subset of a hijacked response socket the stream touches. */
@@ -110,7 +119,7 @@ export class ChatTurnEventHub {
     }
     if (event.type === 'delta') {
       state.accumulatedText += event.text;
-    } else if (event.type === 'done' || event.type === 'error') {
+    } else if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled') {
       state.terminal = event;
     } else {
       state.events.push(event);
@@ -209,7 +218,12 @@ function terminalEventFromTurn(store: ChatStore, turn: ChatTurn): ChatStreamEven
   if (turn.status === 'completed') {
     return { type: 'done', turnId: turn.id, attempt, ...meta };
   }
-  if (turn.status === 'failed' || turn.status === 'cancelled' || turn.status === 'interrupted') {
+  if (turn.status === 'cancelled') {
+    // b1: a stopped turn is not an error - replay it as its own terminal type
+    // so the client never renders an error card for an operator's own stop.
+    return { type: 'cancelled', turnId: turn.id, attempt, ...meta };
+  }
+  if (turn.status === 'failed' || turn.status === 'interrupted') {
     const kind = turn.failureKind ?? 'unknown';
     return {
       type: 'error',
@@ -263,7 +277,7 @@ export function streamChatTurnEvents(raw: ChatStreamSocket, options: StreamChatT
   // Subscribe first so no event between snapshot-read and live-attach is lost.
   const unsubscribe = hub.subscribe(turnId, event => {
     send(event);
-    if (event.type === 'done' || event.type === 'error') stop(true);
+    if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled') stop(true);
   });
 
   const turn = store.getTurn(turnId);
