@@ -45,6 +45,7 @@ export const MIGRATION_0031_CHAT = '0031_chat';
 export const MIGRATION_0032_BOARD_TASK_COMMENTS = '0032_board_task_comments';
 export const MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS = '0033_scheduled_prompt_group_tags_holidays';
 export const MIGRATION_0034_CHAT_REQUESTED_RUNTIME = '0034_chat_requested_runtime';
+export const MIGRATION_0035_CHAT_TURNS = '0035_chat_turns';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -940,6 +941,97 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       // selected runtime. Keep both sides so a waiting-state report can be
       // reconciled with the persisted agent message after throttling.
       addColumnIfMissing(db, 'messages', 'requested_runtime', 'TEXT');
+    },
+  },
+  {
+    id: MIGRATION_0035_CHAT_TURNS,
+    up: (db) => {
+      // T0-M10a a2: the four-tier chat model (session generation → turn →
+      // attempt → event) plus the snapshot fields that let a resumed session
+      // keep the profile it started with. `messages` gains turn_id/attempt/
+      // status so a rendered row ties back to its turn and attempt.
+      //
+      // FKs carry the natural parent links but deliberately skip the two
+      // nullable cross-references (chat_turns.current_attempt_id and
+      // chat_turn_attempts.agent_message_id) to avoid a cycle; the service
+      // layer owns those.
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_turns (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        employee_id TEXT NOT NULL,
+        requested_runtime TEXT,
+        runtime TEXT,
+        status TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        current_attempt_id TEXT,
+        client_request_id TEXT,
+        started_at TEXT,
+        ended_at TEXT,
+        duration_ms INTEGER,
+        failure_kind TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0,
+        skill_ids_json TEXT
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_session_generations (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        runtime TEXT,
+        cwd TEXT,
+        acp_session_id TEXT,
+        kind TEXT NOT NULL,
+        closed_reason TEXT,
+        profile_snapshot_json TEXT,
+        system_prompt_hash TEXT,
+        created_at TEXT NOT NULL,
+        closed_at TEXT
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_turn_attempts (
+        id TEXT PRIMARY KEY,
+        turn_id TEXT NOT NULL REFERENCES chat_turns(id),
+        attempt INTEGER NOT NULL,
+        agent_message_id TEXT,
+        runtime TEXT,
+        requested_runtime TEXT,
+        cwd TEXT,
+        generation_id TEXT REFERENCES chat_session_generations(id),
+        acp_session_id TEXT,
+        close_reason TEXT,
+        started_at TEXT,
+        ended_at TEXT,
+        duration_ms INTEGER,
+        failure_kind TEXT
+      );`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_events (
+        id TEXT PRIMARY KEY,
+        turn_id TEXT REFERENCES chat_turns(id),
+        attempt_id TEXT REFERENCES chat_turn_attempts(id),
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        kind TEXT NOT NULL,
+        status TEXT,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        answered_at TEXT
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_turns_conversation
+        ON chat_turns(conversation_id, started_at);`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_client_request
+        ON chat_turns(conversation_id, client_request_id)
+        WHERE client_request_id IS NOT NULL;`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_turn_attempts_turn
+        ON chat_turn_attempts(turn_id, attempt);`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_session_generations_conversation
+        ON chat_session_generations(conversation_id, created_at);`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_events_turn
+        ON chat_events(turn_id, created_at);`);
+      addColumnIfMissing(db, 'messages', 'turn_id', 'TEXT REFERENCES chat_turns(id)');
+      addColumnIfMissing(db, 'messages', 'attempt', 'INTEGER');
+      addColumnIfMissing(db, 'messages', 'status', 'TEXT');
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_turn ON messages(turn_id);`);
+      // Historical rows predate the turn model: drop any left orphaned by a
+      // pre-0035 conversation delete, then mark the survivors complete with
+      // turn_id/attempt left empty.
+      db.prepare(`DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)`).run();
+      db.prepare(`UPDATE messages SET status = 'complete' WHERE status IS NULL`).run();
     },
   },
 ];
