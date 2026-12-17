@@ -53,7 +53,8 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项（会话重命名/删除、空态展示 role 与技能、发送中「停止」）→ M10b（停止/取消/重试/幂等）；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；下一步 M10b b2–b5（重试/幂等/可读错误/并发限制）；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
+| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止/取消/重试/幂等/可读错误/并发限制 | in_progress | p0 | self | b1 停止/取消已完成（见 §M10b b1）；b2 重试（`retryOfTurnId` 同 turn 下 `attempt+1`、不新建 user 消息）→ b3 幂等（`clientRequestId` 唯一索引）→ b4 可读错误归因（`RunFailureKind` → 人话卡片 + 重试按钮）→ b5 并发限制（`ZEUS_CHAT_MAX_RUNNING_TURNS` / `_PER_EMPLOYEE`，默认 0=不限，超限 429/409 `CHAT_CONCURRENCY_LIMIT`） | b1：cancelTurn 五步 + `cancelled` 流事件 + cancel 路由（234 条）+ 前端停止按钮；service 测试 11 例、chat-v1 24 例、chat-stop 8 例 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -348,6 +349,31 @@
 - 全量 vitest **335 files / 3540 tests 全绿**（较布局 V1 后 334/3529 增加 1 个文件 11 例）；`web-supervisor-i18n` 39、`web-supervisor-chat-layout` 4、`web-supervisor-chat-policy` 6、`web-supervisor-sse` 9 均未受影响。
 - 新增 `tests/web-supervisor-chat-compose.test.ts` 11 例：白名单用 `vm` 把页面里的三个函数**真跑起来**断言（声明则收窄 / 未声明不限制 / 未选员工不限制 / 换员工摘 chip / 未声明不摘），其余为结构断言（空态键、autosize、复制按钮在两个渲染器里同源、三层兜底、复制分支先于流判定）。
 - **未做**：浏览器真机目视（弹层空态、复制按钮点击、textarea 撑高均未在真机点过）。
+
+## 2026-12-18 T0-M10b b1：停止 / 取消（后端五步 + 前端停止按钮）
+
+对应任务书 M10b「停止五步」与设计稿 §2.6。b1 只做停止/取消，重试、幂等、可读错误归因、并发限制留在 b2–b5。
+
+### 已落地（后端）
+
+- **`ChatTurnService.cancelTurn(turnId)` 五步**：落 `cancel_requested` → 该轮挂起的权限卡全部回 `cancelled`（含 `chat_events` 状态翻转）→ ACP 路径发 `session/cancel` → 宽限期（`DEFAULT_CANCEL_GRACE_MS = 5_000`，可经 `cancelGraceMs` 覆盖）后 `hardStop` 杀进程组 → 由 runner 收口为 `cancelled`。
+- **取消意图改由 service 内的 `cancelledTurnIds` 承载**：`runAcpAttempt` 的 `finally` 会先 `registry.unregister`，等 `settleFailure` 再查 registry 时条目已消失，「被宽限期 kill 的取消轮」会被误判成 `failed`（wedged 用例实测拿到 `error`）。现在 `isCancelRequested()` 同时看 Set 与 registry，settle 时删除。
+- **one-shot（非 ACP，如 auriga）路径无法中断**：executor 自持子进程、`run(input)` 无 signal。处理是标记 `cancel_requested`、丢弃迟到答案、按 `cancelled` 收口——界面上是「停了」，进程仍会把这一次跑完。
+- **流事件**：`ChatStreamEvent` 新增 `cancelled`；hub 把 `cancelled` 计入 `state.terminal`；`terminalEventFromTurn` 对 `status === 'cancelled'` 返回 `cancelled` 事件而非 `error`；`streamChatTurnEvents` 在 `done|error|cancelled` 时收口。
+- **路由**：`POST /api/v1/chat/turns/:turnId/cancel`（`zeus:board:write`）——202 `{turn, cancelRequested:true}` / 404 `CHAT_TURN_NOT_FOUND` / 409 `CHAT_TURN_NOT_RUNNING` / 503 `CHAT_TURN_UNAVAILABLE`。路由普查 233 → **234**（10 公开 + 224 bearer），办公室对话分组 10 → 11。
+
+### 已落地（前端）
+
+- **发送中按钮变「停止」**：`renderChatCompose` 在有运行轮时把 `#chatSend` 切成 `data-mode="stop"`、文案 `chat.stop`、`primary` 换 `danger`，且**不再 disabled**（textarea 仍锁）；空闲时回到 `chat.send`。
+- **`stopChatTurn()`**：对当前流所在 turn 发 `POST /api/v1/chat/turns/:turnId/cancel`，失败 toast `chat.stopFail`；SSE 收到 `cancelled` 终态后自行收口重载线程。
+- **i18n**：zh/en 新增 `chat.stop` `chat.stopFail`。
+
+### 门禁
+
+- `npm run typecheck` 过；`src/core/org/chat-turn-service.test.ts` 6 → **11 例**（新增 5 例取消：运行中取消落 cancelled / 挂起权限全回 cancelled / 宽限期后 kill 僵死轮 / 未知与已结算轮拒绝 / one-shot 答案丢弃）；`src/http/chat-v1.test.ts` 新增 3 例（202 / 404+409 / 503）。
+- 新增 `tests/web-supervisor-chat-stop.test.ts` 8 例：`renderChatCompose` 与 `stopChatTurn` 用 `vm` 从页面脚本真跑断言（运行中 stop 模式 / 空闲 send 模式 / 无会话禁用 / 点击分流 / 取消请求形状 / 无流不发请求 / 失败 toast），另含 `cancelled` 收口与双表 i18n 断言。
+- `doc-consistency` 18/18（server.ts 增行致 5 处行号锚点漂移已重钉）、`operator-surface-coverage` 10/10（cancel 路由由 Web 驱动，未登记 HTTP_ONLY）。
+- 全量 vitest 与 `npm run build` 见本批提交记录；**浏览器真机未点**（停止按钮、cancelled 卡片未目视）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
