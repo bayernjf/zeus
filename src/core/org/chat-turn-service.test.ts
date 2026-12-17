@@ -141,6 +141,15 @@ function settle(hub: ChatTurnEventHub, turnId: string): Promise<ChatStreamEvent>
   });
 }
 
+/** Poll a condition until true (the fake ACP agent progresses across ticks). */
+async function until(condition: () => boolean, timeoutMs = 2000): Promise<void> {
+  const started = Date.now();
+  while (!condition()) {
+    if (Date.now() - started > timeoutMs) throw new Error('condition not met in time');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
 describe('ChatTurnService', () => {
   it('streams an ACP answer into the body and settles the turn completed', async () => {
     const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
@@ -192,6 +201,31 @@ describe('ChatTurnService', () => {
     const persisted = store.listEvents(turn.id);
     expect(persisted.map(e => e.kind)).toContain('permission');
     expect(persisted.find(e => e.kind === 'permission')?.status).toBe('pending');
+  });
+
+  it('answers a pending permission and flips the stored event to answered', async () => {
+    const { store, service } = makeService({ spawnImpl: fakeAcpSpawn('permission') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'run a command' });
+
+    await until(() => store.listEvents(turn.id).some(e => e.kind === 'permission' && e.status === 'pending'));
+
+    const ok = service.answerPermission(turn.id, 'perm-1', 'selected', 'allow-once');
+    expect(ok).toBe(true);
+
+    const persisted = store.listEvents(turn.id).find(e => e.kind === 'permission');
+    expect(persisted?.status).toBe('answered');
+    expect(persisted?.answeredAt).toBeTruthy();
+  });
+
+  it('rejects answering an unknown permission or turn', async () => {
+    const { store, service } = makeService({ spawnImpl: fakeAcpSpawn('permission') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'run a command' });
+
+    await until(() => store.listEvents(turn.id).some(e => e.kind === 'permission'));
+    expect(service.answerPermission(turn.id, 'no-such-perm', 'selected')).toBe(false);
+    expect(service.answerPermission('no-such-turn', 'perm-1', 'selected')).toBe(false);
   });
 
   it('falls back to the one-shot executor for a non-ACP runtime', async () => {

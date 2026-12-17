@@ -187,6 +187,8 @@ const HTTP_ONLY: Record<string, string> = {
     'G6 (design-observability §5): read-only runtime tool face over MCP JSON-RPC; the calling MCP client is the operator, memory.recall is token-namespace-bound and traces.query is operator-token only, no write tool exists on this face',
   'POST /auth/model-hub/logout':
     'Tier0 统一身份（docs/25-tier0-sso-runtime-2026-12-07）: the board page clears its own session cookie; there is no other operator to log out, so the page itself is the caller',
+  'POST /api/v1/chat/turns/:turnId/permissions/:permissionId/answer':
+    'tracked: PRD Tier0 M10a a5 (chat shell answers a pending permission card on a streaming turn; the full permission lifecycle lands in M10c)',
 };
 
 // Apollo is migrated as an API-first self-use slice (Tier0 apollo→zeus 迁移方案

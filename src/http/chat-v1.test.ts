@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
 import {
+  answerChatPermissionRoute,
   createChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
@@ -333,5 +334,62 @@ describe('chat runtime allow-list (M10a a6)', () => {
     listChatEmployeesRoute(deps, request(), f);
     const body = r.body as { employees: { id: string; chatEnabled: boolean }[] };
     expect(body.employees.find(e => e.id === 'auriga')).toMatchObject({ chatEnabled: true });
+  });
+});
+
+describe('answer chat permission (M10a a5)', () => {
+  it('answers a pending permission through the turn service', () => {
+    const answerPermission = vi.fn(() => true);
+    const deps = makeDeps({
+      turnService: { startTurn: vi.fn(), hasRunningTurn: vi.fn(), answerPermission } as never,
+    });
+    const { r, f } = reply();
+    answerChatPermissionRoute(
+      deps,
+      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'selected', optionId: 'allow-once' } }),
+      f,
+    );
+    expect(r.statusCode).toBe(200);
+    expect((r.body as { answered: boolean; permissionId: string; outcome: string })).toMatchObject({
+      answered: true,
+      permissionId: 'perm-1',
+      outcome: 'selected',
+    });
+    expect(answerPermission).toHaveBeenCalledWith('turn_1', 'perm-1', 'selected', 'allow-once');
+  });
+
+  it('rejects an invalid outcome', () => {
+    const deps = makeDeps({ turnService: { answerPermission: vi.fn() } as never });
+    const { r, f } = reply();
+    answerChatPermissionRoute(
+      deps,
+      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'maybe' } }),
+      f,
+    );
+    expect(r.statusCode).toBe(400);
+    expect((r.body as { code: string }).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('answers 404 when the permission is unknown', () => {
+    const deps = makeDeps({ turnService: { answerPermission: vi.fn(() => false) } as never });
+    const { r, f } = reply();
+    answerChatPermissionRoute(
+      deps,
+      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'cancelled' } }),
+      f,
+    );
+    expect(r.statusCode).toBe(404);
+    expect((r.body as { code: string }).code).toBe('PERMISSION_NOT_FOUND');
+  });
+
+  it('answers 503 when the turn service is not assembled', () => {
+    const offline = makeDeps();
+    const { r, f } = reply();
+    answerChatPermissionRoute(
+      offline,
+      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'selected' } }),
+      f,
+    );
+    expect(r.statusCode).toBe(503);
   });
 });
