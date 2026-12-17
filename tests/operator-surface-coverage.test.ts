@@ -220,6 +220,7 @@ for (const key of [
   'POST /api/v1/apollo/teams',
   'PUT /api/v1/apollo/teams/:id',
   'DELETE /api/v1/apollo/teams/:id',
+  'POST /api/v1/apollo/profiles',
   'PUT /api/v1/apollo/profiles/:id',
   'DELETE /api/v1/apollo/profiles/:id',
   'POST /api/v1/apollo/role-templates/:templateId',
@@ -424,6 +425,7 @@ for (const key of [
   'GET /api/v1/apollo/teams',
   'GET /api/v1/apollo/teams/:id',
   'GET /api/v1/apollo/teams/:id/tasks',
+  'GET /api/v1/apollo/profiles',
   'GET /api/v1/apollo/profiles/:id',
   'GET /api/v1/apollo/role-templates',
 ]) READ_API_ONLY[key] = APOLLO_READ_REASON;
