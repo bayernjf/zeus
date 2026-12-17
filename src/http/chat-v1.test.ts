@@ -91,6 +91,26 @@ describe('chat-v1 routes (T0-M9a)', () => {
     expect(body.fallbackRuntime).toBe('codebuddy');
   });
 
+  it('returns employee role, declared skills and resolved team name for the chat shell', () => {
+    const deps = makeDeps({
+      employees: () => [employee({
+        id: 'doubao',
+        teamId: 'team-docs',
+        profile: { runtimeId: 'doubao', role: '文档助手', skills: ['docs', 'review'] },
+      })],
+      teams: () => [{
+        format: 'zeus-team', version: 1, id: 'team-docs', organizationId: 'org-1',
+        name: '文档部', nameNorm: '文档部', createdAt: '2026-12-16T00:00:00.000Z', updatedAt: '2026-12-16T00:00:00.000Z',
+      }],
+    });
+    const { r, f } = reply();
+    listChatEmployeesRoute(deps, request(), f);
+    const body = r.body as { employees: Record<string, unknown>[] };
+    expect(body.employees[0]).toMatchObject({
+      id: 'doubao', role: '文档助手', skills: ['docs', 'review'], teamId: 'team-docs', teamName: '文档部',
+    });
+  });
+
   it('creates a conversation with the employee runtime by default', () => {
     const deps = makeDeps();
     const { r, f } = reply();
