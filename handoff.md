@@ -239,6 +239,25 @@
 - `doc-consistency.test.ts` 18/18：`serve.ts` 行号漂移的 `#RuntimeBootError`（829→830）与 `#internalToken`（1093→1099）两处锚点重钉。
 - 提交 `cb84e62`（feat）/ `242d976`（test）/ `c20f26d`（docs 引用重钉）。
 
+## 2026-12-18 T0-M10a a4：真流式 SSE + 快照重连 + 写库节流
+
+对应 bayjf 任务书 §M10a `a4` 与设计稿 §2.5.2。a0-a3 已完成；本段交付 a4 的流式 turn 服务、SSE 端点、事件持久化与写库节流。
+
+### 已落地
+
+- **事件持久化（`chat-store.ts` / `sqlite-chat-store.ts`）**：`ChatStore` 接口加 `appendEvent` / `listEvents` / `updateEventStatus`（`chat_events`，Memory 与 Sqlite 双实现），`deleteConversation` 同步清理该会话的 `chat_events` 行；正文 delta 不进事件表。
+- **事件 Hub + SSE 输出（`src/core/org/chat-stream.ts`）**：`ChatTurnEventHub` 按 turn 做 per-id 订阅，delta 折叠进 `accumulatedText` 快照、thought/tool/permission 保留在缓冲列表（上限 500/轮、最多保留 200 轮）、终态 `done`/`error` 单独记忆；`streamChatTurnEvents` 照抄 `ProgressHub`「先订阅再回放」：发 `status`（带累计 `snapshot`）→ 回放未结束的非正文事件 → 接实时 delta → 终态回放后关连接；内存态被淘汰/重启 `interrupted` 的 turn 从 store 重建快照与终态，不依赖 `Last-Event-ID`。
+- **ACP 启动映射（`src/core/org/acp-runtime.ts`）**：`codebuddy` → `codebuddy --acp`，`doubao` → `doubao acp serve`；未知 runtime 无 ACP 命令。
+- **流式 turn 服务（`src/core/org/chat-turn-service.ts`）**：`startTurn` 建 turn + user 行、注册单飞、后台跑 attempt；ACP runtime 走 `AcpClient` 逐块发布 `delta`，`messages.content` 按 500ms 或 2KB 批量 flush、attempt 终态与失败 `finally` 强制 flush；`thought`/`tool_call`/`tool_update`/`permission`（`status='pending'`）即时落 `chat_events` 并发布；非 ACP runtime（auriga）回退 M9 一次性 executor，整段输出作为单个 delta；崩溃/超时按 `RunFailureKind` 归类、`settleTurn(failed)` 落 system 说明并发布 `error`（partial 正文保留在 agent 行）。
+- **HTTP（`chat-v1.ts` / `server.ts` / `serve.ts`）**：`POST /api/v1/chat/conversations/:id/messages` 改 **202 + `{turn, userMessage}`**，内部统一调 `ChatTurnService.startTurn`（并发 409、无服务 503）；新增 **`GET /api/v1/chat/turns/:turnId/events`**（`zeus:board:read`，hijack 后手写 CORS、`text/event-stream`、15s `: ping`），终态 turn 内联回放不占连接、运行中 turn 计入 `liveSseStreams` 上限（超限 503）；`serve.ts` 共享同一 `chatStore` 装配 hub/registry/turnService。
+
+### 门禁
+
+- `npm run typecheck`、`npm run build` 过；`eslint` 对改动文件 0 error。
+- 全量 vitest **332 files / 3504 tests 全绿**（+2 文件 +11 例：chat-stream 5、chat-turn-service 4、chat_events 往返 1、operator-surface 基线 +1）。
+- `doc-consistency.test.ts` 18/18：`feature-inventory` 路由计数 231→232 并登记新 SSE 路由；`serve.ts` 与 `server.ts` 行号锚点重钉。
+- 提交 `ebef49c`（store 事件持久化）/ `4b60280`（stream hub）/ `86e60f5`（turn service + acp-runtime）/ `427838a`（HTTP 路由与装配）/ `50c4b1c`（test）/ `7305715`（docs）。
+
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
 - **分组与标签（③）**：迁移 `0033_scheduled_prompt_group_tags_holidays` 给 `scheduled_prompts` 加 `group_name` / `tags_json` / `skip_holidays`（`data/zeus.sqlite` 迁移前备份 `~/000mycodes-backups/zeus/zeus-pre-0033-20261216.sqlite`）；`ScheduledPrompt` 加 `group?` / `tags?` / `skipHolidays?`，`normalizeGroup`（≤40 字）/ `normalizeTags`（≤10 个、每个 ≤24 字、trim 去重保序）；两个 store 的建/读/改都带这三列，`PATCH` 传 `group:''`/`tags:[]` 可清空。
