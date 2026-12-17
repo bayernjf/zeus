@@ -187,8 +187,6 @@ const HTTP_ONLY: Record<string, string> = {
     'G6 (design-observability §5): read-only runtime tool face over MCP JSON-RPC; the calling MCP client is the operator, memory.recall is token-namespace-bound and traces.query is operator-token only, no write tool exists on this face',
   'POST /auth/model-hub/logout':
     'Tier0 统一身份（docs/25-tier0-sso-runtime-2026-12-07）: the board page clears its own session cookie; there is no other operator to log out, so the page itself is the caller',
-  'POST /api/v1/chat/turns/:turnId/permissions/:permissionId/answer':
-    'tracked: PRD Tier0 M10a a5 (chat shell answers a pending permission card on a streaming turn; the full permission lifecycle lands in M10c)',
 };
 
 // Apollo is migrated as an API-first self-use slice (Tier0 apollo→zeus 迁移方案
@@ -403,11 +401,6 @@ const READ_API_ONLY: Record<string, string> = {
   // browser lands here with a code and leaves with a cookie.
   'GET /auth/model-hub/callback':
     'tracked: deferred #统一身份 - the model-hub authorize redirect lands here; the browser is the caller and the answer is a 302, never a body an operator reads',
-  // T0-M10a a4: the streaming chat turn SSE endpoint is the reader of a turn's
-  // live events. The chat shell that subscribes to it (a5) is the next slice;
-  // until it lands the endpoint is API-only and registered rather than buried.
-  'GET /api/v1/chat/turns/:turnId/events':
-    'tracked: PRD Tier0 M10a a5 (chat shell SSE reader subscribes to the streaming turn)',
 };
 
 // Apollo control-plane reads: the API is the operator face in the self-use
@@ -507,9 +500,9 @@ describe('operator surface coverage - read routes', () => {
     // redirect target. It is not an unread capability - the caller is the
     // browser and the answer is a 302 - but the census counts every GET, so it
     // is registered with its reason rather than special-cased out of the scan.
-    // 2026-12-18: +1 = GET /api/v1/chat/turns/:turnId/events, the streaming chat
-    // turn SSE endpoint (T0-M10a a4). Its reader is the a5 chat shell, still the
-    // next slice; registered here so the a4 turn runner can ship independently.
+    // 2026-12-18: -1 = GET /api/v1/chat/turns/:turnId/events, the streaming chat
+    // turn SSE endpoint (T0-M10a a4), closed by the a5 chat shell: the browser
+    // now subscribes to it, so it is a read surface rather than a gap.
     expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(27);
   });
 

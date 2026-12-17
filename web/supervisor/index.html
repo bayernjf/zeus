@@ -242,6 +242,20 @@
   .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 11px; }
   .chat-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0; }
   .chat-compose-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .chat-thoughts, .chat-tools { margin: 0 0 6px; }
+  .chat-thoughts summary, .chat-tools summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 11px; user-select: none; }
+  .chat-thoughts > div, .chat-tools > div { margin-top: 4px; }
+  .chat-thought-line { color: var(--text-3); font-size: 12px; white-space: pre-wrap; word-break: break-word; padding: 1px 0; }
+  .chat-tool { display: flex; align-items: baseline; gap: 8px; padding: 1px 0; font-family: var(--mono); font-size: 11.5px; }
+  .chat-tool-label { color: var(--text); word-break: break-all; }
+  .chat-tool-status { color: var(--text-3); flex: none; }
+  .chat-perm { margin: 0 0 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel-2); }
+  .chat-perm.answered { border-left-color: var(--text-3); color: var(--text-3); font-size: 12px; }
+  .chat-perm-label { font-size: 12px; margin-bottom: 6px; word-break: break-word; }
+  .chat-perm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat-stream-body { white-space: pre-wrap; word-break: break-word; }
+  .chat-stream-waiting { color: var(--text-3); font-style: italic; }
+  .chat-msg.streaming { border-color: var(--line); }
   @media (max-width: 1100px) { .chat-convs { width: 180px; } }
   @media (max-width: 760px) { .chat-layout { flex-direction: column; } .chat-people, .chat-convs { width: auto; flex-direction: row; overflow-x: auto; } .chat-col-title { display: none; } }
 </style>
@@ -939,6 +953,14 @@
       "chat.sendFail": "发送失败：{msg}",
       "chat.emptyInput": "说点什么再发送",
       "chat.chipRemove": "移除技能",
+      "chat.thoughts": "思考过程（{n}）",
+      "chat.tools": "工具调用（{n}）",
+      "chat.permLabel": "需要授权：{tool}",
+      "chat.permAnswered": "已应答授权请求",
+      "chat.permReject": "拒绝",
+      "chat.permAnswerFail": "授权应答失败：{msg}",
+      "chat.streaming": "正在输出（{runtime}）· {s}s",
+      "chat.streamDenied": "无权访问流（HTTP {status}）",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
       "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
@@ -1713,6 +1735,14 @@
       "chat.sendFail": "Send failed: {msg}",
       "chat.emptyInput": "Type something before sending",
       "chat.chipRemove": "Remove skill",
+      "chat.thoughts": "Thinking ({n})",
+      "chat.tools": "Tool calls ({n})",
+      "chat.permLabel": "Permission needed: {tool}",
+      "chat.permAnswered": "Permission request answered",
+      "chat.permReject": "Deny",
+      "chat.permAnswerFail": "Failed to answer permission: {msg}",
+      "chat.streaming": "Streaming ({runtime}) · {s}s",
+      "chat.streamDenied": "Stream access denied (HTTP {status})",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
       "rt.createTitle": "New role (agent employee) on this CLI",
@@ -2604,6 +2634,9 @@
     chatSkills: [],
     chatSkillItems: [],
     chatSkillIndex: 0,
+    // M10a a5: the live turn being streamed into the chat log, or null.
+    chatStream: null,
+    chatStreamAbort: null,
   };
 
   function loadConn() {
@@ -2707,6 +2740,17 @@
     }
     return text;
   }
+
+  // SSE 打开口：意图流与聊天轮次流共用同一处 fetch，鉴权头只在这里拼。
+  // 无令牌（本地免鉴权部署）时不发空头；Authorization 仅在配置了令牌时携带。
+  function openSse(path, signal) {
+    const { base, token } = state.conn;
+    const url = base.replace(/\/+$/, '') + path;
+    const sseHeaders = { accept: 'text/event-stream' };
+    if (token) sseHeaders.authorization = 'Bearer ' + token;
+    return fetch(url, { headers: sseHeaders, signal });
+  }
+
   const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
@@ -3661,15 +3705,10 @@
     renderStream();
     const ac = new AbortController();
     state.sseAbort = ac;
-    const { base, token } = state.conn;
-    const url = base.replace(/\/+$/, '') + '/api/intents/' + encodeURIComponent(id) + '/events';
     const evtEl = $('intentEvents');
     if (evtEl) { delete evtEl.dataset.settledNote; evtEl.innerHTML = '<div class="empty">' + esc(t('sse.connecting')) + '</div>'; }
-    // 无令牌（本地免鉴权部署）时不发空头；Authorization 仅在配置了令牌时携带。
-    const sseHeaders = { accept: 'text/event-stream' };
-    if (token) sseHeaders.authorization = 'Bearer ' + token;
     try {
-      const res = await fetch(url, { headers: sseHeaders, signal: ac.signal });
+      const res = await openSse('/api/intents/' + encodeURIComponent(id) + '/events', ac.signal);
       if (!res.ok || !res.body) {
         // 401/403 是配置问题，指数退避重连只会刷出同样的拒绝，直接停机提示。
         if (sseNonRetryableStatus(res.status)) {
@@ -5277,29 +5316,93 @@
     chatRuntimeOptions();
   }
 
+  // 流式正文渲染：闭合代码块同 formatChatBody；未闭合的尾部代码块也用 pre 包裹，
+  // 让代码块从「未闭合」到「闭合」全程保持 <pre><code> 样式，不闪烁。
+  function formatChatStreamBody(content) {
+    const blocks = [];
+    let safe = esc(content);
+    safe = safe.replace(/(?:^|\n)```[^\n]*\n?([\s\S]*?)```(?:\n|$)/g, function (_m, code) {
+      blocks.push(code.replace(/\n$/, ''));
+      return `\u0000BLOCK${blocks.length - 1}\u0000`;
+    });
+    const renderSegments = function (text) {
+      return text.split(/(\u0000BLOCK\d+\u0000)/g).map(function (segment) {
+        const block = segment.match(/^\u0000BLOCK(\d+)\u0000$/);
+        if (block) return `<pre><code>${blocks[Number(block[1])]}</code></pre>`;
+        return formatChatInline(segment);
+      }).join('');
+    };
+    const open = /(?:^|\n)```[^\n]*\n?([\s\S]*)$/.exec(safe);
+    if (open) {
+      return renderSegments(safe.slice(0, open.index)) + `<pre><code>${open[1]}</code></pre>`;
+    }
+    return renderSegments(safe);
+  }
+
+  function renderChatMessage(m) {
+    const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
+    let meta = '';
+    if (m.role === 'agent') {
+      const fallbackUsed = m.requestedRuntime && m.runtime && m.requestedRuntime !== m.runtime;
+      const runtimeLabel = fallbackUsed
+        ? t('chat.runtimeFallback', { actual: m.runtime, requested: m.requestedRuntime })
+        : (m.runtime || '');
+      const parts = [runtimeLabel];
+      if (typeof m.durationMs === 'number' && m.durationMs > 0) parts.push(Math.round(m.durationMs / 1000) + 's');
+      meta = `<span class="meta">${esc(parts.filter(Boolean).join(' · '))}</span>`;
+    } else if (m.role === 'system' && m.failureKind) {
+      meta = `<span class="meta">${esc(m.failureKind)}</span>`;
+    }
+    const body = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
+    return `<div class="chat-msg ${cls}">${body}${meta}</div>`;
+  }
+
+  function renderChatStream(stream) {
+    const parts = [];
+    if (stream.thoughts && stream.thoughts.length) {
+      const thoughts = stream.thoughts.map(th => `<div class="chat-thought-line">${esc(th)}</div>`).join('');
+      parts.push(`<details class="chat-thoughts"><summary>${esc(t('chat.thoughts', { n: stream.thoughts.length }))}</summary><div>${thoughts}</div></details>`);
+    }
+    if (stream.tools && stream.tools.length) {
+      const tools = stream.tools.map(tool => {
+        const label = tool.title || tool.toolCallId || '';
+        const status = tool.status || '';
+        return `<div class="chat-tool"><span class="chat-tool-label">${esc(label)}</span>${status ? `<span class="chat-tool-status">${esc(status)}</span>` : ''}</div>`;
+      }).join('');
+      parts.push(`<details class="chat-tools"><summary>${esc(t('chat.tools', { n: stream.tools.length }))}</summary><div>${tools}</div></details>`);
+    }
+    if (stream.permissions && stream.permissions.length) {
+      parts.push(stream.permissions.map(p => {
+        if (p.answered) return `<div class="chat-perm answered">${esc(t('chat.permAnswered'))}</div>`;
+        const options = (p.options || []).map(o =>
+          `<button type="button" class="btn small" data-perm-option="${esc(o.optionId)}">${esc(o.name || o.optionId)}</button>`
+        ).join('');
+        return `<div class="chat-perm" data-perm-id="${esc(p.permissionId)}">`
+          + `<div class="chat-perm-label">${esc(t('chat.permLabel', { tool: p.toolCallId || '' }))}</div>`
+          + `<div class="chat-perm-actions">${options}<button type="button" class="btn small danger" data-perm-reject>${esc(t('chat.permReject'))}</button></div>`
+          + `</div>`;
+      }).join(''));
+    }
+    const elapsed = Math.max(0, Math.round((Date.now() - (stream.startedAt || Date.now())) / 1000));
+    const statusText = stream.status === 'running'
+      ? t('chat.streaming', { runtime: stream.runtime || '', s: elapsed })
+      : String(stream.status || '');
+    const body = stream.text
+      ? formatChatStreamBody(stream.text)
+      : `<span class="chat-stream-waiting">${esc(statusText)}</span>`;
+    // 有正文时在底部展示运行时/耗时 meta；无正文时 waiting 已承载同一状态，不再重复。
+    const meta = stream.text ? `<span class="meta">${esc(statusText)}</span>` : '';
+    return `<div class="chat-msg agent streaming">${parts.join('')}<div class="chat-stream-body">${body}</div>${meta}</div>`;
+  }
+
   function renderChatThread() {
     const log = $('chatLog');
     if (!log) return;
     if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); return; }
     const msgs = state.chatMessages || [];
-    if (!msgs.length) { log.innerHTML = emptyRow(t('chat.empty')); return; }
-    log.innerHTML = msgs.map(m => {
-      const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
-      let meta = '';
-      if (m.role === 'agent') {
-        const fallbackUsed = m.requestedRuntime && m.runtime && m.requestedRuntime !== m.runtime;
-        const runtimeLabel = fallbackUsed
-          ? t('chat.runtimeFallback', { actual: m.runtime, requested: m.requestedRuntime })
-          : (m.runtime || '');
-        const parts = [runtimeLabel];
-        if (typeof m.durationMs === 'number' && m.durationMs > 0) parts.push(Math.round(m.durationMs / 1000) + 's');
-        meta = `<span class="meta">${esc(parts.filter(Boolean).join(' · '))}</span>`;
-      } else if (m.role === 'system' && m.failureKind) {
-        meta = `<span class="meta">${esc(m.failureKind)}</span>`;
-      }
-      const body = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
-      return `<div class="chat-msg ${cls}">${body}${meta}</div>`;
-    }).join('');
+    const stream = state.chatStream && state.chatStream.conversationId === state.chatConversationId ? state.chatStream : null;
+    if (!msgs.length && !stream) { log.innerHTML = emptyRow(t('chat.empty')); return; }
+    log.innerHTML = msgs.map(renderChatMessage).join('') + (stream ? renderChatStream(stream) : '');
     log.scrollTop = log.scrollHeight;
   }
 
@@ -5357,6 +5460,7 @@
 
   async function selectChatConversation(conversationId) {
     if (!conversationId || conversationId === state.chatConversationId) return;
+    stopChatStream();
     state.chatConversationId = conversationId;
     state.chatPendingSkills = [];
     renderChatChips();
@@ -5368,6 +5472,7 @@
     if (!employeeId) return;
     const emp = (state.chatEmployees || []).find(e => e.id === employeeId);
     if (!emp) return;
+    stopChatStream();
     state.chatEmployeeId = employeeId;
     state.chatConversationId = null;
     state.chatConversation = null;
@@ -5418,6 +5523,7 @@
 
   async function newChatConversation() {
     if (!state.chatEmployeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    stopChatStream();
     try {
       const created = await api('POST', '/api/v1/chat/conversations', { employeeId: state.chatEmployeeId });
       const conv = created && created.conversation;
@@ -5452,6 +5558,168 @@
     }
   }
 
+  function stopChatStream() {
+    // 终止旧流时同步释放该会话的发送态，避免切换走又切回后被残留锁卡住输入。
+    if (state.chatStream && state.chatStream.conversationId) {
+      clearChatSending(state.chatStream.conversationId);
+    }
+    if (state.chatStreamAbort) {
+      try { state.chatStreamAbort.abort(); } catch { /* noop */ }
+      state.chatStreamAbort = null;
+    }
+    state.chatStream = null;
+  }
+
+  function clearChatSending(conversationId) {
+    if (!conversationId || !Object.prototype.hasOwnProperty.call(state.chatSendingByConversation, conversationId)) return;
+    const pending = { ...state.chatSendingByConversation };
+    delete pending[conversationId];
+    state.chatSendingByConversation = pending;
+  }
+
+  function handleChatStreamEvent(evt, payload, stream) {
+    if (evt === 'status') {
+      if (payload.status) stream.status = payload.status;
+      if (payload.runtime) stream.runtime = payload.runtime;
+      if (payload.requestedRuntime) stream.requestedRuntime = payload.requestedRuntime;
+      // status 首帧带权威累计快照（重连 = 快照 + 增量），直接覆盖本地累积。
+      if (typeof payload.snapshot === 'string') stream.text = payload.snapshot;
+      return;
+    }
+    if (evt === 'delta') { stream.text += payload.text || ''; return; }
+    if (evt === 'thought') { stream.thoughts.push(payload.text || ''); return; }
+    if (evt === 'tool_call') {
+      stream.tools.push({ toolCallId: payload.toolCallId, title: payload.title, status: payload.status });
+      return;
+    }
+    if (evt === 'tool_update') {
+      const tool = stream.tools.find(t => t.toolCallId === payload.toolCallId);
+      if (tool && payload.status) tool.status = payload.status;
+      return;
+    }
+    if (evt === 'permission') {
+      if (!stream.permissions.some(p => p.permissionId === payload.permissionId)) {
+        stream.permissions.push({ permissionId: payload.permissionId, toolCallId: payload.toolCallId, options: payload.options || [], answered: false });
+      }
+      return;
+    }
+    // done / error 由外层处理（关连接 + 收口）。
+  }
+
+  // fetch + ReadableStream 手工分帧订阅一轮 SSE；断线指数退避重连（401/403 不重试）。
+  async function subscribeChatTurn(turnId, conversationId, employeeId, turn) {
+    stopChatStream();
+    const stream = {
+      turnId, conversationId, employeeId,
+      text: '', thoughts: [], tools: [], permissions: [],
+      status: 'running',
+      runtime: (turn && turn.runtime) || '',
+      requestedRuntime: (turn && turn.requestedRuntime) || '',
+      startedAt: Date.now(),
+    };
+    state.chatStream = stream;
+    const ac = new AbortController();
+    state.chatStreamAbort = ac;
+    const path = '/api/v1/chat/turns/' + encodeURIComponent(turnId) + '/events';
+
+    const isCurrent = () => chatTurnIsCurrent(state, employeeId, conversationId) && state.chatStream === stream;
+    const render = () => { if (isCurrent()) renderChatThread(); };
+    const finish = async (reload) => {
+      const wasCurrent = isCurrent();
+      stopChatStream();
+      clearChatSending(conversationId);
+      if (wasCurrent) {
+        renderChatCompose();
+        if (reload) { try { await loadChatThread(); } catch { /* 收口刷新失败不阻塞 */ } }
+        else renderChatThread();
+      }
+    };
+
+    render();
+    let retries = 0;
+    const reconnect = async () => {
+      if (!isCurrent()) return;
+      const backoff = sseBackoffMs(retries);
+      retries += 1;
+      await new Promise(r => setTimeout(r, backoff));
+      if (state.chatStreamAbort !== ac) return;
+      await connect();
+    };
+    const connect = async () => {
+      let res;
+      try {
+        res = await openSse(path, ac.signal);
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        await reconnect();
+        return;
+      }
+      if (!res.ok || !res.body) {
+        if (res.status === 401 || res.status === 403) {
+          toast(t('chat.streamDenied', { status: res.status }), 'bad');
+          await finish(false);
+          return;
+        }
+        await reconnect();
+        return;
+      }
+      retries = 0;
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        let done, value;
+        try {
+          const r = await reader.read();
+          done = r.done; value = r.value;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return;
+          break;
+        }
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          if (block.startsWith(':')) continue; // : ping keepalive
+          let evt = 'message', data = '';
+          for (const line of block.split('\n')) {
+            if (line.startsWith('event:')) evt = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trim();
+          }
+          if (!data) continue;
+          let payload = {};
+          try { payload = JSON.parse(data); } catch { continue; }
+          handleChatStreamEvent(evt, payload, stream);
+          if (evt === 'done' || evt === 'error') {
+            render();
+            await finish(true);
+            return;
+          }
+        }
+        render();
+      }
+      // 流结束但没有终态：断线重连（快照 + 增量续传）。
+      await reconnect();
+    };
+    await connect();
+  }
+
+  async function answerChatPermission(turnId, permissionId, outcome, optionId) {
+    try {
+      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, { outcome, ...(optionId ? { optionId } : {}) });
+      const stream = state.chatStream;
+      if (stream && stream.turnId === turnId) {
+        const p = stream.permissions.find(x => x.permissionId === permissionId);
+        if (p) p.answered = true;
+        renderChatThread();
+      }
+    } catch (e) {
+      toast(t('chat.permAnswerFail', { msg: e.message }), 'bad');
+    }
+  }
+
   async function sendChat() {
     const conversationId = state.chatConversationId;
     if (!conversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
@@ -5466,33 +5734,34 @@
     content = content.replace(/\s{2,}/g, ' ').trim();
     if (!content) { toast(t('chat.emptyInput'), 'bad'); return; }
 
-    state.chatSendingByConversation = {
-      ...state.chatSendingByConversation,
-      [conversationId]: employeeId,
-    };
+    // 发送态按会话隔离：POST 期间 + turn 运行期间一直保持，SSE 终态才释放。
+    state.chatSendingByConversation = { ...state.chatSendingByConversation, [conversationId]: employeeId };
     closeChatSkillMenu();
     renderChatCompose();
+    let res;
     try {
-      const res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills });
-      if (chatTurnIsCurrent(state, employeeId, conversationId)) {
-        el.value = '';
-        state.chatPendingSkills = [];
-        renderChatChips();
-        await loadChatThread();
-      }
-      if (state.chatEmployeeId === employeeId) {
-        const selectId = chatTurnIsCurrent(state, employeeId, conversationId) ? conversationId : undefined;
-        await refreshChatConversations(selectId);
-      }
-      if (res && res.reply && res.reply.role === 'system') toast(res.reply.content, 'bad');
+      res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills });
     } catch (e) {
+      clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
       toast(t('chat.sendFail', { msg: e.message }), 'bad');
-    } finally {
-      const pending = { ...state.chatSendingByConversation };
-      delete pending[conversationId];
-      state.chatSendingByConversation = pending;
+      return;
+    }
+    const turn = res && res.turn;
+    if (!turn) {
+      clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+      toast(t('chat.sendFail', { msg: 'no turn returned' }), 'bad');
+      return;
+    }
+    if (chatTurnIsCurrent(state, employeeId, conversationId)) {
+      el.value = '';
+      state.chatPendingSkills = [];
+      renderChatChips();
+      subscribeChatTurn(turn.id, conversationId, employeeId, turn);
+    }
+    if (state.chatEmployeeId === employeeId) {
+      await refreshChatConversations(chatTurnIsCurrent(state, employeeId, conversationId) ? conversationId : undefined);
     }
   }
 
@@ -5620,6 +5889,19 @@
     const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-conv') : null;
     if (!btn) return;
     selectChatConversation(btn.dataset.convId);
+  });
+  // 权限卡应答：委托监听流式消息区，点「允许」/「拒绝」转发到后端应答通路。
+  $('chatLog').addEventListener('click', function (ev) {
+    const stream = state.chatStream;
+    if (!stream) return;
+    const target = ev.target && ev.target.closest ? ev.target : null;
+    if (!target || !target.closest) return;
+    const card = target.closest('[data-perm-id]');
+    if (!card) return;
+    const optBtn = target.closest('[data-perm-option]');
+    const rejectBtn = target.closest('[data-perm-reject]');
+    if (optBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', optBtn.dataset.permOption);
+    else if (rejectBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'cancelled');
   });
 
   function startPoll() {

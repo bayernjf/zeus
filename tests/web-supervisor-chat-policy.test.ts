@@ -74,7 +74,15 @@ describe('supervisor chat send wiring', () => {
     expect(body).toContain('const conversationId = state.chatConversationId;');
     expect(body).toContain('const employeeId = state.chatEmployeeId;');
     expect(body).toContain('chatTurnIsCurrent(state, employeeId, conversationId)');
-    expect(body).toContain('delete pending[conversationId]');
+    // T0-M10a a5: the sending flag now outlives the POST (a streaming turn keeps
+    // it until the SSE reaches a terminal state), so the release moved into
+    // clearChatSending. The invariant is unchanged: it deletes the captured
+    // conversation key, never whichever conversation the operator switched to.
+    expect(body).toContain('clearChatSending(conversationId)');
+    const clearStart = HTML.indexOf('function clearChatSending(conversationId)');
+    const clearEnd = HTML.indexOf('function handleChatStreamEvent', clearStart);
+    expect(clearStart).toBeGreaterThan(-1);
+    expect(HTML.slice(clearStart, clearEnd)).toContain('delete pending[conversationId]');
   });
 
   it('renders actual and requested runtime after fallback', () => {
