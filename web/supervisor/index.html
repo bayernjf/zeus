@@ -1110,6 +1110,8 @@
       "chat.copy": "复制",
       "chat.copied": "已复制",
       "chat.copyFail": "复制失败，请手动选中代码",
+      "chat.stop": "停止",
+      "chat.stopFail": "停止失败：{msg}",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
       "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
@@ -1914,6 +1916,8 @@
       "chat.copy": "Copy",
       "chat.copied": "Copied",
       "chat.copyFail": "Copy failed — select the code manually",
+      "chat.stop": "Stop",
+      "chat.stopFail": "Stop failed: {msg}",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
       "rt.createTitle": "New role (agent employee) on this CLI",
@@ -5674,7 +5678,16 @@
     const input = $('chatInput');
     const send = $('chatSend');
     if (input) input.disabled = activeSending || !state.chatConversationId;
-    if (send) send.disabled = activeSending || !state.chatConversationId;
+    // b1: while a turn runs the same button becomes "stop" - it stays enabled and
+    // routes to the cancel endpoint instead of the send path.
+    if (send) {
+      send.disabled = !state.chatConversationId;
+      send.textContent = t(activeSending ? 'chat.stop' : 'chat.send');
+      send.setAttribute('data-i18n', activeSending ? 'chat.stop' : 'chat.send');
+      send.classList.toggle('primary', !activeSending);
+      send.classList.toggle('danger', activeSending);
+      send.setAttribute('data-mode', activeSending ? 'stop' : 'send');
+    }
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     const status = $('chatStatus');
     if (status) {
@@ -5952,7 +5965,7 @@
           let payload = {};
           try { payload = JSON.parse(data); } catch { continue; }
           handleChatStreamEvent(evt, payload, stream);
-          if (evt === 'done' || evt === 'error') {
+          if (evt === 'done' || evt === 'error' || evt === 'cancelled') {
             render();
             await finish(true);
             return;
@@ -6215,7 +6228,24 @@
     }
   }
 
-  $('chatSend').addEventListener('click', sendChat);
+  // b1: 停止当前运行中的轮次。后端落 cancel_requested、应答挂起权限卡并发
+  // session/cancel；SSE 收到 cancelled 终态后自己收口，这里只负责发请求。
+  async function stopChatTurn() {
+    const stream = state.chatStream;
+    const turnId = stream ? stream.turnId : null;
+    if (!turnId) return;
+    try {
+      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/cancel`, {});
+    } catch (e) {
+      toast(t('chat.stopFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  $('chatSend').addEventListener('click', function () {
+    const send = $('chatSend');
+    if (send && send.getAttribute('data-mode') === 'stop') { stopChatTurn(); return; }
+    sendChat();
+  });
   $('chatNew').addEventListener('click', newChatConversation);
   $('chatSearch').addEventListener('input', () => { renderChatPeople(); renderChatConversations(); });
   $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
