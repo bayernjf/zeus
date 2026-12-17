@@ -128,6 +128,8 @@ import {
   postChatMessageRoute,
 } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
+import { streamChatTurnEvents } from '../core/org/chat-stream.js';
+import { isTerminalTurnStatus } from '../core/org/chat-turn-lifecycle.js';
 import {
   apolloMetricsRoute,
   apolloTaskBudgetRoute,
@@ -3537,6 +3539,53 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         patchChatConversationRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
+      // M10a a4: SSE for one turn. A terminal turn is replayed inline (snapshot +
+      // done/error) and never occupies a live-stream slot; a running turn holds
+      // the socket open and counts against `liveSseStreams`. The raw socket is
+      // hijacked so the CORS headers are re-applied by hand, matching the intent
+      // events endpoint above.
+      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) => {
+        const { turnId } = request.params as { turnId: string };
+        const turn = chat.store.getTurn(turnId);
+        if (!turn) return error(reply, 404, 'not_found', `unknown turn: ${turnId}`);
+        if (!chat.hub) return error(reply, 503, 'unavailable', 'chat event hub is not assembled');
+
+        const terminal = isTerminalTurnStatus(turn.status);
+        if (!terminal && deps.sseMaxStreams !== undefined && liveSseStreams >= deps.sseMaxStreams) {
+          return error(reply, 503, 'sse_unavailable', 'live event stream capacity is exhausted');
+        }
+
+        const raw = reply.raw;
+        reply.hijack();
+        const origin = request.headers.origin;
+        const corsHeaders: Record<string, string> = {};
+        if (typeof origin === 'string' && deps.corsOrigins && deps.corsOrigins.includes(origin)) {
+          corsHeaders['Access-Control-Allow-Origin'] = origin;
+          corsHeaders['Vary'] = 'Origin';
+        }
+        raw.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+          ...corsHeaders,
+        });
+        raw.flushHeaders();
+
+        if (terminal) {
+          streamChatTurnEvents(raw, { turnId, store: chat.store, hub: chat.hub });
+        } else {
+          liveSseStreams += 1;
+          streamChatTurnEvents(raw, {
+            turnId,
+            store: chat.store,
+            hub: chat.hub,
+            onTeardown: () => {
+              liveSseStreams -= 1;
+            },
+          });
+        }
+      });
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and

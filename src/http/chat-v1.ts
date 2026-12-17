@@ -8,15 +8,13 @@
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type Conversation } from '../core/org/chat-store.js';
-import type { ChatSkillInput, ChatTurnExecutor } from '../core/org/chat-turn-exec.js';
-import { classifyRunFailure } from '../core/org/run-failure.js';
+import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
+import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
+import { ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import type { Employee } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
-
-/** Single-flight per conversation: one turn at a time, in-process is enough for one Mac. */
-const inFlight = new Set<string>();
 
 export interface ChatEmployeeView {
   id: string;
@@ -37,8 +35,10 @@ export interface ChatDeps {
   /** Configured one-shot fallback runtime; empty means fallback is disabled. */
   fallbackRuntime?: string | undefined;
   defaultOrganizationId?: (() => string | undefined) | undefined;
-  /** M9b: answers a turn; absent means POST messages answers 503. */
-  turnExecutor?: ChatTurnExecutor | undefined;
+  /** M10a a4: the streaming turn runner; absent means POST messages answers 503. */
+  turnService?: ChatTurnService | undefined;
+  /** M10a a4: the in-memory event hub backing `GET /turns/:id/events`. */
+  hub?: ChatTurnEventHub | undefined;
   /** M9b: resolve a selected skill id to its manual. */
   skills?: ((id: string) => SkillSourceSpec | undefined) | undefined;
   /** M9c: the employee skill catalogue backing the `/` picker. */
@@ -190,10 +190,11 @@ export function patchChatConversationRoute(
   return reply.send({ conversation });
 }
 /**
- * One turn: record the human line, ask the runtime (with history + selected
- * skills), then record either the answer (`agent`) or a system note explaining
- * the failure. Both shapes answer 200 — the thread is the product, and the UI
- * renders `reply.role === 'system'` as an error note.
+ * One turn, accepted asynchronously: record the human line, create the turn and
+ * fire the attempt, then answer 202 with the turn id. The caller subscribes to
+ * `GET /api/v1/chat/turns/:turnId/events` for the streamed answer; there is no
+ * longer a blocking reply here (both the ACP streaming path and the one-shot
+ * fallback run through the same turn service).
  */
 export async function postChatMessageRoute(
   deps: ChatDeps,
@@ -214,67 +215,48 @@ export async function postChatMessageRoute(
       .code(400)
       .send({ code: 'VALIDATION_FAILED', message: `content exceeds ${CHAT_MESSAGE_MAX_CHARS} characters` });
   }
-  const executor = deps.turnExecutor;
-  if (!executor) {
-    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn executor is not assembled' });
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
   }
-  if (inFlight.has(id)) {
+  if (turnService.hasRunningTurn(id)) {
     return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
   }
-  inFlight.add(id);
-  try {
-    const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
-    const requested = Array.isArray(body.skillIds)
-      ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
-      : [];
-    const declared = employee?.profile?.skills ?? [];
-    const allowed = declared.length > 0 ? new Set(declared) : null;
-    const skills: ChatSkillInput[] = [];
-    if (deps.skills) {
-      for (const skillId of requested) {
-        const spec = deps.skills(skillId);
-        if (!spec || spec.status !== 'active') continue;
-        if (allowed && !allowed.has(skillId)) continue;
-        skills.push({ id: spec.id, instructions: spec.instructions });
-      }
-    }
 
-    const history = deps.store.listMessages(id);
-    const userMessage = deps.store.appendMessage({ conversationId: id, role: 'user', content });
+  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const requested = Array.isArray(body.skillIds)
+    ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    : [];
+  const declared = employee?.profile?.skills ?? [];
+  const allowed = declared.length > 0 ? new Set(declared) : null;
+  const skills: ChatSkillInput[] = [];
+  if (deps.skills) {
+    for (const skillId of requested) {
+      const spec = deps.skills(skillId);
+      if (!spec || spec.status !== 'active') continue;
+      if (allowed && !allowed.has(skillId)) continue;
+      skills.push({ id: spec.id, instructions: spec.instructions });
+    }
+  }
+
+  try {
+    const { turn, userMessage } = turnService.startTurn({
+      conversation,
+      employee,
+      systemPrompt: employee?.profile?.systemPrompt,
+      skills,
+      history: deps.store.listMessages(id),
+      userText: content,
+    });
     if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
       const title = content.replace(/\s+/g, ' ').trim().slice(0, 30);
       if (title) deps.store.updateConversation(id, { title });
     }
-
-    try {
-      const result = await executor.run({
-        conversation,
-        systemPrompt: employee?.profile?.systemPrompt,
-        skills,
-        history,
-        userText: content,
-      });
-      const agentMessage = deps.store.appendMessage({
-        conversationId: id,
-        role: 'agent',
-        content: result.output,
-        runtime: result.runtime,
-        requestedRuntime: result.requestedRuntime,
-        durationMs: result.durationMs,
-      });
-      return reply.send({ userMessage, reply: agentMessage });
-    } catch (error) {
-      const kind = classifyRunFailure(error);
-      const message = error instanceof Error ? error.message : String(error);
-      const systemMessage = deps.store.appendMessage({
-        conversationId: id,
-        role: 'system',
-        content: `运行时 "${conversation.runtimeId}" 没答上来：${message}`,
-        failureKind: kind,
-      });
-      return reply.send({ userMessage, reply: systemMessage });
+    return reply.code(202).send({ turn, userMessage });
+  } catch (error) {
+    if (error instanceof ChatTurnInProgressError) {
+      return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
     }
-  } finally {
-    inFlight.delete(id);
+    throw error;
   }
 }

@@ -127,7 +127,9 @@ import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-commen
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
-import { reconcileInterruptedTurns } from '../core/org/chat-turn-lifecycle.js';
+import { reconcileInterruptedTurns, TurnRegistry } from '../core/org/chat-turn-lifecycle.js';
+import { ChatTurnEventHub } from '../core/org/chat-stream.js';
+import { ChatTurnService } from '../core/org/chat-turn-service.js';
 import type { ChatDeps } from './chat-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
 
@@ -1007,14 +1009,33 @@ async function main(): Promise<void> {
           ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
         }),
       });
+      // One store instance shared by the HTTP routes and the turn service, so the
+      // rows the turn service writes are the rows the routes read back.
+      const chatStore = db ? new SqliteChatStore(db) : new MemoryChatStore();
+      const chatHub = new ChatTurnEventHub();
+      const turnRegistry = new TurnRegistry();
+      const turnService = new ChatTurnService({
+        store: chatStore,
+        hub: chatHub,
+        registry: turnRegistry,
+        runsRoot: chatRunsRoot,
+        defaultRuntime: chatDefaultRuntime,
+        oneShotExecutor: turnExecutor,
+        ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
+        env: () => ({
+          ZEUS_BOARD_URL: boardBaseUrl,
+          ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
+        }),
+      });
       chat = {
-        store: db ? new SqliteChatStore(db) : new MemoryChatStore(),
+        store: chatStore,
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
         runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
         defaultRuntime: chatDefaultRuntime,
         fallbackRuntime: chatFallbackRuntime,
         defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
-        turnExecutor,
+        turnService,
+        hub: chatHub,
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),
         ...(skillCatalogStore ? { listSkills: () => skillCatalogStore?.list() ?? [] } : {}),
       };
