@@ -53,7 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 剩余前端（`/` 技能白名单 / 多行输入自适应 / 代码块复制按钮），后端字段已就位；a0–a4、a6 与 a5 流式渲染 + 布局 V1 已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`），全量 334 files / 3529 tests 绿、build 过 | 2026-12-18 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项（会话重命名/删除、空态展示 role 与技能、发送中「停止」）→ M10b（停止/取消/重试/幂等）；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -323,11 +323,31 @@
 
 ### a5 剩余（布局 V1 之后）
 
-1. `/` 技能白名单：`updateChatSlashMenu` 拉 `GET /api/v1/chat/skills` 后按当前员工 `skills` 过滤 `state.chatSkills`，空数组给无技能空态（后端字段已就位）。
-2. 输入区多行自适应（~8 行）：CSS 已给 `min-height:54px; max-height:180px; resize:none`，还差 JS 自动撑高。
-3. 消息代码块一键复制按钮。
+1. ~~`/` 技能白名单~~ **已落地，见下一节。**
+2. ~~输入区多行自适应~~ **已落地，见下一节。**
+3. ~~消息代码块一键复制按钮~~ **已落地，见下一节。**
 4. 可选（设计稿 §2.2）：会话项 hover 重命名/删除；空态显示 `profile.role` / 技能与建议开场；发送中「停止」按钮（属 M10b）。
 5. 之后 M10b（停止/取消/重试/幂等）→ M10c（工作区绑定与权限卡）→ M10d（会话续接与重启恢复）→ M10e（Apollo 看板 P2）→ M10f（Nudge P3）。
+
+## 2026-12-18 T0-M10a a5：输入区收口（`/` 技能白名单 / 多行自适应 / 代码块复制）
+
+对应设计稿 §2.2「`/` 技能弹层……只列出当前员工 `profile.skills` 允许的技能（现有过滤逻辑不变）」。本节把上一节 a5 剩余的 1–3 项一次落地，全部在 `web/supervisor/index.html`。
+
+### 已落地
+
+- **`/` 技能白名单（按员工过滤）**：新增 `chatEmployeeSkillAllowlist()` / `chatAllowedSkills()` / `pruneChatPendingSkills()`。`updateChatSlashMenu` 不再直接过滤 `state.chatSkills`，先按当前员工的 `skills` 收窄。**口径与后端 `POST /conversations/:id/messages` 的 `allowed` 判定一致：员工声明过技能（`profile.skills` 非空）才收窄，未声明（`[]`）视为不限制**——真实库三个活跃 agent（auriga / codebuddy / doubao）的 `skills_json` 全是 `[]`，若前端把空数组当「无技能」展示空态，UI 会比后端更严，把已跑通的技能流程（b-049 带 apollo-board 建卡）在界面上堵死；设计稿也写明「现有过滤逻辑不变」。
+- **空态不再静默收起**：白名单非空但目录里没有可用技能 → `chat.skillsNone`；有技能但查询无匹配 → `chat.skillsNoMatch`，弹层显示一行不可选提示。空态时 `chatSkillItems` 为空，键盘选择分支不触发，Enter 仍是发送。
+- **换员工/刷新员工摘 chip**：`openChatEmployee` 与 `loadChat` 都调 `pruneChatPendingSkills()`，上一位员工留下的、不在新白名单内的已选技能被摘掉；未声明技能的员工不动 chip。
+- **输入区多行自适应**：新增 `autosizeChatInput()`（先 `height:auto` 再取 `scrollHeight`，上限 180px 交给 CSS `max-height`，超出由 textarea 自己滚）。挂在 `input` 事件、`renderChatCompose()` 与发送清空后；CSS 补 `overflow-y: auto`。
+- **代码块一键复制**：新增 `chatCodeBlock()` 包装，`formatChatBody` 与 `formatChatStreamBody`（含未闭合尾部代码块）都走它，右上角挂 `data-copy-code` 按钮。`copyChatCode()` 三层兜底：`navigator.clipboard` → `execCommand('copy')` → 选中代码块并 toast 提示手动复制。`#chatLog` 的委托监听把复制分支放在「是否有流在跑」之前，已落定的历史消息也能复制。
+- **i18n**：新增 zh/en 两份 `chat.skillsNone` `chat.skillsNoMatch` `chat.copy` `chat.copied` `chat.copyFail`。
+
+### 门禁
+
+- `npm run build` 过；内联脚本提取后 `node --check` 过；`eslint` 对新测试文件 0 error（`index.html` 不在 eslint 配置内，按静态文件处理）。
+- 全量 vitest **335 files / 3540 tests 全绿**（较布局 V1 后 334/3529 增加 1 个文件 11 例）；`web-supervisor-i18n` 39、`web-supervisor-chat-layout` 4、`web-supervisor-chat-policy` 6、`web-supervisor-sse` 9 均未受影响。
+- 新增 `tests/web-supervisor-chat-compose.test.ts` 11 例：白名单用 `vm` 把页面里的三个函数**真跑起来**断言（声明则收窄 / 未声明不限制 / 未选员工不限制 / 换员工摘 chip / 未声明不摘），其余为结构断言（空态键、autosize、复制按钮在两个渲染器里同源、三层兜底、复制分支先于流判定）。
+- **未做**：浏览器真机目视（弹层空态、复制按钮点击、textarea 撑高均未在真机点过）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
