@@ -158,4 +158,40 @@ describe('SqliteChatStore', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM chat_events').get()).toMatchObject({ n: 0 });
     expect(store.deleteConversation(cid)).toBe(false);
   });
+
+  it('round-trips turn and attempt records and updates a message row', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+
+    const turn = store.createTurn({
+      conversationId: conversation.id,
+      employeeId: 'emp-1',
+      requestedRuntime: 'doubao',
+      clientRequestId: 'req-1',
+      skillIdsJson: '["s1"]',
+    });
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'running', requestedRuntime: 'doubao', clientRequestId: 'req-1' });
+    expect(store.listTurns(conversation.id)).toHaveLength(1);
+    expect(store.listRunningTurns().map(t => t.id)).toEqual([turn.id]);
+
+    const agent = store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '', turnId: turn.id, attempt: 1, status: 'streaming' });
+    const attempt = store.createTurnAttempt({ turnId: turn.id, attempt: 1, agentMessageId: agent.id, runtime: 'doubao' });
+    expect(store.getTurnAttempt(attempt.id)).toMatchObject({ attempt: 1, agentMessageId: agent.id, runtime: 'doubao' });
+    expect(store.listTurnAttempts(turn.id)).toHaveLength(1);
+
+    now = new Date('2026-12-18T08:01:00.000Z');
+    const updatedAttempt = store.updateTurnAttempt(attempt.id, { closeReason: 'completed', endedAt: now.toISOString(), durationMs: 5000 });
+    expect(updatedAttempt).toMatchObject({ closeReason: 'completed', durationMs: 5000 });
+
+    const updatedMessage = store.updateMessage(agent.id, { content: 'answer', status: 'complete', durationMs: 5000 });
+    expect(updatedMessage).toMatchObject({ content: 'answer', status: 'complete', durationMs: 5000 });
+    expect(store.getMessage(agent.id)?.status).toBe('complete');
+
+    const updatedTurn = store.updateTurn(turn.id, { status: 'completed', attemptCount: 1, currentAttemptId: attempt.id, endedAt: now.toISOString(), durationMs: 5000 });
+    expect(updatedTurn).toMatchObject({ status: 'completed', attemptCount: 1, currentAttemptId: attempt.id });
+    expect(store.listRunningTurns()).toHaveLength(0);
+  });
 })
