@@ -19,6 +19,13 @@ import { OrgServiceError } from '../core/org/types.js';
 import { defaultReviewer, reviewPermission } from '../core/org/authority.js';
 import { BoardError, type BoardService } from '../board/service.js';
 import { statusForOrgError } from './org-v1.js';
+import {
+  BOARD_COMMENT_MAX_CHARS,
+  type BoardCommentStore,
+  type BoardTaskComment,
+  type CommentAuthorKind,
+} from '../board/comment-store.js';
+import type { Employee } from '../core/org/roster.js';
 
 function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
   if (thrown instanceof BoardError) {
@@ -415,4 +422,70 @@ export async function listBoardParticipantsRoute(
 ): Promise<unknown> {
   const organizationId = (request.query as { organizationId?: string }).organizationId?.trim() || undefined;
   return reply.send({ participants: await board.participants(organizationId) });
+}
+
+/** T0-M9e: deps for a card's comment thread (the card must exist on the board). */
+export interface BoardCommentRouteDeps {
+  comments: BoardCommentStore;
+  /** Roster lookup: fills an agent author's display name when the caller omitted it. */
+  employees?: () => Employee[];
+}
+
+function resolveCommentAuthor(
+  deps: BoardCommentRouteDeps,
+  body: Record<string, unknown>,
+): { authorKind: CommentAuthorKind; authorId: string; authorName: string } {
+  const authorKind: CommentAuthorKind = body.authorKind === 'agent' ? 'agent' : 'human';
+  const rawId = typeof body.authorId === 'string' && body.authorId.trim() ? body.authorId.trim() : undefined;
+  const authorId = rawId ?? (authorKind === 'agent' ? 'agent' : 'human');
+  const rawName = typeof body.authorName === 'string' && body.authorName.trim() ? body.authorName.trim() : undefined;
+  if (rawName) return { authorKind, authorId, authorName: rawName };
+  if (authorKind === 'agent') {
+    const match = (deps.employees?.() ?? []).find((e) => e.id === authorId || e.staffId === authorId || e.name === authorId);
+    return { authorKind, authorId, authorName: match ? match.name : authorId };
+  }
+  return { authorKind, authorId, authorName: '我' };
+}
+
+export async function listBoardTaskCommentsRoute(
+  board: BoardService,
+  deps: BoardCommentRouteDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const taskId = (request.params as { id: string }).id;
+    board.get(taskId);
+    return reply.send({ comments: deps.comments.list(taskId) });
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
+}
+
+export async function createBoardTaskCommentRoute(
+  board: BoardService,
+  deps: BoardCommentRouteDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const taskId = (request.params as { id: string }).id;
+    board.get(taskId);
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const content = typeof body.content === 'string' ? body.content.trim() : '';
+    if (!content) {
+      return reply.code(400).send({ code: 'BOARD_VALIDATION', message: 'content is required' });
+    }
+    if (content.length > BOARD_COMMENT_MAX_CHARS) {
+      return reply.code(400).send({
+        code: 'BOARD_VALIDATION',
+        message: `content exceeds ${BOARD_COMMENT_MAX_CHARS} chars`,
+      });
+    }
+    const author = resolveCommentAuthor(deps, body);
+    const comment: BoardTaskComment = deps.comments.add({ taskId, ...author, content });
+    return reply.code(201).send(comment);
+  } catch (thrown) {
+    return sendBoardError(reply, thrown);
+  }
 }

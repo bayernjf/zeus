@@ -1,3 +1,5 @@
+import { isCnHoliday, isCnMakeupWorkday } from './cn-work-calendar.js';
+
 /**
  * Operator-defined recurring prompts.
  *
@@ -30,6 +32,15 @@ export interface ScheduledPrompt {
   timezone: string;
   /** 1=Monday … 7=Sunday. Absent or empty means every day. */
   weekdays?: number[] | undefined;
+  /** Optional folder-like grouping label shown in the console list. */
+  group?: string | undefined;
+  /** Free-form labels for filtering: trimmed, de-duplicated, order kept. */
+  tags?: string[] | undefined;
+  /**
+   * Evaluate the schedule against the China statutory calendar: holidays are
+   * skipped and makeup workdays (调休补班, a weekend) count as working days.
+   */
+  skipHolidays?: boolean | undefined;
   enabled: boolean;
   /** Local window key of the last fire, e.g. `2026-12-15T20:00`. */
   lastFiredKey?: string | undefined;
@@ -52,6 +63,9 @@ export interface CreateScheduledPromptInput {
   minuteLocal: number;
   timezone?: string | undefined;
   weekdays?: number[] | undefined;
+  group?: string | undefined;
+  tags?: string[] | undefined;
+  skipHolidays?: boolean | undefined;
   enabled?: boolean | undefined;
 }
 
@@ -65,6 +79,9 @@ export interface UpdateScheduledPromptInput {
   minuteLocal?: number | undefined;
   timezone?: string | undefined;
   weekdays?: number[] | null | undefined;
+  group?: string | null | undefined;
+  tags?: string[] | null | undefined;
+  skipHolidays?: boolean | undefined;
   enabled?: boolean | undefined;
 }
 
@@ -131,12 +148,29 @@ export function fireKey(prompt: Pick<ScheduledPrompt, 'timezone' | 'hourLocal' |
  * back-filled: the next real minute is one day away, which is the honest
  * behaviour for a local-first scheduler.
  */
+/**
+ * Whether the calendar day `day` (weekday 1=Mon … 7=Sun) is selected by the
+ * prompt, taking `skipHolidays` into account.
+ */
+export function matchesLocalDay(
+  prompt: Pick<ScheduledPrompt, 'weekdays' | 'skipHolidays'>,
+  day: string,
+  weekday: number,
+): boolean {
+  const days = prompt.weekdays ?? [];
+  if (prompt.skipHolidays === true) {
+    if (isCnHoliday(day)) return false;
+    // 调休补班: a weekend that the State Council turns into a working day.
+    if (isCnMakeupWorkday(day)) return true;
+  }
+  return days.length === 0 || days.includes(weekday);
+}
+
 export function isDue(prompt: ScheduledPrompt, now: Date = new Date()): boolean {
   if (!prompt.enabled) return false;
   const local = localParts(now, prompt.timezone);
   if (local.hour !== prompt.hourLocal || local.minute !== prompt.minuteLocal) return false;
-  const days = prompt.weekdays ?? [];
-  if (days.length > 0 && !days.includes(local.weekday)) return false;
+  if (!matchesLocalDay(prompt, local.day, local.weekday)) return false;
   return prompt.lastFiredKey !== fireKey(prompt, now);
 }
 
@@ -167,19 +201,20 @@ export function zonedInstant(day: string, hour: number, minute: number, timezone
 
 /** Next instant this prompt would fire after `now`, or undefined when paused. */
 export function nextRunAt(
-  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'hourLocal' | 'minuteLocal' | 'timezone'>,
+  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'hourLocal' | 'minuteLocal' | 'timezone'>,
   now: Date = new Date(),
 ): Date | undefined {
   if (!prompt.enabled) return undefined;
-  const days = prompt.weekdays ?? [];
   const today = localParts(now, prompt.timezone);
   // Walking the calendar in UTC keeps a DST shift from skipping or repeating a day.
   const base = Date.parse(`${today.day}T00:00:00Z`);
-  for (let offset = 0; offset <= 8; offset += 1) {
+  // 32 days covers the longest holiday block (9 days) plus any weekday filter.
+  for (let offset = 0; offset <= 32; offset += 1) {
     const cursor = new Date(base + offset * 86_400_000);
+    const day = cursor.toISOString().slice(0, 10);
     const weekday = ((cursor.getUTCDay() + 6) % 7) + 1;
-    if (days.length > 0 && !days.includes(weekday)) continue;
-    const at = zonedInstant(cursor.toISOString().slice(0, 10), prompt.hourLocal, prompt.minuteLocal, prompt.timezone);
+    if (!matchesLocalDay(prompt, day, weekday)) continue;
+    const at = zonedInstant(day, prompt.hourLocal, prompt.minuteLocal, prompt.timezone);
     if (at.getTime() > now.getTime()) return at;
   }
   return undefined;
@@ -231,8 +266,30 @@ export interface ParsedSchedule {
   minuteLocal: number;
   /** 1=Monday … 7=Sunday; undefined means every day. */
   weekdays?: number[] | undefined;
+  /** IANA zone read from the sentence (e.g. 纽约时间), when one was named. */
+  timezone?: string | undefined;
+  /** True when the sentence said 工作日: weekdays 1–5, excluding statutory holidays. */
+  skipHolidays?: boolean | undefined;
   /** The fragment the time came from, so the console can echo it back. */
   matched: string;
+}
+
+/** Common zone phrases an operator might type instead of picking the select. */
+const TIMEZONE_PHRASES: [RegExp, string][] = [
+  [/北京时间|北京时区|中国时间|东八区|UTC\+0?8(?::00)?/i, 'Asia/Shanghai'],
+  [/东京时间|日本时间|东京时区/, 'Asia/Tokyo'],
+  [/新加坡时间/, 'Asia/Singapore'],
+  [/伦敦时间|英国时间/, 'Europe/London'],
+  [/纽约时间|美东时间/, 'America/New_York'],
+  [/洛杉矶时间|太平洋时间|美西时间/, 'America/Los_Angeles'],
+  [/(?:^|[^A-Za-z])(?:UTC|GMT)(?:[^A-Za-z]|$)/i, 'UTC'],
+];
+
+function readTimezonePhrase(text: string): string | undefined {
+  for (const [pattern, zone] of TIMEZONE_PHRASES) {
+    if (pattern.test(text)) return zone;
+  }
+  return undefined;
 }
 
 /**
@@ -280,8 +337,12 @@ export function parseScheduleText(input: string): ParsedSchedule | undefined {
   if (hour > 23 || minute > 59) return undefined;
 
   let weekdays: number[] | undefined;
-  if (/工作日|weekday/i.test(text)) weekdays = [1, 2, 3, 4, 5];
-  else if (/周末|weekend/i.test(text)) weekdays = [6, 7];
+  let skipHolidays: boolean | undefined;
+  if (/工作日|weekday/i.test(text)) {
+    weekdays = [1, 2, 3, 4, 5];
+    // 工作日 in Chinese means the statutory working day, not just Mon–Fri.
+    skipHolidays = true;
+  } else if (/周末|weekend/i.test(text)) weekdays = [6, 7];
   else {
     const pick = new Set<number>();
     const groupRes = /(?:每周|每星期|每礼拜|周|星期|礼拜)([一二三四五六日天七]+)/g;
@@ -296,7 +357,15 @@ export function parseScheduleText(input: string): ParsedSchedule | undefined {
     if (pick.size > 0) weekdays = [...pick].sort((a, b) => a - b);
   }
 
-  return { hourLocal: hour, minuteLocal: minute, weekdays, matched };
+  const timezone = readTimezonePhrase(text);
+  return {
+    hourLocal: hour,
+    minuteLocal: minute,
+    weekdays,
+    ...(timezone ? { timezone } : {}),
+    ...(skipHolidays ? { skipHolidays } : {}),
+    matched,
+  };
 }
 
 function requireText(value: unknown, field: string): string {
@@ -343,6 +412,44 @@ export function normalizeWeekdays(value: unknown): number[] | undefined {
   return [...new Set<number>(days)].sort((a, b) => a - b);
 }
 
+export const SCHEDULED_GROUP_MAX_CHARS = 40;
+export const SCHEDULED_TAG_MAX_CHARS = 24;
+export const SCHEDULED_TAGS_MAX = 10;
+
+/** Group label: trimmed; empty / null clears it. */
+export function normalizeGroup(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const text = String(value).trim();
+  if (!text) return undefined;
+  if (text.length > SCHEDULED_GROUP_MAX_CHARS) {
+    throw new Error(`group must be at most ${SCHEDULED_GROUP_MAX_CHARS} characters`);
+  }
+  return text;
+}
+
+/** Tags: trimmed, non-empty, de-duplicated, bounded; empty list clears them. */
+export function normalizeTags(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw new Error('tags must be an array of strings');
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string') throw new Error('tags must be an array of strings');
+    const tag = raw.trim();
+    if (!tag) continue;
+    if (tag.length > SCHEDULED_TAG_MAX_CHARS) {
+      throw new Error(`each tag must be at most ${SCHEDULED_TAG_MAX_CHARS} characters`);
+    }
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    tags.push(tag);
+  }
+  if (tags.length > SCHEDULED_TAGS_MAX) {
+    throw new Error(`at most ${SCHEDULED_TAGS_MAX} tags are allowed`);
+  }
+  return tags.length > 0 ? tags : undefined;
+}
+
 export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<ScheduledPrompt, 'id' | 'createdAt' | 'updatedAt'> {
   return {
     organizationId: requireText(input.organizationId, 'organizationId'),
@@ -355,6 +462,9 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
     minuteLocal: requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59),
     timezone: normalizeTimezone(input.timezone),
     weekdays: normalizeWeekdays(input.weekdays),
+    group: normalizeGroup(input.group),
+    tags: normalizeTags(input.tags),
+    skipHolidays: input.skipHolidays === true ? true : undefined,
     enabled: input.enabled ?? true,
   };
 }

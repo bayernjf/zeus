@@ -220,6 +220,7 @@ for (const key of [
   'POST /api/v1/apollo/teams',
   'PUT /api/v1/apollo/teams/:id',
   'DELETE /api/v1/apollo/teams/:id',
+  'POST /api/v1/apollo/profiles',
   'PUT /api/v1/apollo/profiles/:id',
   'DELETE /api/v1/apollo/profiles/:id',
   'POST /api/v1/apollo/role-templates/:templateId',
@@ -320,6 +321,13 @@ const READ_PROTOCOL_FACES = new Set([
   // The board page is its own surface: the operator opens it in a browser and
   // it calls the JSON face. Nothing fetches the HTML itself.
   'GET /board',
+  // The scheduled console and the supervisor are page shells too: the first is
+  // opened directly or embedded in the supervisor, the second is the console
+  // itself. Nothing fetches either HTML from a script.
+  'GET /scheduled',
+  'GET /supervisor',
+  // The door itself: a 302 to the panel, no body of its own.
+  'GET /',
   'GET /api/audit/summary',
   'GET /.well-known/agent-card.json',
   'GET /mcp',
@@ -417,6 +425,7 @@ for (const key of [
   'GET /api/v1/apollo/teams',
   'GET /api/v1/apollo/teams/:id',
   'GET /api/v1/apollo/teams/:id/tasks',
+  'GET /api/v1/apollo/profiles',
   'GET /api/v1/apollo/profiles/:id',
   'GET /api/v1/apollo/role-templates',
 ]) READ_API_ONLY[key] = APOLLO_READ_REASON;

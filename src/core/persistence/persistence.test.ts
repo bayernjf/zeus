@@ -39,6 +39,11 @@ import {
   MIGRATION_0028_SCHEDULED_PROMPT_RUNS,
   MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
   MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
+  MIGRATION_0031_CHAT,
+  MIGRATION_0032_BOARD_TASK_COMMENTS,
+  MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
+  MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
+  MIGRATION_0035_CHAT_TURNS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -139,6 +144,11 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0028_SCHEDULED_PROMPT_RUNS,
       MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
       MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
+      MIGRATION_0031_CHAT,
+      MIGRATION_0032_BOARD_TASK_COMMENTS,
+      MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
+      MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
+      MIGRATION_0035_CHAT_TURNS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -172,6 +182,11 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0028_SCHEDULED_PROMPT_RUNS,
       MIGRATION_0029_SCHEDULED_PROMPT_OUTPUT,
       MIGRATION_0030_SCHEDULED_PROMPT_FAILURE_KIND,
+      MIGRATION_0031_CHAT,
+      MIGRATION_0032_BOARD_TASK_COMMENTS,
+      MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
+      MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
+      MIGRATION_0035_CHAT_TURNS,
     ]);
     db.close();
   });
@@ -193,6 +208,54 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(cols.some((c) => c.name === 'position_id')).toBe(false);
     expect(cols.some((c) => c.name === 'archived')).toBe(true);
     expect(cols.some((c) => c.name === 'employee_id')).toBe(true);
+    db.close();
+  });
+
+  it('backfills chat message status and drops orphan messages (0035)', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    // A chat database at 0034: conversations + messages already exist, but the
+    // four-tier tables and the turn/attempt/status columns do not.
+    db.exec(`
+      CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
+      CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL,
+        organization_id TEXT,
+        runtime_id TEXT,
+        title TEXT,
+        harness_session_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        runtime TEXT,
+        duration_ms INTEGER,
+        failure_kind TEXT,
+        requested_runtime TEXT,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO conversations (id, employee_id, runtime_id, title, created_at, updated_at)
+        VALUES ('cv-legacy', 'emp-1', 'doubao', 'legacy', '${TS}', '${TS}');
+      INSERT INTO messages (id, conversation_id, role, content, created_at)
+        VALUES ('msg-legacy', 'cv-legacy', 'agent', 'old answer', '${TS}');
+      INSERT INTO messages (id, conversation_id, role, content, created_at)
+        VALUES ('msg-orphan', 'cv-missing', 'agent', 'dangling', '${TS}');
+    `);
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0035_CHAT_TURNS);
+
+    const legacy = db
+      .prepare("SELECT status, turn_id, attempt FROM messages WHERE id = 'msg-legacy'")
+      .get() as { status: string | null; turn_id: string | null; attempt: number | null };
+    expect(legacy.status).toBe('complete');
+    expect(legacy.turn_id).toBeNull();
+    expect(legacy.attempt).toBeNull();
+    expect(db.prepare("SELECT id FROM messages WHERE id = 'msg-orphan'").get()).toBeUndefined();
     db.close();
   });
 

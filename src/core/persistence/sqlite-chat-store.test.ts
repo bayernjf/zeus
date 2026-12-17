@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import { openSqlite, migrate } from './index.js';
+import { SqliteChatStore } from './sqlite-chat-store.js';
+
+describe('SqliteChatStore', () => {
+  it('creates conversations and messages through migration 0031', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('conversations','messages')")
+      .all() as { name: string }[];
+    expect(tables.map(t => t.name).sort()).toEqual(['conversations', 'messages']);
+    const migration = db
+      .prepare("SELECT id FROM schema_migrations WHERE id='0031_chat'")
+      .get() as { id: string } | undefined;
+    expect(migration?.id).toBe('0031_chat');
+    const columns = db.prepare('PRAGMA table_info(messages)').all() as { name: string }[];
+    expect(columns.map(c => c.name)).toContain('requested_runtime');
+  });
+
+  it('round-trips a conversation and its messages', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-16T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+
+    const created = store.createConversation({
+      employeeId: 'emp-1',
+      organizationId: 'org-1',
+      runtimeId: 'doubao',
+    });
+    expect(created.id.startsWith('cv_')).toBe(true);
+    expect(created.title).toBe('新对话');
+    expect(store.getConversation(created.id)?.runtimeId).toBe('doubao');
+    expect(store.listConversations({ employeeId: 'emp-1' })).toHaveLength(1);
+    expect(store.listConversations({ employeeId: 'emp-2' })).toHaveLength(0);
+
+    const user = store.appendMessage({ conversationId: created.id, role: 'user', content: '你好' });
+    now = new Date('2026-12-16T08:00:05.000Z');
+    const agent = store.appendMessage({
+      conversationId: created.id,
+      role: 'agent',
+      content: '你好，我是 doubao',
+      runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
+      durationMs: 4200,
+    });
+    now = new Date('2026-12-16T08:00:06.000Z');
+    const failed = store.appendMessage({
+      conversationId: created.id,
+      role: 'system',
+      content: '运行时 "doubao" 没答上来：rate limited',
+      failureKind: 'rate_limit',
+    });
+
+    const messages = store.listMessages(created.id);
+    expect(messages.map(m => m.id)).toEqual([user.id, agent.id, failed.id]);
+    expect(messages[1]).toMatchObject({
+      role: 'agent',
+      runtime: 'doubao',
+      requestedRuntime: 'codebuddy',
+      durationMs: 4200,
+    });
+    expect(messages[2]).toMatchObject({ role: 'system', failureKind: 'rate_limit' });
+    expect(store.getConversation(created.id)?.updatedAt).toBe('2026-12-16T08:00:06.000Z');
+  });
+
+  it('orders conversations by latest activity and patches title/runtime', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-16T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    now = new Date('2026-12-16T08:01:00.000Z');
+    const second = store.createConversation({ employeeId: 'emp-1', runtimeId: 'codebuddy' });
+    now = new Date('2026-12-16T08:02:00.000Z');
+    store.appendMessage({ conversationId: first.id, role: 'user', content: '再来一句' });
+
+    expect(store.listConversations().map(c => c.id)).toEqual([first.id, second.id]);
+
+    const patched = store.updateConversation(second.id, { title: '建卡任务', runtimeId: 'doubao' });
+    expect(patched).toMatchObject({ title: '建卡任务', runtimeId: 'doubao' });
+    expect(store.updateConversation('missing', { title: 'x' })).toBeUndefined();
+  });
+
+  it('creates the four-tier chat tables and message columns through 0035', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const tables = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('chat_turns','chat_turn_attempts','chat_session_generations','chat_events')",
+      )
+      .all() as { name: string }[];
+    expect(tables.map(t => t.name).sort()).toEqual([
+      'chat_events',
+      'chat_session_generations',
+      'chat_turn_attempts',
+      'chat_turns',
+    ]);
+    const columns = db.prepare('PRAGMA table_info(messages)').all() as { name: string }[];
+    expect(columns.map(c => c.name)).toEqual(expect.arrayContaining(['turn_id', 'attempt', 'status']));
+    const index = db
+      .prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_chat_turns_client_request'")
+      .get() as { sql: string } | undefined;
+    expect(index?.sql).toContain('client_request_id IS NOT NULL');
+  });
+
+  it('round-trips turn/attempt/status on a message', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    db.prepare(
+      `INSERT INTO chat_turns (id, conversation_id, employee_id, status) VALUES ('turn-1', ?, 'emp-1', 'running')`,
+    ).run(conversation.id);
+    store.appendMessage({
+      conversationId: conversation.id,
+      role: 'agent',
+      content: 'partial…',
+      turnId: 'turn-1',
+      attempt: 2,
+      status: 'streaming',
+    });
+    const [message] = store.listMessages(conversation.id);
+    expect(message).toMatchObject({ turnId: 'turn-1', attempt: 2, status: 'streaming' });
+  });
+
+  it('deletes a conversation and every hanging row in one transaction', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const cid = conversation.id;
+
+    db.prepare(
+      `INSERT INTO chat_session_generations (id, conversation_id, kind, created_at) VALUES ('gen-1', ?, 'new', ?)`,
+    ).run(cid, now.toISOString());
+    db.prepare(
+      `INSERT INTO chat_turns (id, conversation_id, employee_id, status) VALUES ('turn-1', ?, 'emp-1', 'completed')`,
+    ).run(cid);
+    db.prepare(
+      `INSERT INTO chat_turn_attempts (id, turn_id, attempt, generation_id) VALUES ('att-1', 'turn-1', 1, 'gen-1')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO chat_events (id, turn_id, attempt_id, conversation_id, kind, payload_json, created_at)
+       VALUES ('evt-1', 'turn-1', 'att-1', ?, 'thought', '{}', ?)`,
+    ).run(cid, now.toISOString());
+    store.appendMessage({ conversationId: cid, role: 'user', content: 'hi' });
+
+    expect(store.deleteConversation(cid)).toBe(true);
+    expect(store.getConversation(cid)).toBeUndefined();
+    expect(store.listMessages(cid)).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM chat_turns').get()).toMatchObject({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM chat_turn_attempts').get()).toMatchObject({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM chat_session_generations').get()).toMatchObject({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM chat_events').get()).toMatchObject({ n: 0 });
+    expect(store.deleteConversation(cid)).toBe(false);
+  });
+})

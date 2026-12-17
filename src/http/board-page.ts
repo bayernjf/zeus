@@ -128,12 +128,14 @@ ${ZEUS_FAVICON_LINK}
   a.back[hidden] { display: none; }
   button.danger { color: #fecdd3; border-color: #4c2230; background: #2a1018; }
   .board {
-    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr));
+    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(244px, 1fr));
     gap: 14px; padding: 18px 22px 28px; overflow-x: auto; align-items: start;
+    scroll-snap-type: x proximity; scroll-padding-inline: 22px;
   }
   .col {
     background: rgba(15,22,38,.72); border: 1px solid rgba(34,48,74,.75);
     border-radius: 14px; min-height: 140px; display: flex; flex-direction: column;
+    scroll-snap-align: start;
     transition: border-color .15s, background .15s;
   }
   .col.drop-target { border-color: #3b82f6; background: rgba(37,99,235,.10); }
@@ -159,11 +161,8 @@ ${ZEUS_FAVICON_LINK}
   }
   .card:active { cursor: grabbing; }
   .card.dragging { opacity: .4; }
-  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; min-width: 0; }
-  /* Six columns have to share the panel's content area, so the card id keeps
-     its width and the assignee chip is the one that gets clipped. */
-  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6;
-    flex: 0 0 auto; white-space: nowrap; }
+  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6; }
   .chip {
     font-size: 10px; padding: 1px 6px; border-radius: 999px;
     border: 1px solid #2b3d5c; color: #a9bcd9; background: rgba(96,165,250,.08);
@@ -204,12 +203,29 @@ ${ZEUS_FAVICON_LINK}
   .row .field { flex: 1; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
   .status-line { display: flex; align-items: center; gap: 8px; margin: 10px 0 14px; }
+  .detail-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
+  .detail-tab {
+    border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
+    background: transparent; color: var(--muted); padding: 8px 12px; cursor: pointer;
+  }
+  .detail-tab[aria-selected="true"] { color: var(--text); border-bottom-color: #60a5fa; background: rgba(96,165,250,.08); }
+  .tab-panel[hidden] { display: none; }
+  .tab-panel .field:last-child { margin-bottom: 0; }
+  .run-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .run-grid .field { margin-bottom: 12px; }
+  @media (max-width: 640px) { .run-grid { grid-template-columns: 1fr; } }
   .pre {
     background: #080d18; border: 1px solid #1d2a42; border-radius: 10px;
     padding: 10px; white-space: pre-wrap; word-break: break-word;
     font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #b9c9e4;
     max-height: 220px; overflow: auto;
   }
+  .comments { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; max-height: min(320px, 42vh); overflow: auto; }
+  .comment { border: 1px solid #1d2a42; border-radius: 8px; padding: 8px 10px; background: #0b1322; }
+  .comment-meta { font-size: 11px; color: #8ea2c0; margin-bottom: 3px; }
+  .comment-body { white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+  .comment-row { display: flex; gap: 8px; }
+  .comment-row input { flex: 1; }
   .toast {
     position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
     background: #101a2c; border: 1px solid #2a3d5c; color: #dce7fb;
@@ -270,6 +286,13 @@ ${ZEUS_FAVICON_LINK}
   .assignee-option[aria-selected="true"] { color: #f8fafc; }
   .assignee-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .assignee-empty { padding: 6px 8px; font-size: 11.5px; color: var(--muted); }
+  /* 定时任务是这个面板里的第二个视图，不整页跳走：切换只是把它显出来，
+     看板的 DOM 与筛选状态留在内存里，切回来原样可见。 */
+  #view-scheduled { flex: 1; display: flex; min-height: 0; }
+  #view-scheduled[hidden] { display: none; }
+  #board[hidden] { display: none; }
+  .tools[hidden] { display: none; }
+  #scheduled-frame { flex: 1; width: 100%; border: 0; min-height: 72vh; }
   @media (max-width: 900px) {
     .top { flex-direction: column; align-items: flex-start; }
     .board { grid-template-columns: repeat(6, 250px); }
@@ -282,13 +305,13 @@ ${ZEUS_FAVICON_LINK}
   <div class="brand">
     <span class="dot"></span>
     <div>
-      <h1>Apollo · 项目看板</h1>
-      <p class="sub">zeus 交付看板 · 人 + Agent 项目管理</p>
+      <h1 id="brand-title">Apollo · 项目看板</h1>
+      <p class="sub" id="brand-sub">zeus 交付看板 · 人 + Agent 项目管理</p>
     </div>
   </div>
   <nav class="nav">
-    <a href="/app" class="active">项目看板</a>
-    <a href="/app?tab=scheduled">定时任务</a>
+    <a href="/board" class="active" id="nav-board">项目看板</a>
+    <a href="/scheduled" id="nav-scheduled">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" title="组织" hidden></select>
@@ -299,6 +322,9 @@ ${ZEUS_FAVICON_LINK}
   </div>
 </header>
 <main id="board" class="board"></main>
+<section id="view-scheduled" hidden>
+  <iframe id="scheduled-frame" title="定时任务"></iframe>
+</section>
 <div id="toast" class="toast"></div>
 
 <div id="auth" class="overlay hidden">
@@ -339,42 +365,89 @@ ${ZEUS_FAVICON_LINK}
       <select id="d-status" style="width:auto"></select>
       <span id="d-run-chip" class="chip" style="margin-left:auto"></span>
     </div>
-    <div class="field"><label>标题</label><input id="d-title"></div>
-    <div class="field"><label>描述</label><textarea id="d-desc"></textarea></div>
-    <div class="field"><label>验收标准</label><textarea id="d-accept"></textarea></div>
-    <div class="field"><label>负责人</label><div id="d-assignee" class="assignee"></div></div>
-    <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
-    <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
-    <div class="field"><label>运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
-    <div class="row">
-      <div class="field"><label>Base ref</label><input id="d-ref" placeholder="HEAD"></div>
-      <div class="field" style="flex:2"><label>本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行"></div>
+    <div class="detail-tabs" role="tablist" aria-label="卡片详情分区">
+      <button type="button" class="detail-tab" id="d-tab-detail" role="tab" aria-controls="d-panel-detail" data-tab="detail">详情</button>
+      <button type="button" class="detail-tab" id="d-tab-comments" role="tab" aria-controls="d-panel-comments" data-tab="comments">留言</button>
+      <button type="button" class="detail-tab" id="d-tab-runs" role="tab" aria-controls="d-panel-runs" data-tab="runs">运行</button>
     </div>
-    <div class="field"><label><input id="d-review" type="checkbox" checked> 跑完进入待审（不由 Agent 直接判定完成）</label></div>
+
+    <section class="tab-panel" id="d-panel-detail" role="tabpanel" aria-labelledby="d-tab-detail">
+      <div class="field"><label for="d-title">标题</label><input id="d-title"></div>
+      <div class="field"><label for="d-desc">描述</label><textarea id="d-desc"></textarea></div>
+      <div class="field"><label for="d-accept">验收标准</label><textarea id="d-accept"></textarea></div>
+      <div class="field"><label>负责人</label><div id="d-assignee" class="assignee"></div></div>
+    </section>
+
+    <section class="tab-panel" id="d-panel-comments" role="tabpanel" aria-labelledby="d-tab-comments" hidden>
+      <div class="field">
+        <label>留言</label>
+        <div id="d-comments" class="comments">还没有留言</div>
+        <div class="comment-row">
+          <input id="d-comment-input" placeholder="写留言…（人和 agent 都能在这张卡上留言）">
+          <button id="d-comment-send" class="ghost">留言</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="d-panel-runs" role="tabpanel" aria-labelledby="d-tab-runs" hidden>
+      <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
+      <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
+      <div class="field"><label for="d-repo">运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
+      <div class="run-grid">
+        <div class="field"><label for="d-ref">Base ref</label><input id="d-ref" placeholder="HEAD"></div>
+        <div class="field"><label for="d-ins">本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行"></div>
+      </div>
+      <div class="field"><label><input id="d-review" type="checkbox" checked> 跑完进入待审（不由 Agent 直接判定完成）</label></div>
+    </section>
+
     <div class="actions">
       <button id="d-close" class="ghost">关闭</button>
+      <span style="flex:1"></span>
       <button id="d-accept-review" class="hidden">通过审查</button>
       <button id="d-reject-review" class="ghost hidden">打回</button>
-      <button id="d-sync">同步运行状态</button>
+      <button id="d-sync" class="hidden">同步运行状态</button>
       <button id="d-save">保存</button>
-      <button id="d-run" class="primary">派发运行</button>
+      <button id="d-run" class="primary hidden">派发运行</button>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  // Embedded under /app: the shell owns navigation, so this page's own nav is
-  // a second, competing one. Drop it; everything else stays untouched.
-  if (new URLSearchParams(location.search).has('embed')) {
-    // The shell already owns navigation and carries the zeus brand, so both
-    // this page's nav and its own title block would be a second, competing
-    // header. Drop them; the tool row and the content are what stays.
-    var ownNav = document.querySelector('header.top nav.nav');
-    if (ownNav) ownNav.remove();
-    var ownBrand = document.querySelector('header.top .brand');
-    if (ownBrand) ownBrand.remove();
+  /* 视图切换：定时任务是这个面板里的一个菜单，点开在面板内展开，
+     不整页跳走；看板的 DOM、筛选与滚动位都留在内存里。 */
+  var VIEWS = {
+    board: ['zeus 交付看板 · 人 + Agent 项目管理', 'Apollo · 项目看板'],
+    scheduled: ['到点出文本 · 不进看板', 'zeus · 定时任务']
+  };
+  function showView(name) {
+    var sched = name === 'scheduled';
+    var v = VIEWS[sched ? 'scheduled' : 'board'];
+    document.getElementById('board').hidden = sched;
+    document.querySelector('.tools').hidden = sched;
+    document.getElementById('view-scheduled').hidden = !sched;
+    document.getElementById('nav-board').classList.toggle('active', !sched);
+    document.getElementById('nav-scheduled').classList.toggle('active', sched);
+    document.getElementById('brand-title').textContent = v[1];
+    document.getElementById('brand-sub').textContent = v[0];
+    if (sched) {
+      var f = document.getElementById('scheduled-frame');
+      if (!f.getAttribute('src')) f.setAttribute('src', '/scheduled?embed=1');
+    }
+    var want = sched ? '/board#scheduled' : '/board';
+    if (location.pathname + location.hash !== want) history.replaceState(null, '', want);
   }
+  function viewFromHash() { return location.hash === '#scheduled' ? 'scheduled' : 'board'; }
+  document.getElementById('nav-scheduled').addEventListener('click', function (e) {
+    e.preventDefault();
+    showView('scheduled');
+  });
+  document.getElementById('nav-board').addEventListener('click', function (e) {
+    e.preventDefault();
+    showView('board');
+  });
+  window.addEventListener('hashchange', function () { showView(viewFromHash()); });
+  if (location.hash === '#scheduled') showView('scheduled');
   var COLS = [
     ['backlog', 'Backlog', '#64748b'],
     ['todo', 'Todo', '#38bdf8'],
@@ -393,6 +466,7 @@ ${ZEUS_FAVICON_LINK}
   };
   var state = {
     tasks: [], participants: [], search: '', assignee: '', detailId: null,
+    detailTab: 'detail', detailReviewable: false,
     // Organizations are injected by the server; the page always talks to one
     // org at a time so cards from different orgs never share a column.
     orgs: Array.isArray(window.__ZEUS_BOARD_ORGS__) ? window.__ZEUS_BOARD_ORGS__ : [],
@@ -405,7 +479,7 @@ ${ZEUS_FAVICON_LINK}
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
 
-  function token() { return localStorage.getItem('zeus_board_token') || ''; }
+  function token() { return window.__ZEUS_PAGE_TOKEN__ || localStorage.getItem('zeus_board_token') || ''; }
 
   function orgQuery() {
     return state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : '';
@@ -471,6 +545,14 @@ ${ZEUS_FAVICON_LINK}
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return esc(iso);
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+      + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function toast(message, isError) {
     var el = document.getElementById('toast');
@@ -909,13 +991,61 @@ ${ZEUS_FAVICON_LINK}
     }).catch(function () { el.textContent = '加载失败'; });
   }
 
+  function loadComments(id) {
+    var el = document.getElementById('d-comments');
+    if (!el) return;
+    api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/comments').then(function (data) {
+      if (state.detailId !== id) return;
+      var list = (data && data.comments) || [];
+      if (!list.length) { el.textContent = '还没有留言'; return; }
+      el.innerHTML = list.map(function (c) {
+        var who = c.authorKind === 'agent' ? c.authorName + ' · agent' : c.authorName;
+        return '<div class="comment"><div class="comment-meta">' + esc(who) + ' · ' + fmtDateTime(c.createdAt) + '</div>'
+          + '<div class="comment-body">' + esc(c.content) + '</div></div>';
+      }).join('');
+      el.scrollTop = el.scrollHeight;
+    }).catch(function () { el.textContent = '加载失败'; });
+  }
+
+  function sendComment() {
+    if (!state.detailId) return;
+    var input = document.getElementById('d-comment-input');
+    var content = input.value.trim();
+    if (!content) return;
+    api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/comments', {
+      method: 'POST',
+      body: { content: content, authorKind: 'human', authorId: 'operator' }
+    }).then(function () {
+      input.value = '';
+      loadComments(state.detailId);
+    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  }
+
+  function setDetailTab(tab) {
+    var allowed = ['detail', 'comments', 'runs'];
+    if (allowed.indexOf(tab) < 0) tab = 'detail';
+    state.detailTab = tab;
+    allowed.forEach(function (name) {
+      var selected = name === tab;
+      var panel = document.getElementById('d-panel-' + name);
+      var trigger = document.getElementById('d-tab-' + name);
+      if (panel) panel.hidden = !selected;
+      if (trigger) trigger.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+    document.getElementById('d-save').classList.toggle('hidden', tab !== 'detail');
+    document.getElementById('d-sync').classList.toggle('hidden', tab !== 'runs');
+    document.getElementById('d-run').classList.toggle('hidden', tab !== 'runs');
+    document.getElementById('d-accept-review').classList.toggle('hidden', !(tab === 'runs' && state.detailReviewable));
+    document.getElementById('d-reject-review').classList.toggle('hidden', !(tab === 'runs' && state.detailReviewable));
+  }
+
   function openDetail(id, silent) {
     var task = null;
     for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) task = state.tasks[i];
     if (!task) return;
     state.detailId = id;
     document.getElementById('d-heading').textContent = id + ' · ' + task.title;
-    document.getElementById('d-meta').textContent = '创建 ' + task.createdAt + ' · 更新 ' + task.updatedAt;
+    document.getElementById('d-meta').textContent = '创建 ' + fmtDateTime(task.createdAt) + ' · 更新 ' + fmtDateTime(task.updatedAt);
     document.getElementById('d-title').value = task.title;
     document.getElementById('d-desc').value = task.description || '';
     document.getElementById('d-accept').value = task.acceptance || '';
@@ -938,9 +1068,9 @@ ${ZEUS_FAVICON_LINK}
     assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null), silent);
     document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
     loadArtifacts(id);
+    loadComments(id);
     var reviewable = task.status === 'in_review' && !!task.execution;
-    document.getElementById('d-accept-review').classList.toggle('hidden', !reviewable);
-    document.getElementById('d-reject-review').classList.toggle('hidden', !reviewable);
+    state.detailReviewable = reviewable;
     var chip = document.getElementById('d-run-chip');
     if (task.execution) {
       chip.style.display = '';
@@ -955,11 +1085,17 @@ ${ZEUS_FAVICON_LINK}
     if (task.execution && !document.getElementById('d-ref').value) {
       document.getElementById('d-ref').value = task.execution.baseRef;
     }
-    if (!silent) document.getElementById('detail').classList.remove('hidden');
+    if (!silent) {
+      state.detailTab = reviewable ? 'runs' : 'detail';
+      document.getElementById('detail').classList.remove('hidden');
+    }
+    setDetailTab(state.detailTab);
   }
 
   function closeDetail() {
     state.detailId = null;
+    state.detailReviewable = false;
+    state.detailTab = 'detail';
     assigneeCombo.close();
     document.getElementById('detail').classList.add('hidden');
   }
@@ -1120,9 +1256,21 @@ ${ZEUS_FAVICON_LINK}
   });
   document.getElementById('c-submit').addEventListener('click', createTask);
   document.getElementById('d-close').addEventListener('click', closeDetail);
+  document.querySelectorAll('.detail-tab').forEach(function (tabButton) {
+    tabButton.addEventListener('click', function () {
+      setDetailTab(tabButton.dataset.tab);
+    });
+  });
   document.getElementById('d-save').addEventListener('click', saveDetail);
   document.getElementById('d-run').addEventListener('click', runDetail);
   document.getElementById('d-sync').addEventListener('click', syncDetail);
+  document.getElementById('d-comment-send').addEventListener('click', sendComment);
+  document.getElementById('d-comment-input').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      sendComment();
+    }
+  });
   document.getElementById('d-accept-review').addEventListener('click', function () { reviewDetail('accept'); });
   document.getElementById('d-reject-review').addEventListener('click', function () { reviewDetail('reject'); });
   document.getElementById('d-status').addEventListener('change', function () {

@@ -5,6 +5,8 @@ import {
   isDue,
   localParts,
   nextRunAt,
+  normalizeGroup,
+  normalizeTags,
   normalizeTimezone,
   normalizeWeekdays,
   parseScheduleText,
@@ -150,5 +152,68 @@ describe('parseScheduleText', () => {
     expect(parseScheduleText('列出十个职场英语单词')).toBeUndefined();
     expect(parseScheduleText('')).toBeUndefined();
     expect(parseScheduleText('25:00')).toBeUndefined();
+  });
+});
+
+
+describe('statutory holiday calendar (P4-05 ⑤)', () => {
+  const shanghai2000 = (day: string) => new Date(`${day}T20:00:00+08:00`);
+
+  it('skips statutory holidays and fires on makeup workdays', () => {
+    const workdays = prompt({ weekdays: [1, 2, 3, 4, 5], skipHolidays: true });
+    // 2026-10-01 Thu is National Day; 2026-09-30 Wed is a normal workday.
+    expect(isDue(workdays, shanghai2000('2026-10-01'))).toBe(false);
+    expect(isDue(workdays, shanghai2000('2026-09-30'))).toBe(true);
+    // 2026-10-10 Sat is a makeup workday; 2026-10-11 Sun is an ordinary weekend.
+    expect(isDue(workdays, shanghai2000('2026-10-10'))).toBe(true);
+    expect(isDue(workdays, shanghai2000('2026-10-11'))).toBe(false);
+    // Without the flag the old Mon–Fri rule is unchanged.
+    expect(isDue(prompt({ weekdays: [1, 2, 3, 4, 5] }), shanghai2000('2026-10-01'))).toBe(true);
+  });
+
+  it('nextRunAt jumps over the whole holiday block', () => {
+    const workdays = prompt({ weekdays: [1, 2, 3, 4, 5], skipHolidays: true });
+    // Wed 2026-09-30 21:00 Shanghai → next is Thu 2026-10-08 20:00 (after 10/1–10/7).
+    const next = nextRunAt(workdays, new Date('2026-09-30T13:00:00Z'));
+    expect(next?.toISOString()).toBe('2026-10-08T12:00:00.000Z');
+  });
+
+  it('nextRunAt lands on a makeup Sunday when Mon–Fri is selected', () => {
+    const workdays = prompt({ weekdays: [1, 2, 3, 4, 5], skipHolidays: true });
+    // 2027 Spring Festival runs 2/5–2/13; Sun 2027-02-14 is a makeup workday.
+    const next = nextRunAt(workdays, new Date('2027-02-13T13:00:00Z'));
+    expect(next?.toISOString()).toBe('2027-02-14T12:00:00.000Z');
+  });
+});
+
+describe('parseScheduleText timezone + holiday awareness', () => {
+  it('reads a zone phrase out of the sentence', () => {
+    expect(parseScheduleText('纽约时间每天早上9点')).toMatchObject({ hourLocal: 9, timezone: 'America/New_York' });
+    expect(parseScheduleText('东京时间 20:00')?.timezone).toBe('Asia/Tokyo');
+    expect(parseScheduleText('每天 20:00 UTC')?.timezone).toBe('UTC');
+    expect(parseScheduleText('每天20:00')?.timezone).toBeUndefined();
+  });
+
+  it('marks 工作日 as holiday-aware while other weekday phrases stay plain', () => {
+    expect(parseScheduleText('工作日早上9:00')).toMatchObject({ weekdays: [1, 2, 3, 4, 5], skipHolidays: true });
+    expect(parseScheduleText('每周一三五20:00')?.skipHolidays).toBeUndefined();
+    expect(parseScheduleText('周末上午十点')?.skipHolidays).toBeUndefined();
+  });
+});
+
+describe('group and tag normalization (P4-05 ③)', () => {
+  it('trims the group, clears blanks and rejects overlong labels', () => {
+    expect(normalizeGroup('  学习  ')).toBe('学习');
+    expect(normalizeGroup('')).toBeUndefined();
+    expect(normalizeGroup(null)).toBeUndefined();
+    expect(() => normalizeGroup('x'.repeat(41))).toThrow(/group/);
+  });
+
+  it('trims, drops empties and de-dupes tags while keeping order', () => {
+    expect(normalizeTags([' 英语 ', '每日', '', '英语', '  学习'])).toEqual(['英语', '每日', '学习']);
+    expect(normalizeTags([])).toBeUndefined();
+    expect(normalizeTags(null)).toBeUndefined();
+    expect(() => normalizeTags(['x'.repeat(25)])).toThrow(/tag/);
+    expect(() => normalizeTags(Array.from({ length: 11 }, (_, i) => `t${i}`))).toThrow(/at most 10/);
   });
 });

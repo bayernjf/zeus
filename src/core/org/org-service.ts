@@ -1087,9 +1087,11 @@ export class OrgService {
    * settle the workspace, write the final outcome and move it to `done`.
    *
    * The worktree is detached, so an agent commit lives only there until this
-   * merge. A conflict (or a dirty checkout on either side) does not block the
-   * approval — the card still goes done with `workspaceMerge` recorded — but
-   * the workspace is kept for manual resolution instead of being archived.
+   * merge. A conflict (or a dirty checkout on either side) blocks the accept:
+   * the task stays in `review`, the workspace is kept, and the error details
+   * carry `workspaceMerge` so callers (board route, daily script) can tell the
+   * operator why. Accepting anyway would mark the card done while the work
+   * silently never reached the product repo (b-050, 2026-12-16).
    */
   acceptTaskReview(taskId: string): OrgTask {
     const task = this.getTask(taskId);
@@ -1101,6 +1103,19 @@ export class OrgService {
     }
     const workspaceMerge = this.mergeReviewedWorkspace(task);
     const settled = !workspaceMerge || workspaceMerge.status === 'merged' || workspaceMerge.status === 'up-to-date';
+    if (!settled && workspaceMerge) {
+      const reason =
+        workspaceMerge.status === 'conflict'
+          ? `conflict${workspaceMerge.files?.length ? ` (${workspaceMerge.files.join(', ')})` : ''}`
+          : workspaceMerge.detail
+            ? `${workspaceMerge.status}: ${workspaceMerge.detail}`
+            : workspaceMerge.status;
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `workspace merge blocked (${reason}); task stays in review`,
+        { details: { workspaceMerge: workspaceMerge as unknown as Record<string, unknown> } },
+      );
+    }
     const workspaceArtifact = settled ? this.settleWorkspace(task) : undefined;
     const baseResult =
       typeof task.result === 'object' && task.result !== null && !Array.isArray(task.result)

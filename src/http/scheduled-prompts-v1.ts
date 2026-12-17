@@ -87,10 +87,16 @@ export function createScheduledPromptRoute(
         prompt: String(body.prompt ?? ''),
         assignee: String(body.assignee ?? ''),
         ...(body.repo !== undefined ? { repo: body.repo } : {}),
+        // P4-03 added per-prompt runtimes, but create forgot to forward it:
+        // a new prompt saved in the editor silently ran on the server default.
+        ...(body.runtime !== undefined ? { runtime: body.runtime } : {}),
         hourLocal: Number(body.hourLocal),
         minuteLocal: Number(body.minuteLocal),
         ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
         ...(body.weekdays !== undefined ? { weekdays: body.weekdays } : {}),
+        ...(body.group !== undefined ? { group: body.group as string | undefined } : {}),
+        ...(body.tags !== undefined ? { tags: body.tags as string[] | undefined } : {}),
+        ...(body.skipHolidays !== undefined ? { skipHolidays: Boolean(body.skipHolidays) } : {}),
         ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
       },
       new Date(),

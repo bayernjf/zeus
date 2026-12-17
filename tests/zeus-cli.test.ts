@@ -125,6 +125,33 @@ describe('zeus CLI', () => {
     expect(calls).toEqual([{ argv: ['--base-url', 'http://zeus.test'], env: expect.any(Object) }]);
   });
 
+  it('dispatches board subcommands without an extra board token', async () => {
+    const out = capture();
+    const calls: Array<{ argv: string[]; env: NodeJS.ProcessEnv }> = [];
+    const code = await runZeusCli(['board', 'task', 'list', '--json'], {
+      ...out,
+      runBoard: async (argv, env) => {
+        calls.push({ argv: [...argv], env });
+        return { code: 0, stdout: '[]\n', stderr: '' };
+      },
+    });
+    expect(code).toBe(0);
+    expect(calls).toEqual([
+      { argv: ['task', 'list', '--json'], env: expect.any(Object) },
+    ]);
+    expect(out.lines).toEqual(['[]']);
+  });
+
+  it('forwards board CLI failure output and exit code', async () => {
+    const out = capture();
+    const code = await runZeusCli(['board', 'task', 'move'], {
+      ...out,
+      runBoard: async () => ({ code: 2, stdout: '', stderr: 'usage failure\n' }),
+    });
+    expect(code).toBe(2);
+    expect(out.errors).toEqual(['usage failure']);
+  });
+
   it('formats durations without rounding into 5m 60.0s', () => {
     expect(formatDuration(359_960)).toBe('6m 0.0s');
     expect(formatDuration(999)).toBe('999ms');

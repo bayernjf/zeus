@@ -95,6 +95,8 @@ import {
   getBoardTaskRoute,
   listBoardArtifactsRoute,
   listBoardParticipantsRoute,
+  listBoardTaskCommentsRoute,
+  createBoardTaskCommentRoute,
   listBoardTasksRoute,
   moveBoardTaskRoute,
   patchBoardTaskRoute,
@@ -102,6 +104,7 @@ import {
   runBoardTaskRoute,
   syncBoardTaskRoute,
 } from './board-v1.js';
+import type { BoardCommentRouteDeps } from './board-v1.js';
 import {
   createScheduledPromptRoute,
   deleteScheduledPromptRoute,
@@ -114,6 +117,17 @@ import {
   runScheduledPromptRoute,
 } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
+import {
+  createChatConversationRoute,
+  getChatConversationRoute,
+  listChatConversationsRoute,
+  listChatEmployeesRoute,
+  listChatSkillsRoute,
+  listChatMessagesRoute,
+  patchChatConversationRoute,
+  postChatMessageRoute,
+} from './chat-v1.js';
+import type { ChatDeps } from './chat-v1.js';
 import {
   apolloMetricsRoute,
   apolloTaskBudgetRoute,
@@ -146,7 +160,8 @@ import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
 import { SCHEDULED_PAGE_HTML } from './scheduled-page.js';
-import { APP_SHELL_PAGE_HTML } from './app-shell-page.js';
+import { readFileSync } from 'node:fs';
+import { ZEUS_FAVICON_LINK } from './page-icon.js';
 import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HUB_STATE_TTL_SECONDS, HubAuthError } from './hub-auth.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
@@ -335,12 +350,16 @@ export type HttpDeps = {
   /** apollo delivery board (six columns) over the org task arm. Mounts
    *  `/board` and `/api/v1/board/*` only when provided. */
   boardService?: BoardService;
+  /** T0-M9e: per-card comment thread (mounted with the board API). */
+  boardComments?: BoardCommentRouteDeps;
   /**
    * Operator-defined scheduled prompts. The HTTP face only manages the saved
    * instruction; firing is injected by the process so the same dispatcher the
    * board uses is reused.
    */
   scheduledPrompts?: ScheduledPromptDeps;
+  /** T0-M9a: office chat windows (employee × runtime). Mounts `/api/v1/chat/*`. */
+  chat?: ChatDeps;
   /** apollo run store, read by board sync to surface the run output tail in
    *  card evidence. Optional; absent, evidence keeps its pre-output shape. */
   apolloRunsStore?: ApolloRunStore;
@@ -510,6 +529,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     ...(deps.version ? { version: deps.version } : {}),
     ts: now().toISOString(),
   }));
+  // 这个进程对外的门。HTTP 面一直是 API 优先——页面是后来的附属品，早年还得
+  // 靠 `python -m http.server` 另起一个静态站才有界面（audit-2026-09 §B-35：
+  // 「Web 监督台的启动路径在运行手册里不存在」），所以 `/` 从来没有人定义过，
+  // 落到了 Fastify 的 404 JSON。现在面板由内核托管，门就该指过去：打开地址看
+  // 到的应该是 zeus，而不是一段 "Route GET:/ not found"。
+  // 页面缺失时保持原来的 404 —— 不带 web/ 的部署仍然是一个纯 API 进程。
+  app.get('/', async (_request: FastifyRequest, reply: FastifyReply) => {
+    if (supervisorPageHtml() === undefined) {
+      return reply
+        .code(404)
+        .send({ message: 'Route GET:/ not found', error: 'Not Found', statusCode: 404 });
+    }
+    return reply.redirect('/supervisor', 302);
+  });
 
   // Scraper face (design-observability §6): the same snapshot /api/metrics
   // answers as JSON, in Prometheus text format. Deliberately outside the
@@ -661,7 +694,26 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         ? 'ok'
         : 'csrf';
     };
+    const bearerFrom = (request: FastifyRequest): string => {
+      const header = request.headers.authorization ?? '';
+      return header.startsWith('Bearer ') ? header.slice(7) : '';
+    };
+    /**
+     * Explicit bearer credentials win over the session cookie. Machine clients
+     * (nudge, CLI) sometimes share a browser profile that also carries a valid
+     * hub cookie; the cookie must not turn their write into a CSRF refusal.
+     * CSRF still applies whenever the cookie is the only credential present.
+     */
     const requireBearer = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+      const presented = bearerFrom(request);
+      if (presented) {
+        if (constantTimeEqual(presented, expected)) return;
+        await reply
+          .code(401)
+          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+          .send({ error: 'unauthorized' });
+        return;
+      }
       const session = hubSessionGate(request);
       if (session === 'ok') return;
       if (session === 'csrf') {
@@ -670,23 +722,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
         return;
       }
-      const header = request.headers.authorization ?? '';
-      const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-      if (!presented) {
-        // RFC 6750 §3: a 401 from a bearer-protected resource carries a
-        // WWW-Authenticate challenge. With no credentials to reject there is no
-        // error code - the challenge alone tells the client to send a token.
-        await reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
-        return;
-      }
-      if (!constantTimeEqual(presented, expected)) {
-        // Credentials were presented and rejected: say so, so a client can tell
-        // "I forgot the token" from "my token is stale" without guessing.
-        await reply
-          .code(401)
-          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
-          .send({ error: 'unauthorized' });
-      }
+      // RFC 6750 §3: a 401 from a bearer-protected resource carries a
+      // WWW-Authenticate challenge. With no credentials to reject there is no
+      // error code - the challenge alone tells the client to send a token.
+      await reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
     };
 
     // Accept the operator bearer token or a service-identity credential that
@@ -700,6 +739,31 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         // authority, so the cookie satisfies every scope rather than one
         // minted scope. Reads need nothing more; writes must echo the seal's
         // CSRF half, which a cross-site form cannot read out of the cookie.
+        // Explicit bearer credentials are checked first so a machine caller
+        // carrying a browser cookie is not blocked by the CSRF gate.
+        const presented = bearerFrom(request);
+        if (presented) {
+          if (constantTimeEqual(presented, expected)) return;
+          if (deps.serviceIdentityVerifyKey) {
+            const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
+            if (
+              claims &&
+              authorizeServiceCredential(
+                claims,
+                'zeus',
+                requiredScope,
+                Math.floor(Date.now() / 1000),
+              )
+            ) {
+              return;
+            }
+          }
+          await reply
+            .code(401)
+            .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+            .send({ error: 'unauthorized' });
+          return;
+        }
         const session = hubSessionGate(request);
         if (session === 'ok') return;
         if (session === 'csrf') {
@@ -708,35 +772,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
             .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
           return;
         }
-        const header = request.headers.authorization ?? '';
-        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-        if (!presented) {
-          await reply
-            .code(401)
-            .header('WWW-Authenticate', 'Bearer')
-            .send({ error: 'unauthorized' });
-          return;
-        }
-        if (constantTimeEqual(presented, expected)) {
-          return;
-        }
-        if (deps.serviceIdentityVerifyKey) {
-          const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
-          if (
-            claims &&
-            authorizeServiceCredential(
-              claims,
-              'zeus',
-              requiredScope,
-              Math.floor(Date.now() / 1000),
-            )
-          ) {
-            return;
-          }
-        }
         await reply
           .code(401)
-          .header('WWW-Authenticate', 'Bearer error="invalid_token"')
+          .header('WWW-Authenticate', 'Bearer')
           .send({ error: 'unauthorized' });
       };
 
@@ -3349,22 +3387,72 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           '\\u003c',
         )};</script>`;
       };
+      // The Web supervisor: zeus's own console (monitor / oversight / org /
+      // runtimes / catalog / memory / roster / audit / grants). It used to ship
+      // as a loose file that only opened through `python -m http.server 5173
+      // --directory web`, so the product had no address of its own and every
+      // API call needed a CORS whitelist. Served from here it shares the
+      // origin with the API — no whitelist, no second process.
+      app.get('/supervisor', async (_request: FastifyRequest, reply: FastifyReply) => {
+        const html = supervisorPageHtml();
+        if (html === undefined) {
+          return reply
+            .code(404)
+            .send({ message: 'web/supervisor/index.html not found', error: 'Not Found', statusCode: 404 });
+        }
+        // Served from the same origin as the API it drives, so the page needs
+        // no hand-typed address and no CORS whitelist. The operator token is
+        // injected the same way the board page's org list is: the process
+        // already holds it, and asking the operator to paste it into a second
+        // page is what kept this console half-connected.
+        const connScript = deps.internalToken
+          ? `<script>window.__ZEUS_SUPERVISOR_CONN__=${JSON.stringify({
+              token: deps.internalToken,
+            }).replace(/</g, '\\u003c')};</script>`
+          : '';
+        return reply
+          .type('text/html; charset=utf-8')
+          .send(html.replace('</head>', `${ZEUS_FAVICON_LINK}${connScript}</head>`));
+      });
+      // The supervisor draws every colour from this file. Under the old setup
+      // (`python -m http.server --directory web`) the page sat at
+      // `/supervisor/index.html` and its `../zeus-tokens.css` resolved; served
+      // from here the page is `/supervisor`, so the same relative link lands on
+      // `/zeus-tokens.css` — which 404s. Missing it does not degrade gracefully:
+      // every `var(--…)` becomes invalid and the console renders as unstyled
+      // black-on-white, which reads as "the dark theme is gone".
+      app.get('/zeus-tokens.css', async (_request: FastifyRequest, reply: FastifyReply) => {
+        const css = readWebAsset('zeus-tokens.css');
+        if (css === undefined) {
+          return reply
+            .code(404)
+            .send({ message: 'web/zeus-tokens.css not found', error: 'Not Found', statusCode: 404 });
+        }
+        return reply.type('text/css; charset=utf-8').send(css);
+      });
       app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
         const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
       // The scheduled-prompt console: same credentials as the board, different
       // job — this is where a recurring prompt is authored, paused and fired.
-      app.get('/scheduled', async (_request: FastifyRequest, reply: FastifyReply) => {
-        const html = SCHEDULED_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
+      app.get('/scheduled', async (request: FastifyRequest, reply: FastifyReply) => {
+        // Embedded in the supervisor's own content area (`?embed=1`). There the
+        // host already holds the operator token, so this hands the same token
+        // down instead of booting the hub sign-in: a sign-in redirect inside an
+        // iframe replaces the panel with a login form, which reads as "the
+        // console is gone" rather than "you are signed out".
+        const embedded = (request.query as Record<string, unknown>).embed === '1';
+        const embeddedToken =
+          embedded && deps.internalToken
+            ? `<script>window.__ZEUS_PAGE_TOKEN__=${JSON.stringify(deps.internalToken).replace(
+                /</g,
+                '\\u003c',
+              )};</script>`
+            : '';
+        const authScript = embedded && deps.internalToken ? embeddedToken : boardAuthScript;
+        const html = SCHEDULED_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
-      });
-      // One URL for both faces. The board and the scheduled console are separate
-      // single-file documents, so the shell stacks them as two frames under a
-      // shared tab bar instead of merging 2,200 lines of template. /board and
-      // /scheduled stay reachable as deep links and as the shell's frame sources.
-      app.get('/app', async (_request: FastifyRequest, reply: FastifyReply) => {
-        return reply.type('text/html; charset=utf-8').send(APP_SHELL_PAGE_HTML);
       });
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardParticipantsRoute(board, request, reply));
@@ -3394,6 +3482,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         acceptBoardReviewRoute(boardDeps, request, reply));
       app.post('/api/v1/board/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         rejectBoardReviewRoute(boardDeps, request, reply));
+      // T0-M9e: the card's own thread — humans and agent employees comment alike.
+      if (deps.boardComments) {
+        const commentDeps = deps.boardComments;
+        app.get('/api/v1/board/tasks/:id/comments', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+          listBoardTaskCommentsRoute(board, commentDeps, request, reply));
+        app.post('/api/v1/board/tasks/:id/comments', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          createBoardTaskCommentRoute(board, commentDeps, request, reply));
+      }
 
       // Scheduled prompts: a saved instruction plus a local-time trigger. A fire
       // goes through the same create + dispatch path as a hand-made card, so the
@@ -3419,6 +3515,28 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         app.post('/api/v1/scheduled-prompts/parse', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           parseScheduledPromptTextRoute(scheduledDeps, request, reply));
       }
+    }
+
+    // T0-M9a: office chat windows (employee × runtime). Same bearer face and
+    // scopes as the board; mounted when the chat store is assembled.
+    if (deps.chat) {
+      const chat = deps.chat;
+      app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatEmployeesRoute(chat, request, reply));
+      app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatSkillsRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        createChatConversationRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatConversationsRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getChatConversationRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatMessagesRoute(chat, request, reply));
+      app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        patchChatConversationRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        postChatMessageRoute(chat, request, reply));
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and
@@ -3653,6 +3771,37 @@ export const DEFAULT_HTTP_PORT = 8787;
  *  ephemeral port (tests, probes) pass `port: 0` and read the bound port back
  *  from `app.server.address()`. Enterprise sits behind a gateway
  *  (design-http-transport §2.1). */
+let supervisorHtmlCache: string | undefined;
+/** The supervisor page as shipped in `web/`. Read once: it is a build-time
+ *  artefact of this repo, not something the process writes. */
+function supervisorPageHtml(): string | undefined {
+  if (supervisorHtmlCache !== undefined) return supervisorHtmlCache;
+  try {
+    // `dist/http/server.js` and `src/http/server.ts` both sit one level under
+    // the package root, so `../../web` resolves identically in build and test.
+    supervisorHtmlCache = readFileSync(
+      new URL('../../web/supervisor/index.html', import.meta.url),
+      'utf8',
+    );
+  } catch {
+    return undefined;
+  }
+  return supervisorHtmlCache;
+}
+const webAssetCache = new Map<string, string>();
+/** A static file under `web/`, cached after the first read. Undefined when the
+ *  file is missing, so the caller can answer 404 instead of a 500. */
+function readWebAsset(relativePath: string): string | undefined {
+  const hit = webAssetCache.get(relativePath);
+  if (hit !== undefined) return hit;
+  try {
+    const text = readFileSync(new URL(`../../web/${relativePath}`, import.meta.url), 'utf8');
+    webAssetCache.set(relativePath, text);
+    return text;
+  } catch {
+    return undefined;
+  }
+}
 export async function startServer(deps: HttpDeps, options: StartOptions = {}): Promise<FastifyInstance> {
   const app = await createHttpServer(deps);
   await app.listen({ host: options.host ?? DEFAULT_HTTP_HOST, port: options.port ?? DEFAULT_HTTP_PORT });

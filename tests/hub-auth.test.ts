@@ -229,6 +229,41 @@ describe('operator face accepts the hub session', () => {
     expect(withCsrf.statusCode).not.toBe(403);
   });
 
+  it('lets an explicit bearer win over a cookie session on writes', async () => {
+    const hub = makeHub();
+    const session = hub.newSession({ sub: 'usr_9', email: 'm@local.test' });
+    const cookie = `${HUB_SESSION_COOKIE}=${hub.seal(session)}`;
+    const app = await mount(hub);
+
+    // A machine client (e.g. the nudge extension) can share the browser's
+    // cookie jar while presenting its operator bearer; the cookie must not
+    // turn the write into a CSRF refusal.
+    const byToken = await app.inject({
+      method: 'POST',
+      url: '/api/executors',
+      headers: {
+        cookie,
+        authorization: `Bearer ${OPERATOR}`,
+        'content-type': 'application/json',
+      },
+      payload: { executorId: 'ex-bearer', name: 'n', capabilities: [] },
+    });
+    expect(byToken.statusCode).not.toBe(403);
+
+    const badToken = await app.inject({
+      method: 'POST',
+      url: '/api/executors',
+      headers: {
+        cookie,
+        authorization: 'Bearer wrong-token',
+        'content-type': 'application/json',
+      },
+      payload: { executorId: 'ex-bad', name: 'n', capabilities: [] },
+    });
+    expect(badToken.statusCode).toBe(401);
+    expect((badToken.json() as { error: string }).error).toBe('unauthorized');
+  });
+
   it('reports the token kind on /api/auth/me for a bearer caller', async () => {
     const app = await mount(makeHub());
     const res = await app.inject({

@@ -171,6 +171,29 @@ ${ZEUS_FAVICON_LINK}
   .run .err { color: var(--bad); }
   .runs .none { color: var(--muted); font-size: 13px; }
   .toast.err { border-color: rgba(251,113,133,.6); color: #ffd7de; }
+  .filters { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
+  .filters.hidden { display: none; }
+  .filter-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .filter-label { font-size: 12px; color: var(--muted); flex: none; width: 30px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
+    background: transparent; font-size: 12px; color: var(--muted); cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { background: rgba(96,165,250,.16); border-color: var(--accent); color: var(--text); }
+  .group-head {
+    margin: 18px 0 8px; font-size: 12px; color: var(--muted); letter-spacing: .04em;
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  .group-head b { color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: 0; }
+  .group-head:first-child { margin-top: 0; }
+  .group-badge {
+    font-size: 11px; border: 1px solid var(--line); border-radius: 999px;
+    padding: 1px 8px; color: var(--accent); border-color: rgba(96,165,250,.4); flex: none;
+  }
+  .tag { font-size: 11px; color: var(--muted); opacity: .9; }
+  .check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .check input { margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -183,8 +206,8 @@ ${ZEUS_FAVICON_LINK}
     </div>
   </div>
   <nav class="nav">
-    <a href="/app">项目看板</a>
-    <a href="/app?tab=scheduled" class="active">定时任务</a>
+    <a href="/board">项目看板</a>
+    <a href="/scheduled" class="active">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" style="width:auto" hidden></select>
@@ -198,11 +221,16 @@ ${ZEUS_FAVICON_LINK}
     每条定时任务 = 一个时间 + 一段指令 + 一个运行时。到点后 zeus 直接让运行时回答这条指令，
     答案就存在这里，点开即可读全文。不建看板卡、不进审批、不占仓库。
   </p>
+  <section id="filters" class="filters hidden">
+    <div class="filter-line"><span class="filter-label">分组</span><div class="chips" id="group-chips"></div></div>
+    <div class="filter-line"><span class="filter-label">标签</span><div class="chips" id="tag-chips"></div></div>
+  </section>
   <section id="list"></section>
   <div id="empty" class="empty hidden">
     还没有定时任务。点右上角「＋ 新建定时任务」，例如：<br>
     「每天晚上 20:00 列出 10 个计算机行业职场常见英语单词及例句」。
   </div>
+  <div id="no-match" class="empty hidden">当前分组 / 标签下没有匹配的定时任务。</div>
 </main>
 
 <div id="toast" class="toast"></div>
@@ -222,10 +250,14 @@ ${ZEUS_FAVICON_LINK}
     <p class="hint">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
     <div class="field"><label>名称</label><input id="e-name" placeholder="每日职场英语单词"></div>
     <div class="field"><label>给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…"></textarea></div>
+    <div class="grid2">
+      <div class="field"><label>分组（可选）</label><input id="e-group" placeholder="例如：学习 / 工作 / 周报"></div>
+      <div class="field"><label>标签（可选，逗号分隔）</label><input id="e-tags" placeholder="例如：英语, 每日"></div>
+    </div>
     <div class="field">
       <label>用一句话说时间（可选，会回填下面的时间与重复）</label>
       <div class="nl">
-        <input id="e-nl" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00">
+        <input id="e-nl" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点">
         <button type="button" id="e-nl-parse">解析</button>
       </div>
     </div>
@@ -238,6 +270,7 @@ ${ZEUS_FAVICON_LINK}
           <option value="Asia/Tokyo">Asia/Tokyo（东京）</option>
           <option value="Asia/Singapore">Asia/Singapore（新加坡）</option>
           <option value="Europe/London">Europe/London（伦敦）</option>
+          <option value="America/New_York">America/New_York（纽约）</option>
           <option value="America/Los_Angeles">America/Los_Angeles（洛杉矶）</option>
           <option value="UTC">UTC</option>
         </select>
@@ -255,6 +288,9 @@ ${ZEUS_FAVICON_LINK}
         <button type="button" class="day" data-day="6">六</button>
         <button type="button" class="day" data-day="7">日</button>
       </div>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="e-holidays"> 跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</label>
     </div>
     <div class="field">
       <label>运行时（谁来回答）</label>
@@ -293,16 +329,12 @@ ${ZEUS_FAVICON_LINK}
 
 <script>
 (function () {
-  // Embedded under /app: the shell owns navigation, so this page's own nav is
-  // a second, competing one. Drop it; everything else stays untouched.
+  /* 被看板以 ?embed=1 嵌进“定时任务”视图时，收掉自己的页头与菜单——
+     标题与切换由宿主面板提供，这里只留内容，避免两层导航。 */
   if (new URLSearchParams(location.search).has('embed')) {
-    // The shell already owns navigation and carries the zeus brand, so both
-    // this page's nav and its own title block would be a second, competing
-    // header. Drop them; the tool row and the content are what stays.
-    var ownNav = document.querySelector('header.top nav.nav');
-    if (ownNav) ownNav.remove();
-    var ownBrand = document.querySelector('header.top .brand');
-    if (ownBrand) ownBrand.remove();
+    /* 收起来而不是删掉：本页脚本按 id 绑按钮，删了会拿到 null。 */
+    var top = document.querySelector('header.top');
+    if (top) top.style.display = 'none';
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var state = {
@@ -314,6 +346,8 @@ ${ZEUS_FAVICON_LINK}
     editingId: null,
     days: [],
     daily: true,
+    groupFilter: '',
+    tagFilter: '',
     seen: {},
     historyId: null,
     currentOutput: '',
@@ -341,7 +375,7 @@ ${ZEUS_FAVICON_LINK}
     return !!(prompt.lastFiredAt && state.seen[prompt.id] !== prompt.lastFiredAt);
   }
 
-  function token() { return localStorage.getItem('zeus_board_token') || ''; }
+  function token() { return window.__ZEUS_PAGE_TOKEN__ || localStorage.getItem('zeus_board_token') || ''; }
   function authed() { return hubAuth ? !!hubCsrf : !!token(); }
   function loginUrl() { return '/auth/model-hub/login?return_to=' + encodeURIComponent('/scheduled'); }
   function orgQuery() { return state.orgId ? '?organizationId=' + encodeURIComponent(state.orgId) : ''; }
@@ -406,8 +440,49 @@ ${ZEUS_FAVICON_LINK}
     var hh = String(p.hourLocal).padStart(2, '0');
     var mm = String(p.minuteLocal).padStart(2, '0');
     var days = p.weekdays || [];
-    if (!days.length) return '每天 ' + hh + ':' + mm;
-    return '每' + days.map(function (d) { return WEEK[d]; }).join('/') + ' ' + hh + ':' + mm;
+    var base = !days.length ? '每天 ' + hh + ':' + mm : '每' + days.map(function (d) { return WEEK[d]; }).join('/') + ' ' + hh + ':' + mm;
+    return p.skipHolidays ? base + ' · 跳过法定节假日' : base;
+  }
+  function parseTagsInput(raw) {
+    return String(raw || '').split(/[,，]/).map(function (item) { return item.trim(); })
+      .filter(function (item) { return item.length > 0; });
+  }
+  function renderFilterChips(hostId, kind, all, current) {
+    var host = document.getElementById(hostId);
+    host.textContent = '';
+    var values = [{ value: '', label: '全部' }].concat(all.map(function (name) {
+      return { value: name, label: name };
+    }));
+    values.forEach(function (item) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.setAttribute('data-filter-kind', kind);
+      chip.setAttribute('data-filter-val', item.value);
+      chip.setAttribute('aria-pressed', current === item.value ? 'true' : 'false');
+      chip.textContent = item.label;
+      host.append(chip);
+    });
+  }
+  function renderFilters() {
+    var box = document.getElementById('filters');
+    if (!state.prompts.length) { box.classList.add('hidden'); return; }
+    var groups = {};
+    var tags = {};
+    state.prompts.forEach(function (p) {
+      if (p.group) groups[p.group] = true;
+      (p.tags || []).forEach(function (tag) { tags[tag] = true; });
+    });
+    var groupList = Object.keys(groups).sort(function (a, b) { return a.localeCompare(b, 'zh'); });
+    var tagList = Object.keys(tags).sort(function (a, b) { return a.localeCompare(b, 'zh'); });
+    if (!groupList.length && !tagList.length) { box.classList.add('hidden'); return; }
+    if (state.groupFilter && groupList.indexOf(state.groupFilter) < 0) state.groupFilter = '';
+    if (state.tagFilter && tagList.indexOf(state.tagFilter) < 0) state.tagFilter = '';
+    renderFilterChips('group-chips', 'group', groupList, state.groupFilter);
+    renderFilterChips('tag-chips', 'tag', tagList, state.tagFilter);
+    document.getElementById('group-chips').parentNode.style.display = groupList.length ? '' : 'none';
+    document.getElementById('tag-chips').parentNode.style.display = tagList.length ? '' : 'none';
+    box.classList.remove('hidden');
   }
   function shortRef(ref) {
     if (!ref) return '未指派';
@@ -445,11 +520,42 @@ ${ZEUS_FAVICON_LINK}
   }
 
   function render() {
+    renderFilters();
     var list = document.getElementById('list');
     var empty = document.getElementById('empty');
+    var noMatch = document.getElementById('no-match');
     list.textContent = '';
     empty.classList.toggle('hidden', state.prompts.length > 0);
-    state.prompts.forEach(function (p) {
+    var visible = state.prompts.filter(function (p) {
+      if (state.groupFilter && (p.group || '') !== state.groupFilter) return false;
+      if (state.tagFilter && (p.tags || []).indexOf(state.tagFilter) < 0) return false;
+      return true;
+    });
+    noMatch.classList.toggle('hidden', !(state.prompts.length > 0 && visible.length === 0));
+    var grouping = !state.groupFilter && !state.tagFilter;
+    if (!grouping) {
+      visible.forEach(function (p) { list.append(buildRow(p)); });
+      return;
+    }
+    var buckets = {};
+    var order = [];
+    visible.forEach(function (p) {
+      var key = p.group || '';
+      if (!Object.prototype.hasOwnProperty.call(buckets, key)) { buckets[key] = []; order.push(key); }
+      buckets[key].push(p);
+    });
+    var named = order.filter(function (key) { return key !== ''; }).sort(function (a, b) { return a.localeCompare(b, 'zh'); });
+    if (Object.prototype.hasOwnProperty.call(buckets, '')) named.push('');
+    named.forEach(function (key) {
+      var head = document.createElement('div');
+      head.className = 'group-head';
+      head.innerHTML = '<b>' + esc(key || '未分组') + '</b><span>' + buckets[key].length + ' 条</span>';
+      list.append(head);
+      buckets[key].forEach(function (p) { list.append(buildRow(p)); });
+    });
+  }
+
+  function buildRow(p) {
       var row = document.createElement('div');
       row.className = 'row' + (p.enabled ? '' : ' off');
       var last = '';
@@ -461,10 +567,12 @@ ${ZEUS_FAVICON_LINK}
       } else {
         last = '还没跑过';
       }
+      var tagsHtml = (p.tags || []).map(function (tag) { return '<span class="tag">#' + esc(tag) + '</span>'; }).join('');
       row.innerHTML =
         '<div class="row-main">' +
           '<div class="row-head">' + (hasUnread(p) ? '<span class="unread" title="上次跑完还没看"></span>' : '') +
             '<span class="row-title">' + esc(p.name) + '</span>' +
+            (p.group ? '<span class="group-badge">' + esc(p.group) + '</span>' : '') +
             '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? '运行中' : '已暂停') + '</span>' +
           '</div>' +
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
@@ -473,6 +581,7 @@ ${ZEUS_FAVICON_LINK}
             '<span>' + esc(p.timezone) + '</span>' +
             '<span>' + (p.nextRunAt ? '下次 <b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : '已暂停') + '</span>' +
             '<span>运行时 ' + esc(p.runtime || '默认') + '</span>' +
+            tagsHtml +
           '</div>' +
           '<div class="row-last">' + last + '</div>' +
         '</div>' +
@@ -483,8 +592,7 @@ ${ZEUS_FAVICON_LINK}
           '<button data-act="edit" data-id="' + esc(p.id) + '">编辑</button>' +
           '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">删除</button>' +
         '</div>';
-      list.append(row);
-    });
+      return row;
   }
 
   function findPrompt(id) {
@@ -541,8 +649,18 @@ ${ZEUS_FAVICON_LINK}
     var hh = prompt ? prompt.hourLocal : 20;
     var mm = prompt ? prompt.minuteLocal : 0;
     document.getElementById('e-time').value = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
-    document.getElementById('e-tz').value = prompt ? prompt.timezone : 'Asia/Shanghai';
-    if (prompt && !prompt.timezone) document.getElementById('e-tz').value = 'Asia/Shanghai';
+    var tzSel = document.getElementById('e-tz');
+    var wantedTz = prompt && prompt.timezone ? prompt.timezone : 'Asia/Shanghai';
+    if (!Array.prototype.some.call(tzSel.options, function (opt) { return opt.value === wantedTz; })) {
+      var extra = document.createElement('option');
+      extra.value = wantedTz;
+      extra.textContent = wantedTz;
+      tzSel.append(extra);
+    }
+    tzSel.value = wantedTz;
+    document.getElementById('e-group').value = prompt && prompt.group ? prompt.group : '';
+    document.getElementById('e-tags').value = prompt && prompt.tags ? prompt.tags.join(', ') : '';
+    document.getElementById('e-holidays').checked = !!(prompt && prompt.skipHolidays);
     state.days = prompt && prompt.weekdays ? prompt.weekdays.slice() : [];
     state.daily = state.days.length === 0;
     syncDayButtons();
@@ -567,7 +685,10 @@ ${ZEUS_FAVICON_LINK}
       hourLocal: Number(parts[0]),
       minuteLocal: Number(parts[1]),
       timezone: document.getElementById('e-tz').value,
-      weekdays: state.daily ? [] : state.days.slice()
+      weekdays: state.daily ? [] : state.days.slice(),
+      group: document.getElementById('e-group').value.trim(),
+      tags: parseTagsInput(document.getElementById('e-tags').value),
+      skipHolidays: document.getElementById('e-holidays').checked
     };
     var error = document.getElementById('e-error');
     error.textContent = '';
@@ -953,9 +1074,22 @@ ${ZEUS_FAVICON_LINK}
             state.days = [];
           }
           syncDayButtons();
+          if (parsed.timezone) {
+            var tzSel = document.getElementById('e-tz');
+            if (!Array.prototype.some.call(tzSel.options, function (opt) { return opt.value === parsed.timezone; })) {
+              var tzOption = document.createElement('option');
+              tzOption.value = parsed.timezone;
+              tzOption.textContent = parsed.timezone;
+              tzSel.append(tzOption);
+            }
+            tzSel.value = parsed.timezone;
+          }
+          document.getElementById('e-holidays').checked = !!parsed.skipHolidays;
           toast('已识别：每' + (parsed.weekdays && parsed.weekdays.length
             ? parsed.weekdays.map(function (d) { return WEEK[d]; }).join('/')
-            : '天') + ' ' + hh + ':' + mm);
+            : '天') + ' ' + hh + ':' + mm +
+            (parsed.timezone ? ' · ' + parsed.timezone : '') +
+            (parsed.skipHolidays ? ' · 跳过法定节假日' : ''));
         })
         .catch(function (error) { toast(error.message, true); });
     });
@@ -974,6 +1108,15 @@ ${ZEUS_FAVICON_LINK}
         syncDayButtons();
       });
     }
+    document.getElementById('filters').addEventListener('click', function (event) {
+      var target = event.target;
+      var kind = target && target.getAttribute && target.getAttribute('data-filter-kind');
+      if (!kind) return;
+      var val = target.getAttribute('data-filter-val') || '';
+      if (kind === 'group') state.groupFilter = state.groupFilter === val ? '' : val;
+      if (kind === 'tag') state.tagFilter = state.tagFilter === val ? '' : val;
+      render();
+    });
     document.getElementById('list').addEventListener('click', function (event) {
       var target = event.target;
       if (!target) return;

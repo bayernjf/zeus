@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "profiles": {
+    "fast": [
+      "typecheck"
+    ]
+  },
+  "checks": [
+    {
+      "id": "typecheck",
+      "title": "TypeScript typecheck passes",
+      "kind": "check",
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "required": true,
+      "timeoutMs": 120000
+    }
+  ]
+}

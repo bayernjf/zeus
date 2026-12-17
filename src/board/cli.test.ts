@@ -127,6 +127,41 @@ describe('board CLI', () => {
     expect(calls[0]?.auth).toBeNull();
   });
 
+  it('comments on a card as an agent or a human', async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({
+      status: 201,
+      body: { id: 'cmt_1', taskId: 'b-001', authorName: 'doubao' },
+    }));
+    const result = await runBoardCli(
+      ['task', 'comment', 'b-001', '看完了', 'LGTM', '--from', '@agent:emp-doubao'],
+      { baseUrl: 'http://zeus.test', token: 'tok', fetchImpl },
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('commented on b-001');
+    expect(calls[0]?.url).toBe('http://zeus.test/api/v1/board/tasks/b-001/comments');
+    expect(calls[0]?.method).toBe('POST');
+    expect(calls[0]?.body).toEqual({
+      content: '看完了 LGTM',
+      authorKind: 'agent',
+      authorId: 'emp-doubao',
+    });
+
+    const human = await runBoardCli(['task', 'comment', 'b-001', '看下'], {
+      baseUrl: 'http://zeus.test',
+      token: 'tok',
+      fetchImpl,
+    });
+    expect(human.code).toBe(0);
+    expect((calls[1]?.body as { authorKind: string; authorId: string }).authorKind).toBe('human');
+
+    const bad = await runBoardCli(['task', 'comment', 'b-001', 'x', '--from', 'nobody'], {
+      fetchImpl,
+    });
+    expect(bad.code).toBe(2);
+    const missingText = await runBoardCli(['task', 'comment', 'b-001'], { fetchImpl });
+    expect(missingText.code).toBe(2);
+  });
+
   it('has a usage screen', async () => {
     const help = await runBoardCli([], { fetchImpl: vi.fn() as unknown as typeof fetch });
     expect(help.code).toBe(0);

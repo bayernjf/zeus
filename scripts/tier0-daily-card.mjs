@@ -9,7 +9,9 @@
  * Approval is switched by TIER0_DAILY_ACCEPT: off by default (the card parks in
  * review for a human), on in the launchd wrapper so an unattended 09:00 run
  * closes its own loop. It exits 0 when the card reached in_review (or was
- * accepted), 2 when the run failed, 1 on a setup error.
+ * accepted), 2 when the run failed, 1 on a setup error. If the accept cannot
+ * merge the worktree back into the base repo (dirty base, conflict) the card
+ * stays in_review and the log records `merge-blocked` with the reason.
  *
  * Required env:
  *   ZEUS_BASE_URL   default http://127.0.0.1:8787
@@ -86,7 +88,11 @@ async function maybeAccept(card, why) {
   if (!ACCEPT || !card?.id || card.status !== 'in_review') return false;
   const accepted = await api(`/api/v1/board/tasks/${card.id}/review/accept`, { method: 'POST', body: {} });
   const ok = accepted.status >= 200 && accepted.status < 300;
-  log(ok ? 'accepted' : 'accept-failed', {
+  // Accept refuses to settle when the worktree commit cannot be merged into
+  // the base branch (dirty checkout / conflict). That is not a failed run: the
+  // card stays in_review for a human, but it must be visible in the log.
+  const mergeBlocked = !ok && accepted.body?.details?.workspaceMerge;
+  log(ok ? 'accepted' : mergeBlocked ? 'merge-blocked' : 'accept-failed', {
     card: card.id,
     why,
     status: accepted.status,

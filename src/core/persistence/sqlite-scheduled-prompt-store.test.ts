@@ -154,3 +154,42 @@ describe('run history has a floor and a ceiling', () => {
     expect(DEFAULT_PROMPT_RUN_KEEP).toBe(200);
   });
 });
+
+
+describe('group, tags and holiday flag round-trip (P4-05 ③⑤)', () => {
+  it('stores them in both stores and lets a patch clear them', () => {
+    for (const store of [new MemoryScheduledPromptStore(), sqliteStore()]) {
+      const created = store.create(
+        { ...input, group: ' 学习 ', tags: ['英语', ' 每日 ', '英语', ''], skipHolidays: true },
+        new Date('2026-12-01T00:00:00Z'),
+      );
+      expect(created.group).toBe('学习');
+      expect(created.tags).toEqual(['英语', '每日']);
+      expect(created.skipHolidays).toBe(true);
+
+      const read = store.get(created.id);
+      expect(read?.group).toBe('学习');
+      expect(read?.tags).toEqual(['英语', '每日']);
+      expect(read?.skipHolidays).toBe(true);
+
+      // Omitting the fields keeps them; an unchanged patch must not wipe them.
+      const kept = store.update(created.id, { name: '改名' }, new Date('2026-12-02T00:00:00Z'));
+      expect(kept.group).toBe('学习');
+      expect(kept.tags).toEqual(['英语', '每日']);
+      expect(kept.skipHolidays).toBe(true);
+
+      const cleared = store.update(
+        created.id,
+        { group: '', tags: [], skipHolidays: false },
+        new Date('2026-12-03T00:00:00Z'),
+      );
+      expect(cleared.group).toBeUndefined();
+      expect(cleared.tags).toBeUndefined();
+      expect(cleared.skipHolidays).toBeUndefined();
+      const reopened = store.get(created.id);
+      expect(reopened?.group).toBeUndefined();
+      expect(reopened?.tags).toBeUndefined();
+      expect(reopened?.skipHolidays).toBeUndefined();
+    }
+  });
+});

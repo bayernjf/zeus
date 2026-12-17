@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zeus 监督台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f1419'/%3E%3Cpath d='M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z' fill='none' stroke='%23e2a336' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='11.5' r='2' fill='%23e2a336'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="../zeus-tokens.css">
+<link rel="stylesheet" href="/zeus-tokens.css">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
@@ -21,6 +21,8 @@
   .nav-item.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .nav-item .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .nav-item .badge { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--warn); }
+  .nav-group-label { padding: 12px 12px 3px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .nav-group-label:first-of-type { padding-top: 4px; }
   .side-foot { margin-top: auto; padding: 10px 12px 2px; font-size: 11px; color: var(--text-3); }
 
   .main { padding: 18px 22px 40px; max-width: 1280px; width: 100%; }
@@ -83,13 +85,19 @@
   .tl-body .tl-head { font-family: var(--mono); font-size: 12.5px; }
   .tl-body .tl-detail { font-size: 12px; color: var(--text-2); }
 
-  /* 表单 */
+  /* 表单：基础控件统一深色，避免不在 .form/.audit-filter 里的输入框退回浏览器白底 */
+  input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=file]):not([type=color]),
+  select, textarea {
+    font: inherit; font-size: 13px; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
   .form { display: grid; gap: 10px; }
   .form .row { display: grid; gap: 4px; }
   .form .row.inline { grid-template-columns: 1fr 1fr; gap: 10px; }
   .form label { font-size: 12px; color: var(--text-2); }
-  .form input, .form select, .form textarea { font: inherit; font-size: 13px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
-  .form input:focus, .form select:focus, .form textarea:focus { border-color: var(--accent); }
+  .form input, .form select, .form textarea { font-size: 13px; padding: 6px 10px; }
   .form .actions { display: flex; gap: 8px; margin-top: 2px; }
 
   /* toast */
@@ -183,7 +191,7 @@
   .dlg .dlg-input { display: block; width: calc(100% - 32px); margin: 0 16px 4px; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; resize: vertical; }
 
   /* 键盘可达性：可见焦点环 */
-  .btn:focus-visible, .nav-item:focus-visible, .form input:focus-visible, .form select:focus-visible, .form textarea:focus-visible, .audit-filter input:focus-visible, .audit-filter select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn:focus-visible, .nav-item:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; }
@@ -196,6 +204,46 @@
     .btn, .btn.small, .cm-gate, .nav-item { min-height: 44px; }
     .btn.small, .cm-gate { padding: 8px 12px; }
   }
+
+  /* ===== T0-M9b/M9c: office chat view ===== */
+  .chat-layout { display: flex; gap: 14px; min-height: 460px; }
+  .chat-people { width: 190px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .chat-convs { width: 210px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .chat-col-title { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 2px 4px; }
+  .chat-conv { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+  .chat-conv.active { border-color: var(--accent); }
+  .chat-conv span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .chat-conv small { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
+  .chat-person { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+  .chat-person.active { border-color: var(--accent); }
+  .chat-person small { color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  .chat-person[disabled] { opacity: .5; cursor: not-allowed; }
+  .chat-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .chat-who { display: flex; align-items: baseline; gap: 8px; }
+  .chat-head-actions { display: flex; align-items: center; gap: 8px; }
+  .chat-log { flex: 1; min-height: 240px; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .chat-msg { max-width: 82%; padding: 8px 11px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; }
+  .chat-msg.user { align-self: flex-end; background: var(--panel-2); border: 1px solid var(--line); }
+  .chat-msg.agent { align-self: flex-start; border: 1px solid var(--line); }
+  .chat-msg.system { align-self: center; max-width: 100%; color: var(--warn); font-size: 12px; }
+  .chat-msg .meta { display: block; margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 10px; }
+  .chat-msg code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 4px; }
+  .chat-msg pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 6px; }
+  .chat-msg pre code { border: 0; padding: 0; background: none; }
+  .chat-msg a { color: var(--accent); }
+  .chat-compose { display: flex; flex-direction: column; gap: 6px; }
+  .chat-input-wrap { position: relative; }
+  .chat-input-wrap textarea { width: 100%; resize: vertical; }
+  .chat-skill-menu { position: absolute; left: 0; right: 0; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); z-index: 20; }
+  .chat-skill-item { display: block; width: 100%; text-align: left; padding: 7px 10px; background: none; border: none; color: var(--text); cursor: pointer; }
+  .chat-skill-item.sel, .chat-skill-item:hover { background: var(--panel-2); }
+  .chat-skill-item small { display: block; color: var(--text-3); font-size: 11px; }
+  .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 11px; }
+  .chat-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0; }
+  .chat-compose-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  @media (max-width: 1100px) { .chat-convs { width: 180px; } }
+  @media (max-width: 760px) { .chat-layout { flex-direction: column; } .chat-people, .chat-convs { width: auto; flex-direction: row; overflow-x: auto; } .chat-col-title { display: none; } }
 </style>
 </head>
 <body>
@@ -205,7 +253,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="none" stroke="#232d3a"/><path d="M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z" fill="none" stroke="#e2a336" stroke-width="1.6"/><circle cx="12" cy="11.5" r="2" fill="#e2a336"/></svg>
       <span data-i18n="app.brand">Zeus 监督台</span>
     </div>
+    <div class="nav-group-label" data-i18n="nav.groupWork">日常工作</div>
     <a class="nav-item" id="navBoard" target="_blank" rel="noopener" href="#"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.board">Apollo 看板</span><span aria-hidden="true" style="color:var(--text-3);font-size:11px;margin-left:auto">↗</span></a>
+    <a class="nav-item" data-view="scheduled" href="#/scheduled"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.scheduled">定时任务</span></a>
+    <a class="nav-item" data-view="chat" href="#/chat"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.chat">对话</span></a>
+    <div class="nav-group-label" data-i18n="nav.groupAdmin">管理配置</div>
     <a class="nav-item" data-view="monitor" href="#/monitor"><span class="dot"></span><span data-i18n="nav.monitor">监控</span></a>
     <a class="nav-item" data-view="oversight" href="#/oversight"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.oversight">裁决</span><span class="badge" id="escBadge"></span></a>
     <a class="nav-item" data-view="grants" href="#/grants"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.grants">授权</span></a>
@@ -213,10 +265,9 @@
     <a class="nav-item" data-view="runtimes" href="#/runtimes"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.runtimes">运行时</span></a>
     <a class="nav-item" data-view="catalog" href="#/catalog"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.catalog">目录</span></a>
     <a class="nav-item" data-view="memory" href="#/memory"><span class="dot" style="background:var(--accent)"></span><span data-i18n="nav.memory">记忆</span></a>
-    <a class="nav-item" data-view="roster" href="#/roster"><span class="dot" style="background:var(--ok)"></span><span data-i18n="nav.roster">名册</span></a>
     <a class="nav-item" data-view="audit" href="#/audit"><span class="dot" style="background:var(--warn)"></span><span data-i18n="nav.audit">审计</span></a>
     <a class="nav-item" data-view="connect" href="#/connect"><span class="dot" style="background:var(--text-3)"></span><span data-i18n="nav.connect">连接</span></a>
-    <div class="side-foot">v1.21 · <span data-i18n="app.tagline">监控 · 裁决 · 授权 · 组织 · 连接器驱动</span><br><span data-i18n="app.apiOnly">UI 仅消费现有 HTTP API</span>
+    <div class="side-foot">v1.22 · <span data-i18n="app.tagline">监控 · 裁决 · 授权 · 组织 · 连接器驱动</span><br><span data-i18n="app.apiOnly">UI 仅消费现有 HTTP API</span>
       <div style="display:flex;gap:6px;margin-top:8px">
         <button class="btn small" id="btnTheme" type="button">主题</button>
         <button class="btn small" id="btnLang" type="button">EN</button>
@@ -226,13 +277,16 @@
   <main class="main">
     <div class="topbar">
       <h1 id="viewTitle">监控</h1>
-      <span class="conn" id="connBadge"><span class="dot"></span><span id="connText" data-i18n="conn.none">未连接</span></span>
+      <span class="conn" id="connBadge"><span class="dot"></span><span id="connText">未连接</span></span>
       <span class="spacer"></span>
       <button class="btn" id="btnRefresh" data-i18n="top.refresh">刷新</button>
       <button class="btn" id="btnPoll">轮询：开</button>
     </div>
 
     <!-- ===== 视图：监控 ===== -->
+    <section id="view-scheduled" hidden>
+      <iframe id="scheduledFrame" title="定时任务" style="width:100%;min-height:74vh;border:0;display:block"></iframe>
+    </section>
     <section id="view-monitor">
       <div class="panel" style="margin-bottom:14px">
         <h2><span data-i18n="recog.title">意图识别</span> <span class="hint">POST /api/intents/recognize · <span data-i18n="recog.hint">E2.6 仅识别不派发</span></span></h2>
@@ -332,29 +386,35 @@
       </div>
     </section>
 
-    <!-- ===== 视图：名册（方案 B 独立视图） ===== -->
-    <section id="view-roster" hidden>
+
+    <!-- ===== 视图：对话（员工 × 运行时，T0-M9b/M9c） ===== -->
+    <section id="view-chat" hidden>
       <div class="panel">
-        <h2><span data-i18n="roster.title">名册</span> <span class="hint">/api/roster · <span data-i18n="roster.hint">吊销即刻断流 · 恢复为显式审计动作</span></span></h2>
-        <div class="body" id="rosterBody"></div>
-      </div>
-      <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="hint">POST /api/executors · <span data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span></span></h2>
-        <div class="body">
-          <div class="row">
-            <label for="vrCardUrl" data-i18n="roster.regCardUrl">Agent Card URL（必填）</label>
-            <input id="vrCardUrl" autocomplete="off" data-i18n-ph="roster.regCardUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/agent-card">
-          </div>
-          <div class="row">
-            <label for="vrTaskUrl" data-i18n="roster.regTaskUrl">任务端点 URL（可选，缺省用卡片 url）</label>
-            <input id="vrTaskUrl" autocomplete="off" data-i18n-ph="roster.regTaskUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/tasks">
-          </div>
-          <div class="row">
-            <label for="vrToken" data-i18n="roster.regToken">对端凭证（可选，派发时作 bearer 带出）</label>
-            <input id="vrToken" type="password" autocomplete="off">
-          </div>
-          <div class="actions">
-            <button class="btn primary" id="btnExecutorRegister" data-i18n="roster.regRun">注册</button>
+        <h2><span data-i18n="chat.title">对话</span> <span class="hint" data-i18n="chat.hint">选一名 agent 员工，一对一对话；输入 / 调出技能</span></h2>
+        <div class="body chat-layout">
+          <aside class="chat-people" id="chatPeople"></aside>
+          <aside class="chat-convs" id="chatConvs"></aside>
+          <div class="chat-pane">
+            <div class="chat-head">
+              <div class="chat-who"><strong id="chatWho">—</strong><span class="hint" id="chatRuntime"></span></div>
+              <div class="chat-head-actions">
+                <label class="hint" for="chatRuntimeSel" data-i18n="chat.runtime">运行时</label>
+                <select id="chatRuntimeSel"></select>
+                <button class="btn small" id="chatNew" data-i18n="chat.new">新对话</button>
+              </div>
+            </div>
+            <div class="chat-log" id="chatLog"></div>
+            <div class="chat-compose">
+              <div class="chat-skills" id="chatSkillChips"></div>
+              <div class="chat-input-wrap">
+                <textarea id="chatInput" rows="2" data-i18n-ph="chat.placeholder" placeholder="说点什么…（/ 调出技能）"></textarea>
+                <div id="chatSkillMenu" class="chat-skill-menu" hidden></div>
+              </div>
+              <div class="chat-compose-actions">
+                <span class="hint" id="chatStatus"></span>
+                <button class="btn primary" id="chatSend" data-i18n="chat.send">发送</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -525,6 +585,31 @@
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" style="margin-top:14px">
+        <h2><span data-i18n="org.executorsTitle">执行器接入（A2A Roster）</span> <span class="hint"><span data-i18n="org.executorsHint">这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。</span></span></h2>
+        <div class="body" id="rosterBody"></div>
+      </div>
+      <div class="panel" style="margin-top:14px">
+        <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="hint">POST /api/executors · <span data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span></span></h2>
+        <div class="body">
+          <div class="row">
+            <label for="vrCardUrl" data-i18n="roster.regCardUrl">Agent Card URL（必填）</label>
+            <input id="vrCardUrl" autocomplete="off" data-i18n-ph="roster.regCardUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/agent-card">
+          </div>
+          <div class="row">
+            <label for="vrTaskUrl" data-i18n="roster.regTaskUrl">任务端点 URL（可选，缺省用卡片 url）</label>
+            <input id="vrTaskUrl" autocomplete="off" data-i18n-ph="roster.regTaskUrlPh" placeholder="http://127.0.0.1:9000/api/a2a/tasks">
+          </div>
+          <div class="row">
+            <label for="vrToken" data-i18n="roster.regToken">对端凭证（可选，派发时作 bearer 带出）</label>
+            <input id="vrToken" type="password" autocomplete="off">
+          </div>
+          <div class="actions">
+            <button class="btn primary" id="btnExecutorRegister" data-i18n="roster.regRun">注册</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:14px">
         <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span></span></h2>
         <div class="body">
           <div class="audit-filter">
@@ -574,28 +659,28 @@
         <div class="body" id="rtProfilesBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" style="margin-top:14px" id="rtCreatePanel" hidden>
-        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="hint">POST /api/v1/apollo/profiles</span></h2>
+        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="hint">POST /api/v1/org/employees · type=agent · profile.runtimeId=所选 CLI</span></h2>
         <div class="body">
           <div class="form">
+            <div class="row">
+              <label for="rtOrg" data-i18n="rt.org">所属组织</label>
+              <select id="rtOrg"></select>
+            </div>
+            <div class="row">
+              <label for="rtTeam" data-i18n="rt.team">所属团队</label>
+              <select id="rtTeam"></select>
+            </div>
             <div class="row">
               <label for="rtName" data-i18n="rt.name">名称</label>
               <input id="rtName" autocomplete="off" placeholder="例如：软件开发工程师 A">
             </div>
             <div class="row">
-              <label for="rtId" data-i18n="rt.profileId">标识（可选）</label>
-              <input id="rtId" autocomplete="off" placeholder="se-a / java-b / qa-1 / pm">
-            </div>
-            <div class="row">
-              <label for="rtDesc" data-i18n="rt.desc">描述</label>
-              <input id="rtDesc" autocomplete="off">
+              <label for="rtDesc" data-i18n="rt.desc">业务职务（可选）</label>
+              <input id="rtDesc" autocomplete="off" placeholder="profile.role">
             </div>
             <div class="row">
               <label for="rtPrompt" data-i18n="rt.prompt">系统提示词</label>
               <textarea id="rtPrompt" rows="3"></textarea>
-            </div>
-            <div class="row">
-              <label for="rtCommand" data-i18n="rt.command">命令路径（可选）</label>
-              <input id="rtCommand" autocomplete="off" placeholder="/Users/you/.local/bin/pi">
             </div>
             <div class="actions">
               <button class="btn primary" id="btnRtCreate" data-i18n="rt.createRun">创建</button>
@@ -819,6 +904,10 @@
   const RES = {
     "zh-CN": {
       "app.brand": "Zeus 监督台",
+      "nav.groupWork": "日常工作",
+      "nav.groupAdmin": "管理配置",
+      "nav.scheduled": "定时任务",
+      "nav.chat": "对话",
       "nav.monitor": "监控",
       "nav.board": "Apollo 看板",
       "board.needConn": "先连接内核，才知道看板在哪",
@@ -830,35 +919,54 @@
       "nav.roster": "名册",
       "nav.connect": "连接",
       "nav.audit": "审计",
+      "chat.title": "对话",
+      "chat.hint": "选一名 agent 员工，一对一对话；输入 / 调出技能",
+      "chat.new": "新对话",
+      "chat.send": "发送",
+      "chat.placeholder": "说点什么…（/ 调出技能）",
+      "chat.runtime": "运行时",
+      "chat.peopleEmpty": "还没有可用的 agent 员工",
+      "chat.conversations": "历史会话",
+      "chat.convEmpty": "暂无历史会话",
+      "chat.untitled": "新对话",
+      "chat.runtimeUnavailable": "运行时不可用",
+      "chat.pickEmployee": "在左边选一名员工开始对话",
+      "chat.empty": "还没有消息，说点什么吧",
+      "chat.thinking": "正在等 {name}（{runtime}）回话…",
+      "chat.thinkingFallback": "正在等 {name}（首选 {runtime}）回话…若被限流会自动改用 {fallback}",
+      "chat.runtimeFallback": "{actual} · 备用切换自 {requested}",
+      "chat.loadFail": "加载对话失败：{msg}",
+      "chat.sendFail": "发送失败：{msg}",
+      "chat.emptyInput": "说点什么再发送",
+      "chat.chipRemove": "移除技能",
       "rt.title": "Agent 运行时",
-      "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的角色",
-      "rt.createTitle": "基于该 CLI 新建角色",
+      "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
+      "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
+      "rt.org": "所属组织",
+      "rt.team": "所属团队",
       "rt.name": "名称",
-      "rt.profileId": "标识（可选）",
-      "rt.desc": "描述",
+      "rt.desc": "业务职务（可选）",
       "rt.prompt": "系统提示词",
-      "rt.command": "命令路径（可选）",
-      "rt.badCommand": "命令路径里不能带空格或参数，只填可执行文件路径",
       "rt.createRun": "创建",
       "rt.col.name": "运行时",
       "rt.col.role": "角色",
       "rt.col.version": "版本",
       "rt.col.status": "状态",
       "rt.col.roles": "角色",
-      "rt.col.id": "标识",
-      "rt.col.desc": "描述",
+      "rt.col.id": "工号",
+      "rt.col.team": "团队",
       "rt.col.prompt": "系统提示词",
       "rt.installed": "已安装",
       "rt.builtIn": "built-in",
       "rt.notInstalled": "未安装",
       "rt.viewRoles": "查看角色",
       "rt.rolesOf": "{n} 个角色",
-      "rt.noRoles": "该 CLI 下还没有角色，点下方新建一个。",
+      "rt.noRoles": "该 CLI 下还没有角色（agent employee），点下方新建一个。",
       "rt.noRuntimes": "运行时发现不可用",
       "rt.empty": "没有运行时候选",
       "rt.pickRuntime": "先点击一个运行时",
-      "rt.needName": "给角色起个名字",
-      "rt.badId": "标识只能用小写字母、数字和连字符",
+      "rt.needName": "给员工起个名字",
+      "rt.needTeam": "先选所属组织和团队",
       "rt.created": "已创建角色 {name}",
       "rt.createFailed": "创建失败：{msg}",
       "skill.action.install": "安装",
@@ -941,6 +1049,8 @@
       "watch.list": "无人值守触发器",
       "watch.tick": "立即评估一次（POST /api/watch-tick）",
       "org.title": "组织编制",
+      "org.executorsTitle": "执行器接入（A2A Roster）",
+      "org.executorsHint": "这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。",
       "org.hint": "部门 / lead / 成员 / 岗位技能",
       "org.createTitle": "新建部门",
       "org.deptName": "部门名",
@@ -1568,6 +1678,10 @@
       "app.brand": "Zeus Supervisor",
       "app.tagline": "Monitoring · adjudication · grants · org · connector drive",
       "app.apiOnly": "UI consumes existing HTTP APIs only",
+      "nav.groupWork": "Work",
+      "nav.groupAdmin": "Administration",
+      "nav.scheduled": "Scheduled",
+      "nav.chat": "Chat",
       "nav.monitor": "Monitor",
       "nav.board": "Apollo board",
       "board.needConn": "Connect to the kernel first, then the board has an address",
@@ -1579,35 +1693,54 @@
       "nav.roster": "Roster",
       "nav.connect": "Connect",
       "nav.audit": "Audit",
+      "chat.title": "Chat",
+      "chat.hint": "Pick an agent employee and talk one-to-one; type / for skills",
+      "chat.new": "New conversation",
+      "chat.send": "Send",
+      "chat.placeholder": "Say something… (/ for skills)",
+      "chat.runtime": "Runtime",
+      "chat.peopleEmpty": "No active agent employees",
+      "chat.conversations": "Conversations",
+      "chat.convEmpty": "No conversations yet",
+      "chat.untitled": "New conversation",
+      "chat.runtimeUnavailable": "runtime unavailable",
+      "chat.pickEmployee": "Pick an employee on the left to start",
+      "chat.empty": "No messages yet — say something",
+      "chat.thinking": "Waiting for {name} ({runtime})…",
+      "chat.thinkingFallback": "Waiting for {name} (primary {runtime})… if rate-limited, {fallback} is tried once",
+      "chat.runtimeFallback": "{actual} · fallback from {requested}",
+      "chat.loadFail": "Failed to load chat: {msg}",
+      "chat.sendFail": "Send failed: {msg}",
+      "chat.emptyInput": "Type something before sending",
+      "chat.chipRemove": "Remove skill",
       "rt.title": "Agent runtimes",
-      "rt.hint": "Probes PATH and the usual install directories; click to see the roles built on a CLI",
-      "rt.createTitle": "New role on this CLI",
+      "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
+      "rt.createTitle": "New role (agent employee) on this CLI",
+      "rt.org": "Organization",
+      "rt.team": "Team",
       "rt.name": "Name",
-      "rt.profileId": "ID (optional)",
-      "rt.desc": "Description",
+      "rt.desc": "Business role (optional)",
       "rt.prompt": "System prompt",
-      "rt.command": "Command path (optional)",
-      "rt.badCommand": "The command override is a single path: no spaces, no arguments",
       "rt.createRun": "Create",
       "rt.col.name": "Runtime",
       "rt.col.role": "Role",
       "rt.col.version": "Version",
       "rt.col.status": "Status",
       "rt.col.roles": "Roles",
-      "rt.col.id": "ID",
-      "rt.col.desc": "Description",
+      "rt.col.id": "Staff ID",
+      "rt.col.team": "Team",
       "rt.col.prompt": "System prompt",
       "rt.installed": "Installed",
       "rt.builtIn": "built-in",
       "rt.notInstalled": "Not installed",
       "rt.viewRoles": "View roles",
       "rt.rolesOf": "{n} roles",
-      "rt.noRoles": "No roles on this CLI yet; create one below.",
+      "rt.noRoles": "No roles (agent employees) on this CLI yet; create one below.",
       "rt.noRuntimes": "Runtime discovery unavailable",
       "rt.empty": "No runtime candidates",
       "rt.pickRuntime": "Pick a runtime first",
-      "rt.needName": "Give the role a name",
-      "rt.badId": "ID must be lowercase letters, digits and hyphens",
+      "rt.needName": "Give the employee a name",
+      "rt.needTeam": "Pick an organization and a team first",
       "rt.created": "Role {name} created",
       "rt.createFailed": "Create failed: {msg}",
       "skill.action.install": "Install",
@@ -1904,6 +2037,8 @@
       "watch.approved": "Issued new contract {contract} and rebound watch",
       "watch.approveFailed": "approve-contract failed: {msg}",
       "org.title": "Org structure",
+      "org.executorsTitle": "Execution endpoints (A2A roster)",
+      "org.executorsHint": "Dispatchable processes and revocation state live here; employee/position structure is managed in the panel above. They are different layers.",
       "org.hint": "Departments / leads / members / post skills",
       "org.createTitle": "Create department",
       "org.deptName": "Name",
@@ -2416,11 +2551,14 @@
     });
   }
 
-  // 主题初始化（先于首帧，避免闪烁）：显式存储 > 系统偏好
+  // 主题初始化（先于首帧，避免闪烁）：只认显式存储。
+  // 不跟 prefers-color-scheme：这个面板的 token 与视觉都以深底为准，浅色是
+  // 操作者自己切换后的次要主题。跟随系统会有一个很具体的问题——面板从旧地址
+  // （python http.server 的 :5173）搬到内核托管（:8787）后是另一个 origin，
+  // localStorage 是空的，这时候跟随系统就会让老用户一打开就发现「深色没了」。
   try {
     const savedTheme = localStorage.getItem(LS_THEME);
-    const preferLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-    document.documentElement.dataset.theme = savedTheme || (preferLight ? 'light' : 'dark');
+    document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
   } catch { document.documentElement.dataset.theme = 'dark'; }
   setTimeout(function initChrome() {
     applyI18n();
@@ -2452,15 +2590,40 @@
     skillsCache: [],
     connectorsCache: [],
     mtList: [],
+    chatEmployees: [],
+    chatRuntimes: [],
+    chatDefaultRuntime: '',
+    chatFallbackRuntime: '',
+    chatEmployeeId: null,
+    chatConversations: [],
+    chatConversationId: null,
+    chatConversation: null,
+    chatMessages: [],
+    chatSendingByConversation: {},
+    chatPendingSkills: [],
+    chatSkills: [],
+    chatSkillItems: [],
+    chatSkillIndex: 0,
   };
 
   function loadConn() {
+    // Served by zeus itself (/supervisor) the page can fill this in: the API is
+    // the origin it was loaded from, and the process injects the operator
+    // token. A page opened from disk or from another host still falls back to
+    // the hand-typed form.
+    const injected = window.__ZEUS_SUPERVISOR_CONN__ || null;
+    const sameOrigin = location.protocol === 'http:' || location.protocol === 'https:'
+      ? location.origin
+      : 'http://127.0.0.1:8787';
+    const injectedToken = injected && typeof injected.token === 'string' ? injected.token : '';
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (!raw) return { base: 'http://127.0.0.1:8787', token: '' };
+      if (!raw) return { base: sameOrigin, token: injectedToken };
       const c = JSON.parse(raw);
-      return { base: typeof c.base === 'string' ? c.base : 'http://127.0.0.1:8787', token: typeof c.token === 'string' ? c.token : '' };
-    } catch { return { base: 'http://127.0.0.1:8787', token: '' }; }
+      const base = typeof c.base === 'string' && c.base ? c.base : sameOrigin;
+      const saved = typeof c.token === 'string' ? c.token : '';
+      return { base, token: saved || injectedToken };
+    } catch { return { base: sameOrigin, token: injectedToken }; }
   }
   function saveConn() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(state.conn)); } catch { /* noop */ }
@@ -2544,10 +2707,14 @@
     }
     return text;
   }
-  const VIEWS = { monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, roster: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
-    let target = VIEWS[h] ? h : 'monitor';
+    // 旧「名册」独立页已并入组织页的执行器接入分区，保留旧链接可达。
+    if (h === 'roster') {
+      history.replaceState(null, '', '#/org');
+    }
+    let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'monitor';
     let intentId = null;
     const m = h.match(/^intent\/(.+)$/);
     if (m) { target = 'intent'; intentId = decodeURIComponent(m[1]); }
@@ -2565,12 +2732,24 @@
       else n.removeAttribute('aria-current');
     });
     $('viewTitle').textContent = state.view === 'intent' ? t('intent.viewTitle') : t('nav.' + state.view);
+    if (state.view === 'scheduled') {
+      // The scheduled console is a page the kernel serves itself; embed it on
+      // first visit and keep the frame alive afterwards so paused/edited state
+      // in its forms survives a menu round-trip.
+      const frame = $('scheduledFrame');
+      if (state.conn.base && !frame.getAttribute('src')) {
+        frame.setAttribute('src', state.conn.base.replace(/\/+$/, '') + '/scheduled?embed=1');
+      }
+      // This view fetches nothing itself (the frame does), so nothing in
+      // refreshView would ever flip the badge to connected on a cold load.
+      setConn(true);
+    }
     stopSse();
     if (state.view !== 'connect' && state.conn.base) refreshView();
   }
   window.addEventListener('hashchange', route);
 
-  // The delivery board and the scheduled console live in one shell (/app), not a view
+  // The delivery board is a page the kernel serves itself (/board), not a view
   // of this static shell. The entry can only know where it lives once a base
   // URL is stored, so the href is resolved on click rather than at render.
   $('navBoard').addEventListener('click', (event) => {
@@ -2578,7 +2757,7 @@
     // Carry this shell's address along so the board can offer a way back: the
     // two pages sit on different origins and share no storage.
     event.currentTarget.href =
-      state.conn.base.replace(/\/+$/, '') + '/app?from=' + encodeURIComponent(location.href);
+      state.conn.base.replace(/\/+$/, '') + '/board?from=' + encodeURIComponent(location.href);
   });
 
   // ===== 派发意图 =====
@@ -2781,20 +2960,39 @@
     }
   }
 
-  // ===== 运行时（Agent Harness）：本机发现 + 基于它建角色 =====
+  // ===== 运行时（Agent Harness）：本机发现 + 基于它建角色（agent employee） =====
   let rtRuntimes = [];
-  let rtProfiles = [];
+  let rtOrganizations = [];
+  let rtTeams = [];
+  let rtEmployees = [];
   let rtSelected = null;
+
+  /** 角色现在是绑定该 CLI 的 agent employee：profile.runtimeId === 运行时 id。 */
+  function rolesOfRuntime(runtimeId) {
+    return rtEmployees.filter(e => e.type === 'agent' && e.profile && e.profile.runtimeId === runtimeId);
+  }
 
   async function loadRuntimes() {
     const el = $('runtimesBody');
     try {
-      const [rtData, pfData] = await Promise.all([
+      const [rtData, orgData] = await Promise.all([
         api('GET', '/api/v1/apollo/runtimes'),
-        api('GET', '/api/v1/apollo/profiles'),
+        api('GET', '/api/v1/org/organizations'),
       ]);
       rtRuntimes = (rtData && rtData.runtimes) || [];
-      rtProfiles = (pfData && pfData.profiles) || [];
+      rtOrganizations = (orgData && orgData.organizations) || [];
+      rtTeams = [];
+      rtEmployees = [];
+      for (const org of rtOrganizations) {
+        const q = '?organizationId=' + encodeURIComponent(org.id);
+        const [tRes, eRes] = await Promise.all([
+          api('GET', '/api/v1/org/teams' + q),
+          api('GET', '/api/v1/org/employees' + q),
+        ]);
+        rtTeams.push(...((tRes && tRes.teams) || []));
+        rtEmployees.push(...((eRes && eRes.employees) || []));
+      }
+      renderRtOrgOptions();
       renderRuntimes();
     } catch (e) {
       if (e.status === 404) { el.innerHTML = emptyRow(t('rt.noRuntimes')); return; }
@@ -2802,12 +3000,29 @@
     }
   }
 
+  function renderRtOrgOptions() {
+    const prev = $('rtOrg').value;
+    $('rtOrg').innerHTML = rtOrganizations
+      .map(o => '<option value="' + esc(o.id) + '">' + esc(o.name) + ' (' + esc(o.id) + ')</option>')
+      .join('');
+    if (prev && [...$('rtOrg').options].some(opt => opt.value === prev)) $('rtOrg').value = prev;
+    renderRtTeamOptions();
+  }
+
+  function renderRtTeamOptions() {
+    const orgId = $('rtOrg').value;
+    const teams = rtTeams.filter(tm => tm.organizationId === orgId);
+    $('rtTeam').innerHTML = teams
+      .map(tm => '<option value="' + esc(tm.id) + '">' + esc(tm.name) + '</option>')
+      .join('');
+  }
+
   function renderRuntimes() {
     const el = $('runtimesBody');
     if (!rtRuntimes.length) { el.innerHTML = emptyRow(t('rt.empty')); return; }
     let rows = '<table><colgroup><col style="width:18%"><col style="width:14%"><col style="width:20%"><col style="width:10%"><col style="width:38%"></colgroup><tr><th>' + esc(t('rt.col.name')) + '</th><th>' + esc(t('rt.col.version')) + '</th><th>' + esc(t('rt.col.status')) + '</th><th>' + esc(t('rt.col.roles')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
     for (const r of rtRuntimes) {
-      const n = rtProfiles.filter(p => p.baseAgentId === r.id).length;
+      const n = rolesOfRuntime(r.id).length;
       const status = r.detected
         ? badge(t('rt.installed'), 'ok') + ' ' + badge(t('rt.builtIn'), 'ok')
         : badge(t('rt.notInstalled'), 'bad');
@@ -2819,14 +3034,17 @@
     el.innerHTML = rows;
   }
 
-  function renderRuntimeProfiles(profiles) {
+  function renderRuntimeProfiles(employees) {
     const el = $('rtProfilesBody');
-    if (!profiles.length) { el.innerHTML = emptyRow(t('rt.noRoles')); return; }
-    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.role')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.desc')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
-    for (const p of profiles) {
-      const prompt = (p.overrides && p.overrides.systemPrompt) || '';
+    if (!employees.length) { el.innerHTML = emptyRow(t('rt.noRoles')); return; }
+    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:30%"><col style="width:34%"></colgroup><tr><th>' + esc(t('rt.col.role')) + '</th><th>' + esc(t('rt.col.id')) + '</th><th>' + esc(t('rt.col.team')) + '</th><th>' + esc(t('rt.col.prompt')) + '</th></tr>';
+    for (const e of employees) {
+      const profile = e.profile || {};
+      const team = rtTeams.find(tm => tm.id === e.teamId);
+      const role = profile.role || e.name;
+      const prompt = profile.systemPrompt || '';
       const shown = prompt ? (prompt.length > 60 ? prompt.slice(0, 60) + '…' : prompt) : '—';
-      rows += '<tr><td>' + esc(p.name) + '</td><td class="mono">@' + esc(p.id) + '</td><td>' + esc(p.description || '—') + '</td><td style="font-size:12px">' + esc(shown) + '</td></tr>';
+      rows += '<tr><td>' + esc(role) + '</td><td class="mono">' + esc(e.staffId) + '</td><td style="font-size:12px">' + esc(team ? team.name : '—') + '</td><td style="font-size:12px">' + esc(shown) + '</td></tr>';
     }
     rows += '</table>';
     el.innerHTML = rows;
@@ -2836,38 +3054,33 @@
     rtSelected = id;
     renderRuntimes();
     const runtime = rtRuntimes.find(r => r.id === id);
-    const profiles = rtProfiles.filter(p => p.baseAgentId === id);
-    $('rtProfilesTitle').textContent = '@' + id + ' · ' + (runtime ? runtime.name : '') + ' · ' + t('rt.rolesOf', { n: profiles.length });
+    const employees = rolesOfRuntime(id);
+    $('rtProfilesTitle').textContent = '@' + id + ' · ' + (runtime ? runtime.name : '') + ' · ' + t('rt.rolesOf', { n: employees.length });
     $('rtProfilesPanel').hidden = false;
     $('rtCreatePanel').hidden = false;
-    renderRuntimeProfiles(profiles);
+    renderRuntimeProfiles(employees);
   }
 
   async function createRuntimeProfile() {
     const name = $('rtName').value.trim();
-    const id = $('rtId').value.trim().toLowerCase();
-    const description = $('rtDesc').value.trim();
+    const role = $('rtDesc').value.trim();
     const prompt = $('rtPrompt').value.trim();
-    const command = $('rtCommand').value.trim();
+    const organizationId = $('rtOrg').value;
+    const teamId = $('rtTeam').value;
     if (!rtSelected) { toast(t('rt.pickRuntime'), 'bad'); return; }
     if (!name) { toast(t('rt.needName'), 'bad'); return; }
-    if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id)) { toast(t('rt.badId'), 'bad'); return; }
-    if (command && /\s/.test(command)) { toast(t('rt.badCommand'), 'bad'); return; }
-    const body = { name: name, baseAgentId: rtSelected };
-    if (id) body.id = id;
-    if (description) body.description = description;
-    const overrides = {};
-    if (prompt) overrides.systemPrompt = prompt;
-    if (command) overrides.command = command;
-    if (Object.keys(overrides).length) body.overrides = overrides;
+    if (!organizationId || !teamId) { toast(t('rt.needTeam'), 'bad'); return; }
+    const profile = { runtimeId: rtSelected };
+    if (role) profile.role = role;
+    if (prompt) profile.systemPrompt = prompt;
+    const body = { organizationId, teamId, name, type: 'agent', profile };
     const btn = $('btnRtCreate');
     btn.disabled = true;
     try {
-      await api('POST', '/api/v1/apollo/profiles', body);
-      $('rtName').value = ''; $('rtId').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = ''; $('rtCommand').value = '';
+      await api('POST', '/api/v1/org/employees', body);
+      $('rtName').value = ''; $('rtDesc').value = ''; $('rtPrompt').value = '';
       toast(t('rt.created', { name: name }), 'ok');
-      const pfData = await api('GET', '/api/v1/apollo/profiles');
-      rtProfiles = (pfData && pfData.profiles) || [];
+      await loadRuntimes();
       selectRuntime(rtSelected);
     } catch (e) {
       toast(t('rt.createFailed', { msg: e.message }), 'bad');
@@ -4185,11 +4398,17 @@
       else if (view === 'audit') {
         try { await loadAudit(); } catch (e2) { $('auditBody').innerHTML = emptyRow(t('audit.loadFailed', { msg: e2.message })); }
       }
-      else if (view === 'org') await loadOrg();
+      else if (view === 'org') {
+        await loadOrg();
+        // 执行器名册已并入组织页；它失败时只影响自己的分区，不覆盖组织编制。
+        loadRoster().catch((rosterError) => {
+          $('rosterBody').innerHTML = emptyRow(t('connect.failed', { msg: rosterError.message }));
+        });
+      }
       else if (view === 'runtimes') await loadRuntimes();
       else if (view === 'catalog') await loadCatalog();
       else if (view === 'memory') await loadMemory();
-      else if (view === 'roster') await loadRoster();
+      else if (view === 'chat') await loadChat();
       else if (view === 'intent') await loadIntent(state.intentId);
       setConn(true);
     } catch (e) {
@@ -4213,8 +4432,8 @@
         $('catalogConnectorsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'memory') {
         $('memSummary').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
-      } else if (view === 'roster') {
-        $('rosterBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
+      } else if (view === 'chat') {
+        $('chatLog').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'intent') {
         $('intentMeta').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       }
@@ -4821,6 +5040,7 @@
   $('btnRecognize').addEventListener('click', recognizeIntent);
 
   $('btnRtCreate').addEventListener('click', createRuntimeProfile);
+  $('rtOrg').addEventListener('change', renderRtTeamOptions);
 
   $('btnExecutorRegister').addEventListener('click', async function () {
     const cardUrl = $('vrCardUrl').value.trim();
@@ -4950,6 +5170,456 @@
       $('mtSkill').value = ''; $('mtVersion').value = ''; $('mtMentor').value = ''; $('mtLearner').value = '';
       await loadMentorships();
     } catch (e) { toast(t('mt.actionFailed', { action: t('mt.openRun'), msg: e.message }), 'bad'); }
+  });
+
+  // ===== Office chat (T0-M9b / T0-M9c) =====
+  // CHAT-POLICY-BEGIN
+  function chatEffectiveRuntime(conversation, employee) {
+    return (conversation && conversation.runtimeId)
+      || (employee && employee.runtimeId)
+      || '';
+  }
+
+  function chatFallbackFor(primaryRuntime, configuredFallback) {
+    const fallback = String(configuredFallback || '').trim();
+    return fallback && fallback !== primaryRuntime ? fallback : '';
+  }
+
+  function chatConversationSending(pendingByConversation, conversationId) {
+    return !!conversationId
+      && Object.prototype.hasOwnProperty.call(pendingByConversation || {}, conversationId);
+  }
+
+  function chatTurnIsCurrent(currentState, employeeId, conversationId) {
+    return currentState.chatEmployeeId === employeeId
+      && currentState.chatConversationId === conversationId;
+  }
+  // CHAT-POLICY-END
+
+  function chatRuntimeOptions() {
+    const sel = $('chatRuntimeSel');
+    if (!sel) return;
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    const current = chatEffectiveRuntime(state.chatConversation, emp);
+    const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
+    sel.innerHTML = (state.chatRuntimes || []).map(id =>
+      `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(id)}</option>`
+    ).join('');
+    sel.disabled = !state.chatConversation || activeSending;
+  }
+
+  function renderChatPeople() {
+    const el = $('chatPeople');
+    if (!el) return;
+    const employees = state.chatEmployees || [];
+    if (!employees.length) { el.innerHTML = emptyRow(t('chat.peopleEmpty')); return; }
+    el.innerHTML = employees.map(e => {
+      const active = e.id === state.chatEmployeeId ? ' active' : '';
+      const unavailable = e.runtimeAvailable ? '' : ' · ' + t('chat.runtimeUnavailable');
+      return `<button type="button" class="chat-person${active}" data-employee-id="${esc(e.id)}"${e.runtimeAvailable ? '' : ' disabled'}>`
+        + `<span>${esc(e.name)}</span><small>${esc(e.runtimeId)}${esc(unavailable)}</small></button>`;
+    }).join('');
+  }
+
+  function chatConversationTitle(conv) {
+    const title = conv && (conv.title || conv.firstMessagePreview);
+    return title && String(title).trim() ? String(title).trim() : t('chat.untitled');
+  }
+
+  // 轻量 Markdown：先整体转义，再只放行代码块/行内代码/粗体，避免把 agent 输出当 HTML。
+  function formatChatInline(text) {
+    return text.split(/(`[^`\n]+`)/g).map(function (part) {
+      if (/^`[^`\n]+`$/.test(part)) return `<code>${part.slice(1, -1)}</code>`;
+      return part
+        .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+    }).join('');
+  }
+
+  function formatChatBody(content) {
+    const blocks = [];
+    let safe = esc(content);
+    safe = safe.replace(/(?:^|\n)```[^\n]*\n?([\s\S]*?)```(?:\n|$)/g, function (_m, code) {
+      blocks.push(code.replace(/\n$/, ''));
+      return `\u0000BLOCK${blocks.length - 1}\u0000`;
+    });
+    return safe.split(/(\u0000BLOCK\d+\u0000)/g).map(function (segment) {
+      const block = segment.match(/^\u0000BLOCK(\d+)\u0000$/);
+      if (block) return `<pre><code>${blocks[Number(block[1])]}</code></pre>`;
+      return formatChatInline(segment);
+    }).join('');
+  }
+
+  function renderChatConversations() {
+    const el = $('chatConvs');
+    if (!el) return;
+    if (!state.chatEmployeeId) { el.innerHTML = ''; return; }
+    const list = state.chatConversations || [];
+    const head = `<div class="chat-col-title">${esc(t('chat.conversations'))}</div>`;
+    if (!list.length) {
+      el.innerHTML = head + `<div class="empty">${esc(t('chat.convEmpty'))}</div>`;
+      return;
+    }
+    el.innerHTML = head + list.map(c => {
+      const active = c.id === state.chatConversationId ? ' active' : '';
+      const when = c.updatedAt ? fmtTime(c.updatedAt) : '';
+      return `<button type="button" class="chat-conv${active}" data-conv-id="${esc(c.id)}" title="${esc(chatConversationTitle(c))}">`
+        + `<span>${esc(chatConversationTitle(c))}</span><small>${esc(when)}</small></button>`;
+    }).join('');
+  }
+
+  function renderChatWho() {
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    const runtimeId = chatEffectiveRuntime(state.chatConversation, emp);
+    $('chatWho').textContent = emp ? emp.name : '—';
+    $('chatRuntime').textContent = runtimeId;
+    chatRuntimeOptions();
+  }
+
+  function renderChatThread() {
+    const log = $('chatLog');
+    if (!log) return;
+    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); return; }
+    const msgs = state.chatMessages || [];
+    if (!msgs.length) { log.innerHTML = emptyRow(t('chat.empty')); return; }
+    log.innerHTML = msgs.map(m => {
+      const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
+      let meta = '';
+      if (m.role === 'agent') {
+        const fallbackUsed = m.requestedRuntime && m.runtime && m.requestedRuntime !== m.runtime;
+        const runtimeLabel = fallbackUsed
+          ? t('chat.runtimeFallback', { actual: m.runtime, requested: m.requestedRuntime })
+          : (m.runtime || '');
+        const parts = [runtimeLabel];
+        if (typeof m.durationMs === 'number' && m.durationMs > 0) parts.push(Math.round(m.durationMs / 1000) + 's');
+        meta = `<span class="meta">${esc(parts.filter(Boolean).join(' · '))}</span>`;
+      } else if (m.role === 'system' && m.failureKind) {
+        meta = `<span class="meta">${esc(m.failureKind)}</span>`;
+      }
+      const body = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
+      return `<div class="chat-msg ${cls}">${body}${meta}</div>`;
+    }).join('');
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function renderChatChips() {
+    const el = $('chatSkillChips');
+    if (!el) return;
+    el.innerHTML = (state.chatPendingSkills || []).map(s =>
+      `<span class="chat-chip">/${esc(s.id)}<button type="button" data-chip-id="${esc(s.id)}" aria-label="${esc(t('chat.chipRemove'))}">×</button></span>`
+    ).join('');
+  }
+
+  function renderChatCompose() {
+    const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
+    const input = $('chatInput');
+    const send = $('chatSend');
+    if (input) input.disabled = activeSending || !state.chatConversationId;
+    if (send) send.disabled = activeSending || !state.chatConversationId;
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    const status = $('chatStatus');
+    if (status) {
+      if (activeSending && emp) {
+        const runtime = chatEffectiveRuntime(state.chatConversation, emp);
+        const fallback = chatFallbackFor(runtime, state.chatFallbackRuntime);
+        status.textContent = fallback
+          ? t('chat.thinkingFallback', { name: emp.name, runtime, fallback })
+          : t('chat.thinking', { name: emp.name, runtime });
+      } else {
+        // 未选员工/会话的引导已显示在消息区，状态栏不再重复同一句话。
+        status.textContent = '';
+      }
+    }
+    chatRuntimeOptions();
+  }
+
+  async function loadChat() {
+    const data = await api('GET', '/api/v1/chat/employees');
+    state.chatEmployees = (data && data.employees) || [];
+    state.chatRuntimes = (data && data.runtimes) || [];
+    state.chatDefaultRuntime = (data && data.defaultRuntime) || '';
+    state.chatFallbackRuntime = (data && data.fallbackRuntime) || '';
+    renderChatPeople();
+    renderChatWho();
+    renderChatConversations();
+    renderChatCompose();
+    if (!state.chatConversationId) renderChatThread();
+  }
+
+  async function refreshChatConversations(selectId) {
+    if (!state.chatEmployeeId) { state.chatConversations = []; renderChatConversations(); return; }
+    const data = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(state.chatEmployeeId)}`);
+    state.chatConversations = (data && data.conversations) || [];
+    if (selectId) state.chatConversationId = selectId;
+    renderChatConversations();
+  }
+
+  async function selectChatConversation(conversationId) {
+    if (!conversationId || conversationId === state.chatConversationId) return;
+    state.chatConversationId = conversationId;
+    state.chatPendingSkills = [];
+    renderChatChips();
+    renderChatConversations();
+    await loadChatThread();
+  }
+
+  async function openChatEmployee(employeeId) {
+    if (!employeeId) return;
+    const emp = (state.chatEmployees || []).find(e => e.id === employeeId);
+    if (!emp) return;
+    state.chatEmployeeId = employeeId;
+    state.chatConversationId = null;
+    state.chatConversation = null;
+    state.chatMessages = [];
+    state.chatConversations = [];
+    renderChatPeople();
+    renderChatConversations();
+    renderChatThread();
+    try {
+      const list = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(employeeId)}`);
+      state.chatConversations = (list && list.conversations) || [];
+      let conv = state.chatConversations[0];
+      if (!conv) {
+        const created = await api('POST', '/api/v1/chat/conversations', { employeeId });
+        conv = created && created.conversation;
+        if (conv) state.chatConversations = [conv];
+      }
+      state.chatConversationId = conv ? conv.id : null;
+      state.chatConversation = conv || null;
+      renderChatConversations();
+      await loadChatThread();
+    } catch (e) {
+      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function loadChatThread() {
+    const id = state.chatConversationId;
+    if (!id) {
+      state.chatMessages = [];
+      renderChatThread();
+      renderChatWho();
+      renderChatCompose();
+      return;
+    }
+    const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`);
+    state.chatConversation = (data && data.conversation) || state.chatConversation;
+    state.chatMessages = (data && data.messages) || [];
+    if (state.chatConversation) {
+      const idx = state.chatConversations.findIndex(c => c.id === state.chatConversation.id);
+      if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...state.chatConversation };
+    }
+    renderChatConversations();
+    renderChatThread();
+    renderChatWho();
+    renderChatCompose();
+  }
+
+  async function newChatConversation() {
+    if (!state.chatEmployeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    try {
+      const created = await api('POST', '/api/v1/chat/conversations', { employeeId: state.chatEmployeeId });
+      const conv = created && created.conversation;
+      if (!conv) return;
+      state.chatConversationId = conv.id;
+      state.chatConversation = conv;
+      state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
+      state.chatMessages = [];
+      state.chatPendingSkills = [];
+      renderChatChips();
+      renderChatConversations();
+      renderChatThread();
+      renderChatWho();
+      renderChatCompose();
+    } catch (e) {
+      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function changeChatRuntime() {
+    const id = state.chatConversationId;
+    if (!id) return;
+    const runtimeId = $('chatRuntimeSel').value;
+    try {
+      const updated = await api('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(id)}`, { runtimeId });
+      if (updated && updated.conversation) state.chatConversation = updated.conversation;
+      renderChatWho();
+      renderChatCompose();
+    } catch (e) {
+      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+      chatRuntimeOptions();
+    }
+  }
+
+  async function sendChat() {
+    const conversationId = state.chatConversationId;
+    if (!conversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    if (chatConversationSending(state.chatSendingByConversation, conversationId)) return;
+    const el = $('chatInput');
+    const raw = el.value.trim();
+    if (!raw) return;
+    const employeeId = state.chatEmployeeId;
+    const skills = (state.chatPendingSkills || []).map(s => s.id);
+    let content = raw;
+    for (const id of skills) content = content.split('/' + id).join('');
+    content = content.replace(/\s{2,}/g, ' ').trim();
+    if (!content) { toast(t('chat.emptyInput'), 'bad'); return; }
+
+    state.chatSendingByConversation = {
+      ...state.chatSendingByConversation,
+      [conversationId]: employeeId,
+    };
+    closeChatSkillMenu();
+    renderChatCompose();
+    try {
+      const res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills });
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) {
+        el.value = '';
+        state.chatPendingSkills = [];
+        renderChatChips();
+        await loadChatThread();
+      }
+      if (state.chatEmployeeId === employeeId) {
+        const selectId = chatTurnIsCurrent(state, employeeId, conversationId) ? conversationId : undefined;
+        await refreshChatConversations(selectId);
+      }
+      if (res && res.reply && res.reply.role === 'system') toast(res.reply.content, 'bad');
+    } catch (e) {
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+      toast(t('chat.sendFail', { msg: e.message }), 'bad');
+    } finally {
+      const pending = { ...state.chatSendingByConversation };
+      delete pending[conversationId];
+      state.chatSendingByConversation = pending;
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+    }
+  }
+
+  // ===== Slash skill menu (T0-M9c) =====
+  function chatSlashMatch() {
+    const el = $('chatInput');
+    if (!el) return null;
+    const pos = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+    const before = el.value.slice(0, pos);
+    const m = /(?:^|\s)\/([^\s/]*)$/.exec(before);
+    if (!m) return null;
+    const query = m[1] || '';
+    return { query, start: pos - query.length - 1, end: pos };
+  }
+
+  function closeChatSkillMenu() {
+    const menu = $('chatSkillMenu');
+    if (!menu) return;
+    menu.hidden = true;
+    menu.innerHTML = '';
+    state.chatSkillItems = [];
+    state.chatSkillIndex = 0;
+  }
+
+  function renderChatSkillMenu() {
+    const menu = $('chatSkillMenu');
+    if (!menu) return;
+    const items = state.chatSkillItems || [];
+    if (!items.length) { closeChatSkillMenu(); return; }
+    menu.hidden = false;
+    menu.innerHTML = items.map((s, i) => {
+      const sel = i === state.chatSkillIndex ? ' sel' : '';
+      return `<button type="button" class="chat-skill-item${sel}" data-idx="${i}"><span>${esc(s.id)}</span><small>${esc(s.description || '')}</small></button>`;
+    }).join('');
+  }
+
+  async function updateChatSlashMenu() {
+    const m = chatSlashMatch();
+    if (!m) { closeChatSkillMenu(); return; }
+    if (!state.chatSkills.length) {
+      try {
+        const data = await api('GET', '/api/v1/chat/skills');
+        state.chatSkills = ((data && data.skills) || []).filter(s => !s.status || s.status === 'active');
+      } catch (e) {
+        closeChatSkillMenu();
+        return;
+      }
+    }
+    const q = m.query.toLowerCase();
+    state.chatSkillItems = state.chatSkills.filter(s => {
+      const id = String(s.id || '').toLowerCase();
+      const name = String(s.name || '').toLowerCase();
+      const desc = String(s.description || '').toLowerCase();
+      return !q || id.includes(q) || name.includes(q) || desc.includes(q);
+    }).slice(0, 20);
+    state.chatSkillIndex = 0;
+    renderChatSkillMenu();
+  }
+
+  function selectChatSkill(idx) {
+    const item = state.chatSkillItems[idx];
+    const m = chatSlashMatch();
+    const el = $('chatInput');
+    if (!item) { closeChatSkillMenu(); return; }
+    el.value = m
+      ? el.value.slice(0, m.start) + '/' + item.id + ' ' + el.value.slice(m.end)
+      : el.value + '/' + item.id + ' ';
+    if (!state.chatPendingSkills.some(s => s.id === item.id)) state.chatPendingSkills.push({ id: item.id });
+    renderChatChips();
+    closeChatSkillMenu();
+    el.focus();
+  }
+
+  function chatInputKeydown(ev) {
+    if (ev.isComposing) return;
+    const menu = $('chatSkillMenu');
+    const open = menu && !menu.hidden && (state.chatSkillItems || []).length > 0;
+    if (open) {
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        state.chatSkillIndex = (state.chatSkillIndex + 1) % state.chatSkillItems.length;
+        renderChatSkillMenu();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        state.chatSkillIndex = (state.chatSkillIndex - 1 + state.chatSkillItems.length) % state.chatSkillItems.length;
+        renderChatSkillMenu();
+      } else if (ev.key === 'Enter' || ev.key === 'Tab') {
+        ev.preventDefault();
+        selectChatSkill(state.chatSkillIndex);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeChatSkillMenu();
+      }
+      return;
+    }
+    if (ev.key === 'Enter' && !ev.shiftKey) {
+      ev.preventDefault();
+      sendChat();
+    }
+  }
+
+  $('chatSend').addEventListener('click', sendChat);
+  $('chatNew').addEventListener('click', newChatConversation);
+  $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
+  $('chatInput').addEventListener('input', updateChatSlashMenu);
+  $('chatInput').addEventListener('keydown', chatInputKeydown);
+  $('chatSkillMenu').addEventListener('mousedown', function (ev) {
+    const item = ev.target && ev.target.closest ? ev.target.closest('.chat-skill-item') : null;
+    if (!item) return;
+    ev.preventDefault();
+    selectChatSkill(Number(item.dataset.idx));
+  });
+  $('chatSkillChips').addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('[data-chip-id]') : null;
+    if (!btn) return;
+    state.chatPendingSkills = state.chatPendingSkills.filter(s => s.id !== btn.dataset.chipId);
+    renderChatChips();
+  });
+  $('chatPeople').addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-person') : null;
+    if (!btn || btn.disabled) return;
+    openChatEmployee(btn.dataset.employeeId);
+  });
+  $('chatConvs').addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-conv') : null;
+    if (!btn) return;
+    selectChatConversation(btn.dataset.convId);
   });
 
   function startPoll() {

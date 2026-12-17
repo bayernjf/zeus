@@ -9,7 +9,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { isRunFailureKind, type RunFailureKind } from '../org/run-failure.js';
 import {
   normalizeCreateInput,
+  normalizeGroup,
   normalizeRuntime,
+  normalizeTags,
   normalizeTimezone,
   normalizeWeekdays,
   type CreateScheduledPromptInput,
@@ -34,6 +36,18 @@ const parseWeekdays = (value: unknown): number[] | undefined => {
 const optionalText = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
+const parseTags = (value: unknown): string[] | undefined => {
+  if (typeof value !== 'string' || value === '') return undefined;
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return undefined;
+    const tags = parsed.filter((tag): tag is string => typeof tag === 'string' && tag.trim() !== '');
+    return tags.length > 0 ? tags : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 function rowToPrompt(row: Row): ScheduledPrompt {
   return {
     id: String(row.id),
@@ -47,6 +61,9 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     minuteLocal: Number(row.minute_local),
     timezone: String(row.timezone),
     weekdays: parseWeekdays(row.weekdays_json),
+    group: optionalText(row.group_name),
+    tags: parseTags(row.tags_json),
+    skipHolidays: Number(row.skip_holidays) === 1 ? true : undefined,
     enabled: Number(row.enabled) === 1,
     lastFiredKey: optionalText(row.last_fired_key),
     lastFiredAt: optionalText(row.last_fired_at),
@@ -166,6 +183,11 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     minuteLocal,
     timezone: patch.timezone === undefined ? current.timezone : normalizeTimezone(patch.timezone),
     weekdays: patch.weekdays === undefined ? current.weekdays : normalizeWeekdays(patch.weekdays),
+    group: patch.group === undefined ? current.group : normalizeGroup(patch.group),
+    tags: patch.tags === undefined ? current.tags : normalizeTags(patch.tags),
+    skipHolidays: patch.skipHolidays === undefined
+      ? current.skipHolidays
+      : patch.skipHolidays === true ? true : undefined,
     enabled: patch.enabled === undefined ? current.enabled : Boolean(patch.enabled),
     lastFiredKey: current.lastFiredKey,
     lastFiredAt: current.lastFiredAt,
@@ -233,9 +255,10 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         `INSERT INTO scheduled_prompts (
           id, organization_id, name, prompt, assignee, repo, runtime,
           hour_local, minute_local, timezone, weekdays_json, enabled,
+          group_name, tags_json, skip_holidays,
           last_fired_key, last_fired_at, last_card_id, last_error,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
       )
       .run(
         prompt.id,
@@ -250,6 +273,9 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         prompt.timezone,
         prompt.weekdays ? JSON.stringify(prompt.weekdays) : null,
         prompt.enabled ? 1 : 0,
+        prompt.group ?? null,
+        prompt.tags ? JSON.stringify(prompt.tags) : null,
+        prompt.skipHolidays ? 1 : 0,
         timestamp,
         timestamp,
       );
@@ -266,7 +292,8 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         `UPDATE scheduled_prompts SET
           name = ?, prompt = ?, assignee = ?, repo = ?, runtime = ?,
           hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?,
-          enabled = ?, last_fired_key = ?, last_fired_at = ?, last_card_id = ?,
+          enabled = ?, group_name = ?, tags_json = ?, skip_holidays = ?,
+          last_fired_key = ?, last_fired_at = ?, last_card_id = ?,
           last_error = ?, updated_at = ?
         WHERE id = ?`,
       )
@@ -281,6 +308,9 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         next.timezone,
         next.weekdays ? JSON.stringify(next.weekdays) : null,
         next.enabled ? 1 : 0,
+        next.group ?? null,
+        next.tags ? JSON.stringify(next.tags) : null,
+        next.skipHolidays ? 1 : 0,
         next.lastFiredKey ?? null,
         next.lastFiredAt ?? null,
         next.lastCardId ?? null,
