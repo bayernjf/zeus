@@ -401,6 +401,11 @@ const READ_API_ONLY: Record<string, string> = {
   // browser lands here with a code and leaves with a cookie.
   'GET /auth/model-hub/callback':
     'tracked: deferred #统一身份 - the model-hub authorize redirect lands here; the browser is the caller and the answer is a 302, never a body an operator reads',
+  // T0-M10a a4: the streaming chat turn SSE endpoint is the reader of a turn's
+  // live events. The chat shell that subscribes to it (a5) is the next slice;
+  // until it lands the endpoint is API-only and registered rather than buried.
+  'GET /api/v1/chat/turns/:turnId/events':
+    'tracked: PRD Tier0 M10a a5 (chat shell SSE reader subscribes to the streaming turn)',
 };
 
 // Apollo control-plane reads: the API is the operator face in the self-use
@@ -500,7 +505,10 @@ describe('operator surface coverage - read routes', () => {
     // redirect target. It is not an unread capability - the caller is the
     // browser and the answer is a 302 - but the census counts every GET, so it
     // is registered with its reason rather than special-cased out of the scan.
-    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(26);
+    // 2026-12-18: +1 = GET /api/v1/chat/turns/:turnId/events, the streaming chat
+    // turn SSE endpoint (T0-M10a a4). Its reader is the a5 chat shell, still the
+    // next slice; registered here so the a4 turn runner can ship independently.
+    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(27);
   });
 
   it('leaves no read route without a reader, a protocol face, or a documented API-only registration', () => {

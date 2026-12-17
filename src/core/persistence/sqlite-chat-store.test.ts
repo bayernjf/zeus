@@ -194,4 +194,40 @@ describe('SqliteChatStore', () => {
     expect(updatedTurn).toMatchObject({ status: 'completed', attemptCount: 1, currentAttemptId: attempt.id });
     expect(store.listRunningTurns()).toHaveLength(0);
   });
+
+  it('round-trips chat_events and transitions a permission status', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    const attempt = store.createTurnAttempt({ turnId: turn.id, attempt: 1 });
+
+    store.appendEvent({
+      turnId: turn.id,
+      attemptId: attempt.id,
+      conversationId: conversation.id,
+      kind: 'thought',
+      payloadJson: JSON.stringify({ text: 'thinking' }),
+    });
+    now = new Date('2026-12-18T08:00:01.000Z');
+    const permission = store.appendEvent({
+      turnId: turn.id,
+      attemptId: attempt.id,
+      conversationId: conversation.id,
+      kind: 'permission',
+      status: 'pending',
+      payloadJson: JSON.stringify({ permissionId: 'perm-1' }),
+    });
+
+    expect(store.listEvents(turn.id).map(e => e.kind)).toEqual(['thought', 'permission']);
+    expect(store.listEvents(turn.id)[1]).toMatchObject({ status: 'pending' });
+
+    now = new Date('2026-12-18T08:00:02.000Z');
+    const answered = store.updateEventStatus(permission.id, { status: 'answered', answeredAt: now.toISOString() });
+    expect(answered).toMatchObject({ status: 'answered', answeredAt: now.toISOString() });
+    expect(store.listEvents(turn.id)[1]?.status).toBe('answered');
+    expect(store.updateEventStatus('missing', { status: 'cancelled' })).toBeUndefined();
+  });
 })
