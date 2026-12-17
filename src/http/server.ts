@@ -119,6 +119,7 @@ import {
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import {
   answerChatPermissionRoute,
+  cancelChatTurnRoute,
   createChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
@@ -3544,6 +3545,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // reply path; the full permission lifecycle lands in M10c).
       app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         answerChatPermissionRoute(chat, request, reply));
+      // M10b b1: stop a running turn (cancel_requested → pending permissions
+      // cancelled → session/cancel → process-group kill after a grace period).
+      app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        cancelChatTurnRoute(chat, request, reply));
       // M10a a4: SSE for one turn. A terminal turn is replayed inline (snapshot +
       // done/error) and never occupies a live-stream slot; a running turn holds
       // the socket open and counts against `liveSseStreams`. The raw socket is

@@ -4,6 +4,7 @@ import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
 import {
   answerChatPermissionRoute,
+  cancelChatTurnRoute,
   createChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
@@ -410,6 +411,38 @@ describe('answer chat permission (M10a a5)', () => {
       request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'selected' } }),
       f,
     );
+    expect(r.statusCode).toBe(503);
+  });
+});
+
+describe('cancel chat turn (M10b b1)', () => {
+  it('stops a running turn and answers 202', () => {
+    const cancelTurn = vi.fn(() => ({ ok: true, turn: { id: 'turn_1', status: 'running' } }));
+    const deps = makeDeps({ turnService: { cancelTurn } as never });
+    const { r, f } = reply();
+    cancelChatTurnRoute(deps, request({ params: { turnId: 'turn_1' } }), f);
+    expect(r.statusCode).toBe(202);
+    expect(r.body).toMatchObject({ cancelRequested: true });
+    expect(cancelTurn).toHaveBeenCalledWith('turn_1');
+  });
+
+  it('answers 404 for an unknown turn and 409 for one that is not running', () => {
+    const unknown = makeDeps({ turnService: { cancelTurn: () => ({ ok: false, reason: 'not_found' }) } as never });
+    const a = reply();
+    cancelChatTurnRoute(unknown, request({ params: { turnId: 'nope' } }), a.f);
+    expect(a.r.statusCode).toBe(404);
+    expect((a.r.body as { code: string }).code).toBe('CHAT_TURN_NOT_FOUND');
+
+    const settled = makeDeps({ turnService: { cancelTurn: () => ({ ok: false, reason: 'not_running' }) } as never });
+    const b = reply();
+    cancelChatTurnRoute(settled, request({ params: { turnId: 'turn_1' } }), b.f);
+    expect(b.r.statusCode).toBe(409);
+    expect((b.r.body as { code: string }).code).toBe('CHAT_TURN_NOT_RUNNING');
+  });
+
+  it('answers 503 when the turn service is not assembled', () => {
+    const { r, f } = reply();
+    cancelChatTurnRoute(makeDeps(), request({ params: { turnId: 'turn_1' } }), f);
     expect(r.statusCode).toBe(503);
   });
 });

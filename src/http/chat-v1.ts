@@ -362,3 +362,28 @@ export function answerChatPermissionRoute(
   }
   return reply.send({ answered: true, permissionId, outcome });
 }
+
+/**
+ * M10b b1: stop a running turn. The five steps live in
+ * `ChatTurnService.cancelTurn`; the route only maps its result onto HTTP:
+ * unknown turn 404, turn that is no longer running 409.
+ */
+export function cancelChatTurnRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { turnId } = request.params as { turnId: string };
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
+  }
+  const result = turnService.cancelTurn(turnId);
+  if (!result.ok) {
+    if (result.reason === 'not_found') {
+      return reply.code(404).send({ code: 'CHAT_TURN_NOT_FOUND', message: `unknown turn: ${turnId}` });
+    }
+    return reply.code(409).send({ code: 'CHAT_TURN_NOT_RUNNING', message: `turn is not running: ${turnId}` });
+  }
+  return reply.code(202).send({ turn: result.turn, cancelRequested: true });
+}
