@@ -251,3 +251,87 @@ describe('POST chat messages (M10a a4)', () => {
     expect((out.r.body as { skills: { id: string }[] }).skills.map(s => s.id)).toEqual(['docs']);
   });
 });
+
+describe('chat runtime allow-list (M10a a6)', () => {
+  function makeAllowlistDeps(overrides: Partial<ChatDeps> = {}): ChatDeps {
+    const store = new MemoryChatStore(() => new Date('2026-12-16T08:00:00.000Z'));
+    const employees: Employee[] = [
+      employee({ id: 'doubao', profile: { runtimeId: 'doubao' } }),
+      employee({ id: 'codebuddy', profile: { runtimeId: 'codebuddy' } }),
+      employee({ id: 'auriga', profile: { runtimeId: 'auriga' } }),
+    ];
+    return {
+      store,
+      employees: () => employees,
+      runtimes: () => ['doubao', 'codebuddy', 'auriga'],
+      allowedRuntimes: () => new Set(['doubao', 'codebuddy']),
+      acpRuntimes: () => ['doubao', 'codebuddy'],
+      ...overrides,
+    };
+  }
+
+  it('marks a runtime outside the allow-list chatEnabled=false with a reason, and returns the acp bit', () => {
+    const deps = makeAllowlistDeps();
+    const { r, f } = reply();
+    listChatEmployeesRoute(deps, request(), f);
+    const body = r.body as {
+      employees: { id: string; runtimeId: string; chatEnabled: boolean; chatDisabledReason?: string }[];
+      acpRuntimes?: string[];
+    };
+    const byId = Object.fromEntries(body.employees.map(e => [e.id, e]));
+    expect(byId.doubao).toMatchObject({ chatEnabled: true });
+    expect(byId.codebuddy).toMatchObject({ chatEnabled: true });
+    expect(byId.auriga).toMatchObject({ chatEnabled: false, chatDisabledReason: '本轮不接 auriga' });
+    expect(byId.auriga).not.toHaveProperty('chatDisabledReason', undefined);
+    expect(body.acpRuntimes).toEqual(['doubao', 'codebuddy']);
+  });
+
+  it('rejects creating a conversation on a runtime outside the allow-list', () => {
+    const deps = makeAllowlistDeps();
+    const { r, f } = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'auriga' } }), f);
+    expect(r.statusCode).toBe(400);
+    expect((r.body as { code: string }).code).toBe('CHAT_RUNTIME_NOT_ALLOWED');
+  });
+
+  it('rejects patching a conversation onto a runtime outside the allow-list', () => {
+    const deps = makeAllowlistDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { r, f } = reply();
+    patchChatConversationRoute(deps, request({ params: { id: conversation.id }, body: { runtimeId: 'auriga' } }), f);
+    expect(r.statusCode).toBe(400);
+    expect((r.body as { code: string }).code).toBe('CHAT_RUNTIME_NOT_ALLOWED');
+  });
+
+  it('rejects sending a message on a conversation whose runtime left the allow-list', async () => {
+    const deps = makeAllowlistDeps();
+    // The conversation was created while the list was wider; now auriga is banned.
+    const conversation = deps.store.createConversation({ employeeId: 'auriga', runtimeId: 'auriga' });
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: '在吗' } }), f);
+    expect(r.statusCode).toBe(400);
+    expect((r.body as { code: string }).code).toBe('CHAT_RUNTIME_NOT_ALLOWED');
+  });
+
+  it('still answers 404 before the allow-list check for a missing conversation', async () => {
+    const deps = makeAllowlistDeps();
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: 'missing' }, body: { content: 'x' } }), f);
+    expect(r.statusCode).toBe(404);
+  });
+
+  it('does not gate when no allow-list is assembled (back-compat)', () => {
+    // Absent allowedRuntimes → the allow-list check is a no-op.
+    const deps = makeDeps({
+      runtimes: () => ['doubao', 'codebuddy', 'auriga'],
+      employees: () => [
+        employee({ id: 'doubao', profile: { runtimeId: 'doubao' } }),
+        employee({ id: 'auriga', profile: { runtimeId: 'auriga' } }),
+      ],
+    });
+    const { r, f } = reply();
+    listChatEmployeesRoute(deps, request(), f);
+    const body = r.body as { employees: { id: string; chatEnabled: boolean }[] };
+    expect(body.employees.find(e => e.id === 'auriga')).toMatchObject({ chatEnabled: true });
+  });
+});
