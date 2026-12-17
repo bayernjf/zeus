@@ -53,7 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a2 迁移 0035（a0/a1 已完成，见下方 §M10a） | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落 | 2026-12-17 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a3 turn 状态机 + 消息行生命周期（a0/a1/a2 已完成，见下方 §M10a） | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落 | 2026-12-17 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -195,6 +195,30 @@
 
 - `npm run build` 过、`npx tsc --noEmit` 过；`acp-client.test.ts` 8/8 绿。
 - 全量 vitest **329 files / 3474 tests，3471 pass / 3 fail**——3 处为既有基线失败、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator，apollo 冻结遗留 P3-06）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点随删路由漂移）。
+
+## 2026-12-17 T0-M10a a2：迁移 0035 四层基数模型 + chat_events + 快照落库
+
+对应 bayjf 任务书 §M10a `a2` 与设计稿 §2.5.1。a0/a1 已完成；本段交付 a2 的迁移 0035（四层基数模型 + chat_events + 快照）与 `ChatStore.deleteConversation` 事务删除。a3（turn 状态机 + 消息行生命周期）未开工。
+
+### 已落地
+
+- **迁移 `0035_chat_turns`（`src/core/persistence/schema.ts`）**，全部 snake_case 列：
+  - `chat_turns`（turn 状态机之家）：`id, conversation_id, employee_id, requested_runtime, runtime, status, attempt_count, current_attempt_id(nullable), client_request_id, started_at, ended_at, duration_ms, failure_kind, cancel_requested, skill_ids_json`；`acp_session_id` 不在此表（属 attempt）。
+  - `chat_turn_attempts`（执行记录）：`id, turn_id, attempt, agent_message_id, runtime, requested_runtime, cwd, generation_id, acp_session_id, close_reason(completed/cancelled/crashed/timeout/killed), started_at, ended_at, duration_ms, failure_kind`。
+  - `chat_session_generations`：`id, conversation_id, runtime, cwd, acp_session_id, kind(new/load/reopen), closed_reason(含 cwd_switch/fallback/idle_reclaim), profile_snapshot_json, system_prompt_hash, created_at, closed_at`。
+  - `chat_events`：`id, turn_id, attempt_id, conversation_id, kind(thought/tool_call/tool_update/permission), status(permission 专用 pending/answered/expired/cancelled), payload_json, created_at, answered_at`；正文 delta 不进本表。
+  - `messages` 加 `turn_id`/`attempt`/`status` 三列，回填 `status='complete'`、`turn_id` 留空；顺手清历史孤儿 messages 行。
+  - 幂等唯一索引 `(conversation_id, client_request_id)` 部分索引（`WHERE client_request_id IS NOT NULL`）。
+  - 外键：新表带自然父级 FK；`current_attempt_id` / `agent_message_id` 设 nullable、**不建库级 FK**（避开循环引用，服务层保证）。
+- **领域类型（`src/core/org/chat-store.ts`）**：`ChatMessage` 加 `turnId?`/`attempt?`/`status?`；新增 `ChatTurn`/`ChatTurnAttempt`/`ChatSessionGeneration`/`ChatEvent` 类型与 kind/status 常量（`TURN_STATUSES`/`TURN_CLOSE_REASONS`/`SESSION_GENERATION_KINDS`/`CHAT_EVENT_KINDS` 等）；`ChatStore` 接口加 `deleteConversation`，`MemoryChatStore` 实现。
+- **`src/core/persistence/sqlite-chat-store.ts`**：`rowToMessage`/`appendMessage` 映射新列；`deleteConversation` 单事务（`BEGIN IMMEDIATE`/`COMMIT`/失败 `ROLLBACK`）按序删 `chat_events → chat_turn_attempts → messages → chat_turns → chat_session_generations → conversations`。
+- **测试**：`persistence.test.ts` 迁移枚举三处补 0035 + 新增「回填 status / 清孤儿」升级测试；`sqlite-chat-store.test.ts` 新增四层表结构、消息列往返、事务删除四例。
+
+### 门禁
+
+- `npm run build` 过、`npx tsc --noEmit` 过。
+- 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点漂移）。
+- 提交 `507f6c9`（feat persistence 0035）/ `cb210e2`（feat org 类型 + deleteConversation）/ `9519588`（test）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
