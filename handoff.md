@@ -53,7 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a3 turn 状态机 + 消息行生命周期（a0/a1/a2 已完成，见下方 §M10a） | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落 | 2026-12-17 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项（会话重命名/删除、空态展示 role 与技能、发送中「停止」）→ M10b（停止/取消/重试/幂等）；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -219,6 +219,135 @@
 - `npm run build` 过、`npx tsc --noEmit` 过。
 - 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点漂移）。
 - 提交 `507f6c9`（feat persistence 0035）/ `cb210e2`（feat org 类型 + deleteConversation）/ `9519588`（test）。
+
+## 2026-12-18 T0-M10a a3：turn 状态机 + 消息行生命周期
+
+对应 bayjf 任务书 §M10a `a3` 与设计稿 §2.5.1。a0-a2 已完成；本段交付 a3 的 turn 状态机、消息行生命周期、进程内轮次注册表与启动收口。
+
+### 已落地
+
+- **状态机（`src/core/org/chat-turn-lifecycle.ts`）**：`TURN_TRANSITIONS` 声明 `queued → running → completed|failed|cancelled|interrupted`，终态无出边；`canTransition`/`assertTurnTransition`/`isTerminalTurnStatus` 纯函数；`terminalMessageStatus` 把终态映射到消息行 `complete/failed/cancelled`。
+- **消息行生命周期（`ChatTurnLifecycle`）**：`beginAttempt` 在 attempt 开跑前先建空的 `agent` 行（`status='streaming'`），再建 attempt、把 turn 指向它（attempt = 现计数 + 1，重试/降级各开新 attempt 新行）；`finishAttempt` 落 close_reason/ended_at/duration_ms 并把 agent 行状态收成终态；`settleTurn` 走 `assertTurnTransition` 收口 turn，`failed/cancelled/interrupted` 追加 reason-only system 行（半截正文留在 agent 行、不搬动、标终态）。
+- **进程内轮次注册表（`TurnRegistry`）**：`Map<turnId, {controller, conversationId, employeeId, pendingPermissionIds}>` 替代 M9 的 `inFlight: Set`，提供 `hasRunningTurn`（单飞）、`abort`（stop 链路）、`trackPermission`/`clearPermission`/`pendingPermissionIds`。
+- **启动收口（`reconcileInterruptedTurns`）**：`serve.ts` 组装 chat 后、路由挂载前，把残留 `status='running'` 的 turn 逐个 `settleTurn(status='interrupted', failureKind='unknown')`，补 `INTERRUPTED_TURN_NOTE` system 行；`log.warn` 记录收口数量。
+- **存储（`chat-store.ts` / `sqlite-chat-store.ts`）**：`ChatStore` 接口加 `createTurn/getTurn/listTurns/updateTurn`、`createTurnAttempt/getTurnAttempt/listTurnAttempts/updateTurnAttempt`、`getMessage/updateMessage`、`listRunningTurns`，Memory 与 Sqlite 双实现；`deleteConversation` 扩展级联删 turns/attempts。
+
+### 门禁
+
+- `npm run build` 过、`npx tsc --noEmit` 过。
+- 全量 vitest **330 files / 3493 tests 全绿**（+15：chat-turn-lifecycle 14 例 + sqlite-chat-store 往返 1 例）；`eslint` 对改动文件 0 error。
+- `doc-consistency.test.ts` 18/18：`serve.ts` 行号漂移的 `#RuntimeBootError`（829→830）与 `#internalToken`（1093→1099）两处锚点重钉。
+- 提交 `cb84e62`（feat）/ `242d976`（test）/ `c20f26d`（docs 引用重钉）。
+
+## 2026-12-18 T0-M10a a4：真流式 SSE + 快照重连 + 写库节流
+
+对应 bayjf 任务书 §M10a `a4` 与设计稿 §2.5.2。a0-a3 已完成；本段交付 a4 的流式 turn 服务、SSE 端点、事件持久化与写库节流。
+
+### 已落地
+
+- **事件持久化（`chat-store.ts` / `sqlite-chat-store.ts`）**：`ChatStore` 接口加 `appendEvent` / `listEvents` / `updateEventStatus`（`chat_events`，Memory 与 Sqlite 双实现），`deleteConversation` 同步清理该会话的 `chat_events` 行；正文 delta 不进事件表。
+- **事件 Hub + SSE 输出（`src/core/org/chat-stream.ts`）**：`ChatTurnEventHub` 按 turn 做 per-id 订阅，delta 折叠进 `accumulatedText` 快照、thought/tool/permission 保留在缓冲列表（上限 500/轮、最多保留 200 轮）、终态 `done`/`error` 单独记忆；`streamChatTurnEvents` 照抄 `ProgressHub`「先订阅再回放」：发 `status`（带累计 `snapshot`）→ 回放未结束的非正文事件 → 接实时 delta → 终态回放后关连接；内存态被淘汰/重启 `interrupted` 的 turn 从 store 重建快照与终态，不依赖 `Last-Event-ID`。
+- **ACP 启动映射（`src/core/org/acp-runtime.ts`）**：`codebuddy` → `codebuddy --acp`，`doubao` → `doubao acp serve`；未知 runtime 无 ACP 命令。
+- **流式 turn 服务（`src/core/org/chat-turn-service.ts`）**：`startTurn` 建 turn + user 行、注册单飞、后台跑 attempt；ACP runtime 走 `AcpClient` 逐块发布 `delta`，`messages.content` 按 500ms 或 2KB 批量 flush、attempt 终态与失败 `finally` 强制 flush；`thought`/`tool_call`/`tool_update`/`permission`（`status='pending'`）即时落 `chat_events` 并发布；非 ACP runtime（auriga）回退 M9 一次性 executor，整段输出作为单个 delta；崩溃/超时按 `RunFailureKind` 归类、`settleTurn(failed)` 落 system 说明并发布 `error`（partial 正文保留在 agent 行）。
+- **HTTP（`chat-v1.ts` / `server.ts` / `serve.ts`）**：`POST /api/v1/chat/conversations/:id/messages` 改 **202 + `{turn, userMessage}`**，内部统一调 `ChatTurnService.startTurn`（并发 409、无服务 503）；新增 **`GET /api/v1/chat/turns/:turnId/events`**（`zeus:board:read`，hijack 后手写 CORS、`text/event-stream`、15s `: ping`），终态 turn 内联回放不占连接、运行中 turn 计入 `liveSseStreams` 上限（超限 503）；`serve.ts` 共享同一 `chatStore` 装配 hub/registry/turnService。
+
+### 门禁
+
+- `npm run typecheck`、`npm run build` 过；`eslint` 对改动文件 0 error。
+- 全量 vitest **332 files / 3504 tests 全绿**（+2 文件 +11 例：chat-stream 5、chat-turn-service 4、chat_events 往返 1、operator-surface 基线 +1）。
+- `doc-consistency.test.ts` 18/18：`feature-inventory` 路由计数 231→232 并登记新 SSE 路由；`serve.ts` 与 `server.ts` 行号锚点重钉。
+- 提交 `ebef49c`（store 事件持久化）/ `4b60280`（stream hub）/ `86e60f5`（turn service + acp-runtime）/ `427838a`（HTTP 路由与装配）/ `50c4b1c`（test）/ `7305715`（docs）。
+
+## 2026-12-18 T0-M10a a6：runtime 允许清单三态 + ACP 能力位
+
+对应 bayjf 任务书 §M10a `a6` 与设计稿 §2.5.3。a0-a5 中 a5（聊天壳 V1 前端）尚未开工；本段先落地 a6 后端（允许清单 + `acp` 能力位），因为 a5 前端要按 `chatEnabled` 置灰员工、按 `acpRuntimes` 决定走流式，二者都是 a6 的产出。
+
+### 已落地
+
+- **`src/core/org/chat-runtime-policy.ts`**（新模块，纯函数）：`resolveChatAllowedRuntimes(raw, registered)` 解析 `ZEUS_CHAT_ALLOWED_RUNTIMES` 三态——未设置 = 默认 `doubao,codebuddy`；显式 `*` = 注册表全量；显式空串 = 配置错误（`misconfigured: true`，fail-closed 拒绝全部）。最终清单永远与注册表交集，非注册 id 一律丢弃。
+- **`runtime-registry.ts`**：`RuntimeCapabilities` 加可选 `acp?: boolean` 能力位，codebuddy 与 doubao 标 `acp: true`（注释注明与 `acp-runtime.ts` 的 `ACP_COMMANDS` 保持一致）。a5 前端按此位决定流式路径，不写死 runtime id。
+- **`chat-v1.ts`**：`ChatDeps` 加 `allowedRuntimes?`（`ReadonlySet<string>`）与 `acpRuntimes?`（`string[]`）；`GET /api/v1/chat/employees` 每员工加 `chatEnabled`（生效 runtime 是否在清单内，缺省回落 defaultRuntime）+ `chatDisabledReason`（「本轮不接 <runtime>」），员工不隐藏只置灰，响应附 `acpRuntimes`；写接口兜底 `POST/PATCH conversations`、`POST messages` 校验 runtime ∈ 清单，不在则 400 `CHAT_RUNTIME_NOT_ALLOWED`（`POST messages` 复用会话 `runtimeId` 复查，清单收窄后旧会话也不许继续跑）。
+- **`serve.ts`**：启动解析一次 `chatAllowlist`（`misconfigured` 时 `log.warn` 告警 fail-closed）；**fallback 设防**——`chatFallbackRuntime` 不在清单内视为未配置（空串），避免限流 fallback 偷偷换越权 runtime（设计稿 §2.5.3 #4）；`chat` 装配注入 `allowedRuntimes` / `acpRuntimes`，`fallbackRuntime` 用设防后的值。
+
+### 门禁
+
+- `npm run typecheck`、`npm run build` 过；`eslint` 对改动文件 0 error。
+- 全量 vitest **333 files / 3518 tests 全绿**（+1 文件 +14 例：chat-runtime-policy 8 例、chat-v1 allowlist 6 例）。
+- `doc-consistency.test.ts` 18/18：`.env.example` 补 `ZEUS_CHAT_ALLOWED_RUNTIMES`；`serve.ts` 两处锚点重钉（`#RuntimeBootError` 832→833、`#internalToken` 1120→1149）；`feature-inventory` 对话行补 chatEnabled/acpRuntimes/允许清单语义（路由计数不变，仍 232）。
+- 提交 `937985e`（feat：policy + chat-v1 + serve + registry + .env.example）/ `ea3bb20`（test）/ `42c2872`（docs）。
+
+## 2026-12-18 T0-M10a a5：聊天壳 V1（流式渲染 / 权限卡应答 / 共享 SSE 打开口）
+
+对应 bayjf 任务书 §M10a `a5` 与设计稿 §2.1–2.4。本段落 a5 的**流式渲染与权限卡应答**部分（后端应答通路 + 前端订阅/渲染）；a5 的布局 V1、功能入口弹层、员工栏增强、`/` 技能白名单、多行输入仍未开工，见下方「a5 剩余」。
+
+### 已落地
+
+- **后端权限应答通路**（`f224a88` / `89e3d33` / `b3d0935`）：新增 `POST /api/v1/chat/turns/:turnId/permissions/:permissionId/answer`（路由 232→233）；`TurnRegistry` 暴露 `answerPermission`，`RegisteredTurn` 记 `permissionEventIds`，应答只认本轮登记过的权限卡。
+- **前端真流式**（`1981513`，`web/supervisor/index.html`）：`sendChat` 发完消息不再整线程重载，改为 `subscribeChatTurn` 订阅 `GET /api/v1/chat/turns/:turnId/events`，手工分帧 + 指数退避重连（401/403 不重试）；`handleChatStreamEvent` 处理 `status`（首帧快照直接覆盖本地累积，重连 = 快照 + 增量）/ `delta` / `thought` / `tool_call` / `tool_update` / `permission`；`renderChatStream` + `formatChatStreamBody` 渲染运行中的轮次；`stopChatStream` 在切换会话时停流并释放该会话发送态；`answerChatPermission` 走新路由应答权限卡。
+- **发送态生命周期**：发送态按会话隔离并一直保持到 SSE 终态，释放逻辑抽成 `clearChatSending(conversationId)`（删除的是发起请求时捕获的会话键，不是操作者后来切到的会话）。
+- **共享 SSE 打开口**：意图流与聊天轮次流统一走 `openSse(path, signal)`，bearer 头策略只在一处拼装，页面内 `fetch(` 调用点维持 3 处（`api()` / `apiText()` / `openSse()`）。
+- **操作面普查**：`GET /api/v1/chat/turns/:turnId/events` 移出 `READ_API_ONLY`（表内 26 项，cap 断言仍 27，注释改为「已由 a5 聊天壳闭合」）；权限应答路由移出 `HTTP_ONLY`（前端已驱动）。`tests/web-supervisor-sse.test.ts` 与 `tests/web-supervisor-chat-policy.test.ts` 的结构断言跟随 `openSse` / `clearChatSending` 更新，断言意图不变。
+
+### 门禁
+
+- `npm run typecheck`、`npm run build` 过；`eslint` 对改动的三个测试文件 0 error；内联脚本提取后 `node --check` 过。
+- 全量 vitest **333 files / 3524 tests 全绿**（文件数与 a6 后一致，+6 例为权限应答通路）。
+
+### a5 剩余（本节写于流式部分收口时，布局 V1 已在下一节落地）
+
+1. ~~布局 V1：最左图标栏 + 左栏（员工 + 会话历史 + 新对话）+ 中间对话区，右侧产物面板仅留 38px 占位。~~ **已落地，见下一节。**
+2. ~~12 项现有功能一项不删：高频入口上图标栏，其余进「全部功能」弹层（Esc / 点击外部关闭），原路由全保留。~~ **已落地，见下一节。**
+3. ~~员工栏增强：`name + profile.role + team + 默认 runtime 徽标 + 在线/运行中状态点`。~~ **已落地，见下一节。**
+4. `/` 技能白名单：只列当前员工 `profile.skills`；**后端 `ChatEmployeeView` 已补 `skills` / `role` / `teamName` 字段**（`src/http/chat-v1.ts`，commit `9006588`），前端按当前员工过滤 `state.chatSkills`、空数组给无技能空态——**前端过滤仍未开工**。
+5. 输入区多行自适应（~8 行）+ 消息代码复制按钮。
+
+## 2026-12-18 T0-M10a a5：布局 V1（图标栏 + 全部功能弹层 + 员工栏增强）
+
+对应设计稿 §2.1–2.4。本节把上一节 a5 剩余里的 1–3 项落地：监督台默认进对话、侧栏改图标栏、12 条路由收进「全部功能」弹层、聊天区改三列、员工栏带上 role/team/runtime/状态点。
+
+### 已落地
+
+- **后端员工元数据**（`9006588` / `437a20c`）：`ChatEmployeeView` 加 `role`（取 `profile.role`，trim 后为空则不下发）、`skills`（恒为数组，空 = 无技能）、`teamName`（经新增可选 `deps.teams()` 解析）；`src/http/serve.ts` 的 chat 装配补 `teams: () => (orgService?.listOrganizations() ?? []).flatMap(org => rosterStore?.listTeams(org.id) ?? [])`。**role 与 skills 都只读 profile，不从 runtime 反推。**
+- **图标栏与全部功能弹层**（`2ad57ea`，`web/supervisor/index.html`）：侧栏从 176px 文本列表改为 60px 图标栏 `.rail-item`（对话 / 组织 / Apollo 看板 / 定时任务）+ 设置（`#btnTheme`）+ 语言（`#btnLang`，文本写 `#langLabel`）+ 账号（`#btnAccount` → `#/connect`）。「全部功能」弹层 `#featureMenu` 由 `[data-open-features]` 打开，日常工作 3 项 + 管理配置 9 项共 **12 条路由一条不删**；Esc / 点遮罩 / 选中任一 `[data-view]` 都关闭，带 Tab 焦点循环。`#navBoard` 改为委托 `[data-board-link]`，图标栏与弹层共用 `resolveBoardLink`。
+- **默认路由改 chat**：`route()` 无 hash 时从 `'monitor'` 改 `'chat'`，并 `document.body.classList.toggle('chat-mode', target === 'chat')`——`.chat-mode` 下隐藏 `.topbar`、去掉 main 的 padding/max-width。
+- **聊天三列工作区**：`.chat-workspace` 为 `300px minmax(0,1fr) 38px`，右侧 `.chat-artifact-rail` 是产物面板占位（真面板属后续）。左栏含标题 + 员工数（`#chatEmployeeCount` / `#chatEmployeeCountInline`）+ `#chatNew`「＋」+ `#chatSearch` 搜索 + 员工卡 `.chat-person`（首字母头像 / name / `role · team` / `.chat-runtime-badge` / `.chat-presence` 状态点）+ `#chatConvs` 会话列表 + 底部「全部功能」按钮；头部 `#chatAvatar` / `#chatWho` / `#chatEmployeeRole` / `#chatEmployeeTeam` / `#chatRuntime` / `#chatFallback` / `#chatEmployeeState` / `#chatConfigLink`（「查看员工配置 ↗」→ `#/org`），runtime select 保留，旧 `chat-head-actions` 的「新对话」移到左栏。
+- **i18n 与 a11y**：新增 zh/en 两份键 `nav.allFeatures` `nav.settings` `nav.language` `nav.account` `lang.zh` `lang.en` `common.close` `chat.search` `chat.employees` `chat.employeeCount` `chat.viewConfig` `chat.artifactPanel` `chat.online` `chat.running` `chat.offline` `chat.noRole` `chat.noTeam`；`applyI18n()` 新增处理 `data-i18n-title`（→ `title`）与 `data-i18n-aria`（→ `aria-label`）；`refreshChrome()` 不再给 `btnTheme` / `btnLang` 写 textContent，改设 `title` / `aria-label`。
+- **两处刻意保留**：`.side-foot` 仍在 DOM 但 `display:none`（`web-supervisor-i18n.test.ts` 用正则匹配 `side-foot">v1.22` 取版本号，删掉会红）；脚本内不新增硬编码中文（`btnLang` 原有的例外已改为 `t('lang.zh' / 'lang.en')`）。
+- **文档锚点**（`de16e60`）：serve.ts 加行导致 `docs/deferred-items.md` 里 `#internalToken` 的行号锚点漂移一行（1149 → 1150），已同步。
+
+### 门禁
+
+- `npm run build` 过；`npm run typecheck` 过；`eslint` 对 `chat-v1.ts` / `serve.ts` / `chat-v1.test.ts` / `tests/web-supervisor-chat-layout.test.ts` 0 error；内联脚本提取后 `node --check` 过。
+- 全量 vitest **334 files / 3529 tests 全绿**（较 a5 流式部分 333/3524 增加 1 个文件 5 例）；此前担心的 `web-supervisor-chat-policy` / `web-supervisor-sse` / `operator-surface-coverage` 三个旧测试文件均未受影响。
+- **未做**：浏览器真机目视（图标栏、弹层、员工栏的视觉与焦点循环只由 `tests/web-supervisor-chat-layout.test.ts` 4 例结构断言兜底）。
+
+### a5 剩余（布局 V1 之后）
+
+1. ~~`/` 技能白名单~~ **已落地，见下一节。**
+2. ~~输入区多行自适应~~ **已落地，见下一节。**
+3. ~~消息代码块一键复制按钮~~ **已落地，见下一节。**
+4. 可选（设计稿 §2.2）：会话项 hover 重命名/删除；空态显示 `profile.role` / 技能与建议开场；发送中「停止」按钮（属 M10b）。
+5. 之后 M10b（停止/取消/重试/幂等）→ M10c（工作区绑定与权限卡）→ M10d（会话续接与重启恢复）→ M10e（Apollo 看板 P2）→ M10f（Nudge P3）。
+
+## 2026-12-18 T0-M10a a5：输入区收口（`/` 技能白名单 / 多行自适应 / 代码块复制）
+
+对应设计稿 §2.2「`/` 技能弹层……只列出当前员工 `profile.skills` 允许的技能（现有过滤逻辑不变）」。本节把上一节 a5 剩余的 1–3 项一次落地，全部在 `web/supervisor/index.html`。
+
+### 已落地
+
+- **`/` 技能白名单（按员工过滤）**：新增 `chatEmployeeSkillAllowlist()` / `chatAllowedSkills()` / `pruneChatPendingSkills()`。`updateChatSlashMenu` 不再直接过滤 `state.chatSkills`，先按当前员工的 `skills` 收窄。**口径与后端 `POST /conversations/:id/messages` 的 `allowed` 判定一致：员工声明过技能（`profile.skills` 非空）才收窄，未声明（`[]`）视为不限制**——真实库三个活跃 agent（auriga / codebuddy / doubao）的 `skills_json` 全是 `[]`，若前端把空数组当「无技能」展示空态，UI 会比后端更严，把已跑通的技能流程（b-049 带 apollo-board 建卡）在界面上堵死；设计稿也写明「现有过滤逻辑不变」。
+- **空态不再静默收起**：白名单非空但目录里没有可用技能 → `chat.skillsNone`；有技能但查询无匹配 → `chat.skillsNoMatch`，弹层显示一行不可选提示。空态时 `chatSkillItems` 为空，键盘选择分支不触发，Enter 仍是发送。
+- **换员工/刷新员工摘 chip**：`openChatEmployee` 与 `loadChat` 都调 `pruneChatPendingSkills()`，上一位员工留下的、不在新白名单内的已选技能被摘掉；未声明技能的员工不动 chip。
+- **输入区多行自适应**：新增 `autosizeChatInput()`（先 `height:auto` 再取 `scrollHeight`，上限 180px 交给 CSS `max-height`，超出由 textarea 自己滚）。挂在 `input` 事件、`renderChatCompose()` 与发送清空后；CSS 补 `overflow-y: auto`。
+- **代码块一键复制**：新增 `chatCodeBlock()` 包装，`formatChatBody` 与 `formatChatStreamBody`（含未闭合尾部代码块）都走它，右上角挂 `data-copy-code` 按钮。`copyChatCode()` 三层兜底：`navigator.clipboard` → `execCommand('copy')` → 选中代码块并 toast 提示手动复制。`#chatLog` 的委托监听把复制分支放在「是否有流在跑」之前，已落定的历史消息也能复制。
+- **i18n**：新增 zh/en 两份 `chat.skillsNone` `chat.skillsNoMatch` `chat.copy` `chat.copied` `chat.copyFail`。
+
+### 门禁
+
+- `npm run build` 过；内联脚本提取后 `node --check` 过；`eslint` 对新测试文件 0 error（`index.html` 不在 eslint 配置内，按静态文件处理）。
+- 全量 vitest **335 files / 3540 tests 全绿**（较布局 V1 后 334/3529 增加 1 个文件 11 例）；`web-supervisor-i18n` 39、`web-supervisor-chat-layout` 4、`web-supervisor-chat-policy` 6、`web-supervisor-sse` 9 均未受影响。
+- 新增 `tests/web-supervisor-chat-compose.test.ts` 11 例：白名单用 `vm` 把页面里的三个函数**真跑起来**断言（声明则收窄 / 未声明不限制 / 未选员工不限制 / 换员工摘 chip / 未声明不摘），其余为结构断言（空态键、autosize、复制按钮在两个渲染器里同源、三层兜底、复制分支先于流判定）。
+- **未做**：浏览器真机目视（弹层空态、复制按钮点击、textarea 撑高均未在真机点过）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 

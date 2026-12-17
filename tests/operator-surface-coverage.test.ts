@@ -500,7 +500,10 @@ describe('operator surface coverage - read routes', () => {
     // redirect target. It is not an unread capability - the caller is the
     // browser and the answer is a 302 - but the census counts every GET, so it
     // is registered with its reason rather than special-cased out of the scan.
-    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(26);
+    // 2026-12-18: -1 = GET /api/v1/chat/turns/:turnId/events, the streaming chat
+    // turn SSE endpoint (T0-M10a a4), closed by the a5 chat shell: the browser
+    // now subscribes to it, so it is a read surface rather than a gap.
+    expect(Object.keys(READ_API_ONLY).length, 'read-gap table grew past the tracked baseline').toBeLessThanOrEqual(27);
   });
 
   it('leaves no read route without a reader, a protocol face, or a documented API-only registration', () => {

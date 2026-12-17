@@ -1,0 +1,43 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * T0-M10a a5 layout V1: the chat is the default workspace, the old navigation
+ * moves into a grouped menu without losing routes, and the employee column
+ * exposes the metadata needed to identify who is answering.
+ */
+const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+
+describe('supervisor chat layout V1', () => {
+  it('opens on chat and gives it the full workspace layout', () => {
+    expect(HTML).toContain("let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'chat';");
+    expect(HTML).toContain("document.body.classList.toggle('chat-mode', target === 'chat');");
+    expect(HTML).toContain('grid-template-columns: 300px minmax(0, 1fr) 38px;');
+    expect(HTML).toContain('class="chat-artifact-rail"');
+  });
+
+  it('keeps every existing route in the grouped feature menu', () => {
+    const start = HTML.indexOf('<div class="feature-menu-mask"');
+    const end = HTML.indexOf('</main>', start);
+    const menu = HTML.slice(start, end);
+    const routes = ['chat', 'scheduled', 'monitor', 'oversight', 'grants', 'org', 'runtimes', 'catalog', 'memory', 'audit', 'connect'];
+    for (const route of routes) expect(menu).toContain(`data-view="${route}" href="#/${route}"`);
+    expect(menu).toContain('id="featureBoard"');
+    expect((menu.match(/class="nav-item"/g) || []).length).toBe(12);
+  });
+
+  it('closes the feature menu with Escape, outside click or route selection', () => {
+    expect(HTML).toContain("if (event.key === 'Escape') { closeFeatureMenu(); return; }");
+    expect(HTML).toContain("if (event.target === $('featureMenu')) closeFeatureMenu();");
+    expect(HTML).toContain("document.querySelectorAll('#featureMenu [data-view]').forEach(link => link.addEventListener('click', closeFeatureMenu));");
+  });
+
+  it('renders employee identity, role, team, runtime and live presence', () => {
+    expect(HTML).toContain('chat-person-avatar');
+    expect(HTML).toContain('e.role || t(\'chat.noRole\')');
+    expect(HTML).toContain('e.teamName || e.teamId || t(\'chat.noTeam\')');
+    expect(HTML).toContain('class="chat-runtime-badge"');
+    expect(HTML).toContain("const presence = running ? ' running' : ' online';");
+    expect(HTML).toContain("$('chatEmployeeState')");
+  });
+});

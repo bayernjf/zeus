@@ -8,37 +8,63 @@
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type Conversation } from '../core/org/chat-store.js';
-import type { ChatSkillInput, ChatTurnExecutor } from '../core/org/chat-turn-exec.js';
-import { classifyRunFailure } from '../core/org/run-failure.js';
+import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
+import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
+import { ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
-import type { Employee } from '../core/org/roster.js';
+import type { Employee, Team } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
-
-/** Single-flight per conversation: one turn at a time, in-process is enough for one Mac. */
-const inFlight = new Set<string>();
 
 export interface ChatEmployeeView {
   id: string;
   name: string;
   runtimeId: string;
   runtimeAvailable: boolean;
+  /**
+   * Whether the employee's effective runtime is on the chat allow-list. `false`
+   * means the employee stays visible but greyed out (design §2.5.3: "员工不隐藏").
+   */
+  chatEnabled: boolean;
+  /** Human reason shown when `chatEnabled` is false. */
+  chatDisabledReason?: string | undefined;
+  /** Display role from the employee profile; never inferred from the runtime. */
+  role?: string | undefined;
+  /** Declared skill ids; an empty list means the employee has no skills. */
+  skills?: string[] | undefined;
   teamId?: string | undefined;
+  /** Resolved team name when the roster can supply teams. */
+  teamName?: string | undefined;
 }
 
 export interface ChatDeps {
   store: ChatStore;
   /** Every roster employee; the route filters to active agents. */
   employees: () => readonly Employee[];
+  /** Optional team lookup for human-readable employee metadata. */
+  teams?: (() => readonly Team[]) | undefined;
   /** Runtime ids from the registry (source of truth for "can this answer"). */
   runtimes: () => string[];
+  /**
+   * T0-M10a a6: the chat allow-list (already intersected with the registry).
+   * Absent means "no allow-list gate" — used by tests; serve always supplies it.
+   */
+  allowedRuntimes?: (() => ReadonlySet<string>) | undefined;
+  /**
+   * T0-M10a a6: runtime ids whose registry adapter carries `acp: true`. The
+   * chat shell branches on this to pick the streaming path instead of the
+   * one-shot path (never by hard-coding runtime ids).
+   */
+  acpRuntimes?: (() => string[]) | undefined;
   /** Configured default for employees without an explicit profile runtime. */
   defaultRuntime?: string | undefined;
   /** Configured one-shot fallback runtime; empty means fallback is disabled. */
   fallbackRuntime?: string | undefined;
   defaultOrganizationId?: (() => string | undefined) | undefined;
-  /** M9b: answers a turn; absent means POST messages answers 503. */
-  turnExecutor?: ChatTurnExecutor | undefined;
+  /** M10a a4: the streaming turn runner; absent means POST messages answers 503. */
+  turnService?: ChatTurnService | undefined;
+  /** M10a a4: the in-memory event hub backing `GET /turns/:id/events`. */
+  hub?: ChatTurnEventHub | undefined;
   /** M9b: resolve a selected skill id to its manual. */
   skills?: ((id: string) => SkillSourceSpec | undefined) | undefined;
   /** M9c: the employee skill catalogue backing the `/` picker. */
@@ -58,6 +84,22 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
 
 function notFound(reply: FastifyReply, id: string): unknown {
   return reply.code(404).send({ code: 'CONVERSATION_NOT_FOUND', message: `conversation not found: ${id}` });
+}
+
+/**
+ * T0-M10a a6: fail-closed allow-list check. The gate only applies when an
+ * allow-list is assembled (serve always supplies one); `false` means the
+ * runtime is registered but not on the chat allow-list.
+ */
+function runtimeNotAllowed(deps: ChatDeps, runtimeId: string): boolean {
+  const allowed = deps.allowedRuntimes;
+  return allowed !== undefined && !allowed().has(runtimeId);
+}
+
+function runtimeNotAllowedReply(reply: FastifyReply, runtimeId: string): unknown {
+  return reply
+    .code(400)
+    .send({ code: 'CHAT_RUNTIME_NOT_ALLOWED', message: `runtime is not allowed in chat: ${runtimeId}` });
 }
 
 /** M9c: active employee skills for the chat input's `/` popup. */
@@ -87,22 +129,35 @@ export function listChatEmployeesRoute(
   const runtimes = new Set(deps.runtimes());
   const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
   const fallbackRuntime = deps.fallbackRuntime?.trim() || '';
+  // The allow-list gate: absent (tests) falls back to "registered = allowed".
+  const allowed = deps.allowedRuntimes?.() ?? runtimes;
+  const acpRuntimes = deps.acpRuntimes?.() ?? [];
+  const teams = new Map((deps.teams?.() ?? []).map(team => [team.id, team.name]));
   const employees: ChatEmployeeView[] = deps
     .employees()
     .filter(employee => employee.type === 'agent' && employee.status === 'active')
     .map(employee => {
       const runtimeId = employeeRuntime(employee, defaultRuntime);
+      const chatEnabled = allowed.has(runtimeId);
+      const role = employee.profile?.role?.trim();
+      const teamName = employee.teamId ? teams.get(employee.teamId) : undefined;
       return {
         id: employee.id,
         name: employee.name,
         runtimeId,
         runtimeAvailable: runtimes.has(runtimeId),
+        chatEnabled,
+        ...(role ? { role } : {}),
+        skills: [...(employee.profile?.skills ?? [])],
+        ...(!chatEnabled ? { chatDisabledReason: `本轮不接 ${runtimeId}` } : {}),
         ...(employee.teamId ? { teamId: employee.teamId } : {}),
+        ...(teamName ? { teamName } : {}),
       };
     });
   return reply.send({
     employees,
     runtimes: [...runtimes],
+    ...(acpRuntimes.length > 0 ? { acpRuntimes } : {}),
     defaultRuntime,
     ...(fallbackRuntime ? { fallbackRuntime } : {}),
   });
@@ -127,6 +182,9 @@ export function createChatConversationRoute(
   const runtimeId = requestedRuntime ?? employeeRuntime(employee, defaultRuntime);
   if (!deps.runtimes().includes(runtimeId)) {
     return reply.code(400).send({ code: 'RUNTIME_UNKNOWN', message: `runtime is not registered: ${runtimeId}` });
+  }
+  if (runtimeNotAllowed(deps, runtimeId)) {
+    return runtimeNotAllowedReply(reply, runtimeId);
   }
   const conversation = deps.store.createConversation({
     employeeId,
@@ -184,16 +242,20 @@ export function patchChatConversationRoute(
     if (!deps.runtimes().includes(runtimeId)) {
       return reply.code(400).send({ code: 'RUNTIME_UNKNOWN', message: `runtime is not registered: ${runtimeId}` });
     }
+    if (runtimeNotAllowed(deps, runtimeId)) {
+      return runtimeNotAllowedReply(reply, runtimeId);
+    }
     patch.runtimeId = runtimeId;
   }
   const conversation: Conversation | undefined = deps.store.updateConversation(id, patch);
   return reply.send({ conversation });
 }
 /**
- * One turn: record the human line, ask the runtime (with history + selected
- * skills), then record either the answer (`agent`) or a system note explaining
- * the failure. Both shapes answer 200 — the thread is the product, and the UI
- * renders `reply.role === 'system'` as an error note.
+ * One turn, accepted asynchronously: record the human line, create the turn and
+ * fire the attempt, then answer 202 with the turn id. The caller subscribes to
+ * `GET /api/v1/chat/turns/:turnId/events` for the streamed answer; there is no
+ * longer a blocking reply here (both the ACP streaming path and the one-shot
+ * fallback run through the same turn service).
  */
 export async function postChatMessageRoute(
   deps: ChatDeps,
@@ -203,6 +265,14 @@ export async function postChatMessageRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
+
+  // T0-M10a a6: re-check the conversation's runtime against the allow-list on
+  // every write. A conversation created while the list was wider (e.g. `*`) must
+  // stop executing once the list narrows, not keep running a now-banned runtime.
+  const conversationRuntime = (conversation.runtimeId ?? '').trim();
+  if (conversationRuntime && runtimeNotAllowed(deps, conversationRuntime)) {
+    return runtimeNotAllowedReply(reply, conversationRuntime);
+  }
 
   const body = bodyOf(request);
   const content = typeof body.content === 'string' ? body.content.trim() : '';
@@ -214,67 +284,81 @@ export async function postChatMessageRoute(
       .code(400)
       .send({ code: 'VALIDATION_FAILED', message: `content exceeds ${CHAT_MESSAGE_MAX_CHARS} characters` });
   }
-  const executor = deps.turnExecutor;
-  if (!executor) {
-    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn executor is not assembled' });
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
   }
-  if (inFlight.has(id)) {
+  if (turnService.hasRunningTurn(id)) {
     return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
   }
-  inFlight.add(id);
-  try {
-    const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
-    const requested = Array.isArray(body.skillIds)
-      ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
-      : [];
-    const declared = employee?.profile?.skills ?? [];
-    const allowed = declared.length > 0 ? new Set(declared) : null;
-    const skills: ChatSkillInput[] = [];
-    if (deps.skills) {
-      for (const skillId of requested) {
-        const spec = deps.skills(skillId);
-        if (!spec || spec.status !== 'active') continue;
-        if (allowed && !allowed.has(skillId)) continue;
-        skills.push({ id: spec.id, instructions: spec.instructions });
-      }
-    }
 
-    const history = deps.store.listMessages(id);
-    const userMessage = deps.store.appendMessage({ conversationId: id, role: 'user', content });
+  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const requested = Array.isArray(body.skillIds)
+    ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    : [];
+  const declared = employee?.profile?.skills ?? [];
+  const allowed = declared.length > 0 ? new Set(declared) : null;
+  const skills: ChatSkillInput[] = [];
+  if (deps.skills) {
+    for (const skillId of requested) {
+      const spec = deps.skills(skillId);
+      if (!spec || spec.status !== 'active') continue;
+      if (allowed && !allowed.has(skillId)) continue;
+      skills.push({ id: spec.id, instructions: spec.instructions });
+    }
+  }
+
+  try {
+    const { turn, userMessage } = turnService.startTurn({
+      conversation,
+      employee,
+      systemPrompt: employee?.profile?.systemPrompt,
+      skills,
+      history: deps.store.listMessages(id),
+      userText: content,
+    });
     if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
       const title = content.replace(/\s+/g, ' ').trim().slice(0, 30);
       if (title) deps.store.updateConversation(id, { title });
     }
-
-    try {
-      const result = await executor.run({
-        conversation,
-        systemPrompt: employee?.profile?.systemPrompt,
-        skills,
-        history,
-        userText: content,
-      });
-      const agentMessage = deps.store.appendMessage({
-        conversationId: id,
-        role: 'agent',
-        content: result.output,
-        runtime: result.runtime,
-        requestedRuntime: result.requestedRuntime,
-        durationMs: result.durationMs,
-      });
-      return reply.send({ userMessage, reply: agentMessage });
-    } catch (error) {
-      const kind = classifyRunFailure(error);
-      const message = error instanceof Error ? error.message : String(error);
-      const systemMessage = deps.store.appendMessage({
-        conversationId: id,
-        role: 'system',
-        content: `运行时 "${conversation.runtimeId}" 没答上来：${message}`,
-        failureKind: kind,
-      });
-      return reply.send({ userMessage, reply: systemMessage });
+    return reply.code(202).send({ turn, userMessage });
+  } catch (error) {
+    if (error instanceof ChatTurnInProgressError) {
+      return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
     }
-  } finally {
-    inFlight.delete(id);
+    throw error;
   }
+}
+
+/**
+ * T0-M10a a5: answer a pending permission card on a running turn. This is the
+ * minimal reply path — `AcpClient.answerPermission` is wired through the turn
+ * service, and the stored `chat_events` row flips to `answered`/`cancelled`.
+ * The full permission lifecycle (TTL, first-answer-wins, ask mode) lands in M10c.
+ */
+export function answerChatPermissionRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { turnId, permissionId } = request.params as { turnId: string; permissionId: string };
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
+  }
+  const body = bodyOf(request);
+  const rawOutcome = typeof body.outcome === 'string' ? body.outcome : '';
+  const outcome = rawOutcome === 'cancelled' ? 'cancelled' : rawOutcome === 'selected' ? 'selected' : '';
+  if (!outcome) {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'outcome must be "selected" or "cancelled"' });
+  }
+  const optionId = typeof body.optionId === 'string' && body.optionId.trim() ? body.optionId.trim() : undefined;
+  const answered = turnService.answerPermission(turnId, permissionId, outcome, optionId);
+  if (!answered) {
+    return reply.code(404).send({
+      code: 'PERMISSION_NOT_FOUND',
+      message: `no pending permission ${permissionId} on turn ${turnId}`,
+    });
+  }
+  return reply.send({ answered: true, permissionId, outcome });
 }

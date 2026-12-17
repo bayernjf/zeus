@@ -54,6 +54,9 @@ describe('supervisor SSE reconnect policy', () => {
 describe('supervisor SSE client wiring', () => {
   const stopSse = section('function stopSse()', 'function appendSseEvent');
   const startSse = section('async function startSse', 'async function cancelIntent');
+  // T0-M10a a5: the chat turn stream shares the intent stream's opener, so the
+  // header policy now lives in openSse rather than inside startSse.
+  const openSse = section('function openSse', 'const VIEWS');
 
   it('tracks the reconnect timer and clears it from stopSse', () => {
     expect(HTML).toContain('sseReconnect: null');
@@ -73,9 +76,11 @@ describe('supervisor SSE client wiring', () => {
   });
 
   it('omits the authorization header when no token is configured', () => {
+    // The header is built once in openSse; no caller may assemble its own.
+    expect(openSse).toContain("const sseHeaders = { accept: 'text/event-stream' };");
+    expect(openSse).toContain("if (token) sseHeaders.authorization = 'Bearer ' + token;");
     expect(startSse).not.toContain("authorization: 'Bearer ' + token");
-    expect(startSse).toContain("const sseHeaders = { accept: 'text/event-stream' };");
-    expect(startSse).toContain("if (token) sseHeaders.authorization = 'Bearer ' + token;");
+    expect(startSse).toContain('await openSse(');
   });
 
   it('stops without reconnecting on a non-retryable auth failure', () => {
