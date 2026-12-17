@@ -53,7 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 剩余前端（布局 V1 / 功能入口弹层 / 员工栏增强 / `/` 技能白名单 / 多行输入）；a0–a4、a6 与 a5 流式渲染已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`），全量 333 files / 3524 tests 绿 | 2026-12-18 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 剩余前端（`/` 技能白名单 / 多行输入自适应 / 代码块复制按钮），后端字段已就位；a0–a4、a6 与 a5 流式渲染 + 布局 V1 已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`），全量 334 files / 3529 tests 绿、build 过 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -293,13 +293,41 @@
 - `npm run typecheck`、`npm run build` 过；`eslint` 对改动的三个测试文件 0 error；内联脚本提取后 `node --check` 过。
 - 全量 vitest **333 files / 3524 tests 全绿**（文件数与 a6 后一致，+6 例为权限应答通路）。
 
-### a5 剩余（未开工）
+### a5 剩余（本节写于流式部分收口时，布局 V1 已在下一节落地）
 
-1. 布局 V1：最左图标栏 + 左栏（员工 + 会话历史 + 新对话）+ 中间对话区，右侧产物面板仅留 38px 占位。
-2. 12 项现有功能一项不删：高频入口上图标栏，其余进「全部功能」弹层（Esc / 点击外部关闭），原路由全保留。
-3. 员工栏增强：`name + profile.role + team + 默认 runtime 徽标 + 在线/运行中状态点`。
-4. `/` 技能白名单：只列当前员工 `profile.skills`；**后端 `ChatEmployeeView` 需先补 `skills` / `role` 字段**（`src/http/chat-v1.ts`）。
+1. ~~布局 V1：最左图标栏 + 左栏（员工 + 会话历史 + 新对话）+ 中间对话区，右侧产物面板仅留 38px 占位。~~ **已落地，见下一节。**
+2. ~~12 项现有功能一项不删：高频入口上图标栏，其余进「全部功能」弹层（Esc / 点击外部关闭），原路由全保留。~~ **已落地，见下一节。**
+3. ~~员工栏增强：`name + profile.role + team + 默认 runtime 徽标 + 在线/运行中状态点`。~~ **已落地，见下一节。**
+4. `/` 技能白名单：只列当前员工 `profile.skills`；**后端 `ChatEmployeeView` 已补 `skills` / `role` / `teamName` 字段**（`src/http/chat-v1.ts`，commit `9006588`），前端按当前员工过滤 `state.chatSkills`、空数组给无技能空态——**前端过滤仍未开工**。
 5. 输入区多行自适应（~8 行）+ 消息代码复制按钮。
+
+## 2026-12-18 T0-M10a a5：布局 V1（图标栏 + 全部功能弹层 + 员工栏增强）
+
+对应设计稿 §2.1–2.4。本节把上一节 a5 剩余里的 1–3 项落地：监督台默认进对话、侧栏改图标栏、12 条路由收进「全部功能」弹层、聊天区改三列、员工栏带上 role/team/runtime/状态点。
+
+### 已落地
+
+- **后端员工元数据**（`9006588` / `437a20c`）：`ChatEmployeeView` 加 `role`（取 `profile.role`，trim 后为空则不下发）、`skills`（恒为数组，空 = 无技能）、`teamName`（经新增可选 `deps.teams()` 解析）；`src/http/serve.ts` 的 chat 装配补 `teams: () => (orgService?.listOrganizations() ?? []).flatMap(org => rosterStore?.listTeams(org.id) ?? [])`。**role 与 skills 都只读 profile，不从 runtime 反推。**
+- **图标栏与全部功能弹层**（`2ad57ea`，`web/supervisor/index.html`）：侧栏从 176px 文本列表改为 60px 图标栏 `.rail-item`（对话 / 组织 / Apollo 看板 / 定时任务）+ 设置（`#btnTheme`）+ 语言（`#btnLang`，文本写 `#langLabel`）+ 账号（`#btnAccount` → `#/connect`）。「全部功能」弹层 `#featureMenu` 由 `[data-open-features]` 打开，日常工作 3 项 + 管理配置 9 项共 **12 条路由一条不删**；Esc / 点遮罩 / 选中任一 `[data-view]` 都关闭，带 Tab 焦点循环。`#navBoard` 改为委托 `[data-board-link]`，图标栏与弹层共用 `resolveBoardLink`。
+- **默认路由改 chat**：`route()` 无 hash 时从 `'monitor'` 改 `'chat'`，并 `document.body.classList.toggle('chat-mode', target === 'chat')`——`.chat-mode` 下隐藏 `.topbar`、去掉 main 的 padding/max-width。
+- **聊天三列工作区**：`.chat-workspace` 为 `300px minmax(0,1fr) 38px`，右侧 `.chat-artifact-rail` 是产物面板占位（真面板属后续）。左栏含标题 + 员工数（`#chatEmployeeCount` / `#chatEmployeeCountInline`）+ `#chatNew`「＋」+ `#chatSearch` 搜索 + 员工卡 `.chat-person`（首字母头像 / name / `role · team` / `.chat-runtime-badge` / `.chat-presence` 状态点）+ `#chatConvs` 会话列表 + 底部「全部功能」按钮；头部 `#chatAvatar` / `#chatWho` / `#chatEmployeeRole` / `#chatEmployeeTeam` / `#chatRuntime` / `#chatFallback` / `#chatEmployeeState` / `#chatConfigLink`（「查看员工配置 ↗」→ `#/org`），runtime select 保留，旧 `chat-head-actions` 的「新对话」移到左栏。
+- **i18n 与 a11y**：新增 zh/en 两份键 `nav.allFeatures` `nav.settings` `nav.language` `nav.account` `lang.zh` `lang.en` `common.close` `chat.search` `chat.employees` `chat.employeeCount` `chat.viewConfig` `chat.artifactPanel` `chat.online` `chat.running` `chat.offline` `chat.noRole` `chat.noTeam`；`applyI18n()` 新增处理 `data-i18n-title`（→ `title`）与 `data-i18n-aria`（→ `aria-label`）；`refreshChrome()` 不再给 `btnTheme` / `btnLang` 写 textContent，改设 `title` / `aria-label`。
+- **两处刻意保留**：`.side-foot` 仍在 DOM 但 `display:none`（`web-supervisor-i18n.test.ts` 用正则匹配 `side-foot">v1.22` 取版本号，删掉会红）；脚本内不新增硬编码中文（`btnLang` 原有的例外已改为 `t('lang.zh' / 'lang.en')`）。
+- **文档锚点**（`de16e60`）：serve.ts 加行导致 `docs/deferred-items.md` 里 `#internalToken` 的行号锚点漂移一行（1149 → 1150），已同步。
+
+### 门禁
+
+- `npm run build` 过；`npm run typecheck` 过；`eslint` 对 `chat-v1.ts` / `serve.ts` / `chat-v1.test.ts` / `tests/web-supervisor-chat-layout.test.ts` 0 error；内联脚本提取后 `node --check` 过。
+- 全量 vitest **334 files / 3529 tests 全绿**（较 a5 流式部分 333/3524 增加 1 个文件 5 例）；此前担心的 `web-supervisor-chat-policy` / `web-supervisor-sse` / `operator-surface-coverage` 三个旧测试文件均未受影响。
+- **未做**：浏览器真机目视（图标栏、弹层、员工栏的视觉与焦点循环只由 `tests/web-supervisor-chat-layout.test.ts` 4 例结构断言兜底）。
+
+### a5 剩余（布局 V1 之后）
+
+1. `/` 技能白名单：`updateChatSlashMenu` 拉 `GET /api/v1/chat/skills` 后按当前员工 `skills` 过滤 `state.chatSkills`，空数组给无技能空态（后端字段已就位）。
+2. 输入区多行自适应（~8 行）：CSS 已给 `min-height:54px; max-height:180px; resize:none`，还差 JS 自动撑高。
+3. 消息代码块一键复制按钮。
+4. 可选（设计稿 §2.2）：会话项 hover 重命名/删除；空态显示 `profile.role` / 技能与建议开场；发送中「停止」按钮（属 M10b）。
+5. 之后 M10b（停止/取消/重试/幂等）→ M10c（工作区绑定与权限卡）→ M10d（会话续接与重启恢复）→ M10e（Apollo 看板 P2）→ M10f（Nudge P3）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
