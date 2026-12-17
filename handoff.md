@@ -53,7 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a3 turn 状态机 + 消息行生命周期（a0/a1/a2 已完成，见下方 §M10a） | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落 | 2026-12-17 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a4 SSE 流式 + 节流 flush（a0/a1/a2/a3 已完成，见下方 §M10a） | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`） | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -219,6 +219,25 @@
 - `npm run build` 过、`npx tsc --noEmit` 过。
 - 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点漂移）。
 - 提交 `507f6c9`（feat persistence 0035）/ `cb210e2`（feat org 类型 + deleteConversation）/ `9519588`（test）。
+
+## 2026-12-18 T0-M10a a3：turn 状态机 + 消息行生命周期
+
+对应 bayjf 任务书 §M10a `a3` 与设计稿 §2.5.1。a0-a2 已完成；本段交付 a3 的 turn 状态机、消息行生命周期、进程内轮次注册表与启动收口。
+
+### 已落地
+
+- **状态机（`src/core/org/chat-turn-lifecycle.ts`）**：`TURN_TRANSITIONS` 声明 `queued → running → completed|failed|cancelled|interrupted`，终态无出边；`canTransition`/`assertTurnTransition`/`isTerminalTurnStatus` 纯函数；`terminalMessageStatus` 把终态映射到消息行 `complete/failed/cancelled`。
+- **消息行生命周期（`ChatTurnLifecycle`）**：`beginAttempt` 在 attempt 开跑前先建空的 `agent` 行（`status='streaming'`），再建 attempt、把 turn 指向它（attempt = 现计数 + 1，重试/降级各开新 attempt 新行）；`finishAttempt` 落 close_reason/ended_at/duration_ms 并把 agent 行状态收成终态；`settleTurn` 走 `assertTurnTransition` 收口 turn，`failed/cancelled/interrupted` 追加 reason-only system 行（半截正文留在 agent 行、不搬动、标终态）。
+- **进程内轮次注册表（`TurnRegistry`）**：`Map<turnId, {controller, conversationId, employeeId, pendingPermissionIds}>` 替代 M9 的 `inFlight: Set`，提供 `hasRunningTurn`（单飞）、`abort`（stop 链路）、`trackPermission`/`clearPermission`/`pendingPermissionIds`。
+- **启动收口（`reconcileInterruptedTurns`）**：`serve.ts` 组装 chat 后、路由挂载前，把残留 `status='running'` 的 turn 逐个 `settleTurn(status='interrupted', failureKind='unknown')`，补 `INTERRUPTED_TURN_NOTE` system 行；`log.warn` 记录收口数量。
+- **存储（`chat-store.ts` / `sqlite-chat-store.ts`）**：`ChatStore` 接口加 `createTurn/getTurn/listTurns/updateTurn`、`createTurnAttempt/getTurnAttempt/listTurnAttempts/updateTurnAttempt`、`getMessage/updateMessage`、`listRunningTurns`，Memory 与 Sqlite 双实现；`deleteConversation` 扩展级联删 turns/attempts。
+
+### 门禁
+
+- `npm run build` 过、`npx tsc --noEmit` 过。
+- 全量 vitest **330 files / 3493 tests 全绿**（+15：chat-turn-lifecycle 14 例 + sqlite-chat-store 往返 1 例）；`eslint` 对改动文件 0 error。
+- `doc-consistency.test.ts` 18/18：`serve.ts` 行号漂移的 `#RuntimeBootError`（829→830）与 `#internalToken`（1093→1099）两处锚点重钉。
+- 提交 `cb84e62`（feat）/ `242d976`（test）/ `c20f26d`（docs 引用重钉）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
