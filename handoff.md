@@ -258,6 +258,24 @@
 - `doc-consistency.test.ts` 18/18：`feature-inventory` 路由计数 231→232 并登记新 SSE 路由；`serve.ts` 与 `server.ts` 行号锚点重钉。
 - 提交 `ebef49c`（store 事件持久化）/ `4b60280`（stream hub）/ `86e60f5`（turn service + acp-runtime）/ `427838a`（HTTP 路由与装配）/ `50c4b1c`（test）/ `7305715`（docs）。
 
+## 2026-12-18 T0-M10a a6：runtime 允许清单三态 + ACP 能力位
+
+对应 bayjf 任务书 §M10a `a6` 与设计稿 §2.5.3。a0-a5 中 a5（聊天壳 V1 前端）尚未开工；本段先落地 a6 后端（允许清单 + `acp` 能力位），因为 a5 前端要按 `chatEnabled` 置灰员工、按 `acpRuntimes` 决定走流式，二者都是 a6 的产出。
+
+### 已落地
+
+- **`src/core/org/chat-runtime-policy.ts`**（新模块，纯函数）：`resolveChatAllowedRuntimes(raw, registered)` 解析 `ZEUS_CHAT_ALLOWED_RUNTIMES` 三态——未设置 = 默认 `doubao,codebuddy`；显式 `*` = 注册表全量；显式空串 = 配置错误（`misconfigured: true`，fail-closed 拒绝全部）。最终清单永远与注册表交集，非注册 id 一律丢弃。
+- **`runtime-registry.ts`**：`RuntimeCapabilities` 加可选 `acp?: boolean` 能力位，codebuddy 与 doubao 标 `acp: true`（注释注明与 `acp-runtime.ts` 的 `ACP_COMMANDS` 保持一致）。a5 前端按此位决定流式路径，不写死 runtime id。
+- **`chat-v1.ts`**：`ChatDeps` 加 `allowedRuntimes?`（`ReadonlySet<string>`）与 `acpRuntimes?`（`string[]`）；`GET /api/v1/chat/employees` 每员工加 `chatEnabled`（生效 runtime 是否在清单内，缺省回落 defaultRuntime）+ `chatDisabledReason`（「本轮不接 <runtime>」），员工不隐藏只置灰，响应附 `acpRuntimes`；写接口兜底 `POST/PATCH conversations`、`POST messages` 校验 runtime ∈ 清单，不在则 400 `CHAT_RUNTIME_NOT_ALLOWED`（`POST messages` 复用会话 `runtimeId` 复查，清单收窄后旧会话也不许继续跑）。
+- **`serve.ts`**：启动解析一次 `chatAllowlist`（`misconfigured` 时 `log.warn` 告警 fail-closed）；**fallback 设防**——`chatFallbackRuntime` 不在清单内视为未配置（空串），避免限流 fallback 偷偷换越权 runtime（设计稿 §2.5.3 #4）；`chat` 装配注入 `allowedRuntimes` / `acpRuntimes`，`fallbackRuntime` 用设防后的值。
+
+### 门禁
+
+- `npm run typecheck`、`npm run build` 过；`eslint` 对改动文件 0 error。
+- 全量 vitest **333 files / 3518 tests 全绿**（+1 文件 +14 例：chat-runtime-policy 8 例、chat-v1 allowlist 6 例）。
+- `doc-consistency.test.ts` 18/18：`.env.example` 补 `ZEUS_CHAT_ALLOWED_RUNTIMES`；`serve.ts` 两处锚点重钉（`#RuntimeBootError` 832→833、`#internalToken` 1120→1149）；`feature-inventory` 对话行补 chatEnabled/acpRuntimes/允许清单语义（路由计数不变，仍 232）。
+- 提交 `937985e`（feat：policy + chat-v1 + serve + registry + .env.example）/ `ea3bb20`（test）/ `42c2872`（docs）。
+
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
 - **分组与标签（③）**：迁移 `0033_scheduled_prompt_group_tags_holidays` 给 `scheduled_prompts` 加 `group_name` / `tags_json` / `skip_holidays`（`data/zeus.sqlite` 迁移前备份 `~/000mycodes-backups/zeus/zeus-pre-0033-20261216.sqlite`）；`ScheduledPrompt` 加 `group?` / `tags?` / `skipHolidays?`，`normalizeGroup`（≤40 字）/ `normalizeTags`（≤10 个、每个 ≤24 字、trim 去重保序）；两个 store 的建/读/改都带这三列，`PATCH` 传 `group:''`/`tags:[]` 可清空。
