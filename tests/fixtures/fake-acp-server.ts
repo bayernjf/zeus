@@ -58,7 +58,7 @@ export async function runFakeAcpServer(options: FakeAcpServerOptions): Promise<v
   const scenario = options.scenario ?? 'streaming';
   const crash = options.crashImpl ?? ((): never => process.exit(1));
 
-  let sessionId = 'fake-session-1';
+  const sessionId = 'fake-session-1';
   let permissionCounter = 0;
   // permission request id -> the session/prompt id it belongs to. The prompt
   // response is deferred until the client answers (or cancels) the permission.
