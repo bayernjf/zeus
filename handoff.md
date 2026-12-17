@@ -53,6 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a2 迁移 0035（a0/a1 已完成，见下方 §M10a） | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落 | 2026-12-17 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -150,6 +151,50 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-17 T0-M10a a1：ACP 客户端落码 + codebuddy/doubao 能力探测 spike
+
+对应 bayjf 任务书 §M10a `a0`/`a1` 与设计稿 §2.5.2.2、§6.3 B。a0（fake ACP server）已在上一个 commit `beeddae` 完成；本段交付 a1 的 ACP 客户端与 4 项 spike 结果。
+
+### 已落地
+
+- **`src/core/org/acp-client.ts`**（新模块，纯新增，不动 `src/mcp/stdio-client.ts`）：复用 stdio 传输骨架（detached spawn → 进程组 SIGTERM/SIGKILL、readline 分帧、请求超时、stderr tail、env allow-list），补上 ACP 缺的**通知广播**与 `session/*` 语义：
+  - `initialize`（必带 `clientInfo.name`）、`session/new`、`session/prompt`、`session/cancel`、`session/load`、`session/resume`、`session/close`（`close` 为通知）、`answerPermission`。
+  - `onEvent(listener)` 广播 `session/update` 通知与 `session/request_permission` 等 agent→client 请求，映射成类型化 `AcpChatEvent`（`message_chunk` / `thought_chunk` / `tool_call` / `tool_call_update` / `plan` / `permission_request` / `server_request`）。
+  - `cancel()` 按 ACP MUST 口径先对会话内所有 pending `request_permission` 回 `cancelled` outcome，再发 `session/cancel` 通知。
+  - `probeCapabilities()` 把 `initialize` 的 capability bag 归一化成扁平探测视图。
+- **`src/core/org/acp-client.test.ts`**：8 例（注入 `spawnImpl` 的假 agent 子进程，照抄 `tests/mcp-stdio-client.test.ts` 模式）覆盖 initialize/clientInfo.name、session/new、流式事件映射、`answerPermission`、`cancel` 回 cancelled、`-32602` 错误透传、未知 server 请求路由、close 立即拒绝 pending。
+
+### 两 runtime 能力探测结果（真机 `codebuddy --acp` 2.191.3 / `doubao acp serve` 2.40.2）
+
+| 探测项 | codebuddy 2.191.3 | doubao 2.40.2 |
+|---|---|---|
+| `protocolVersion` | `1` | `1` |
+| 顶层 `agentCapabilities.loadSession` | `true` | `true` |
+| `sessionCapabilities.resume` | 未广告（无该键） | 未广告 |
+| `sessionCapabilities.close` | 未广告 | 未广告 |
+| `sessionCapabilities.systemPrompt` | 未广告 | 未广告 |
+| `sessionCapabilities` 其它 | 无该键 | `{ list: {} }` |
+| `promptCapabilities` | `{ image:true, embeddedContext:true }` | `{}` |
+| `mcpCapabilities` | `{ http:true, sse:true }` | `{}` |
+| `authMethods` | 4 项（iOA/external/internal/selfhosted） | `[]` |
+| `agentInfo` | 无 | `{ name:'doubao', version:'2.40.2' }` |
+| `session/new` 权限 modes | `default`/`acceptEdits`/`plan`/`auto`/`dontAsk` | `default`/`auto`/`bypass_permissions`/`plan`（`currentModeId=default`） |
+| `session/request_permission`（Bash） | **发**（options `allow_always`/`allow_once`/`reject_once`） | `ls -la`（`kind:read`）**自执行不发** |
+
+### §6.3 B 四项 spike 回答
+
+1. **systemPrompt**：两 runtime 都**不**广告 `sessionCapabilities.systemPrompt`（无 `mode.append/override`）→ 身份注入的「首选协议字段」路径落空，**退化路径（首轮上下文块）成为主路径**（§2.5.2.5 第 4 点）。
+2. **进程生命周期 / 空闲回收**：两 runtime 都是长驻 stdio 进程，`session/prompt` 结束后不退出（探测脚本需 SIGKILL 收尾）；`session/close` 未广告 → 无协议级优雅关闭，只能靠客户端杀进程组（`acp-client.close()` 已实现）。空闲超时/崩溃重启/`loadSession` 续接的配合留到 M10d。
+3. **request_permission 字段与 mode 映射**：codebuddy 对 Bash 发 `session/request_permission`，option `kind`∈{allow_always,allow_once,reject_once}、**`optionId`∈{allow_always,allow,reject}（应答 payload 要带的是 optionId，不是 kind）**，`toolCall.rawInput.command` + `_meta.codebuddy.ai/toolName`。doubao 对 `kind:read` 的 Bash 自执行、不发 request_permission；其 `default`=「Always ask」但 read 类仍自执行——询问制口径需在 M10d 对 execute/write 类工具再验（§2.5.2.4）。
+4. **loadSession/resume/close 返回值**：两 runtime 顶层 `loadSession: true`；`resume`、`close` 均未广告 → 只有 `session/load`（回放历史）可用，`session/resume`（不回放）与 `session/close` 不可用。续接走 `session/load`，释放会话只能杀进程。
+
+其它实测坑：`session/new` **必须带 `mcpServers: []`**，否则两 runtime 都回 `-32602 Invalid params`（`mcpServers` 必填数组）。
+
+### 门禁
+
+- `npm run build` 过、`npx tsc --noEmit` 过；`acp-client.test.ts` 8/8 绿。
+- 全量 vitest **329 files / 3474 tests，3471 pass / 3 fail**——3 处为既有基线失败、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator，apollo 冻结遗留 P3-06）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点随删路由漂移）。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
