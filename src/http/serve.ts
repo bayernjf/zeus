@@ -1056,6 +1056,7 @@ async function main(): Promise<void> {
       chat = {
         store: chatStore,
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
+        teams: () => (orgService?.listOrganizations() ?? []).flatMap(org => rosterStore?.listTeams(org.id) ?? []),
         runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
         allowedRuntimes: () => chatAllowlist.allowed,
         acpRuntimes: () => chatAcpRuntimes,

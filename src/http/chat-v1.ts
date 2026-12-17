@@ -12,7 +12,7 @@ import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import { ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
-import type { Employee } from '../core/org/roster.js';
+import type { Employee, Team } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
 
@@ -28,13 +28,21 @@ export interface ChatEmployeeView {
   chatEnabled: boolean;
   /** Human reason shown when `chatEnabled` is false. */
   chatDisabledReason?: string | undefined;
+  /** Display role from the employee profile; never inferred from the runtime. */
+  role?: string | undefined;
+  /** Declared skill ids; an empty list means the employee has no skills. */
+  skills?: string[] | undefined;
   teamId?: string | undefined;
+  /** Resolved team name when the roster can supply teams. */
+  teamName?: string | undefined;
 }
 
 export interface ChatDeps {
   store: ChatStore;
   /** Every roster employee; the route filters to active agents. */
   employees: () => readonly Employee[];
+  /** Optional team lookup for human-readable employee metadata. */
+  teams?: (() => readonly Team[]) | undefined;
   /** Runtime ids from the registry (source of truth for "can this answer"). */
   runtimes: () => string[];
   /**
@@ -124,20 +132,26 @@ export function listChatEmployeesRoute(
   // The allow-list gate: absent (tests) falls back to "registered = allowed".
   const allowed = deps.allowedRuntimes?.() ?? runtimes;
   const acpRuntimes = deps.acpRuntimes?.() ?? [];
+  const teams = new Map((deps.teams?.() ?? []).map(team => [team.id, team.name]));
   const employees: ChatEmployeeView[] = deps
     .employees()
     .filter(employee => employee.type === 'agent' && employee.status === 'active')
     .map(employee => {
       const runtimeId = employeeRuntime(employee, defaultRuntime);
       const chatEnabled = allowed.has(runtimeId);
+      const role = employee.profile?.role?.trim();
+      const teamName = employee.teamId ? teams.get(employee.teamId) : undefined;
       return {
         id: employee.id,
         name: employee.name,
         runtimeId,
         runtimeAvailable: runtimes.has(runtimeId),
         chatEnabled,
+        ...(role ? { role } : {}),
+        skills: [...(employee.profile?.skills ?? [])],
         ...(!chatEnabled ? { chatDisabledReason: `本轮不接 ${runtimeId}` } : {}),
         ...(employee.teamId ? { teamId: employee.teamId } : {}),
+        ...(teamName ? { teamName } : {}),
       };
     });
   return reply.send({
