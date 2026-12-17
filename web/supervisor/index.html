@@ -282,14 +282,18 @@
   .chat-msg code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 4px; }
   .chat-msg pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 6px; }
   .chat-msg pre code { border: 0; padding: 0; background: none; }
+  .chat-code { position: relative; }
+  .chat-copy-btn { position: absolute; top: 10px; right: 6px; padding: 1px 7px; font-family: var(--mono); font-size: 10px; color: var(--text-3); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; opacity: .75; }
+  .chat-copy-btn:hover, .chat-copy-btn:focus-visible { opacity: 1; color: var(--text); }
   .chat-msg a { color: var(--accent); }
   .chat-compose { padding: 12px 22px 18px; border-top: 1px solid var(--line); background: var(--panel); }
   .chat-input-wrap { position: relative; }
-  .chat-input-wrap textarea { width: 100%; min-height: 54px; max-height: 180px; resize: none; line-height: 1.5; }
+  .chat-input-wrap textarea { width: 100%; min-height: 54px; max-height: 180px; resize: none; overflow-y: auto; line-height: 1.5; }
   .chat-skill-menu { position: absolute; left: 0; right: 0; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); z-index: 20; }
   .chat-skill-item { display: block; width: 100%; text-align: left; padding: 7px 10px; background: none; border: none; color: var(--text); cursor: pointer; }
   .chat-skill-item.sel, .chat-skill-item:hover { background: var(--panel-2); }
   .chat-skill-item small { display: block; color: var(--text-3); font-size: 11px; }
+  .chat-skill-empty { padding: 8px 10px; color: var(--text-3); font-size: 12px; }
   .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 11px; }
   .chat-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0; }
   .chat-compose-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; }
@@ -1101,6 +1105,11 @@
       "chat.permAnswerFail": "授权应答失败：{msg}",
       "chat.streaming": "正在输出（{runtime}）· {s}s",
       "chat.streamDenied": "无权访问流（HTTP {status}）",
+      "chat.skillsNone": "该员工没有可用技能",
+      "chat.skillsNoMatch": "没有匹配的技能",
+      "chat.copy": "复制",
+      "chat.copied": "已复制",
+      "chat.copyFail": "复制失败，请手动选中代码",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
       "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
@@ -1900,6 +1909,11 @@
       "chat.permAnswerFail": "Failed to answer permission: {msg}",
       "chat.streaming": "Streaming ({runtime}) · {s}s",
       "chat.streamDenied": "Stream access denied (HTTP {status})",
+      "chat.skillsNone": "This employee has no skills",
+      "chat.skillsNoMatch": "No matching skill",
+      "chat.copy": "Copy",
+      "chat.copied": "Copied",
+      "chat.copyFail": "Copy failed — select the code manually",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
       "rt.createTitle": "New role (agent employee) on this CLI",
@@ -2804,6 +2818,8 @@
     chatSkills: [],
     chatSkillItems: [],
     chatSkillIndex: 0,
+    // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
+    chatSkillEmptyKey: '',
     // M10a a5: the live turn being streamed into the chat log, or null.
     chatStream: null,
     chatStreamAbort: null,
@@ -5497,6 +5513,11 @@
     }).join('');
   }
 
+  // 代码块统一包一层 .chat-code，右上角挂一键复制按钮（点击走 #chatLog 委托）。
+  function chatCodeBlock(code) {
+    return `<div class="chat-code"><button type="button" class="chat-copy-btn" data-copy-code data-i18n="chat.copy">${esc(t('chat.copy'))}</button><pre><code>${code}</code></pre></div>`;
+  }
+
   function formatChatBody(content) {
     const blocks = [];
     let safe = esc(content);
@@ -5506,7 +5527,7 @@
     });
     return safe.split(/(\u0000BLOCK\d+\u0000)/g).map(function (segment) {
       const block = segment.match(/^\u0000BLOCK(\d+)\u0000$/);
-      if (block) return `<pre><code>${blocks[Number(block[1])]}</code></pre>`;
+      if (block) return chatCodeBlock(blocks[Number(block[1])]);
       return formatChatInline(segment);
     }).join('');
   }
@@ -5562,13 +5583,13 @@
     const renderSegments = function (text) {
       return text.split(/(\u0000BLOCK\d+\u0000)/g).map(function (segment) {
         const block = segment.match(/^\u0000BLOCK(\d+)\u0000$/);
-        if (block) return `<pre><code>${blocks[Number(block[1])]}</code></pre>`;
+        if (block) return chatCodeBlock(blocks[Number(block[1])]);
         return formatChatInline(segment);
       }).join('');
     };
     const open = /(?:^|\n)```[^\n]*\n?([\s\S]*)$/.exec(safe);
     if (open) {
-      return renderSegments(safe.slice(0, open.index)) + `<pre><code>${open[1]}</code></pre>`;
+      return renderSegments(safe.slice(0, open.index)) + chatCodeBlock(open[1]);
     }
     return renderSegments(safe);
   }
@@ -5669,6 +5690,7 @@
       }
     }
     chatRuntimeOptions();
+    autosizeChatInput();
   }
 
   async function loadChat() {
@@ -5677,6 +5699,7 @@
     state.chatRuntimes = (data && data.runtimes) || [];
     state.chatDefaultRuntime = (data && data.defaultRuntime) || '';
     state.chatFallbackRuntime = (data && data.fallbackRuntime) || '';
+    pruneChatPendingSkills();
     renderChatPeople();
     renderChatWho();
     renderChatConversations();
@@ -5712,6 +5735,9 @@
     state.chatConversation = null;
     state.chatMessages = [];
     state.chatConversations = [];
+    // 换员工后上一位员工的技能 chip 不再适用，按新白名单摘掉。
+    pruneChatPendingSkills();
+    closeChatSkillMenu();
     renderChatPeople();
     renderChatConversations();
     renderChatThread();
@@ -5990,6 +6016,7 @@
     }
     if (chatTurnIsCurrent(state, employeeId, conversationId)) {
       el.value = '';
+      autosizeChatInput();
       state.chatPendingSkills = [];
       renderChatChips();
       subscribeChatTurn(turn.id, conversationId, employeeId, turn);
@@ -6011,6 +6038,33 @@
     return { query, start: pos - query.length - 1, end: pos };
   }
 
+  // 当前员工的技能白名单：声明过（profile.skills 非空）才收窄，未声明时返回 null
+  // 表示不限制——与后端 POST /messages 的 allowed 判定保持同一口径，避免前端把
+  // 「未声明技能」的员工在 UI 上堵死，而后端仍然放行。
+  function chatEmployeeSkillAllowlist() {
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    if (!emp) return null;
+    const declared = (Array.isArray(emp.skills) ? emp.skills : [])
+      .filter(id => typeof id === 'string' && id.trim() !== '');
+    return declared.length ? new Set(declared) : null;
+  }
+
+  // 目录里当前员工可用的技能（未声明技能 = 全目录）。
+  function chatAllowedSkills() {
+    const allow = chatEmployeeSkillAllowlist();
+    const all = state.chatSkills || [];
+    return allow ? all.filter(s => allow.has(s.id)) : all;
+  }
+
+  // 换员工/刷新员工后，把已选 chip 里不在白名单内的技能摘掉。
+  function pruneChatPendingSkills() {
+    const allow = chatEmployeeSkillAllowlist();
+    if (!allow) return;
+    const before = (state.chatPendingSkills || []).length;
+    state.chatPendingSkills = (state.chatPendingSkills || []).filter(s => allow.has(s.id));
+    if (state.chatPendingSkills.length !== before) renderChatChips();
+  }
+
   function closeChatSkillMenu() {
     const menu = $('chatSkillMenu');
     if (!menu) return;
@@ -6018,13 +6072,20 @@
     menu.innerHTML = '';
     state.chatSkillItems = [];
     state.chatSkillIndex = 0;
+    state.chatSkillEmptyKey = '';
   }
 
   function renderChatSkillMenu() {
     const menu = $('chatSkillMenu');
     if (!menu) return;
     const items = state.chatSkillItems || [];
-    if (!items.length) { closeChatSkillMenu(); return; }
+    if (!items.length) {
+      if (!state.chatSkillEmptyKey) { closeChatSkillMenu(); return; }
+      // 空态只是提示行：items 为空时键盘不会走选择分支，Enter 仍然是发送。
+      menu.hidden = false;
+      menu.innerHTML = `<div class="chat-skill-empty">${esc(t(state.chatSkillEmptyKey))}</div>`;
+      return;
+    }
     menu.hidden = false;
     menu.innerHTML = items.map((s, i) => {
       const sel = i === state.chatSkillIndex ? ' sel' : '';
@@ -6044,14 +6105,23 @@
         return;
       }
     }
+    const allowed = chatAllowedSkills();
+    if (!allowed.length) {
+      state.chatSkillItems = [];
+      state.chatSkillIndex = 0;
+      state.chatSkillEmptyKey = 'chat.skillsNone';
+      renderChatSkillMenu();
+      return;
+    }
     const q = m.query.toLowerCase();
-    state.chatSkillItems = state.chatSkills.filter(s => {
+    state.chatSkillItems = allowed.filter(s => {
       const id = String(s.id || '').toLowerCase();
       const name = String(s.name || '').toLowerCase();
       const desc = String(s.description || '').toLowerCase();
       return !q || id.includes(q) || name.includes(q) || desc.includes(q);
     }).slice(0, 20);
     state.chatSkillIndex = 0;
+    state.chatSkillEmptyKey = state.chatSkillItems.length ? '' : 'chat.skillsNoMatch';
     renderChatSkillMenu();
   }
 
@@ -6067,6 +6137,54 @@
     renderChatChips();
     closeChatSkillMenu();
     el.focus();
+  }
+
+  // 输入区多行自适应：先塌回 auto 再按 scrollHeight 撑高，CSS 的 max-height
+  // 兜住上限（约 8 行），超出后由 textarea 自己滚动。
+  function autosizeChatInput() {
+    const el = $('chatInput');
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 180) + 'px';
+  }
+
+  // 代码块一键复制：clipboard → execCommand → 选中代码块三层兜底。
+  async function copyChatCode(btn) {
+    const wrap = btn.closest ? btn.closest('.chat-code') : null;
+    const pre = wrap && wrap.querySelector ? wrap.querySelector('pre') : null;
+    const text = pre ? pre.textContent : '';
+    if (!text) return;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+    }
+    if (ok) {
+      btn.textContent = t('chat.copied');
+      setTimeout(function () { btn.textContent = t('chat.copy'); }, 1200);
+      return;
+    }
+    if (pre && document.createRange && window.getSelection) {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    toast(t('chat.copyFail'), 'bad');
   }
 
   function chatInputKeydown(ev) {
@@ -6101,7 +6219,7 @@
   $('chatNew').addEventListener('click', newChatConversation);
   $('chatSearch').addEventListener('input', () => { renderChatPeople(); renderChatConversations(); });
   $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
-  $('chatInput').addEventListener('input', updateChatSlashMenu);
+  $('chatInput').addEventListener('input', function () { autosizeChatInput(); updateChatSlashMenu(); });
   $('chatInput').addEventListener('keydown', chatInputKeydown);
   $('chatSkillMenu').addEventListener('mousedown', function (ev) {
     const item = ev.target && ev.target.closest ? ev.target.closest('.chat-skill-item') : null;
@@ -6125,12 +6243,14 @@
     if (!btn) return;
     selectChatConversation(btn.dataset.convId);
   });
-  // 权限卡应答：委托监听流式消息区，点「允许」/「拒绝」转发到后端应答通路。
+  // 代码块复制按钮 + 权限卡应答：都委托在消息区上，复制不依赖是否有流在跑。
   $('chatLog').addEventListener('click', function (ev) {
-    const stream = state.chatStream;
-    if (!stream) return;
     const target = ev.target && ev.target.closest ? ev.target : null;
     if (!target || !target.closest) return;
+    const copyBtn = target.closest('[data-copy-code]');
+    if (copyBtn) { copyChatCode(copyBtn); return; }
+    const stream = state.chatStream;
+    if (!stream) return;
     const card = target.closest('[data-perm-id]');
     if (!card) return;
     const optBtn = target.closest('[data-perm-option]');
