@@ -237,6 +237,20 @@ export interface UpdateMessagePatch {
   status?: MessageStatus | undefined;
 }
 
+export interface AppendChatEventInput {
+  turnId?: string | undefined;
+  attemptId?: string | undefined;
+  conversationId: string;
+  kind: ChatEventKind;
+  status?: ChatEventStatus | undefined;
+  payloadJson: string;
+}
+
+export interface UpdateChatEventPatch {
+  status?: ChatEventStatus | undefined;
+  answeredAt?: string | undefined;
+}
+
 export interface ChatStore {
   listConversations(filter?: { employeeId?: string | undefined }): Conversation[];
   getConversation(id: string): Conversation | undefined;
@@ -256,6 +270,12 @@ export interface ChatStore {
   updateTurnAttempt(id: string, patch: UpdateTurnAttemptPatch): ChatTurnAttempt | undefined;
   /** Turns still mid-flight (`status = 'running'`); the startup reconciliation consumes these. */
   listRunningTurns(): ChatTurn[];
+  /** ACP thought/tool/permission events; body deltas never land here (they throttle to messages.content). */
+  appendEvent(input: AppendChatEventInput): ChatEvent;
+  /** Events of one turn in publish order (the reconnect replay source). */
+  listEvents(turnId: string): ChatEvent[];
+  /** Permission-event status transition (pending → answered/expired/cancelled). */
+  updateEventStatus(id: string, patch: UpdateChatEventPatch): ChatEvent | undefined;
   /** Delete a conversation and every row hanging off it (turns/attempts/messages/events/generations). */
   deleteConversation(id: string): boolean;
 }
@@ -268,6 +288,7 @@ export class MemoryChatStore implements ChatStore {
   private readonly messages = new Map<string, ChatMessage[]>();
   private readonly turns = new Map<string, ChatTurn>();
   private readonly attempts = new Map<string, ChatTurnAttempt>();
+  private readonly events = new Map<string, ChatEvent>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -472,6 +493,40 @@ export class MemoryChatStore implements ChatStore {
     return [...this.turns.values()].filter(turn => turn.status === 'running');
   }
 
+  appendEvent(input: AppendChatEventInput): ChatEvent {
+    const at = this.now().toISOString();
+    const event: ChatEvent = {
+      id: `evt_${randomUUID()}`,
+      conversationId: input.conversationId,
+      kind: input.kind,
+      status: input.status,
+      payloadJson: input.payloadJson,
+      createdAt: at,
+      ...(input.turnId !== undefined ? { turnId: input.turnId } : {}),
+      ...(input.attemptId !== undefined ? { attemptId: input.attemptId } : {}),
+    };
+    this.events.set(event.id, event);
+    return event;
+  }
+
+  listEvents(turnId: string): ChatEvent[] {
+    return [...this.events.values()]
+      .filter(event => event.turnId === turnId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  updateEventStatus(id: string, patch: UpdateChatEventPatch): ChatEvent | undefined {
+    const existing = this.events.get(id);
+    if (!existing) return undefined;
+    const next: ChatEvent = {
+      ...existing,
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.answeredAt !== undefined ? { answeredAt: patch.answeredAt } : {}),
+    };
+    this.events.set(id, next);
+    return next;
+  }
+
   deleteConversation(id: string): boolean {
     if (!this.conversations.has(id)) return false;
     this.conversations.delete(id);
@@ -483,6 +538,9 @@ export class MemoryChatStore implements ChatStore {
           if (attempt.turnId === turnId) this.attempts.delete(attemptId);
         }
       }
+    }
+    for (const [eventId, event] of this.events) {
+      if (event.conversationId === id) this.events.delete(eventId);
     }
     return true;
   }

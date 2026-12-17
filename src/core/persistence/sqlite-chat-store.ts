@@ -8,7 +8,11 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_CONVERSATION_TITLE,
+  type AppendChatEventInput,
   type AppendMessageInput,
+  type ChatEvent,
+  type ChatEventKind,
+  type ChatEventStatus,
   type ChatMessage,
   type ChatRole,
   type ChatStore,
@@ -21,6 +25,7 @@ import {
   type MessageStatus,
   type TurnCloseReason,
   type TurnStatus,
+  type UpdateChatEventPatch,
   type UpdateConversationPatch,
   type UpdateMessagePatch,
   type UpdateTurnAttemptPatch,
@@ -84,6 +89,20 @@ function rowToTurnAttempt(row: Row): ChatTurnAttempt {
     ...(optionalText(row.ended_at) ? { endedAt: String(row.ended_at) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
     ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
+  };
+}
+
+function rowToChatEvent(row: Row): ChatEvent {
+  return {
+    id: String(row.id),
+    ...(optionalText(row.turn_id) ? { turnId: String(row.turn_id) } : {}),
+    ...(optionalText(row.attempt_id) ? { attemptId: String(row.attempt_id) } : {}),
+    conversationId: String(row.conversation_id),
+    kind: String(row.kind) as ChatEventKind,
+    ...(optionalText(row.status) ? { status: String(row.status) as ChatEventStatus } : {}),
+    payloadJson: String(row.payload_json),
+    createdAt: String(row.created_at),
+    ...(optionalText(row.answered_at) ? { answeredAt: String(row.answered_at) } : {}),
   };
 }
 
@@ -454,6 +473,57 @@ export class SqliteChatStore implements ChatStore {
   listRunningTurns(): ChatTurn[] {
     const rows = this.db.prepare("SELECT * FROM chat_turns WHERE status = 'running' ORDER BY started_at ASC").all();
     return (rows as Row[]).map(rowToTurn);
+  }
+
+  appendEvent(input: AppendChatEventInput): ChatEvent {
+    const at = this.now().toISOString();
+    const event: ChatEvent = {
+      id: `evt_${randomUUID()}`,
+      conversationId: input.conversationId,
+      kind: input.kind,
+      payloadJson: input.payloadJson,
+      createdAt: at,
+      ...(input.turnId !== undefined ? { turnId: input.turnId } : {}),
+      ...(input.attemptId !== undefined ? { attemptId: input.attemptId } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO chat_events (
+          id, turn_id, attempt_id, conversation_id, kind, status, payload_json, created_at, answered_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        event.id,
+        event.turnId ?? null,
+        event.attemptId ?? null,
+        event.conversationId,
+        event.kind,
+        event.status ?? null,
+        event.payloadJson,
+        event.createdAt,
+        null,
+      );
+    return event;
+  }
+
+  listEvents(turnId: string): ChatEvent[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_events WHERE turn_id = ? ORDER BY created_at ASC, rowid ASC')
+      .all(turnId);
+    return (rows as Row[]).map(rowToChatEvent);
+  }
+
+  updateEventStatus(id: string, patch: UpdateChatEventPatch): ChatEvent | undefined {
+    const existing = this.db.prepare('SELECT * FROM chat_events WHERE id = ?').get(id) as Row | undefined;
+    if (!existing) return undefined;
+    const next = rowToChatEvent(existing);
+    if (patch.status !== undefined) next.status = patch.status;
+    if (patch.answeredAt !== undefined) next.answeredAt = patch.answeredAt;
+    this.db
+      .prepare('UPDATE chat_events SET status = ?, answered_at = ? WHERE id = ?')
+      .run(next.status ?? null, next.answeredAt ?? null, id);
+    return next;
   }
 
   deleteConversation(id: string): boolean {
