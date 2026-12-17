@@ -14,6 +14,7 @@ import {
   type ChatStore,
   type Conversation,
   type CreateConversationInput,
+  type MessageStatus,
   type UpdateConversationPatch,
 } from '../org/chat-store.js';
 
@@ -48,6 +49,9 @@ function rowToMessage(row: Row): ChatMessage {
     ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
     ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
+    ...(optionalText(row.turn_id) ? { turnId: String(row.turn_id) } : {}),
+    ...(optionalNumber(row.attempt) !== undefined ? { attempt: Number(row.attempt) } : {}),
+    ...(optionalText(row.status) ? { status: String(row.status) as MessageStatus } : {}),
     createdAt: String(row.created_at),
   };
 }
@@ -148,13 +152,16 @@ export class SqliteChatStore implements ChatStore {
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
       ...(input.failureKind !== undefined ? { failureKind: input.failureKind } : {}),
+      ...(input.turnId !== undefined ? { turnId: input.turnId } : {}),
+      ...(input.attempt !== undefined ? { attempt: input.attempt } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
       createdAt: at,
     };
     this.db
       .prepare(
         `INSERT INTO messages (
-          id, conversation_id, role, content, runtime, requested_runtime, duration_ms, failure_kind, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, conversation_id, role, content, runtime, requested_runtime, duration_ms, failure_kind, turn_id, attempt, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         message.id,
@@ -165,9 +172,36 @@ export class SqliteChatStore implements ChatStore {
         message.requestedRuntime ?? null,
         message.durationMs ?? null,
         message.failureKind ?? null,
+        message.turnId ?? null,
+        message.attempt ?? null,
+        message.status ?? null,
         message.createdAt,
       );
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, input.conversationId);
     return message;
+  }
+
+  deleteConversation(id: string): boolean {
+    if (!this.getConversation(id)) return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      // Application-level cascade, child-first so the new-table FKs stay happy:
+      // events → attempts → messages → turns → generations → the conversation.
+      this.db.prepare('DELETE FROM chat_events WHERE conversation_id = ?').run(id);
+      this.db
+        .prepare(
+          'DELETE FROM chat_turn_attempts WHERE turn_id IN (SELECT id FROM chat_turns WHERE conversation_id = ?)',
+        )
+        .run(id);
+      this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
+      this.db.prepare('DELETE FROM chat_turns WHERE conversation_id = ?').run(id);
+      this.db.prepare('DELETE FROM chat_session_generations WHERE conversation_id = ?').run(id);
+      this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    return true;
   }
 }
