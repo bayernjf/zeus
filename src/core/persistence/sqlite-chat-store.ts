@@ -12,10 +12,19 @@ import {
   type ChatMessage,
   type ChatRole,
   type ChatStore,
+  type ChatTurn,
+  type ChatTurnAttempt,
   type Conversation,
   type CreateConversationInput,
+  type CreateTurnAttemptInput,
+  type CreateTurnInput,
   type MessageStatus,
+  type TurnCloseReason,
+  type TurnStatus,
   type UpdateConversationPatch,
+  type UpdateMessagePatch,
+  type UpdateTurnAttemptPatch,
+  type UpdateTurnPatch,
 } from '../org/chat-store.js';
 
 type Row = Record<string, unknown>;
@@ -36,6 +45,45 @@ function rowToConversation(row: Row): Conversation {
     ...(optionalText(row.harness_session_id) ? { harnessSessionId: String(row.harness_session_id) } : {}),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+  };
+}
+
+function rowToTurn(row: Row): ChatTurn {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    employeeId: String(row.employee_id),
+    ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
+    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
+    status: String(row.status) as TurnStatus,
+    attemptCount: Number(row.attempt_count ?? 0),
+    ...(optionalText(row.current_attempt_id) ? { currentAttemptId: String(row.current_attempt_id) } : {}),
+    ...(optionalText(row.client_request_id) ? { clientRequestId: String(row.client_request_id) } : {}),
+    ...(optionalText(row.started_at) ? { startedAt: String(row.started_at) } : {}),
+    ...(optionalText(row.ended_at) ? { endedAt: String(row.ended_at) } : {}),
+    ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
+    ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
+    cancelRequested: Number(row.cancel_requested ?? 0) === 1,
+    ...(optionalText(row.skill_ids_json) ? { skillIdsJson: String(row.skill_ids_json) } : {}),
+  };
+}
+
+function rowToTurnAttempt(row: Row): ChatTurnAttempt {
+  return {
+    id: String(row.id),
+    turnId: String(row.turn_id),
+    attempt: Number(row.attempt),
+    ...(optionalText(row.agent_message_id) ? { agentMessageId: String(row.agent_message_id) } : {}),
+    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
+    ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
+    ...(optionalText(row.cwd) ? { cwd: String(row.cwd) } : {}),
+    ...(optionalText(row.generation_id) ? { generationId: String(row.generation_id) } : {}),
+    ...(optionalText(row.acp_session_id) ? { acpSessionId: String(row.acp_session_id) } : {}),
+    ...(optionalText(row.close_reason) ? { closeReason: String(row.close_reason) as TurnCloseReason } : {}),
+    ...(optionalText(row.started_at) ? { startedAt: String(row.started_at) } : {}),
+    ...(optionalText(row.ended_at) ? { endedAt: String(row.ended_at) } : {}),
+    ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
+    ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
   };
 }
 
@@ -179,6 +227,233 @@ export class SqliteChatStore implements ChatStore {
       );
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, input.conversationId);
     return message;
+  }
+
+  getMessage(id: string): ChatMessage | undefined {
+    const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined;
+    return row ? rowToMessage(row) : undefined;
+  }
+
+  updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined {
+    const existing = this.getMessage(id);
+    if (!existing) return undefined;
+    const next: ChatMessage = {
+      ...existing,
+      ...(patch.content !== undefined ? { content: patch.content } : {}),
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.requestedRuntime !== undefined ? { requestedRuntime: patch.requestedRuntime } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+      ...(patch.turnId !== undefined ? { turnId: patch.turnId } : {}),
+      ...(patch.attempt !== undefined ? { attempt: patch.attempt } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+    };
+    this.db
+      .prepare(
+        `UPDATE messages
+         SET content = ?, runtime = ?, requested_runtime = ?, duration_ms = ?, failure_kind = ?, turn_id = ?, attempt = ?, status = ?
+         WHERE id = ?`,
+      )
+      .run(
+        next.content,
+        next.runtime ?? null,
+        next.requestedRuntime ?? null,
+        next.durationMs ?? null,
+        next.failureKind ?? null,
+        next.turnId ?? null,
+        next.attempt ?? null,
+        next.status ?? null,
+        id,
+      );
+    return next;
+  }
+
+  createTurn(input: CreateTurnInput): ChatTurn {
+    const at = this.now().toISOString();
+    const turn: ChatTurn = {
+      id: `turn_${randomUUID()}`,
+      conversationId: input.conversationId,
+      employeeId: input.employeeId,
+      status: 'running',
+      attemptCount: 0,
+      cancelRequested: false,
+      startedAt: at,
+      ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
+      ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
+      ...(input.skillIdsJson !== undefined ? { skillIdsJson: input.skillIdsJson } : {}),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO chat_turns (
+          id, conversation_id, employee_id, requested_runtime, runtime, status, attempt_count,
+          current_attempt_id, client_request_id, started_at, ended_at, duration_ms, failure_kind,
+          cancel_requested, skill_ids_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        turn.id,
+        turn.conversationId,
+        turn.employeeId,
+        turn.requestedRuntime ?? null,
+        turn.runtime ?? null,
+        turn.status,
+        turn.attemptCount,
+        turn.currentAttemptId ?? null,
+        turn.clientRequestId ?? null,
+        turn.startedAt ?? null,
+        turn.endedAt ?? null,
+        turn.durationMs ?? null,
+        turn.failureKind ?? null,
+        turn.cancelRequested ? 1 : 0,
+        turn.skillIdsJson ?? null,
+      );
+    return turn;
+  }
+
+  getTurn(id: string): ChatTurn | undefined {
+    const row = this.db.prepare('SELECT * FROM chat_turns WHERE id = ?').get(id) as Row | undefined;
+    return row ? rowToTurn(row) : undefined;
+  }
+
+  listTurns(conversationId: string): ChatTurn[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_turns WHERE conversation_id = ? ORDER BY started_at ASC, rowid ASC')
+      .all(conversationId);
+    return (rows as Row[]).map(rowToTurn);
+  }
+
+  updateTurn(id: string, patch: UpdateTurnPatch): ChatTurn | undefined {
+    const existing = this.getTurn(id);
+    if (!existing) return undefined;
+    const next: ChatTurn = {
+      ...existing,
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.attemptCount !== undefined ? { attemptCount: patch.attemptCount } : {}),
+      ...(patch.currentAttemptId !== undefined ? { currentAttemptId: patch.currentAttemptId } : {}),
+      ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+      ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
+    };
+    this.db
+      .prepare(
+        `UPDATE chat_turns
+         SET status = ?, runtime = ?, attempt_count = ?, current_attempt_id = ?, started_at = ?,
+             ended_at = ?, duration_ms = ?, failure_kind = ?, cancel_requested = ?
+         WHERE id = ?`,
+      )
+      .run(
+        next.status,
+        next.runtime ?? null,
+        next.attemptCount,
+        next.currentAttemptId ?? null,
+        next.startedAt ?? null,
+        next.endedAt ?? null,
+        next.durationMs ?? null,
+        next.failureKind ?? null,
+        next.cancelRequested ? 1 : 0,
+        id,
+      );
+    return next;
+  }
+
+  createTurnAttempt(input: CreateTurnAttemptInput): ChatTurnAttempt {
+    const at = this.now().toISOString();
+    const attempt: ChatTurnAttempt = {
+      id: `att_${randomUUID()}`,
+      turnId: input.turnId,
+      attempt: input.attempt,
+      startedAt: at,
+      ...(input.agentMessageId !== undefined ? { agentMessageId: input.agentMessageId } : {}),
+      ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
+      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+      ...(input.generationId !== undefined ? { generationId: input.generationId } : {}),
+      ...(input.acpSessionId !== undefined ? { acpSessionId: input.acpSessionId } : {}),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO chat_turn_attempts (
+          id, turn_id, attempt, agent_message_id, runtime, requested_runtime, cwd, generation_id,
+          acp_session_id, close_reason, started_at, ended_at, duration_ms, failure_kind
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        attempt.id,
+        attempt.turnId,
+        attempt.attempt,
+        attempt.agentMessageId ?? null,
+        attempt.runtime ?? null,
+        attempt.requestedRuntime ?? null,
+        attempt.cwd ?? null,
+        attempt.generationId ?? null,
+        attempt.acpSessionId ?? null,
+        attempt.closeReason ?? null,
+        attempt.startedAt ?? null,
+        attempt.endedAt ?? null,
+        attempt.durationMs ?? null,
+        attempt.failureKind ?? null,
+      );
+    return attempt;
+  }
+
+  getTurnAttempt(id: string): ChatTurnAttempt | undefined {
+    const row = this.db.prepare('SELECT * FROM chat_turn_attempts WHERE id = ?').get(id) as Row | undefined;
+    return row ? rowToTurnAttempt(row) : undefined;
+  }
+
+  listTurnAttempts(turnId: string): ChatTurnAttempt[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_turn_attempts WHERE turn_id = ? ORDER BY attempt ASC, rowid ASC')
+      .all(turnId);
+    return (rows as Row[]).map(rowToTurnAttempt);
+  }
+
+  updateTurnAttempt(id: string, patch: UpdateTurnAttemptPatch): ChatTurnAttempt | undefined {
+    const existing = this.getTurnAttempt(id);
+    if (!existing) return undefined;
+    const next: ChatTurnAttempt = {
+      ...existing,
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.requestedRuntime !== undefined ? { requestedRuntime: patch.requestedRuntime } : {}),
+      ...(patch.cwd !== undefined ? { cwd: patch.cwd } : {}),
+      ...(patch.generationId !== undefined ? { generationId: patch.generationId } : {}),
+      ...(patch.acpSessionId !== undefined ? { acpSessionId: patch.acpSessionId } : {}),
+      ...(patch.closeReason !== undefined ? { closeReason: patch.closeReason } : {}),
+      ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+    };
+    this.db
+      .prepare(
+        `UPDATE chat_turn_attempts
+         SET runtime = ?, requested_runtime = ?, cwd = ?, generation_id = ?, acp_session_id = ?,
+             close_reason = ?, started_at = ?, ended_at = ?, duration_ms = ?, failure_kind = ?
+         WHERE id = ?`,
+      )
+      .run(
+        next.runtime ?? null,
+        next.requestedRuntime ?? null,
+        next.cwd ?? null,
+        next.generationId ?? null,
+        next.acpSessionId ?? null,
+        next.closeReason ?? null,
+        next.startedAt ?? null,
+        next.endedAt ?? null,
+        next.durationMs ?? null,
+        next.failureKind ?? null,
+        id,
+      );
+    return next;
+  }
+
+  listRunningTurns(): ChatTurn[] {
+    const rows = this.db.prepare("SELECT * FROM chat_turns WHERE status = 'running' ORDER BY started_at ASC").all();
+    return (rows as Row[]).map(rowToTurn);
   }
 
   deleteConversation(id: string): boolean {

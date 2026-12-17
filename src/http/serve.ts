@@ -127,6 +127,7 @@ import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-commen
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
+import { reconcileInterruptedTurns } from '../core/org/chat-turn-lifecycle.js';
 import type { ChatDeps } from './chat-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
 
@@ -1017,6 +1018,11 @@ async function main(): Promise<void> {
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),
         ...(skillCatalogStore ? { listSkills: () => skillCatalogStore?.list() ?? [] } : {}),
       };
+      // A turn left `running` by a previous process is unrecoverable — its child
+      // is gone. Drain it to `interrupted` (with a system note) before the routes
+      // mount so no client ever subscribes to a turn that can never finish.
+      const interrupted = reconcileInterruptedTurns(chat.store);
+      if (interrupted > 0) log.warn('chat', 'reconciled interrupted turns', { count: interrupted });
       log.info('chat', 'assembled', {
         store: db ? 'sqlite' : 'memory',
         defaultRuntime: chatDefaultRuntime,

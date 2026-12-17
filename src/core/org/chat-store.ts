@@ -181,13 +181,81 @@ export interface AppendMessageInput {
   status?: MessageStatus | undefined;
 }
 
+export interface CreateTurnInput {
+  conversationId: string;
+  employeeId: string;
+  requestedRuntime?: string | undefined;
+  runtime?: string | undefined;
+  clientRequestId?: string | undefined;
+  skillIdsJson?: string | undefined;
+}
+
+export interface UpdateTurnPatch {
+  status?: TurnStatus | undefined;
+  runtime?: string | undefined;
+  attemptCount?: number | undefined;
+  currentAttemptId?: string | undefined;
+  startedAt?: string | undefined;
+  endedAt?: string | undefined;
+  durationMs?: number | undefined;
+  failureKind?: string | undefined;
+  cancelRequested?: boolean | undefined;
+}
+
+export interface CreateTurnAttemptInput {
+  turnId: string;
+  attempt: number;
+  agentMessageId?: string | undefined;
+  runtime?: string | undefined;
+  requestedRuntime?: string | undefined;
+  cwd?: string | undefined;
+  generationId?: string | undefined;
+  acpSessionId?: string | undefined;
+}
+
+export interface UpdateTurnAttemptPatch {
+  runtime?: string | undefined;
+  requestedRuntime?: string | undefined;
+  cwd?: string | undefined;
+  generationId?: string | undefined;
+  acpSessionId?: string | undefined;
+  closeReason?: TurnCloseReason | undefined;
+  startedAt?: string | undefined;
+  endedAt?: string | undefined;
+  durationMs?: number | undefined;
+  failureKind?: string | undefined;
+}
+
+export interface UpdateMessagePatch {
+  content?: string | undefined;
+  runtime?: string | undefined;
+  requestedRuntime?: string | undefined;
+  durationMs?: number | undefined;
+  failureKind?: string | undefined;
+  turnId?: string | undefined;
+  attempt?: number | undefined;
+  status?: MessageStatus | undefined;
+}
+
 export interface ChatStore {
   listConversations(filter?: { employeeId?: string | undefined }): Conversation[];
   getConversation(id: string): Conversation | undefined;
   createConversation(input: CreateConversationInput): Conversation;
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
   listMessages(conversationId: string): ChatMessage[];
+  getMessage(id: string): ChatMessage | undefined;
   appendMessage(input: AppendMessageInput): ChatMessage;
+  updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
+  createTurn(input: CreateTurnInput): ChatTurn;
+  getTurn(id: string): ChatTurn | undefined;
+  listTurns(conversationId: string): ChatTurn[];
+  updateTurn(id: string, patch: UpdateTurnPatch): ChatTurn | undefined;
+  createTurnAttempt(input: CreateTurnAttemptInput): ChatTurnAttempt;
+  getTurnAttempt(id: string): ChatTurnAttempt | undefined;
+  listTurnAttempts(turnId: string): ChatTurnAttempt[];
+  updateTurnAttempt(id: string, patch: UpdateTurnAttemptPatch): ChatTurnAttempt | undefined;
+  /** Turns still mid-flight (`status = 'running'`); the startup reconciliation consumes these. */
+  listRunningTurns(): ChatTurn[];
   /** Delete a conversation and every row hanging off it (turns/attempts/messages/events/generations). */
   deleteConversation(id: string): boolean;
 }
@@ -198,6 +266,8 @@ export const DEFAULT_CONVERSATION_TITLE = '新对话';
 export class MemoryChatStore implements ChatStore {
   private readonly conversations = new Map<string, Conversation>();
   private readonly messages = new Map<string, ChatMessage[]>();
+  private readonly turns = new Map<string, ChatTurn>();
+  private readonly attempts = new Map<string, ChatTurnAttempt>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -245,6 +315,37 @@ export class MemoryChatStore implements ChatStore {
     return [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  getMessage(id: string): ChatMessage | undefined {
+    for (const list of this.messages.values()) {
+      const found = list.find(message => message.id === id);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined {
+    for (const list of this.messages.values()) {
+      const index = list.findIndex(message => message.id === id);
+      if (index === -1) continue;
+      const existing = list[index];
+      if (!existing) return undefined;
+      const next: ChatMessage = {
+        ...existing,
+        ...(patch.content !== undefined ? { content: patch.content } : {}),
+        ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+        ...(patch.requestedRuntime !== undefined ? { requestedRuntime: patch.requestedRuntime } : {}),
+        ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+        ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+        ...(patch.turnId !== undefined ? { turnId: patch.turnId } : {}),
+        ...(patch.attempt !== undefined ? { attempt: patch.attempt } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+      };
+      list[index] = next;
+      return next;
+    }
+    return undefined;
+  }
+
   appendMessage(input: AppendMessageInput): ChatMessage {
     const conversation = this.conversations.get(input.conversationId);
     if (!conversation) throw new Error(`conversation not found: ${input.conversationId}`);
@@ -271,10 +372,118 @@ export class MemoryChatStore implements ChatStore {
     return message;
   }
 
+  createTurn(input: CreateTurnInput): ChatTurn {
+    const at = this.now().toISOString();
+    const turn: ChatTurn = {
+      id: `turn_${randomUUID()}`,
+      conversationId: input.conversationId,
+      employeeId: input.employeeId,
+      status: 'running',
+      attemptCount: 0,
+      cancelRequested: false,
+      startedAt: at,
+      ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
+      ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
+      ...(input.skillIdsJson !== undefined ? { skillIdsJson: input.skillIdsJson } : {}),
+    };
+    this.turns.set(turn.id, turn);
+    return turn;
+  }
+
+  getTurn(id: string): ChatTurn | undefined {
+    return this.turns.get(id);
+  }
+
+  listTurns(conversationId: string): ChatTurn[] {
+    return [...this.turns.values()]
+      .filter(turn => turn.conversationId === conversationId)
+      .sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''));
+  }
+
+  updateTurn(id: string, patch: UpdateTurnPatch): ChatTurn | undefined {
+    const existing = this.turns.get(id);
+    if (!existing) return undefined;
+    const next: ChatTurn = {
+      ...existing,
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.attemptCount !== undefined ? { attemptCount: patch.attemptCount } : {}),
+      ...(patch.currentAttemptId !== undefined ? { currentAttemptId: patch.currentAttemptId } : {}),
+      ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+      ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
+    };
+    this.turns.set(id, next);
+    return next;
+  }
+
+  createTurnAttempt(input: CreateTurnAttemptInput): ChatTurnAttempt {
+    const at = this.now().toISOString();
+    const attempt: ChatTurnAttempt = {
+      id: `att_${randomUUID()}`,
+      turnId: input.turnId,
+      attempt: input.attempt,
+      startedAt: at,
+      ...(input.agentMessageId !== undefined ? { agentMessageId: input.agentMessageId } : {}),
+      ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
+      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+      ...(input.generationId !== undefined ? { generationId: input.generationId } : {}),
+      ...(input.acpSessionId !== undefined ? { acpSessionId: input.acpSessionId } : {}),
+    };
+    this.attempts.set(attempt.id, attempt);
+    return attempt;
+  }
+
+  getTurnAttempt(id: string): ChatTurnAttempt | undefined {
+    return this.attempts.get(id);
+  }
+
+  listTurnAttempts(turnId: string): ChatTurnAttempt[] {
+    return [...this.attempts.values()]
+      .filter(attempt => attempt.turnId === turnId)
+      .sort((a, b) => a.attempt - b.attempt);
+  }
+
+  updateTurnAttempt(id: string, patch: UpdateTurnAttemptPatch): ChatTurnAttempt | undefined {
+    const existing = this.attempts.get(id);
+    if (!existing) return undefined;
+    const next: ChatTurnAttempt = {
+      ...existing,
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.requestedRuntime !== undefined ? { requestedRuntime: patch.requestedRuntime } : {}),
+      ...(patch.cwd !== undefined ? { cwd: patch.cwd } : {}),
+      ...(patch.generationId !== undefined ? { generationId: patch.generationId } : {}),
+      ...(patch.acpSessionId !== undefined ? { acpSessionId: patch.acpSessionId } : {}),
+      ...(patch.closeReason !== undefined ? { closeReason: patch.closeReason } : {}),
+      ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+    };
+    this.attempts.set(id, next);
+    return next;
+  }
+
+  listRunningTurns(): ChatTurn[] {
+    return [...this.turns.values()].filter(turn => turn.status === 'running');
+  }
+
   deleteConversation(id: string): boolean {
     if (!this.conversations.has(id)) return false;
     this.conversations.delete(id);
     this.messages.delete(id);
+    for (const [turnId, turn] of this.turns) {
+      if (turn.conversationId === id) {
+        this.turns.delete(turnId);
+        for (const [attemptId, attempt] of this.attempts) {
+          if (attempt.turnId === turnId) this.attempts.delete(attemptId);
+        }
+      }
+    }
     return true;
   }
 }
