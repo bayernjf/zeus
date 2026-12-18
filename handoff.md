@@ -53,7 +53,7 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | done | p0 | self | a5 可选项（会话重命名/删除与空态 role/技能/建议开场）已于 2026-12-18 落地；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制）+ a5 尾巴（会话 hover 重命名/删除 + 空态 role/技能/建议开场 + DELETE 会话路由与私有工作区清理），全量 346 files / 3678 tests 绿、build 过 | 2026-12-18 |
 | T0-M10c | 第一部分 MVP 体验打磨 M10c：工作区绑定与权限卡 | done | p0 | self | 设计稿 §2.6 第 15、18–21、26、27 条已全部落码并有测试覆盖；见下方 §T0-M10c | 私有工作区（`<data>/chat-workspaces/<conversationId>/` 0700）+ 迁移 0036（会话工作区字段/权限模式/`chat_session_generations`）+ realpath 防逃逸 + 子进程 env allowlist + 权限策略（ask：区内读/写允许、命令与区外询问、敏感与破坏性直接拒）+ TTL 默认 5 分钟落 `expired` + 首答获胜条件更新 + 切换工作区路由（仅空闲、白名单仓库、generation 重开、授权清空、系统消息）+ 监督台 chip/确认弹窗/三选一权限卡；全量 343 files / 3643 tests 绿 | 2026-12-18 |
 | T0-M10d | 第一部分 MVP 体验打磨 M10d：会话续接与重启恢复 | done | p0 | self | 设计稿 §2.6 第 16、23–25 条已全部落码并有测试覆盖；见下方 §T0-M10d | generation 四层落库（`updateSessionGeneration` 回填 acp_session_id/快照）+ 跨轮与重启 `session/load`/`session/resume` 续接（load 优先、fail 重开重建历史+系统消息）+ profile 快照跨重启生效 + systemPrompt 协议字段（探测 `sessionCapabilities.systemPrompt`，不支持走首轮身份上下文块；load/resume 重发快照身份）+ `profile.skills` 白名单 fail-closed（前端/后端/技能目录三处同口径，去掉 `/skillId` 文本 hack）+ ACP 限流 fallback（仅无正文/工具副作用前，新 generation+新 attempt，重建最近 12 条/32000 上下文+系统消息；有半截内容只失败保留） | 2026-12-18 |
 <!-- /tier0:todos -->
@@ -512,6 +512,33 @@
 - `npm run typecheck`、`npm run build` 过；改动文件 eslint 0 错；页面内联脚本 `node --check` 过。
 - 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**345 files / 3666 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿（`serve.ts` 一行位移把 `docs/deferred-items.md` 的 `serve.ts:1201` 重钉为 `1202`）。
 - 提交：见下方 git log（feat + docs 两个原子提交）。
+
+## 2026-12-18 T0-M10a a5 尾巴：会话重命名/删除 + 空态 role/技能/建议开场
+
+对应设计稿 §2.2（会话项 hover 重命名/删除、空态展示 `profile.role`/技能与建议开场；§2.5 会话管理：沿用 PATCH 重命名、新增 DELETE 清理、运行中拒绝删除、私有工作区按策略清理、仓库目录绝不删除）。
+
+### 已落地
+
+- **后端 DELETE**：新增 `DELETE /api/v1/chat/conversations/:id`（`deleteChatConversationRoute`，`src/http/server.ts` 挂载，bearer `zeus:board:write`）：不存在 404 `CONVERSATION_NOT_FOUND`；store 中有 queued/running turn 或内存 `turnService.hasRunningTurn` 为真 → 409 `CHAT_CONVERSATION_RUNNING`（不删任何行）；空闲时走 store 应用层事务级联删除（`chat_events → attempts → messages → turns → session_generations → conversations`），成功后 `removePrivateChatWorkspace` 仅清理 `<workspacesRoot>/<conversationId>`（id 安全校验 + 单段限制，仓库绑定目录绝不触碰）。
+- **PATCH 重命名校验**：`PATCH /api/v1/chat/conversations/:id` 的 title trim 并折叠空白为单行、非空、≤120 字符，否则 400 `CHAT_TITLE_INVALID`（`CHAT_TITLE_MAX_CHARS`）。
+- **监督台会话项**（`web/supervisor/index.html`）：会话项改为 `.chat-conv` 容器 + `.chat-conv-main` 主按钮 + hover/focus-within 显示的 `.chat-conv-actions`（重命名/删除；触屏 `@media (hover: none)` 常显）；重命名对话框 `chatConversationRenameDialog`（单行 input，Enter 确认/Esc 取消，maxlength 120）→ PATCH；删除先 `confirmDialog` 二次确认（危险按钮，说明会清理聊天记录、轮次与私有临时工作区且仓库不受影响）→ DELETE；本地发送中直接拒绝并提示，服务端 409 `CHAT_CONVERSATION_RUNNING` 映射同一提示；删当前会话后自动切到下一条或新建一条。
+- **空态** `renderChatEmptyState`：显示员工头像/名字/`role · team`、`profile.skills` 白名单技能 chips（空则「该员工未配置技能」）、3 条建议开场按钮（点击填入输入框并聚焦）；保留原私有工作区提示与「选择项目」入口。
+- **i18n**：zh-CN/en 各新增 18 键（`chat.rename*`、`chat.delete*`、`chat.noSkills`、`chat.skillsLabel`、`chat.suggest1–3`）。
+
+### 测试
+
+- `src/http/chat-v1.test.ts` 新增 3 例：PATCH 标题 trim/折叠/拒空/拒超长（不改库）；DELETE 空闲私有会话清行+删私有目录且仓库目录保留；运行中（store 与内存两路）409 且不删行/不删目录 + 未知 404。
+- `src/core/org/chat-workspace.test.ts` 新增 3 例：`removePrivateChatWorkspace` 只删子目录、拒绝越界/非单段 id、已不存在幂等。
+- `tests/web-supervisor-chat-conv-management.test.ts` 新建 6 例：会话行结构与 hover/focus 样式、重命名 PATCH 契约与对话框、删除确认/运行态拒绝/删后切换或新建、事件委托顺序（重命名/删除优先于选择）、空态 role/技能/建议开场与点击填入输入框、18 个新键中英占位符对齐。
+- 文档：`docs/feature-inventory.md` 路由普查 **237（10 公开 + 227 bearer）**，§2.1 标题、办公室对话分组 13→14 并补 DELETE 说明；`server.ts` 增行位移重钉 `docs/mcp-integration.md` 222→223、`docs/design-self-host-loop.md` 与 `docs/verify-self-host-pilot.md` 4419→4424。
+
+### 门禁
+
+- `typecheck`、`build` 过；改动文件 eslint 0 错；内联脚本 `node --check` 过；全量 vitest **346 files / 3678 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿。
+
+### 边界
+
+- 未做浏览器真机目视（hover 动作条、重命名对话框、空态排版仅由契约测试兜底）；未做会话归档/分页。
 
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 
