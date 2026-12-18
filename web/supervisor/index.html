@@ -308,6 +308,10 @@
   .chat-perm.answered { border-left-color: var(--text-3); color: var(--text-3); font-size: 12px; }
   .chat-perm-label { font-size: 12px; margin-bottom: 6px; word-break: break-word; }
   .chat-perm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat-fail { align-self: stretch; max-width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 12.5px; }
+  .chat-fail-detail summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 11px; user-select: none; }
+  .chat-fail-detail > div { margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+  .chat-fail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .chat-stream-body { white-space: pre-wrap; word-break: break-word; }
   .chat-stream-waiting { color: var(--text-3); font-style: italic; }
   .chat-msg.streaming { border-color: var(--line); }
@@ -1112,6 +1116,17 @@
       "chat.copyFail": "复制失败，请手动选中代码",
       "chat.stop": "停止",
       "chat.stopFail": "停止失败：{msg}",
+      "chat.retry": "重试",
+      "chat.retryFail": "重试失败：{msg}",
+      "chat.failDetail": "查看原始错误",
+      "chat.fail.rate_limit": "运行时被限流，这一轮没答完",
+      "chat.fail.auth": "运行时鉴权失败，先修好凭证再重试",
+      "chat.fail.timeout": "运行时超时，没有按时答完",
+      "chat.fail.runtime_missing": "运行时未注册，这一轮没法执行",
+      "chat.fail.empty_output": "运行时没有输出任何内容",
+      "chat.fail.exit_error": "运行时异常退出",
+      "chat.fail.unknown": "运行时没有答上来",
+      "chat.fail.cancelled": "这一轮已停止",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
       "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
@@ -1918,6 +1933,17 @@
       "chat.copyFail": "Copy failed — select the code manually",
       "chat.stop": "Stop",
       "chat.stopFail": "Stop failed: {msg}",
+      "chat.retry": "Retry",
+      "chat.retryFail": "Retry failed: {msg}",
+      "chat.failDetail": "Show the raw error",
+      "chat.fail.rate_limit": "The runtime was rate limited before finishing this turn",
+      "chat.fail.auth": "The runtime failed to authenticate — fix the credentials before retrying",
+      "chat.fail.timeout": "The runtime timed out before answering",
+      "chat.fail.runtime_missing": "The runtime is not registered, so this turn could not run",
+      "chat.fail.empty_output": "The runtime produced no output",
+      "chat.fail.exit_error": "The runtime exited with an error",
+      "chat.fail.unknown": "The runtime did not answer",
+      "chat.fail.cancelled": "This turn was stopped",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
       "rt.createTitle": "New role (agent employee) on this CLI",
@@ -5598,7 +5624,36 @@
     return renderSegments(safe);
   }
 
-  function renderChatMessage(m) {
+  // b4: 失败/取消的可读归因。按 turn 取最后一条 agent 行的终态：仍 streaming 说明
+  // 新 attempt 在跑，不出卡片；failed/cancelled 才把该 turn 的 system 原因行升级成
+  // 人话卡片 + 重试按钮 + 原始错误折叠。
+  const CHAT_FAILURE_KINDS = ['rate_limit', 'auth', 'timeout', 'runtime_missing', 'empty_output', 'exit_error', 'unknown', 'cancelled'];
+
+  function chatFailureIndex(msgs) {
+    const lastAgent = new Map();
+    for (const m of msgs) {
+      if (m.turnId && m.role === 'agent') lastAgent.set(m.turnId, m);
+    }
+    const index = new Map();
+    for (const [turnId, agent] of lastAgent) {
+      if (agent.status === 'failed' || agent.status === 'cancelled') index.set(turnId, agent);
+    }
+    return index;
+  }
+
+  function renderChatFailureCard(m, agent) {
+    const rawKind = agent.status === 'cancelled' ? 'cancelled' : (agent.failureKind || m.failureKind || 'unknown');
+    const kind = CHAT_FAILURE_KINDS.includes(rawKind) ? rawKind : 'unknown';
+    const detail = (m.content || '').trim();
+    return `<div class="chat-msg system chat-fail" data-fail-turn="${esc(m.turnId || '')}">`
+      + `<div class="chat-fail-text">${esc(t('chat.fail.' + kind))}</div>`
+      + (detail ? `<details class="chat-fail-detail"><summary>${esc(t('chat.failDetail'))}</summary><div>${esc(detail)}</div></details>` : '')
+      + `<div class="chat-fail-actions"><button type="button" class="btn small" data-retry-turn="${esc(m.turnId || '')}">${esc(t('chat.retry'))}</button></div>`
+      + `</div>`;
+  }
+
+  function renderChatMessage(m, failedAgent) {
+    if (m.role === 'system' && failedAgent) return renderChatFailureCard(m, failedAgent);
     const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
     let meta = '';
     if (m.role === 'agent') {
@@ -5661,7 +5716,8 @@
     const msgs = state.chatMessages || [];
     const stream = state.chatStream && state.chatStream.conversationId === state.chatConversationId ? state.chatStream : null;
     if (!msgs.length && !stream) { log.innerHTML = emptyRow(t('chat.empty')); return; }
-    log.innerHTML = msgs.map(renderChatMessage).join('') + (stream ? renderChatStream(stream) : '');
+    const failures = chatFailureIndex(msgs);
+    log.innerHTML = msgs.map(m => renderChatMessage(m, failures.get(m.turnId || ''))).join('') + (stream ? renderChatStream(stream) : '');
     log.scrollTop = log.scrollHeight;
   }
 
@@ -6241,6 +6297,36 @@
     }
   }
 
+  // b2: 重试一条已结算的轮次（失败/取消/中断）。后端不新建 user 消息，在同一 turn
+  // 下 attempt+1 再跑；这里只负责发请求并重新订阅该 turn 的事件流。
+  async function retryChatTurn(turnId) {
+    const conversationId = state.chatConversationId;
+    const employeeId = state.chatEmployeeId;
+    if (!turnId || !conversationId) return;
+    if (chatConversationSending(state.chatSendingByConversation, conversationId)) return;
+    state.chatSendingByConversation = { ...state.chatSendingByConversation, [conversationId]: employeeId };
+    renderChatCompose();
+    let res;
+    try {
+      res = await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/retry`, {});
+    } catch (e) {
+      clearChatSending(conversationId);
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+      toast(t('chat.retryFail', { msg: e.message }), 'bad');
+      return;
+    }
+    const turn = res && res.turn;
+    if (!turn) {
+      clearChatSending(conversationId);
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+      toast(t('chat.retryFail', { msg: 'no turn returned' }), 'bad');
+      return;
+    }
+    if (chatTurnIsCurrent(state, employeeId, conversationId)) {
+      subscribeChatTurn(turn.id, conversationId, employeeId, turn);
+    }
+  }
+
   $('chatSend').addEventListener('click', function () {
     const send = $('chatSend');
     if (send && send.getAttribute('data-mode') === 'stop') { stopChatTurn(); return; }
@@ -6273,12 +6359,15 @@
     if (!btn) return;
     selectChatConversation(btn.dataset.convId);
   });
-  // 代码块复制按钮 + 权限卡应答：都委托在消息区上，复制不依赖是否有流在跑。
+  // 代码块复制按钮 + 重试按钮 + 权限卡应答：都委托在消息区上，复制与重试不依赖
+  // 是否有流在跑。
   $('chatLog').addEventListener('click', function (ev) {
     const target = ev.target && ev.target.closest ? ev.target : null;
     if (!target || !target.closest) return;
     const copyBtn = target.closest('[data-copy-code]');
     if (copyBtn) { copyChatCode(copyBtn); return; }
+    const retryBtn = target.closest('[data-retry-turn]');
+    if (retryBtn) { retryChatTurn(retryBtn.dataset.retryTurn); return; }
     const stream = state.chatStream;
     if (!stream) return;
     const card = target.closest('[data-perm-id]');
