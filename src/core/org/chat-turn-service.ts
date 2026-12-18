@@ -63,6 +63,26 @@ export interface ChatTurnServiceDeps {
   spawnImpl?: typeof spawn;
   /** M10b b1: grace period before a cancelled turn's process group is killed. */
   cancelGraceMs?: number | undefined;
+  /** M10b b5: cap on turns running at once, all conversations (0/undefined = unlimited). */
+  maxRunningTurns?: number | undefined;
+  /** M10b b5: cap on turns running at once for one employee (0/undefined = unlimited). */
+  maxRunningTurnsPerEmployee?: number | undefined;
+}
+
+/**
+ * M10b b5: a new turn would exceed a configured concurrency cap. Nothing is
+ * queued — the caller is told the cap and the current occupancy and can decide.
+ */
+export class ChatConcurrencyLimitError extends Error {
+  constructor(
+    readonly scope: 'global' | 'employee',
+    readonly limit: number,
+    readonly running: number,
+    readonly employeeId?: string | undefined,
+  ) {
+    super(`chat concurrency limit reached (${scope}): ${running}/${limit}`);
+    this.name = 'ChatConcurrencyLimitError';
+  }
 }
 
 export type CancelTurnResult =
@@ -238,6 +258,25 @@ export class ChatTurnService {
   }
 
   /**
+   * M10b b5: refuse a new running turn when a configured cap is already full.
+   * Counting is durable (store rows with `status = 'running'`), so the cap holds
+   * for every entry point — send and retry alike — and nothing is queued.
+   */
+  private assertConcurrency(employeeId: string): void {
+    const globalCap = this.deps.maxRunningTurns ?? 0;
+    const employeeCap = this.deps.maxRunningTurnsPerEmployee ?? 0;
+    if (globalCap <= 0 && employeeCap <= 0) return;
+    const running = this.deps.store.listRunningTurns();
+    if (globalCap > 0 && running.length >= globalCap) {
+      throw new ChatConcurrencyLimitError('global', globalCap, running.length);
+    }
+    if (employeeCap > 0) {
+      const mine = running.filter(turn => turn.employeeId === employeeId).length;
+      if (mine >= employeeCap) throw new ChatConcurrencyLimitError('employee', employeeCap, mine, employeeId);
+    }
+  }
+
+  /**
    * M10b b2: run a settled turn again. Nothing new is asked — the turn keeps its
    * own user row, the next `beginAttempt` opens attempt n+1 with a fresh agent
    * row, and the previous attempt's body stays in the transcript as history.
@@ -253,6 +292,8 @@ export class ChatTurnService {
     const conversation = this.deps.store.getConversation(existing.conversationId);
     if (!conversation) return { ok: false, reason: 'not_found' };
     if (this.hasRunningTurn(conversation.id)) return { ok: false, reason: 'in_progress' };
+    // A retry puts a turn back into `running`, so it answers to the same caps.
+    this.assertConcurrency(existing.employeeId);
 
     const messages = this.deps.store.listMessages(conversation.id);
     const userText = [...messages].reverse().find(m => m.turnId === existing.id && m.role === 'user')?.content;
@@ -316,10 +357,11 @@ export class ChatTurnService {
       }
     }
 
+    const employeeId = input.employee?.id ?? conversation.employeeId;
+    this.assertConcurrency(employeeId);
     if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
 
     const runtime = this.resolveRuntime(input);
-    const employeeId = input.employee?.id ?? conversation.employeeId;
     const turn = this.deps.store.createTurn({
       conversationId: conversation.id,
       employeeId,

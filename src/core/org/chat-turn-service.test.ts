@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryChatStore, type ChatStore } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
 import { TurnRegistry, CANCELLED_TURN_NOTE } from './chat-turn-lifecycle.js';
-import { ChatTurnService, ChatTurnInProgressError } from './chat-turn-service.js';
+import { ChatTurnService, ChatTurnInProgressError, ChatConcurrencyLimitError } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
 
 /**
@@ -124,7 +124,13 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
   }) as unknown as typeof import('node:child_process').spawn;
 }
 
-function makeService(overrides: { spawnImpl?: typeof import('node:child_process').spawn; oneShotExecutor?: ChatTurnExecutor; cancelGraceMs?: number } = {}): {
+function makeService(overrides: {
+  spawnImpl?: typeof import('node:child_process').spawn;
+  oneShotExecutor?: ChatTurnExecutor;
+  cancelGraceMs?: number;
+  maxRunningTurns?: number;
+  maxRunningTurnsPerEmployee?: number;
+} = {}): {
   store: ChatStore;
   hub: ChatTurnEventHub;
   service: ChatTurnService;
@@ -428,6 +434,83 @@ describe('ChatTurnService.startTurn idempotency (M10b b3)', () => {
     expect(() =>
       service.startTurn({ conversation: orphanConversation, skills: [], history: [], userText: 'x', clientRequestId: 'req-4' }),
     ).toThrow(/has no user row/);
+  });
+});
+
+describe('ChatTurnService concurrency caps (M10b b5)', () => {
+  it('refuses a new turn when the global cap is full and leaves no row behind', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang'), maxRunningTurns: 1 });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const running = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a' });
+    await until(() => hub.snapshot(running.turn.id)?.accumulatedText === 'partial before stop');
+
+    let thrown: unknown;
+    try {
+      service.startTurn({ conversation: other, skills: [], history: [], userText: 'b' });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ChatConcurrencyLimitError);
+    expect(thrown).toMatchObject({ scope: 'global', limit: 1, running: 1 });
+    // Nothing is queued and nothing is written: the refused turn leaves no trace.
+    expect(store.listTurns(other.id)).toEqual([]);
+    expect(store.listMessages(other.id)).toEqual([]);
+  });
+
+  it('caps per employee and leaves another employee free', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang'), maxRunningTurnsPerEmployee: 1 });
+    const doubaoA = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const doubaoB = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    // Same runtime, different employee: the cap counts employees, not runtimes.
+    const codebuddy = store.createConversation({ employeeId: 'codebuddy', runtimeId: 'doubao' });
+
+    const running = service.startTurn({ conversation: doubaoA, skills: [], history: [], userText: 'a' });
+    await until(() => hub.snapshot(running.turn.id)?.accumulatedText === 'partial before stop');
+
+    expect(() => service.startTurn({ conversation: doubaoB, skills: [], history: [], userText: 'b' }))
+      .toThrow(ChatConcurrencyLimitError);
+    const second = service.startTurn({ conversation: codebuddy, skills: [], history: [], userText: 'c' });
+    expect(second.turn.status).toBe('running');
+    expect(store.listRunningTurns()).toHaveLength(2);
+  });
+
+  it('frees the slot once a turn settles and stays unlimited by default', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['streaming', 'streaming']), maxRunningTurns: 1 });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const running = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a' });
+    expect((await settle(hub, running.turn.id)).type).toBe('done');
+
+    const second = service.startTurn({ conversation: other, skills: [], history: [], userText: 'b' });
+    expect((await settle(hub, second.turn.id)).type).toBe('done');
+
+    // No cap configured: two conversations may run at once.
+    const unlimited = makeService({ spawnImpl: fakeAcpSpawn('hang') });
+    const a = unlimited.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const b = unlimited.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    unlimited.service.startTurn({ conversation: a, skills: [], history: [], userText: 'a' });
+    unlimited.service.startTurn({ conversation: b, skills: [], history: [], userText: 'b' });
+    expect(unlimited.store.listRunningTurns()).toHaveLength(2);
+  });
+
+  it('counts a retry as a new running turn', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['crash', 'hang']), maxRunningTurns: 1 });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const failed = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a' });
+    expect((await settle(hub, failed.turn.id)).type).toBe('error');
+
+    const running = service.startTurn({ conversation: other, skills: [], history: [], userText: 'b' });
+    await until(() => hub.snapshot(running.turn.id)?.accumulatedText === 'partial before stop');
+
+    // The failed turn is retryable, but a retry would put a second turn into
+    // `running` while the cap is full.
+    expect(() => service.retryTurn(failed.turn.id, { skills: [] })).toThrow(ChatConcurrencyLimitError);
+    expect(store.getTurn(failed.turn.id)?.status).toBe('failed');
   });
 });
 
