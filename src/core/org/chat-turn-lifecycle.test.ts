@@ -30,7 +30,7 @@ function turnFixture() {
 }
 
 describe('turn state machine', () => {
-  it('allows the queued/running edges and nothing from a terminal state', () => {
+  it('allows the queued/running edges and the retry edge out of a settled turn', () => {
     expect(canTransition('queued', 'running')).toBe(true);
     expect(canTransition('running', 'completed')).toBe(true);
     expect(canTransition('running', 'failed')).toBe(true);
@@ -38,6 +38,13 @@ describe('turn state machine', () => {
     expect(canTransition('running', 'interrupted')).toBe(true);
     expect(canTransition('completed', 'failed')).toBe(false);
     expect(canTransition('running', 'queued')).toBe(false);
+    // M10b b2: a settled turn reopens for another attempt, except `completed` -
+    // an answer that landed is never rewritten.
+    expect(canTransition('failed', 'running')).toBe(true);
+    expect(canTransition('cancelled', 'running')).toBe(true);
+    expect(canTransition('interrupted', 'running')).toBe(true);
+    expect(canTransition('completed', 'running')).toBe(false);
+    expect(canTransition('queued', 'completed')).toBe(false);
   });
 
   it('treats the four terminal states as terminal', () => {
@@ -129,6 +136,60 @@ describe('ChatTurnLifecycle', () => {
     const lifecycle = makeLifecycle(store_);
     lifecycle.settleTurn({ turnId: turn.id, status: 'completed' });
     expect(() => lifecycle.settleTurn({ turnId: turn.id, status: 'failed' })).toThrow(/illegal turn transition/);
+  });
+
+  it('reopens a settled turn without a new user row and clears its outcome (M10b b2)', () => {
+    const { store: store_, turn } = turnFixture();
+    const lifecycle = makeLifecycle(store_);
+    const { attempt } = lifecycle.beginAttempt({ turnId: turn.id, runtime: 'doubao' });
+    store_.updateMessage(attempt.agentMessageId!, { content: 'partial…' });
+    lifecycle.settleTurn({ turnId: turn.id, status: 'cancelled', reason: '已停止这一轮' });
+    const before = store_.listMessages(turn.conversationId);
+
+    const reopened = lifecycle.reopenTurn(turn.id);
+
+    expect(reopened).toMatchObject({ status: 'running', cancelRequested: false });
+    // A running retry must not read as the previous attempt's outcome.
+    expect(reopened.endedAt).toBeUndefined();
+    expect(reopened.durationMs).toBeUndefined();
+    expect(reopened.failureKind).toBeUndefined();
+    // Nothing is asked again: the turn keeps its own question row.
+    expect(store_.listMessages(turn.conversationId)).toEqual(before);
+    // …and the previous attempt's agent row stays exactly as it settled.
+    expect(store_.getMessage(attempt.agentMessageId!)).toMatchObject({ content: 'partial…', status: 'cancelled' });
+  });
+
+  it('opens attempt n+1 with a fresh agent row after a reopen', () => {
+    const { store: store_, turn } = turnFixture();
+    const lifecycle = makeLifecycle(store_);
+    const first = lifecycle.beginAttempt({ turnId: turn.id, runtime: 'doubao' });
+    lifecycle.settleTurn({ turnId: turn.id, status: 'failed', failureKind: 'timeout', reason: '运行时超时' });
+    lifecycle.reopenTurn(turn.id);
+
+    const second = lifecycle.beginAttempt({ turnId: turn.id, runtime: 'doubao' });
+
+    expect(second.attempt.attempt).toBe(2);
+    expect(second.agentMessage).toMatchObject({ attempt: 2, content: '', status: 'streaming' });
+    expect(second.agentMessage.id).not.toBe(first.agentMessage.id);
+    expect(second.turn).toMatchObject({ attemptCount: 2, currentAttemptId: second.attempt.id });
+  });
+
+  it('refuses to reopen a completed or running turn', () => {
+    const { store: store_, conversation, turn } = turnFixture();
+    const lifecycle = makeLifecycle(store_);
+    lifecycle.settleTurn({ turnId: turn.id, status: 'completed' });
+    expect(() => lifecycle.reopenTurn(turn.id)).toThrow(/illegal turn transition/);
+
+    const running = store_.createTurn({ conversationId: conversation.id, employeeId: 'emp-1' });
+    expect(() => lifecycle.reopenTurn(running.id)).toThrow(/illegal turn transition/);
+
+    // `queued -> running` is a legal edge on the machine; the retry face is the
+    // layer that decides which settled statuses may be reopened.
+    const queued = store_.createTurn({ conversationId: conversation.id, employeeId: 'emp-1' });
+    store_.updateTurn(queued.id, { status: 'queued' });
+    expect(lifecycle.reopenTurn(queued.id).status).toBe('running');
+
+    expect(() => lifecycle.reopenTurn('missing')).toThrow(/turn not found/);
   });
 });
 

@@ -195,6 +195,41 @@ describe('SqliteChatStore', () => {
     expect(store.listRunningTurns()).toHaveLength(0);
   });
 
+  it('clears a turn outcome when the patch passes null (M10b b2 retry)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    store.updateTurn(turn.id, {
+      status: 'cancelled',
+      endedAt: now.toISOString(),
+      durationMs: 5000,
+      failureKind: 'timeout',
+      cancelRequested: true,
+    });
+    expect(store.getTurn(turn.id)).toMatchObject({ endedAt: now.toISOString(), durationMs: 5000, failureKind: 'timeout' });
+
+    // `null` clears the column; `undefined` would leave it untouched.
+    const reopened = store.updateTurn(turn.id, {
+      status: 'running',
+      endedAt: null,
+      durationMs: null,
+      failureKind: null,
+      cancelRequested: false,
+    });
+    expect(reopened).toMatchObject({ status: 'running', cancelRequested: false });
+    expect(reopened?.endedAt).toBeUndefined();
+    expect(reopened?.durationMs).toBeUndefined();
+    expect(reopened?.failureKind).toBeUndefined();
+    // …and the row itself, not just the returned object, lost the old outcome.
+    const reread = store.getTurn(turn.id);
+    expect(reread?.endedAt).toBeUndefined();
+    expect(reread?.durationMs).toBeUndefined();
+    expect(reread?.failureKind).toBeUndefined();
+  });
+
   it('round-trips chat_events and transitions a permission status', () => {
     const db = openSqlite(':memory:');
     migrate(db);

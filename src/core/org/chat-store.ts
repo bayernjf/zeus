@@ -196,9 +196,13 @@ export interface UpdateTurnPatch {
   attemptCount?: number | undefined;
   currentAttemptId?: string | undefined;
   startedAt?: string | undefined;
-  endedAt?: string | undefined;
-  durationMs?: number | undefined;
-  failureKind?: string | undefined;
+  /**
+   * M10b b2: `null` clears the column (a retried turn must not keep the previous
+   * attempt's outcome); `undefined` leaves it untouched.
+   */
+  endedAt?: string | null | undefined;
+  durationMs?: number | null | undefined;
+  failureKind?: string | null | undefined;
   cancelRequested?: boolean | undefined;
 }
 
@@ -432,9 +436,9 @@ export class MemoryChatStore implements ChatStore {
       ...(patch.attemptCount !== undefined ? { attemptCount: patch.attemptCount } : {}),
       ...(patch.currentAttemptId !== undefined ? { currentAttemptId: patch.currentAttemptId } : {}),
       ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
-      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
-      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
-      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt ?? undefined } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs ?? undefined } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind ?? undefined } : {}),
       ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
     };
     this.turns.set(id, next);

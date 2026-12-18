@@ -352,9 +352,9 @@ export class SqliteChatStore implements ChatStore {
       ...(patch.attemptCount !== undefined ? { attemptCount: patch.attemptCount } : {}),
       ...(patch.currentAttemptId !== undefined ? { currentAttemptId: patch.currentAttemptId } : {}),
       ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
-      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
-      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
-      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt ?? undefined } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs ?? undefined } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind ?? undefined } : {}),
       ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
     };
     this.db

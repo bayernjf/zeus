@@ -22,14 +22,19 @@ import type {
   TurnStatus,
 } from './chat-store.js';
 
-/** Which transitions are legal; a terminal status has no outgoing edges. */
+/**
+ * Which transitions are legal. A terminal status has no outgoing edge except the
+ * explicit M10b b2 retry edge: a turn that failed, was cancelled or was
+ * interrupted by a restart may be reopened for a new attempt. `completed` stays
+ * closed - a finished answer is never rewritten.
+ */
 export const TURN_TRANSITIONS: Record<TurnStatus, readonly TurnStatus[]> = {
   queued: ['running', 'cancelled', 'interrupted'],
   running: ['completed', 'failed', 'cancelled', 'interrupted'],
   completed: [],
-  failed: [],
-  cancelled: [],
-  interrupted: [],
+  failed: ['running'],
+  cancelled: ['running'],
+  interrupted: ['running'],
 };
 
 export const TERMINAL_TURN_STATUSES: readonly TurnStatus[] = ['completed', 'failed', 'cancelled', 'interrupted'];
@@ -167,6 +172,28 @@ export class ChatTurnLifecycle {
       });
     }
     return updated;
+  }
+
+  /**
+   * M10b b2: reopen a settled turn for another attempt. No user row is appended
+   * (the turn keeps its question) and the previous attempt's agent row stays as
+   * history; only the turn's own outcome columns are cleared so a running retry
+   * never reads as the old failure. The next `beginAttempt` opens attempt n+1
+   * with a fresh agent row.
+   */
+  reopenTurn(turnId: string): ChatTurn {
+    const turn = this.deps.store.getTurn(turnId);
+    if (!turn) throw new Error(`turn not found: ${turnId}`);
+    assertTurnTransition(turn.status, 'running');
+    const updated = this.deps.store.updateTurn(turnId, {
+      status: 'running',
+      startedAt: this.now().toISOString(),
+      endedAt: null,
+      durationMs: null,
+      failureKind: null,
+      cancelRequested: false,
+    });
+    return updated ?? turn;
   }
 
   /**
