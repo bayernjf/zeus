@@ -3437,8 +3437,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         }
         return reply.type('text/css; charset=utf-8').send(css);
       });
-      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
-        const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
+      app.get('/board', async (request: FastifyRequest, reply: FastifyReply) => {
+        // Embedded in the supervisor's #/board view (`?embed=1`): hand the
+        // frame the host's operator token instead of starting a hub sign-in,
+        // which inside the iframe would replace the board with a login form.
+        const embedded = (request.query as Record<string, unknown>).embed === '1';
+        const embeddedToken =
+          embedded && deps.internalToken
+            ? `<script>window.__ZEUS_PAGE_TOKEN__=${JSON.stringify(deps.internalToken).replace(
+                /</g,
+                '\\u003c',
+              )};</script>`
+            : '';
+        const authScript = embedded && deps.internalToken ? embeddedToken : boardAuthScript;
+        const html = BOARD_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
       // The scheduled-prompt console: same credentials as the board, different

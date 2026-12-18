@@ -76,6 +76,17 @@ ${ZEUS_FAVICON_LINK}
   .nav a:hover { color: var(--text); background: rgba(96,165,250,.08); }
   .nav a.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* Embedded inside the supervisor's #/board view: the host already supplies
+     the page title and navigation, so board drops its own header chrome but
+     keeps the toolbar (org/search/filters/new task) — hiding header.top whole
+     would take those controls with it. */
+  body.embedded .top { padding: 10px 14px; }
+  body.embedded .top .brand,
+  body.embedded .top .nav,
+  body.embedded .top #back,
+  body.embedded .top #token-btn { display: none; }
+  body.embedded .tools { width: 100%; }
+  body.embedded .tools #search { flex: 1; min-width: 160px; width: auto !important; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
     background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
@@ -499,6 +510,11 @@ ${ZEUS_FAVICON_LINK}
 
 <script>
 (function () {
+  /* Embedded in the supervisor's #/board view: keep the board's own toolbar
+     but drop its title/nav/back-link so there are not two shells. */
+  var embedded = new URLSearchParams(location.search).get('embed') === '1';
+  if (embedded) document.body.classList.add('embedded');
+
   /* 视图切换：定时任务是这个面板里的一个菜单，点开在面板内展开，
      不整页跳走；看板的 DOM、筛选与滚动位都留在内存里。 */
   var VIEWS = {

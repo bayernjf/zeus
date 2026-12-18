@@ -178,4 +178,17 @@ describe('board page M10e P2 polish', () => {
     expect(BOARD_PAGE_HTML).toContain("localStorage.getItem('zeus_board_repo')");
     expect(BOARD_PAGE_HTML).toContain('id="c-autorun-hint"');
   });
+
+  it('supports host embedding by hiding board chrome while keeping the toolbar', () => {
+    expect(BOARD_PAGE_HTML).toContain("var embedded = new URLSearchParams(location.search).get('embed') === '1';");
+    expect(BOARD_PAGE_HTML).toContain("if (embedded) document.body.classList.add('embedded');");
+    expect(BOARD_PAGE_HTML).toContain('body.embedded .top .brand');
+    expect(BOARD_PAGE_HTML).toContain('body.embedded .top .nav');
+    expect(BOARD_PAGE_HTML).toContain('body.embedded .top #back');
+    expect(BOARD_PAGE_HTML).toContain('body.embedded .top #token-btn');
+    expect(BOARD_PAGE_HTML).toContain('body.embedded .tools { width: 100%; }');
+    expect(BOARD_PAGE_HTML).toContain('id="search"');
+    expect(BOARD_PAGE_HTML).toContain('id="new-btn"');
+    expect(BOARD_PAGE_HTML).not.toContain('body.embedded .top { display: none');
+  });
 });

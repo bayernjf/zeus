@@ -99,6 +99,17 @@ describe('board HTTP face', () => {
     expect(unauthorized.statusCode).toBe(401);
   });
 
+  it('hands the operator token to embedded board frames', async () => {
+    const server = await assemble();
+    const standalone = await server.inject({ method: 'GET', url: '/board' });
+    expect(standalone.body).not.toContain('window.__ZEUS_PAGE_TOKEN__="operator-secret"');
+    const embedded = await server.inject({ method: 'GET', url: '/board?embed=1' });
+    expect(embedded.statusCode).toBe(200);
+    expect(embedded.body).toContain('window.__ZEUS_PAGE_TOKEN__="operator-secret"');
+    expect(embedded.body).toContain('window.__ZEUS_BOARD_ORGS__=');
+    expect(embedded.body).not.toContain('window.__ZEUS_HUB_AUTH__=true;');
+  });
+
   it('adds read-only diagnostics with nudge fields on the detail endpoint', async () => {
     const server = await assemble();
     const description = [

@@ -374,7 +374,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
       <span class="rail-label" data-i18n="nav.org">组织</span>
     </a>
-    <a class="rail-item" id="navBoard" data-board-link target="_blank" rel="noopener" href="#" data-i18n-title="nav.board" aria-label="Apollo 看板">
+    <a class="rail-item" id="navBoard" data-view="board" href="#/board" data-i18n-title="nav.board" aria-label="Apollo 看板">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
       <span class="rail-label" data-i18n="nav.board">Apollo 看板</span>
     </a>
@@ -413,7 +413,7 @@
         <section class="feature-menu-group">
           <h3 data-i18n="nav.groupWork">日常工作</h3>
           <a class="nav-item" data-view="chat" href="#/chat"><span data-i18n="nav.chat">对话</span></a>
-          <a class="nav-item" data-board-link id="featureBoard" target="_blank" rel="noopener" href="#"><span data-i18n="nav.board">Apollo 看板</span><span aria-hidden="true">↗</span></a>
+          <a class="nav-item" data-view="board" href="#/board" id="featureBoard"><span data-i18n="nav.board">Apollo 看板</span></a>
           <a class="nav-item" data-view="scheduled" href="#/scheduled"><span data-i18n="nav.scheduled">定时任务</span></a>
         </section>
         <section class="feature-menu-group">
@@ -444,6 +444,9 @@
     <!-- ===== 视图：监控 ===== -->
     <section id="view-scheduled" hidden>
       <iframe id="scheduledFrame" title="定时任务" style="width:100%;min-height:74vh;border:0;display:block"></iframe>
+    </section>
+    <section id="view-board" hidden>
+      <iframe id="boardFrame" title="Apollo 看板" style="width:100%;height:calc(100vh - 130px);min-height:560px;border:0;display:block"></iframe>
     </section>
     <section id="view-monitor">
       <div class="panel" style="margin-bottom:14px">
@@ -3101,7 +3104,7 @@
     return fetch(url, { headers: sseHeaders, signal });
   }
 
-  const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, board: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
     // 旧「名册」独立页已并入组织页的执行器接入分区，保留旧链接可达。
@@ -3140,19 +3143,20 @@
       // refreshView would ever flip the badge to connected on a cold load.
       setConn(true);
     }
+    if (state.view === 'board') {
+      // Apollo board is a kernel-served page too. Load it inside the host so
+      // the sidebar stays put; keep the frame alive so filters, open detail
+      // and scroll position survive a menu round-trip.
+      const frame = $('boardFrame');
+      if (state.conn.base && !frame.getAttribute('src')) {
+        frame.setAttribute('src', state.conn.base.replace(/\/+$/, '') + '/board?embed=1');
+      }
+      setConn(true);
+    }
     stopSse();
     if (state.view !== 'connect' && state.conn.base) refreshView();
   }
   window.addEventListener('hashchange', route);
-
-  // The delivery board is a page the kernel serves itself (/board), not a view
-  // of this static shell. Resolve both the rail and grouped-menu entries on click.
-  function resolveBoardLink(event) {
-    if (!state.conn.base) { event.preventDefault(); toast(t('board.needConn'), 'bad'); return; }
-    event.currentTarget.href =
-      state.conn.base.replace(/\/+$/, '') + '/board?from=' + encodeURIComponent(location.href);
-  }
-  document.querySelectorAll('[data-board-link]').forEach(link => link.addEventListener('click', resolveBoardLink));
 
   function openFeatureMenu() {
     const mask = $('featureMenu');
