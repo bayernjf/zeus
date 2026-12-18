@@ -596,6 +596,12 @@ Playwright Chromium 1440×950 真点（复制 `data/zeus.sqlite` 到 `/tmp/zeus-
 - **验证**：新增/更新 `tests/web-supervisor-chat-layout.test.ts`（+1 例）、`tests/board-http.test.ts`（+1 例）、`tests/board-page-m10e.test.ts`（+1 例）；`npm run typecheck`、`npm run build` 过；eslint 0 errors（2 条既有 warning）；全量 **348 文件 / 3703 测试全绿**；doc-consistency 18/18（`server.ts` 行号漂移 4424→4436 已重钉）。
 - **真机（8787，内置浏览器）**：重启服务加载新 dist（`launchctl kickstart -k`）后，从 `#/scheduled` 点「Apollo 看板」→ URL 变 `/supervisor#/board`、标签页数量不变（无新标签）；iframe 加载 `/board?embed=1`，工具栏与 6 列卡片全部可用；点开 b-051 详情、切到对话再切回看板详情仍在（frame 保活）；关闭详情后无 pageerror。提交 `f0ae728`。
 
+## 2026-12-19 清掉 Zeus 剩余新标签页入口
+
+- **Zeus（`src/http/board-page.ts`）**：看板详情 → nudge 来源的「页面」链接从 `target="_blank"` 改 `target="_top"`，保证在监督台 `#/board` iframe 里点击也会在当前标签顶层打开来源页，而不是新开标签；独立 `/board` 同样生效。`tests/board-page-m10e.test.ts` 增回归断言：来源链接含 `_top`，且整页无 `_blank`。
+- **审计结果**：Zeus `src/` + `web/` 全仓 `_blank` / `window.open` = 0。`docs/ui-surfaces.md` §6 增第 4 条约定：「不要用新标签页做站内跳转，iframe 里需要离开到顶层时用 `_top`，不用 `_blank`」。其他仓库/扩展不在本次范围，未改。
+- **验证**：`npm run typecheck`、`npm run build`、eslint 0 errors；全量 **348 文件 / 3703 测试全绿**；`/board` 实读 `target="_top"`=1、`target="_blank"`=0；已重启 8787 加载新构建。提交 `a6d83cc`（代码/测试），本条 docs 提交。
+
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 
 在活服务 8787（`/supervisor`，Playwright Chromium 真点）与临时隔离实例 8788（复制库、`ZEUS_CHAT_TURN_TIMEOUT_MS=3000`、`ZEUS_CHAT_MAX_RUNNING_TURNS=1`）上完成，未 push。

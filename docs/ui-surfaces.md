@@ -51,6 +51,7 @@
 1. **需要一个菜单项**（人要在面板里点它）→ 进宿主侧栏：`VIEWS` 加键、加 `<section id="view-x" hidden>`、`route()` 接上。自身不发请求的视图要顺手 `setConn(true)`，否则冷启动状态灯不会亮（`#connText` 若挂 `data-i18n`，还会被 `applyI18n` 覆盖回初始文案，已去掉该属性）。
 2. **还需要独立地址**（分享、从 nudge 跳转、被外部链接）→ 保留自己的页面路由，同时提供 `?embed=1` 供宿主嵌入。
 3. **不需要被人在浏览器里看**（纯 API / MCP / CLI）→ 不进 UI 层，按 `tests/operator-surface-coverage.test.ts` 的规则登记为页面壳或 API-only。
+4. **不要用新标签页做站内跳转**：宿主菜单、功能面详情里的来源链接都用同一标签；在 iframe 里需要离开到顶层时用 `target="_top"`，不用 `target="_blank"`。
 
 ## 7. 从静态站搬到内核托管时，静态资源要一起搬
 
