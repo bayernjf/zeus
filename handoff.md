@@ -588,6 +588,14 @@ Playwright Chromium 1440×950 真点（复制 `data/zeus.sqlite` 到 `/tmp/zeus-
 
 - 未做会话归档/分页（设计稿 §2.2 定为本地自用全量，不做）。
 
+## 2026-12-19 Apollo 看板嵌入监督台 `#/board`（不再跳新标签）
+
+- **宿主侧（`web/supervisor/index.html`）**：`VIEWS` 增 `board`；侧栏与「全部功能」里的 Apollo 看板都改成 `data-view="board" href="#/board"`，去掉 `target="_blank"`、`rel="noopener"`、`↗` 与 `data-board-link` 点击时拼 `?from=` 的逻辑。新增 `<section id="view-board"><iframe id="boardFrame">`，首次进入 `#/board` 时加载 `state.conn.base + '/board?embed=1'`，切走不销毁，筛选/详情/滚动状态保留；route 时 `setConn(true)`。
+- **服务端（`src/http/server.ts`）**：`/board?embed=1` 注入 `window.__ZEUS_PAGE_TOKEN__`（进程 operator token），不再注入 hubAuth 登录跳转脚本；独立 `/board` 仍走原 `boardAuthScript` 与 `?from=` 返回链路，nudge 跳转不受影响。
+- **看板嵌入态（`src/http/board-page.ts`）**：检测 `embed=1` 给 `body` 加 `embedded`；仅收起品牌/导航/`← 监督台`/设置令牌，保留组织选择、搜索、负责人/运行时/仓库筛选与「＋ 新建任务」工具栏（不能整段隐藏 `header.top`，否则工具栏一起没了）。
+- **验证**：新增/更新 `tests/web-supervisor-chat-layout.test.ts`（+1 例）、`tests/board-http.test.ts`（+1 例）、`tests/board-page-m10e.test.ts`（+1 例）；`npm run typecheck`、`npm run build` 过；eslint 0 errors（2 条既有 warning）；全量 **348 文件 / 3703 测试全绿**；doc-consistency 18/18（`server.ts` 行号漂移 4424→4436 已重钉）。
+- **真机（8787，内置浏览器）**：重启服务加载新 dist（`launchctl kickstart -k`）后，从 `#/scheduled` 点「Apollo 看板」→ URL 变 `/supervisor#/board`、标签页数量不变（无新标签）；iframe 加载 `/board?embed=1`，工具栏与 6 列卡片全部可用；点开 b-051 详情、切到对话再切回看板详情仍在（frame 保活）；关闭详情后无 pageerror。提交 `f0ae728`。
+
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 
 在活服务 8787（`/supervisor`，Playwright Chromium 真点）与临时隔离实例 8788（复制库、`ZEUS_CHAT_TURN_TIMEOUT_MS=3000`、`ZEUS_CHAT_MAX_RUNNING_TURNS=1`）上完成，未 push。
