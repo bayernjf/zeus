@@ -1021,6 +1021,23 @@ async function main(): Promise<void> {
         .map(adapter => adapter.id);
       const chatTimeoutRaw = Number(process.env.ZEUS_CHAT_TURN_TIMEOUT_MS);
       const chatTimeoutMs = Number.isFinite(chatTimeoutRaw) && chatTimeoutRaw > 0 ? chatTimeoutRaw : undefined;
+      // T0-M10b b5: concurrency caps. Unset, 0 or unparseable keeps chat
+      // unlimited (the default); a full cap refuses the turn with 409
+      // CHAT_CONCURRENCY_LIMIT instead of queueing it.
+      const readChatCap = (name: string, raw: string | undefined): number => {
+        if (raw === undefined || raw.trim() === '') return 0;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          log.warn('chat', `${name} is not a non-negative number; chat stays unlimited`, { value: raw });
+          return 0;
+        }
+        return Math.floor(parsed);
+      };
+      const chatMaxRunningTurns = readChatCap('ZEUS_CHAT_MAX_RUNNING_TURNS', process.env.ZEUS_CHAT_MAX_RUNNING_TURNS);
+      const chatMaxRunningTurnsPerEmployee = readChatCap(
+        'ZEUS_CHAT_MAX_RUNNING_TURNS_PER_EMPLOYEE',
+        process.env.ZEUS_CHAT_MAX_RUNNING_TURNS_PER_EMPLOYEE,
+      );
       const boardBaseUrl = `http://127.0.0.1:${process.env.ZEUS_PORT?.trim() || '8787'}`;
       const boardToken = process.env.ZEUS_BOARD_TOKEN ?? process.env.ZEUS_INTERNAL_TOKEN ?? '';
       const turnExecutor = createChatTurnExecutor({
@@ -1048,6 +1065,8 @@ async function main(): Promise<void> {
         defaultRuntime: chatDefaultRuntime,
         oneShotExecutor: turnExecutor,
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
+        ...(chatMaxRunningTurns > 0 ? { maxRunningTurns: chatMaxRunningTurns } : {}),
+        ...(chatMaxRunningTurnsPerEmployee > 0 ? { maxRunningTurnsPerEmployee: chatMaxRunningTurnsPerEmployee } : {}),
         env: () => ({
           ZEUS_BOARD_URL: boardBaseUrl,
           ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
@@ -1079,6 +1098,8 @@ async function main(): Promise<void> {
         fallbackRuntime: chatFallbackAllowed || 'off',
         allowedRuntimes: [...chatAllowlist.allowed],
         runsRoot: chatRunsRoot,
+        maxRunningTurns: chatMaxRunningTurns,
+        maxRunningTurnsPerEmployee: chatMaxRunningTurnsPerEmployee,
       });
     }
 
