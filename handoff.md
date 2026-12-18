@@ -54,7 +54,7 @@
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
 | T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
-| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止/取消/重试/幂等/可读错误/并发限制 | done | p0 | self | b1–b5 全部完成（见 §M10b b1 / §M10b b2 / §M10b b3 / §M10b b5）；真机验收已过（停止/重试/幂等/失败卡/并发 409，见 §M10b 真机验收） | b1：cancelTurn 五步 + `cancelled` 流事件 + cancel 路由 + 前端停止按钮；b2：`reopenTurn`/`retryTurn` + retry 路由（普查 235 条）+ 前端失败卡与重试按钮；b3：`clientRequestId` 幂等（`getTurnByClientRequestId` + 重复提交返回同一 turn）；b5：`ZEUS_CHAT_MAX_RUNNING_TURNS` / `_PER_EMPLOYEE` + 409 `CHAT_CONCURRENCY_LIMIT`；真机验收发现超时被判 unknown（ACP `wall-clock` 文案未匹配）已修 `e9eaa30`；409 toast 改中英文人话提示 `47a10ec`；service 23 例、chat-v1 34 例、chat-stop 8 例、chat-retry 8 例、chat-idempotency 5 例；全量 3603/3603 绿 | 2026-12-18 |
+| T0-M10c | 第一部分 MVP 体验打磨 M10c：工作区绑定与权限卡 | done | p0 | self | 设计稿 §2.6 第 15、18–21、26、27 条已全部落码并有测试覆盖；见下方 §T0-M10c | 私有工作区（`<data>/chat-workspaces/<conversationId>/` 0700）+ 迁移 0036（会话工作区字段/权限模式/`chat_session_generations`）+ realpath 防逃逸 + 子进程 env allowlist + 权限策略（ask：区内读/写允许、命令与区外询问、敏感与破坏性直接拒）+ TTL 默认 5 分钟落 `expired` + 首答获胜条件更新 + 切换工作区路由（仅空闲、白名单仓库、generation 重开、授权清空、系统消息）+ 监督台 chip/确认弹窗/三选一权限卡；全量 343 files / 3643 tests 绿 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -443,6 +443,40 @@
 ### 提交
 
 `55809a8` feat(chat): enforce chat turn concurrency caps → `0a25c91` feat(chat): surface CHAT_CONCURRENCY_LIMIT on chat routes → `d03dea6` feat(serve): wire chat concurrency caps from env → 本节 docs 提交。
+
+## 2026-12-18 T0-M10c：工作区绑定与权限卡
+
+对应任务书 M10c 与设计稿 §2.5.2.4、§2.6 第 15、18–21、26、27 条。未 push。
+
+### 交付判定 ↔ 测试落点
+
+- **第 15 / 20 条（权限确认可用、不静默放行）**：`src/core/org/chat-permission-policy.ts` 的 `evaluatePermissionRequest` 落 ask 模式——工作区内 `read`/`edit` 自动允许；`execute`、工作区外路径、未分类操作一律弹卡；命中敏感路径（`~/.ssh`、`*id_rsa*`、`*.pem` 等）与破坏性命令（`sudo`、`rm -rf /`、`mkfs`、`curl|bash`、`git push --force` 等）直接拒绝并记 `detail.auto='denied'`。`chat-permission-policy.test.ts` 8 例 + `chat-turn-service-workspace.test.ts` 权限场景（命令询问、敏感直接拒）覆盖。监督台权限卡渲染工具/命令/路径 + 允许一次 / 本会话允许 / 拒绝三个按钮（`tests/web-supervisor-chat-workspace.test.ts`）。
+- **第 18 条（默认私有工作区）**：新会话默认 `workspaceKind='private'`，`resolveConversationWorkspace` 在 `<ZEUS_CHAT_WORKSPACES_DIR 或 <db dir>/chat-workspaces>/<conversationId>/` 建 0700 目录，`session/new` 的 `cwd` 传它；首屏空态显示提示 + 「选择项目」，顶部 chip 显示「工作区：本次会话私有（临时）」。service 测试断言 `cwd` 与目录 0700；`chat-workspace.test.ts` 覆盖目录与标签。
+- **第 19 条（会话内连续切换 cwd）**：`POST /api/v1/chat/conversations/:id/workspace`（空闲才可，运行中 409 `CHAT_TURN_IN_PROGRESS`）；成功后关闭旧 `chat_session_generations` 行、建新 generation（`cwd_switch` 原因）、`harnessSessionId=null`、清空 `sessionGrants`、写系统消息「工作区已切换：…」、不删旧目录/旧项目文件。弹窗在切换前展示影响说明（停止生成、上下文重开、授权清空、旧改动保留）并提供「新开会话」分支。HTTP + service 测试覆盖 private→repo→private、非法仓库、运行中拒绝。
+- **第 21 条（允许仓库同源）**：选择器只列 `GET /api/v1/apollo/repos`（来自 `ZEUS_WORKSPACE_ALLOWED_REPOS`）；从清单移除后，已绑定会话在 `startTurn`/`retryTurn` 阶段抛 `ChatWorkspaceNotAllowedError` → HTTP 409 `CHAT_WORKSPACE_NOT_ALLOWED`（可读原因，不触碰仓库文件），前端 chip/发送/重试均给出可读错误。服务与 HTTP 测试各一例。
+- **第 26 条（权限未决不造成死锁）**：pending 权限卡写 `chat_events` 行（`status='pending'`）；`ZEUS_CHAT_PERMISSION_TTL_MS`（默认 300000）到点自动按拒绝收口——落 `expired` 并向 agent 回 `cancelled`，会话锁释放；重连时 `streamChatTurnEvents` 从 `chat_events` 重放 `pending` 卡、过滤已 resolved 的行；首答获胜靠 `resolvePendingEvent` 的 `WHERE status='pending'` 条件更新，晚到的第二次应答返回 409 `PERMISSION_ALREADY_RESOLVED`（HTTP 测试 + service TTL/首答测试）。
+- **第 27 条（路径与 env 防护）**：`classifyWorkspacePath`/`isPathInsideRoot` 先 `realpath` 最深已存在祖先再判是否在根内（symlink 指向 `~/.ssh` 或别的仓库 → 阻止/询问）；`handleClientServiceRequest` 对 `fs/read_text_file`、`fs/write_text_file` 逐一校验，区外走确认卡、敏感直接拒，`terminal/*` fail-closed（回 JSON-RPC error，让 agent 走会弹权限卡的内置终端工具）。子进程环境改 `buildChatChildEnv` 显式 allowlist：基础键 + 运行时登记键（`CODEBUDDY_HOME` 等），统一过滤 `ZEUS_*TOKEN*`、`ZEUS_DB_FILE`、云凭证；`envAllowList` 传给 `AcpClient` 二次收窄。
+
+### 主要改动
+
+- 迁移 `0036_chat_workspace`：`conversations` 加 `workspace_kind`（默认 `private`）/`workspace_dir`/`workspace_label`/`permission_mode`（默认 `ask`），新建 `chat_session_generations` 表（为 M10d 打底）。`SqliteChatStore` 补 `resolvePendingEvent`（条件更新）/`createSessionGeneration`/`closeSessionGeneration`/`listSessionGenerations`/`getSessionGeneration`。
+- `src/core/org/chat-workspace.ts`（私有目录、realpath 包含判定、敏感路径、允许仓库解析、env allowlist、标签）与 `src/core/org/chat-permission-policy.ts`（策略判定、授权键、选项选择）。
+- `ChatTurnService`：`resolveConversationWorkspace` / `assertWorkspaceAllowed` / `switchWorkspace` / `answerPermissionDetailed` / 权限 TTL 定时器 / `sessionGrants` / `handleAgentPermissionRequest` / `handleClientServiceRequest`；`runAcpAttempt` 改用私有工作区 `cwd` 与 `buildChatChildEnv`；启动收口把遗留 pending 权限行标 `cancelled`。
+- `chat-v1.ts` / `server.ts` / `serve.ts`：新路由 `POST /api/v1/chat/conversations/:id/workspace`；`GET conversations/:id` 返回 `workspace` 视图（仓库模式附分支/脏状态/同仓库运行中任务数警示）；`POST conversations` 支持 `workspaceKind=repo` 初始绑定；权限应答支持 `scope: 'once' | 'session'` 与 409 晚到应答。
+- 监督台：顶部工作区 chip + 元信息、切换弹窗（仓库只从 `/api/v1/apollo/repos` 选、二次确认说明、新开会话）、权限卡三按钮与过期/已应答态；i18n zh/en 各 +24 键。
+
+### 取舍与边界
+
+- ACP 规范没有 `session/close`（initialize 也未声明），「重开执行会话」落成：关闭旧 generation 行 + 清空 `harnessSessionId` + 终止旧进程，下一轮从新 cwd `session/new`；`session/load`/`session/resume` 续接属 M10d。
+- 运行中若 agent 侧仍有未回的分支（如等待权限），`switchWorkspace` 直接以 409 拒绝（仅空闲可切），不存在半途切换。
+- ACP 客户端不实现 `terminal/*` 客户端服务（fail-closed），终端命令由 agent 自己的终端工具经 `session/request_permission` 请求授权。
+
+### 门禁 / 提交
+
+- `npm run typecheck`、`npm run build` 过；改动文件 `eslint` 0 错；页面内联脚本 `node --check` 过。
+- 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**343 files / 3643 tests 全绿**；`tests/doc-consistency.test.ts` 18/18、`tests/operator-surface-coverage.test.ts` 10/10 绿（路由普查 235 → 236：10 公开 + 226 bearer，办公室对话 12 → 13）。
+- 备注：`npx eslint .` 仍报 5 个 error，全部在 `data/workspaces/org-tier0-daily/task-*/SocialTreeModal.tsx`（历史任务工作区残留，非本批文件，未改动）。
+- 提交：`84d0d56` feat(chat): bind workspaces and enforce permission cards → 本节 docs 提交（含 `docs/feature-inventory.md` 路由普查与 5 处行号锚点重钉）。
 
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 
