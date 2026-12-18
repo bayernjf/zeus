@@ -113,6 +113,10 @@ describe('board page M10e P2 polish', () => {
     }
     expect(BOARD_PAGE_HTML).toContain('id="d-source"');
     expect(source).toContain("getElementById('d-source')");
+    // Captured source pages open in the same top-level tab, even when the
+    // detail panel lives inside the supervisor's #/board iframe.
+    expect(source).toContain('target="_top" rel="noopener noreferrer"');
+    expect(BOARD_PAGE_HTML).not.toContain('target="_blank"');
     expect(source).toContain('code-path');
     expect(source).toContain('/^https?:');
     expect(source).toContain('origin 未写入，按描述中的定位/证据结构识别（只读）');

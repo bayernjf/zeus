@@ -1347,7 +1347,7 @@ ${ZEUS_FAVICON_LINK}
       if (nudge.pageUrl) {
         var safeUrl = /^https?:\\/\\//i.test(nudge.pageUrl) ? nudge.pageUrl : '';
         var pageHtml = safeUrl
-          ? '<a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(nudge.pageUrl) + '</a>'
+          ? '<a href="' + esc(safeUrl) + '" target="_top" rel="noopener noreferrer">' + esc(nudge.pageUrl) + '</a>'
           : esc(nudge.pageUrl);
         rows.push('<dt>页面</dt><dd>' + pageHtml + '</dd>');
       }
