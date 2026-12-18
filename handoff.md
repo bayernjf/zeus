@@ -56,6 +56,7 @@
 | T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | done | p0 | self | a5 可选项（会话重命名/删除与空态 role/技能/建议开场）已于 2026-12-18 落地；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制）+ a5 尾巴（会话 hover 重命名/删除 + 空态 role/技能/建议开场 + DELETE 会话路由与私有工作区清理），全量 346 files / 3678 tests 绿、build 过 | 2026-12-18 |
 | T0-M10c | 第一部分 MVP 体验打磨 M10c：工作区绑定与权限卡 | done | p0 | self | 设计稿 §2.6 第 15、18–21、26、27 条已全部落码并有测试覆盖；见下方 §T0-M10c | 私有工作区（`<data>/chat-workspaces/<conversationId>/` 0700）+ 迁移 0036（会话工作区字段/权限模式/`chat_session_generations`）+ realpath 防逃逸 + 子进程 env allowlist + 权限策略（ask：区内读/写允许、命令与区外询问、敏感与破坏性直接拒）+ TTL 默认 5 分钟落 `expired` + 首答获胜条件更新 + 切换工作区路由（仅空闲、白名单仓库、generation 重开、授权清空、系统消息）+ 监督台 chip/确认弹窗/三选一权限卡；全量 343 files / 3643 tests 绿 | 2026-12-18 |
 | T0-M10d | 第一部分 MVP 体验打磨 M10d：会话续接与重启恢复 | done | p0 | self | 设计稿 §2.6 第 16、23–25 条已全部落码并有测试覆盖；见下方 §T0-M10d | generation 四层落库（`updateSessionGeneration` 回填 acp_session_id/快照）+ 跨轮与重启 `session/load`/`session/resume` 续接（load 优先、fail 重开重建历史+系统消息）+ profile 快照跨重启生效 + systemPrompt 协议字段（探测 `sessionCapabilities.systemPrompt`，不支持走首轮身份上下文块；load/resume 重发快照身份）+ `profile.skills` 白名单 fail-closed（前端/后端/技能目录三处同口径，去掉 `/skillId` 文本 hack）+ ACP 限流 fallback（仅无正文/工具副作用前，新 generation+新 attempt，重建最近 12 条/32000 上下文+系统消息；有半截内容只失败保留） | 2026-12-18 |
+| T0-M10e | 第一部分 MVP 体验打磨 M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发） | done | p0 | self | 设计稿 §3.4 四条验收已落码并经真机验收；M10f Nudge P3 待开工；见下方 §T0-M10e | 卡面信息层级与来源/运行时/状态点、详情首屏「现在该做什么」六态动作（评审通过/驳回不依赖 Tab）、只读诊断 `insight.ts` + detail 路由 `diagnostics`（失败人话/门禁/证据/nudge 来源）、过滤搜索、时间本地化、去拖拽；新建弹窗字段顺序与 autorun 勾选；`eslint.config.js` 忽略 `data/` 后全仓 lint 0 error；全量 348 files / 3700 tests 绿 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -512,6 +513,43 @@
 - `npm run typecheck`、`npm run build` 过；改动文件 eslint 0 错；页面内联脚本 `node --check` 过。
 - 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**345 files / 3666 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿（`serve.ts` 一行位移把 `docs/deferred-items.md` 的 `serve.ts:1201` 重钉为 `1202`）。
 - 提交：见下方 git log（feat + docs 两个原子提交）。
+
+## 2026-12-18 T0-M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发）
+
+对应设计稿 §3 与验收 §3.4 四条、任务书 M10e。未新增/删改路由（看板仍走既有 `/api/v1/board/*`，列表接口 payload 不变）。
+
+### 交付判定 ↔ 验收落点
+
+- **§3.4-1（todo→派发→in_progress 耗时→in_review 门禁/产物→通过合并 done，每步都有状态与下一步）**：详情首屏 `renderDetailNext` 覆盖 backlog/todo/in_progress/in_review/blocked/done 六态；`setDetailTab` 只切 Tab 与保存按钮，评审/派发/同步动作全部留在首屏、不依赖当前 Tab；in_review 展示 Run/负责人/运行时/耗时/门禁 `passed/total`/输出摘要/可下载产物，merge-blocked 显示中文阻塞提示并保留弹窗；done 隐藏动作按钮与流转按钮。真实库副本的 b-051(todo)、b-053(in_review)、b-054(done)、b-052(blocked) 在隔离实例逐张开卡验证。
+- **§3.4-2（门禁失败/缺配置/超时人话 + 重试；blocked 可重新派发）**：新增 `src/board/insight.ts` 只读诊断模块，`GET /api/v1/board/tasks/:id` 增 `diagnostics`（`source/nudge/gate/failure/run`），失败归因覆盖 `gate|config|timeout|exit|dispatch|cancelled|unknown`，附 title/detail/hint/raw；详情首屏在 blocked 渲染失败卡、原始输出折叠与「重新派发」，todo/blocked 缺仓库/负责人/运行时禁用按钮并列出缺项。实测活库 b-052：真实原因是 worktree 缺 `audit.config.json`（`auditGate.outputTail` 有 ENOENT），此前被 agent 输出里的 `#setTimeout` 误判成「门禁运行超时」——已改为门禁输出优先、分类不扫 agent 正文。
+- **§3.4-3（1440/1280 不挤压标题、列可横向滚动、本地时间）**：`.board` 保持 `repeat(6, minmax(244px, 1fr))` + `overflow-x:auto` + scroll-snap；Playwright 实测 1440 与 1280 下 `scrollWidth=1578 > clientWidth` 可滚动、卡标题两行截断；时间由 `fmtDateTime/fmtShort/fmtElapsed` 本地化（UTC 16:41 显示为本地 12-17 00:41）。该验收中修复切换卡片时上一张卡的仓库/baseRef/指令残留问题（会误满足「缺仓库」并派发到错误目录），现在 `openDetail` 切卡即清空并回填本卡仓库。
+- **§3.4-4（nudge 来源徽标 + 描述结构/截图路径只读保留）**：卡面显示 `nudge` 来源 chip；详情「来源」框显示页面/元素/文本/视口/仓库/截图（截图用只读 code-path），`origin` 未写入时按描述中的定位/证据结构识别并明确标注只读；真实库 b-052（nudge 卡）真机验证。
+
+### 主要改动
+
+- `src/board/insight.ts`（新）+ `src/board/insight.test.ts`（14 例）：nudge 描述中英识别/解析、来源识别、门禁与失败归因、run 摘要拼装；`boardDiagnosticsForTask` 只读，不写库。
+- `src/http/board-v1.ts`：`getBoardTaskRoute(..., deps?)` 在详情响应附加 `diagnostics`；列表接口保持原样。`src/http/server.ts` 仅把 `boardDeps` 传入该路由。
+- `src/http/board-page.ts`：卡面层级（来源/runtime/状态点、两行标题、更新时间与停留）、工具栏 runtime/repository 过滤 + 关键字搜索（含描述与来源）、去拖拽改显式点击/键盘开卡；详情首屏六态引导、门禁/产物/nudge 来源、merge blocked 提示与错误人话映射；新建弹窗字段顺序（标题→描述→验收→仓库→负责人→自动派发勾选）与 `autorunAfterCreate` 同口径：默认勾选，未选负责人/非 Agent 员工/未选仓库时禁用并说明，创建成功后才清草稿，自动派发失败保留卡片并 toast。
+- `tests/board-http.test.ts` +1 例（详情 diagnostics、列表无 diagnostics）；`tests/board-page-m10e.test.ts` 7 例（卡面/过滤/首屏/Tab 独立/六态/诊断来源/merge-blocked/建卡自动派发契约）。
+- `eslint.config.js`：ignores 增 `data/`（运行时状态与任务隔离工作区，非源码）；全仓 `npx eslint .` 从 5 个历史 error 回到 **0 error**（1365 warnings）。
+
+### 真机验收（2026-12-18，隔离实例 8793 + 活库副本）
+
+Playwright Chromium 1440×950 真点（复制 `data/zeus.sqlite` 到 `/tmp/zeus-board-verify`，`ZEUS_WORKSPACE_ALLOWED_REPOS=zeus,bayjf`，页面脚本与 `create` 的 `POST /run` 用 route 拦截避免触发真实 worker）：
+
+- 看板 14 卡、0 个 draggable；筛选 runtime=codebuddy 剩 3 卡；搜索「运行时」命中 1 卡；b-052 显示 `nudge` 与 `codebuddy` chip、失败状态、两行标题。
+- b-053 in_review：首屏显示耗时 22 秒、门禁 `fast · passed · 1/1 · 退出码 0`、产物 report.json/md/sarif；「通过并合并/驳回退回」可见，切到运行 Tab 仍可见。
+- b-052 blocked：首屏显示「缺少 audit.config.json」+ ENOENT 细节 + 修复提示、原始输出折叠、重新派发/移回 Todo/移到进行中；来源框显示页面/元素/文本/视口/仓库/截图只读。
+- b-051 todo：缺仓库提示 + 派发按钮禁用（修复切卡残留后复验）；b-054 done：动作按钮与流转按钮均为 0。
+- 新建弹窗：默认选中 doubao；未选仓库时勾选框禁用并提示「未选择仓库」；选 Michael（人）禁用并提示「负责人不是 Agent 员工」；切回 doubao + 选 zeus 仓库后自动勾选，提交后创建 b-055 并发出 `POST /api/v1/board/tasks/b-055/run`、toast「已创建 b-055 并开始执行」（请求被拦截，未真跑）。
+- 拦截 accept 返回 409 `BOARD_MERGE_BLOCKED`：详情不关闭、首屏显示合并阻塞说明、卡片状态变「合并阻塞」、toast 同步；`pageerror` 0。
+- 限制：完整的「建卡→真跑→门禁→通过合并」闭环未在隔离实例真触发（避免真实 worker/仓库副作用），状态流转后端由既有测试与本轮 HTTP 契约测试覆盖。
+
+### 门禁 / 提交
+
+- `npm run typecheck`、`npm run build` 过；改动文件 eslint 0 错；全仓 `npx eslint .` 0 error；渲染后内联脚本 `node --check` 通过。
+- 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**348 files / 3700 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿。
+- 提交：`db26eb4` feat(board): add M10e next-step detail and diagnostics → `d95e1a8` chore(lint): ignore runtime data directory → 本节 docs 提交。
 
 ## 2026-12-18 T0-M10a a5 尾巴：会话重命名/删除 + 空态 role/技能/建议开场
 
