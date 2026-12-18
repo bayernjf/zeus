@@ -10,7 +10,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type ChatTurn, type Conversation } from '../core/org/chat-store.js';
 import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
-import { ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
+import { ChatConcurrencyLimitError, ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import type { Employee, Team } from '../core/org/roster.js';
 
@@ -103,6 +103,22 @@ function runtimeNotAllowedReply(reply: FastifyReply, runtimeId: string): unknown
   return reply
     .code(400)
     .send({ code: 'CHAT_RUNTIME_NOT_ALLOWED', message: `runtime is not allowed in chat: ${runtimeId}` });
+}
+
+/**
+ * M10b b5: a configured cap is full. 409 rather than 429 — nothing is queued and
+ * no Retry-After is implied; the body carries the cap and the occupancy so the
+ * caller can say when to try again.
+ */
+function concurrencyLimitReply(reply: FastifyReply, error: ChatConcurrencyLimitError): unknown {
+  return reply.code(409).send({
+    code: 'CHAT_CONCURRENCY_LIMIT',
+    message: error.message,
+    scope: error.scope,
+    limit: error.limit,
+    running: error.running,
+    ...(error.employeeId ? { employeeId: error.employeeId } : {}),
+  });
 }
 
 /**
@@ -378,6 +394,7 @@ export async function postChatMessageRoute(
     if (error instanceof ChatTurnInProgressError) {
       return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
     }
+    if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
     throw error;
   }
 }
@@ -469,11 +486,18 @@ export function retryChatTurnRoute(
   }
 
   const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
-  const result = turnService.retryTurn(turnId, {
-    employee,
-    systemPrompt: employee?.profile?.systemPrompt,
-    skills: resolveChatSkills(deps, turnSkillIds(turn), employee),
-  });
+  let result;
+  try {
+    result = turnService.retryTurn(turnId, {
+      employee,
+      systemPrompt: employee?.profile?.systemPrompt,
+      skills: resolveChatSkills(deps, turnSkillIds(turn), employee),
+    });
+  } catch (error) {
+    // A retry puts a turn back into `running`, so it answers to the same caps.
+    if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
+    throw error;
+  }
   if (!result.ok) {
     if (result.reason === 'not_found') {
       return reply.code(404).send({ code: 'CHAT_TURN_NOT_FOUND', message: `unknown turn: ${turnId}` });

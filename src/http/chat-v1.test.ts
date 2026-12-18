@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
+import { ChatConcurrencyLimitError } from '../core/org/chat-turn-service.js';
 import {
   answerChatPermissionRoute,
   cancelChatTurnRoute,
@@ -605,5 +606,57 @@ describe('retry chat turn (M10b b2)', () => {
     expect(b.r.statusCode).toBe(400);
     expect((b.r.body as { code: string }).code).toBe('CHAT_RUNTIME_NOT_ALLOWED');
     expect(retryTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe('chat concurrency limit (M10b b5)', () => {
+  it('answers 409 with the cap and the occupancy when a send is refused', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatConcurrencyLimitError('global', 2, 2);
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: () => false } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), f);
+
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({ code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 2, running: 2 });
+  });
+
+  it('names the employee when the per-employee cap is the one that is full', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatConcurrencyLimitError('employee', 1, 1, 'doubao');
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: () => false } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), f);
+
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({
+      code: 'CHAT_CONCURRENCY_LIMIT',
+      scope: 'employee',
+      limit: 1,
+      running: 1,
+      employeeId: 'doubao',
+    });
+  });
+
+  it('refuses a retry the same way, because a retry is a new running turn', () => {
+    const retryTurn = vi.fn(() => {
+      throw new ChatConcurrencyLimitError('global', 1, 1);
+    });
+    const deps = makeDeps({ turnService: { retryTurn } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+    deps.store.updateTurn(turn.id, { status: 'failed', failureKind: 'exit_error' });
+
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({ code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 1, running: 1 });
   });
 });
