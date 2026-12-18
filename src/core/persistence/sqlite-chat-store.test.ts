@@ -230,6 +230,28 @@ describe('SqliteChatStore', () => {
     expect(reread?.failureKind).toBeUndefined();
   });
 
+  it('looks a turn up by client request id and keeps the key unique per conversation (M10b b3)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: first.id, employeeId: 'emp-1', runtime: 'doubao', clientRequestId: 'req-1' });
+
+    expect(store.getTurnByClientRequestId(first.id, 'req-1')?.id).toBe(turn.id);
+    // The key is scoped to the conversation, exactly like the unique index.
+    expect(store.getTurnByClientRequestId(other.id, 'req-1')).toBeUndefined();
+    expect(store.getTurnByClientRequestId(first.id, 'req-2')).toBeUndefined();
+    // A second turn under the same key in the same conversation is refused by
+    // the index — this is what makes a double submit safe across processes.
+    expect(() =>
+      store.createTurn({ conversationId: first.id, employeeId: 'emp-1', runtime: 'doubao', clientRequestId: 'req-1' }),
+    ).toThrow();
+    // …while the same key in another conversation is a different turn.
+    expect(store.createTurn({ conversationId: other.id, employeeId: 'emp-1', runtime: 'doubao', clientRequestId: 'req-1' }).id)
+      .not.toBe(turn.id);
+  });
+
   it('round-trips chat_events and transitions a permission status', () => {
     const db = openSqlite(':memory:');
     migrate(db);

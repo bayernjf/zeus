@@ -335,6 +335,13 @@ export class SqliteChatStore implements ChatStore {
     return row ? rowToTurn(row) : undefined;
   }
 
+  getTurnByClientRequestId(conversationId: string, clientRequestId: string): ChatTurn | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM chat_turns WHERE conversation_id = ? AND client_request_id = ?')
+      .get(conversationId, clientRequestId) as Row | undefined;
+    return row ? rowToTurn(row) : undefined;
+  }
+
   listTurns(conversationId: string): ChatTurn[] {
     const rows = this.db
       .prepare('SELECT * FROM chat_turns WHERE conversation_id = ? ORDER BY started_at ASC, rowid ASC')

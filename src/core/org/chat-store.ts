@@ -266,6 +266,12 @@ export interface ChatStore {
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
   createTurn(input: CreateTurnInput): ChatTurn;
   getTurn(id: string): ChatTurn | undefined;
+  /**
+   * M10b b3: the turn a client request id already created in this conversation.
+   * The key is scoped per conversation, matching the unique index on
+   * `(conversation_id, client_request_id)`.
+   */
+  getTurnByClientRequestId(conversationId: string, clientRequestId: string): ChatTurn | undefined;
   listTurns(conversationId: string): ChatTurn[];
   updateTurn(id: string, patch: UpdateTurnPatch): ChatTurn | undefined;
   createTurnAttempt(input: CreateTurnAttemptInput): ChatTurnAttempt;
@@ -398,6 +404,12 @@ export class MemoryChatStore implements ChatStore {
   }
 
   createTurn(input: CreateTurnInput): ChatTurn {
+    // M10b b3: mirror the durable unique index on (conversation, client request
+    // id) so a service that forgets to deduplicate fails here instead of only
+    // against SQLite.
+    if (input.clientRequestId !== undefined && this.getTurnByClientRequestId(input.conversationId, input.clientRequestId)) {
+      throw new Error(`chat turn already exists for client request ${input.clientRequestId} in ${input.conversationId}`);
+    }
     const at = this.now().toISOString();
     const turn: ChatTurn = {
       id: `turn_${randomUUID()}`,
@@ -418,6 +430,13 @@ export class MemoryChatStore implements ChatStore {
 
   getTurn(id: string): ChatTurn | undefined {
     return this.turns.get(id);
+  }
+
+  getTurnByClientRequestId(conversationId: string, clientRequestId: string): ChatTurn | undefined {
+    for (const turn of this.turns.values()) {
+      if (turn.conversationId === conversationId && turn.clientRequestId === clientRequestId) return turn;
+    }
+    return undefined;
   }
 
   listTurns(conversationId: string): ChatTurn[] {
