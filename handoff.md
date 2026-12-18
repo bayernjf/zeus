@@ -536,9 +536,19 @@
 
 - `typecheck`、`build` 过；改动文件 eslint 0 错；内联脚本 `node --check` 过；全量 vitest **346 files / 3678 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿。
 
+### 浏览器真机验收（2026-12-18）
+
+在隔离实例 8792（复制活库 `zeus.sqlite`，`ZEUS_CHAT_WORKSPACES_DIR`/`ZEUS_CHAT_RUNS_DIR` 指向临时目录，预置 doubao 的 `role=文档助手`、`skills=["docs","apollo-board"]`）上用 Playwright Chromium 真点：
+
+- **空态**：名字/角色·team/技能 chips `/docs` `/apollo-board`/3 条建议开场/私有工作区提示与「选择项目」全部渲染；点建议开场「你能做什么？」→ 输入框值一致。
+- **hover**：动作条 opacity `0 → 1`；点「改」弹重命名对话框，填「验收会话」回车 → 列表与 PATCH 后的 API 标题一致、toast「已重命名」。
+- **删除**：新建 → 重命名「待删会话」→ 点「删」弹 `alertdialog`（含会话标题与清理范围）；点取消仍在；确认后行消失、API 列表无此会话、自动切回上一条（空态与工作区 chip 正常）、toast「已删除会话」。
+- **运行中拒绝**：在复制库给另一会话插入 running turn → UI 删除 → toast「会话正在运行，先停止再删除」，行仍在。
+- `pageerror` 0；唯一 console error 为预期 409（运行中拒绝用例）。
+
 ### 边界
 
-- 未做浏览器真机目视（hover 动作条、重命名对话框、空态排版仅由契约测试兜底）；未做会话归档/分页。
+- 未做会话归档/分页（设计稿 §2.2 定为本地自用全量，不做）。
 
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 
