@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-16
+> 最近同步：2026-12-19
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -54,9 +54,11 @@
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
 | T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | done | p0 | self | a5 可选项（会话重命名/删除与空态 role/技能/建议开场）已于 2026-12-18 落地；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制）+ a5 尾巴（会话 hover 重命名/删除 + 空态 role/技能/建议开场 + DELETE 会话路由与私有工作区清理），全量 346 files / 3678 tests 绿、build 过 | 2026-12-18 |
+| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止 / 取消 / 重试 / 幂等 / 并发限制 | done | p0 | self | 设计稿 §2.6 停止五步、重试新 attempt、clientRequestId 幂等与并发限制已落码并经真机验收；见下方 §T0-M10b 与 §T0-M10b 真机验收 | 停止五步 + 前端停止按钮；POST /api/v1/chat/turns/:turnId/retry 新 attempt 保留历史；clientRequestId 唯一索引幂等；全局/每员工并发上限 409 文案收口；可读失败卡与 raw detail 折叠；`e9eaa30`/`47a10ec`；验收时全量 339 files / 3603 tests 绿 | 2026-12-18 |
 | T0-M10c | 第一部分 MVP 体验打磨 M10c：工作区绑定与权限卡 | done | p0 | self | 设计稿 §2.6 第 15、18–21、26、27 条已全部落码并有测试覆盖；见下方 §T0-M10c | 私有工作区（`<data>/chat-workspaces/<conversationId>/` 0700）+ 迁移 0036（会话工作区字段/权限模式/`chat_session_generations`）+ realpath 防逃逸 + 子进程 env allowlist + 权限策略（ask：区内读/写允许、命令与区外询问、敏感与破坏性直接拒）+ TTL 默认 5 分钟落 `expired` + 首答获胜条件更新 + 切换工作区路由（仅空闲、白名单仓库、generation 重开、授权清空、系统消息）+ 监督台 chip/确认弹窗/三选一权限卡；全量 343 files / 3643 tests 绿 | 2026-12-18 |
 | T0-M10d | 第一部分 MVP 体验打磨 M10d：会话续接与重启恢复 | done | p0 | self | 设计稿 §2.6 第 16、23–25 条已全部落码并有测试覆盖；见下方 §T0-M10d | generation 四层落库（`updateSessionGeneration` 回填 acp_session_id/快照）+ 跨轮与重启 `session/load`/`session/resume` 续接（load 优先、fail 重开重建历史+系统消息）+ profile 快照跨重启生效 + systemPrompt 协议字段（探测 `sessionCapabilities.systemPrompt`，不支持走首轮身份上下文块；load/resume 重发快照身份）+ `profile.skills` 白名单 fail-closed（前端/后端/技能目录三处同口径，去掉 `/skillId` 文本 hack）+ ACP 限流 fallback（仅无正文/工具副作用前，新 generation+新 attempt，重建最近 12 条/32000 上下文+系统消息；有半截内容只失败保留） | 2026-12-18 |
-| T0-M10e | 第一部分 MVP 体验打磨 M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发） | done | p0 | self | 设计稿 §3.4 四条验收已落码并经真机验收；M10f Nudge P3 待开工；见下方 §T0-M10e | 卡面信息层级与来源/运行时/状态点、详情首屏「现在该做什么」六态动作（评审通过/驳回不依赖 Tab）、只读诊断 `insight.ts` + detail 路由 `diagnostics`（失败人话/门禁/证据/nudge 来源）、过滤搜索、时间本地化、去拖拽；新建弹窗字段顺序与 autorun 勾选；`eslint.config.js` 忽略 `data/` 后全仓 lint 0 error；全量 348 files / 3700 tests 绿 | 2026-12-18 |
+| T0-M10e | 第一部分 MVP 体验打磨 M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发） | done | p0 | self | 设计稿 §3.4 四条验收已落码并经真机验收；见下方 §T0-M10e（M10f 已完成，见 T0-M10f 行） | 卡面信息层级与来源/运行时/状态点、详情首屏「现在该做什么」六态动作（评审通过/驳回不依赖 Tab）、只读诊断 `insight.ts` + detail 路由 `diagnostics`（失败人话/门禁/证据/nudge 来源）、过滤搜索、时间本地化、去拖拽；新建弹窗字段顺序与 autorun 勾选；`eslint.config.js` 忽略 `data/` 后全仓 lint 0 error；全量 348 files / 3700 tests 绿 | 2026-12-18 |
+| T0-M10f | 第一部分 MVP 体验打磨 M10f：Nudge P3（卡片显式自动派发 · 编辑器一致性 · 看板来源回显） | done | p0 | self | 设计稿 §4.3 四条验收已落码并经 Playwright 扩展 + mock zeus 真机验收；见 nudge/handoff.md ND-49 | 页内卡与 editor 显式「建卡后立即派发」勾选（默认随设置、无指派禁用并说明）；字段顺序 note→acceptance→assignee→repo→autorun；创建中禁用+文案、失败保留原始错误与草稿可重试、成功显示 b-0xx + 在看板打开链接；`shouldAutorun` 不进建卡 body；描述结构被 zeus M10e parseNudgeCapture 中英解析；nudge 55/55 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
