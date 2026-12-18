@@ -7,7 +7,7 @@
  * operator token and the agent-facing `ZEUS_INTERNAL_TOKEN` already carry them.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type Conversation } from '../core/org/chat-store.js';
+import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type ChatTurn, type Conversation } from '../core/org/chat-store.js';
 import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import { ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
@@ -100,6 +100,37 @@ function runtimeNotAllowedReply(reply: FastifyReply, runtimeId: string): unknown
   return reply
     .code(400)
     .send({ code: 'CHAT_RUNTIME_NOT_ALLOWED', message: `runtime is not allowed in chat: ${runtimeId}` });
+}
+
+/**
+ * T0-M9c: resolve requested skill ids to their manuals. A skill only travels
+ * when it is active and the employee declared it; an employee without declared
+ * skills is not narrowed (the same rule the `/` picker uses).
+ */
+function resolveChatSkills(deps: ChatDeps, requested: readonly string[], employee: Employee | undefined): ChatSkillInput[] {
+  if (!deps.skills) return [];
+  const declared = employee?.profile?.skills ?? [];
+  const allowed = declared.length > 0 ? new Set(declared) : null;
+  const skills: ChatSkillInput[] = [];
+  for (const skillId of requested) {
+    const spec = deps.skills(skillId);
+    if (!spec || spec.status !== 'active') continue;
+    if (allowed && !allowed.has(skillId)) continue;
+    skills.push({ id: spec.id, instructions: spec.instructions });
+  }
+  return skills;
+}
+
+/** The skill ids a turn was started with (`chat_turns.skill_ids_json`). */
+function turnSkillIds(turn: ChatTurn): string[] {
+  if (!turn.skillIdsJson) return [];
+  try {
+    const parsed: unknown = JSON.parse(turn.skillIdsJson);
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string' && value.trim() !== '') : [];
+  } catch {
+    // A hand-edited row must not turn a retry into a 500.
+    return [];
+  }
 }
 
 /** M9c: active employee skills for the chat input's `/` popup. */
@@ -296,17 +327,7 @@ export async function postChatMessageRoute(
   const requested = Array.isArray(body.skillIds)
     ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
     : [];
-  const declared = employee?.profile?.skills ?? [];
-  const allowed = declared.length > 0 ? new Set(declared) : null;
-  const skills: ChatSkillInput[] = [];
-  if (deps.skills) {
-    for (const skillId of requested) {
-      const spec = deps.skills(skillId);
-      if (!spec || spec.status !== 'active') continue;
-      if (allowed && !allowed.has(skillId)) continue;
-      skills.push({ id: spec.id, instructions: spec.instructions });
-    }
-  }
+  const skills = resolveChatSkills(deps, requested, employee);
 
   try {
     const { turn, userMessage } = turnService.startTurn({
@@ -386,4 +407,53 @@ export function cancelChatTurnRoute(
     return reply.code(409).send({ code: 'CHAT_TURN_NOT_RUNNING', message: `turn is not running: ${turnId}` });
   }
   return reply.code(202).send({ turn: result.turn, cancelRequested: true });
+}
+
+/**
+ * M10b b2: run a settled turn again. The turn keeps its own question — no user
+ * row is appended — and the new attempt answers on a fresh agent row. The
+ * allow-list is re-checked here for the same reason `POST messages` re-checks
+ * it: a conversation created while the list was wider must not execute again.
+ */
+export function retryChatTurnRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { turnId } = request.params as { turnId: string };
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
+  }
+  const turn = deps.store.getTurn(turnId);
+  if (!turn) {
+    return reply.code(404).send({ code: 'CHAT_TURN_NOT_FOUND', message: `unknown turn: ${turnId}` });
+  }
+  const conversation = deps.store.getConversation(turn.conversationId);
+  if (!conversation) return notFound(reply, turn.conversationId);
+
+  const conversationRuntime = (conversation.runtimeId ?? '').trim();
+  if (conversationRuntime && runtimeNotAllowed(deps, conversationRuntime)) {
+    return runtimeNotAllowedReply(reply, conversationRuntime);
+  }
+
+  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const result = turnService.retryTurn(turnId, {
+    employee,
+    systemPrompt: employee?.profile?.systemPrompt,
+    skills: resolveChatSkills(deps, turnSkillIds(turn), employee),
+  });
+  if (!result.ok) {
+    if (result.reason === 'not_found') {
+      return reply.code(404).send({ code: 'CHAT_TURN_NOT_FOUND', message: `unknown turn: ${turnId}` });
+    }
+    if (result.reason === 'in_progress') {
+      return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
+    }
+    if (result.reason === 'prompt_missing') {
+      return reply.code(409).send({ code: 'CHAT_TURN_NOT_RETRYABLE', message: `turn has no question to re-ask: ${turnId}` });
+    }
+    return reply.code(409).send({ code: 'CHAT_TURN_NOT_RETRYABLE', message: `turn cannot be retried: ${turnId}` });
+  }
+  return reply.code(202).send({ turn: result.turn });
 }

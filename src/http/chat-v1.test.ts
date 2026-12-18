@@ -13,6 +13,7 @@ import {
   listChatSkillsRoute,
   patchChatConversationRoute,
   postChatMessageRoute,
+  retryChatTurnRoute,
   type ChatDeps,
 } from './chat-v1.js';
 
@@ -444,5 +445,90 @@ describe('cancel chat turn (M10b b1)', () => {
     const { r, f } = reply();
     cancelChatTurnRoute(makeDeps(), request({ params: { turnId: 'turn_1' } }), f);
     expect(r.statusCode).toBe(503);
+  });
+});
+
+describe('retry chat turn (M10b b2)', () => {
+  /** A turn that settled as `failed`, carrying the skills it was started with. */
+  function settledTurn(deps: ChatDeps) {
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const turn = deps.store.createTurn({
+      conversationId: conversation.id,
+      employeeId: 'doubao',
+      runtime: 'doubao',
+      skillIdsJson: '["apollo-board","docs"]',
+    });
+    deps.store.updateTurn(turn.id, { status: 'failed', failureKind: 'timeout' });
+    return { conversation, turn };
+  }
+
+  it('reopens a settled turn and answers 202 with the skills it was started with', () => {
+    const retryTurn = vi.fn((_turnId: string, _input: { skills: unknown[] }) => ({
+      ok: true,
+      turn: { id: 'turn_1', status: 'running' },
+    }));
+    const specs: Record<string, { id: string; instructions: string; status: string }> = {
+      'apollo-board': { id: 'apollo-board', instructions: 'BOARD-MANUAL', status: 'active' },
+      docs: { id: 'docs', instructions: 'DOCS-MANUAL', status: 'deprecated' },
+    };
+    const deps = makeDeps({ turnService: { retryTurn } as never, skills: id => specs[id] as never });
+    const { turn } = settledTurn(deps);
+
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+
+    expect(r.statusCode).toBe(202);
+    expect(r.body).toMatchObject({ turn: { id: 'turn_1', status: 'running' } });
+    expect(retryTurn).toHaveBeenCalledWith(turn.id, expect.anything());
+    // The retry reuses the turn's own skill ids, filtered exactly like a send.
+    const input = retryTurn.mock.calls[0]?.[1] as unknown as { skills: { id: string; instructions: string }[] };
+    expect(input.skills).toEqual([{ id: 'apollo-board', instructions: 'BOARD-MANUAL' }]);
+  });
+
+  it('maps the service refusals onto 404 and 409', () => {
+    const cases = [
+      ['not_found', 404, 'CHAT_TURN_NOT_FOUND'],
+      ['not_retryable', 409, 'CHAT_TURN_NOT_RETRYABLE'],
+      ['in_progress', 409, 'CHAT_TURN_IN_PROGRESS'],
+      ['prompt_missing', 409, 'CHAT_TURN_NOT_RETRYABLE'],
+    ] as const;
+    for (const [reason, status, code] of cases) {
+      const deps = makeDeps({ turnService: { retryTurn: () => ({ ok: false, reason }) } as never });
+      const { turn } = settledTurn(deps);
+      const { r, f } = reply();
+      retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+      expect(r.statusCode, reason).toBe(status);
+      expect((r.body as { code: string }).code, reason).toBe(code);
+    }
+  });
+
+  it('answers 404 for a turn the store does not know, without calling the service', () => {
+    const retryTurn = vi.fn();
+    const deps = makeDeps({ turnService: { retryTurn } as never });
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: 'nope' } }), f);
+    expect(r.statusCode).toBe(404);
+    expect((r.body as { code: string }).code).toBe('CHAT_TURN_NOT_FOUND');
+    expect(retryTurn).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 without a turn service and 400 when the runtime left the allow-list', () => {
+    const offline = makeDeps();
+    const { turn } = settledTurn(offline);
+    const a = reply();
+    retryChatTurnRoute(offline, request({ params: { turnId: turn.id } }), a.f);
+    expect(a.r.statusCode).toBe(503);
+
+    const retryTurn = vi.fn();
+    const banned = makeDeps({
+      turnService: { retryTurn } as never,
+      allowedRuntimes: () => new Set(['codebuddy']),
+    });
+    const { turn: bannedTurn } = settledTurn(banned);
+    const b = reply();
+    retryChatTurnRoute(banned, request({ params: { turnId: bannedTurn.id } }), b.f);
+    expect(b.r.statusCode).toBe(400);
+    expect((b.r.body as { code: string }).code).toBe('CHAT_RUNTIME_NOT_ALLOWED');
+    expect(retryTurn).not.toHaveBeenCalled();
   });
 });

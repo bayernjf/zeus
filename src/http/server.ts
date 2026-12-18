@@ -128,6 +128,7 @@ import {
   listChatMessagesRoute,
   patchChatConversationRoute,
   postChatMessageRoute,
+  retryChatTurnRoute,
 } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { streamChatTurnEvents } from '../core/org/chat-stream.js';
@@ -3549,6 +3550,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // cancelled → session/cancel → process-group kill after a grace period).
       app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         cancelChatTurnRoute(chat, request, reply));
+      // M10b b2: run a settled turn again (failed/cancelled/interrupted). The
+      // turn keeps its question; the new attempt answers on a fresh agent row.
+      app.post('/api/v1/chat/turns/:turnId/retry', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        retryChatTurnRoute(chat, request, reply));
       // M10a a4: SSE for one turn. A terminal turn is replayed inline (snapshot +
       // done/error) and never occupies a live-stream slot; a running turn holds
       // the socket open and counts against `liveSseStreams`. The raw socket is
