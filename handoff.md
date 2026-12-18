@@ -54,7 +54,7 @@
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
 | T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
-| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止/取消/重试/幂等/可读错误/并发限制 | done | p0 | self | b1–b5 全部完成（见 §M10b b1 / §M10b b2 / §M10b b3 / §M10b b5）；真机验收已过（停止/重试/幂等/失败卡/并发 409，见 §M10b 真机验收） | b1：cancelTurn 五步 + `cancelled` 流事件 + cancel 路由 + 前端停止按钮；b2：`reopenTurn`/`retryTurn` + retry 路由（普查 235 条）+ 前端失败卡与重试按钮；b3：`clientRequestId` 幂等（`getTurnByClientRequestId` + 重复提交返回同一 turn）；b5：`ZEUS_CHAT_MAX_RUNNING_TURNS` / `_PER_EMPLOYEE` + 409 `CHAT_CONCURRENCY_LIMIT`；真机验收发现超时被判 unknown（ACP `wall-clock` 文案未匹配）已修 `e9eaa30`；service 23 例、chat-v1 34 例、chat-stop 8 例、chat-retry 8 例、chat-idempotency 5 例；全量 3596/3596 绿 | 2026-12-18 |
+| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止/取消/重试/幂等/可读错误/并发限制 | done | p0 | self | b1–b5 全部完成（见 §M10b b1 / §M10b b2 / §M10b b3 / §M10b b5）；真机验收已过（停止/重试/幂等/失败卡/并发 409，见 §M10b 真机验收） | b1：cancelTurn 五步 + `cancelled` 流事件 + cancel 路由 + 前端停止按钮；b2：`reopenTurn`/`retryTurn` + retry 路由（普查 235 条）+ 前端失败卡与重试按钮；b3：`clientRequestId` 幂等（`getTurnByClientRequestId` + 重复提交返回同一 turn）；b5：`ZEUS_CHAT_MAX_RUNNING_TURNS` / `_PER_EMPLOYEE` + 409 `CHAT_CONCURRENCY_LIMIT`；真机验收发现超时被判 unknown（ACP `wall-clock` 文案未匹配）已修 `e9eaa30`；409 toast 改中英文人话提示 `47a10ec`；service 23 例、chat-v1 34 例、chat-stop 8 例、chat-retry 8 例、chat-idempotency 5 例；全量 3603/3603 绿 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -453,15 +453,19 @@
 - **停止 / cancelled 卡 / 重试**（活服务，doubao 新会话）：发送后 `#chatSend` 切「停止」；点停止 5.3s 后出 `.chat-fail[data-fail-turn]`「这一轮已停止」+ 折叠原始错误「已停止这一轮」+ 重试按钮；点重试重新流式输出「收尾」，库中 turn `completed`/`attempt_count=2`，attempt 1 `cancelled` 保留、attempt 2 `completed`。
 - **幂等**（活服务，doubao 新会话）：同一 `clientRequestId` 并发 POST 两次 → 两次均 202 且同一 `turn.id`/`userMessage.id`，第二次 `duplicate:true`；库中只跑 1 轮，最终回答「幂等」。
 - **可读失败卡 + 重试**（隔离 8788，3s 超时）：首轮 3.3s 出「运行时超时，没有按时答完」+ `details.chat-fail-detail` 折叠 raw reason `ACP process exceeded its wall-clock bound (3s)` + 重试按钮；点重试跑 attempt 2 再出超时卡，API 终态 `failed`/`failureKind=timeout`。
-- **并发 409 `CHAT_CONCURRENCY_LIMIT`**（隔离 8788，`maxRunningTurns=1`）：先占一轮后，另一会话发送与失败轮重试均返回 409 `{code:'CHAT_CONCURRENCY_LIMIT',scope:'global',limit:1,running:1}`，页面 toast「发送失败：409 …」「重试失败：409 …」；运行轮仍 `streaming`、草稿未丢。
-- **验收中修掉的缺陷**：`src/core/org/run-failure.ts` 的 timeout 正则漏了 ACP 的 `wall-clock` / `wall clock` 文案，3s 超时被归为 `unknown`、失败卡落到兜底文案；已补正则 + 回归例，重新 build/重启活服务后复验通过（`e9eaa30`）。
-- **遗留小口**：409 目前 toast 直接显示原始响应文本（`409 {"code":"CHAT_CONCURRENCY_LIMIT",...}`），未做专用人话文案；不影响并发门禁本身。
+- **并发 409 `CHAT_CONCURRENCY_LIMIT`**（隔离 8788，`maxRunningTurns=1`）：先占一轮后，另一会话发送与失败轮重试均返回 409 `{code:'CHAT_CONCURRENCY_LIMIT',scope:'global',limit:1,running:1}`；首轮验收时页面 toast 直接显示原始响应文本，已在本节一并收口。
+- **验收中修掉的缺陷（超时归因）**：`src/core/org/run-failure.ts` 的 timeout 正则漏了 ACP 的 `wall-clock` / `wall clock` 文案，3s 超时被归为 `unknown`、失败卡落到兜底文案；已补正则 + 回归例，重新 build/重启活服务后复验通过（`e9eaa30`）。
+- **409 文案收口（`47a10ec`）**：`api()` 在抛错时保留 `status/code/body`；新增 `chatConcurrencyLimitMessage(e)` 只识别 409 `CHAT_CONCURRENCY_LIMIT`，按 `scope` 选 `chat.concurrencyLimit` / `chat.concurrencyLimitEmployee`（zh：当前对话并发已满（{running}/{limit}），等正在运行的一轮结束后再试；en 同义），发送与重试两条路径共用、其余错误仍走原 `sendFail`/`retryFail` 文案。新增 `tests/web-supervisor-chat-concurrency.test.ts` 5 例 + 发送/重试 409 各 1 例；隔离 8788 真机复验：发送与重试 toast 均显示「当前对话并发已满（1/1），等正在运行的一轮结束后再试」、不再出现 `409`/`CHAT_CONCURRENCY_LIMIT` 原文，发送态释放且草稿保留。
 
 ### 收尾 / 门禁
 
-- 活服务已载新 dist 与迁移 0035，`/healthz`、`/supervisor` 200。
+- 活服务已载新 dist 与迁移 0035，重启后 `/healthz`、`/supervisor` 200，`/supervisor` 已出 `chat.concurrencyLimit` 新文案。
 - 验收期间活库产生的 2 条测试会话及对应消息/turn/attempt 已删除（`conversations` 回到 5 条、`messages` 10 条、`chat_turns`/`chat_turn_attempts` 0 条，`integrity_check ok`）；临时 8788 实例已停，/tmp 临时目录已清理。
-- `npm run typecheck`、`npm run build` 过；全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**338 files / 3596 tests 全绿**。
+- `npm run typecheck`、`npm run build` 过；全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**339 files / 3603 tests 全绿**。
+
+### 提交
+
+`e9eaa30` fix(runtime): classify wall-clock failures as timeout → `6b12140` docs: record M10b browser acceptance → `47a10ec` fix(supervisor): explain chat concurrency 409 in toast → 本节 docs 提交。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
