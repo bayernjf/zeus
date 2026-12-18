@@ -6049,6 +6049,18 @@
     }
   }
 
+  // b3: 幂等键。同一份草稿在失败后重发时复用同一个键，内容变了就换新的；服务端
+  // 命中同一个键会直接返回已创建的 turn，双击或重试不会跑两轮。
+  function chatClientRequestId(content) {
+    const draft = state.chatDraftRequest;
+    if (draft && draft.content === content) return draft.id;
+    const id = (window.crypto && typeof window.crypto.randomUUID === 'function')
+      ? window.crypto.randomUUID()
+      : 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    state.chatDraftRequest = { content, id };
+    return id;
+  }
+
   async function sendChat() {
     const conversationId = state.chatConversationId;
     if (!conversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
@@ -6069,7 +6081,7 @@
     renderChatCompose();
     let res;
     try {
-      res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills });
+      res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills, clientRequestId: chatClientRequestId(content) });
     } catch (e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
@@ -6083,6 +6095,8 @@
       toast(t('chat.sendFail', { msg: 'no turn returned' }), 'bad');
       return;
     }
+    // 已被服务端接受：这份草稿的幂等键用掉了，下一条消息要换新的。
+    state.chatDraftRequest = null;
     if (chatTurnIsCurrent(state, employeeId, conversationId)) {
       el.value = '';
       autosizeChatInput();
