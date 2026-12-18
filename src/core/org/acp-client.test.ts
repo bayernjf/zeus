@@ -196,6 +196,44 @@ describe('AcpClient', () => {
     client.close();
   });
 
+  it('sends systemPrompt on session/new and cwd/mcpServers/systemPrompt on load/resume (M10d)', async () => {
+    const { spawnImpl, take } = fakeAcpSpawn();
+    const client = new AcpClient({ command: 'codebuddy', spawnImpl });
+    const systemPrompt = { mode: 'append' as const, content: [{ type: 'text' as const, text: '你是小豆。' }] };
+    await client.newSession({ cwd: '/ws', mcpServers: [], systemPrompt });
+    await client.load({ sessionId: 's1', cwd: '/ws', mcpServers: [], systemPrompt });
+    await client.resume({ sessionId: 's2', cwd: '/ws', mcpServers: [] });
+
+    const sent = take().sent.map(line => JSON.parse(line) as { method: string; params?: Record<string, unknown> });
+    expect(sent.find(m => m.method === 'session/new')?.params).toMatchObject({ cwd: '/ws', mcpServers: [], systemPrompt });
+    expect(sent.find(m => m.method === 'session/load')?.params).toMatchObject({
+      sessionId: 's1',
+      cwd: '/ws',
+      mcpServers: [],
+      systemPrompt,
+    });
+    expect(sent.find(m => m.method === 'session/resume')?.params).toMatchObject({
+      sessionId: 's2',
+      cwd: '/ws',
+      mcpServers: [],
+    });
+    client.close();
+  });
+
+  it('normalizes the schema 1.16 systemPrompt capability shapes', () => {
+    const base = { protocolVersion: 1 };
+    expect(
+      probeCapabilities({ ...base, agentCapabilities: { sessionCapabilities: { systemPrompt: {} } } }).systemPrompt,
+    ).toEqual({ supported: true, mode: 'append' });
+    expect(
+      probeCapabilities({
+        ...base,
+        agentCapabilities: { sessionCapabilities: { systemPrompt: { mode: { override: {} } } } },
+      }).systemPrompt,
+    ).toEqual({ supported: true, mode: 'override' });
+    expect(probeCapabilities({ ...base, agentCapabilities: {} }).systemPrompt).toEqual({ supported: false });
+  });
+
   it('maps session/update notifications to chat events and resolves the stop reason', async () => {
     const { spawnImpl } = fakeAcpSpawn();
     const client = new AcpClient({ command: 'codebuddy', spawnImpl });

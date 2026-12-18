@@ -1074,6 +1074,7 @@ async function main(): Promise<void> {
         workspaceAllowedRepos: () => allowedReposFromEnv(),
         ...(chatPermissionTtlMs !== undefined ? { permissionTtlMs: chatPermissionTtlMs } : {}),
         defaultRuntime: chatDefaultRuntime,
+        fallbackRuntime: chatFallbackAllowed,
         oneShotExecutor: turnExecutor,
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
         ...(chatMaxRunningTurns > 0 ? { maxRunningTurns: chatMaxRunningTurns } : {}),

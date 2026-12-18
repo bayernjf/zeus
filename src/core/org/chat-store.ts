@@ -42,6 +42,8 @@ export const SESSION_GENERATION_CLOSED_REASONS = [
   'cwd_switch',
   'fallback',
   'idle_reclaim',
+  'session_lost',
+  'runtime_switch',
 ] as const;
 export type SessionGenerationClosedReason = (typeof SESSION_GENERATION_CLOSED_REASONS)[number];
 
@@ -200,6 +202,15 @@ export interface CreateSessionGenerationInput {
   systemPromptHash?: string | undefined;
 }
 
+/** T0-M10d: fields filled in after a generation's session actually opens. */
+export interface UpdateSessionGenerationPatch {
+  runtime?: string | undefined;
+  cwd?: string | undefined;
+  acpSessionId?: string | undefined;
+  profileSnapshotJson?: string | undefined;
+  systemPromptHash?: string | undefined;
+}
+
 export interface AppendMessageInput {
   conversationId: string;
   role: ChatRole;
@@ -324,10 +335,12 @@ export interface ChatStore {
    * returns false when another tab/route already resolved it (or it expired).
    */
   resolvePendingEvent(id: string, patch: UpdateChatEventPatch): boolean;
-  /** T0-M10d groundwork: ACP session generations (one per cwd switch / reopen). */
+  /** T0-M10d: ACP session generations (one per cwd switch / reopen / fallback). */
   createSessionGeneration(input: CreateSessionGenerationInput): ChatSessionGeneration;
   getSessionGeneration(id: string): ChatSessionGeneration | undefined;
   listSessionGenerations(conversationId: string): ChatSessionGeneration[];
+  /** T0-M10d: record the session id / profile snapshot once the session opens. */
+  updateSessionGeneration(id: string, patch: UpdateSessionGenerationPatch): ChatSessionGeneration | undefined;
   closeSessionGeneration(
     id: string,
     reason: SessionGenerationClosedReason,
@@ -644,6 +657,21 @@ export class MemoryChatStore implements ChatStore {
     return [...this.generations.values()]
       .filter(generation => generation.conversationId === conversationId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  updateSessionGeneration(id: string, patch: UpdateSessionGenerationPatch): ChatSessionGeneration | undefined {
+    const existing = this.generations.get(id);
+    if (!existing) return undefined;
+    const next: ChatSessionGeneration = {
+      ...existing,
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.cwd !== undefined ? { cwd: patch.cwd } : {}),
+      ...(patch.acpSessionId !== undefined ? { acpSessionId: patch.acpSessionId } : {}),
+      ...(patch.profileSnapshotJson !== undefined ? { profileSnapshotJson: patch.profileSnapshotJson } : {}),
+      ...(patch.systemPromptHash !== undefined ? { systemPromptHash: patch.systemPromptHash } : {}),
+    };
+    this.generations.set(id, next);
+    return next;
   }
 
   closeSessionGeneration(

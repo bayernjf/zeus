@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildChatPrompt, createChatTurnExecutor } from './chat-turn-exec.js';
+import { buildChatHistorySection, buildChatPrompt, createChatTurnExecutor } from './chat-turn-exec.js';
 import type { ChatMessage, Conversation } from './chat-store.js';
 
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
@@ -88,6 +88,21 @@ describe('buildChatPrompt', () => {
     const clipped = buildChatPrompt({ skills: [], history: big, userText: 'now' });
     expect(clipped.length).toBeLessThan(40_000);
     expect(clipped).toContain('z'.repeat(100));
+  });
+
+  it('reports how much history was kept / truncated and skips empty agent rows (M10d rebuild)', () => {
+    const history = Array.from({ length: 16 }, (_, i) => message(i % 2 === 0 ? 'user' : 'agent', `line-${i}`));
+    const section = buildChatHistorySection(history);
+    expect(section.messageCount).toBe(12);
+    expect(section.truncated).toBe(true);
+    expect(section.text).toContain('[user] line-4');
+    expect(section.text).not.toContain('line-3');
+
+    const withEmpty = [message('user', '问题'), message('agent', '   '), message('agent', '回答')];
+    const kept = buildChatHistorySection(withEmpty);
+    expect(kept.messageCount).toBe(2);
+    expect(kept.truncated).toBe(false);
+    expect(kept.text).toBe('[user] 问题\n[agent] 回答');
   });
 })
 

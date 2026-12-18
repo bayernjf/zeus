@@ -343,4 +343,39 @@ describe('SqliteChatStore', () => {
     expect(store.getSessionGeneration(second.id)?.cwd).toBe('/repo/a');
     expect(store.closeSessionGeneration('missing', 'cwd_switch')).toBeUndefined();
   });
+
+  it('records the session id and profile snapshot on a generation after session/new (M10d)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const generation = store.createSessionGeneration({ conversationId: conversation.id, kind: 'new' });
+    expect(generation.acpSessionId).toBeUndefined();
+    expect(generation.profileSnapshotJson).toBeUndefined();
+
+    const snapshot = JSON.stringify({ employeeId: 'emp-1', role: '文档助手', systemPrompt: '你是小豆。', skills: ['docs'], capturedAt: '2026-12-18T08:00:00.000Z' });
+    const updated = store.updateSessionGeneration(generation.id, {
+      runtime: 'doubao',
+      cwd: '/ws/private',
+      acpSessionId: 'sess-1',
+      profileSnapshotJson: snapshot,
+      systemPromptHash: 'hash-1',
+    });
+    expect(updated).toMatchObject({
+      runtime: 'doubao',
+      cwd: '/ws/private',
+      acpSessionId: 'sess-1',
+      profileSnapshotJson: snapshot,
+      systemPromptHash: 'hash-1',
+    });
+    expect(store.getSessionGeneration(generation.id)).toMatchObject({
+      acpSessionId: 'sess-1',
+      profileSnapshotJson: snapshot,
+      systemPromptHash: 'hash-1',
+    });
+    expect(store.updateSessionGeneration('missing', { acpSessionId: 'x' })).toBeUndefined();
+
+    // New close reasons used by M10d round-trip through the TEXT column.
+    expect(store.closeSessionGeneration(generation.id, 'fallback')?.closedReason).toBe('fallback');
+  });
 });

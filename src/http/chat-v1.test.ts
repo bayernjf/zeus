@@ -253,6 +253,8 @@ describe('POST chat messages (M10a a4)', () => {
     const deps = makeDeps({
       turnService: service as never,
       skills: id => specs[id] as never,
+      // T0-M10d: profile.skills is the whitelist — an empty list allows none.
+      employees: () => [employee({ id: 'doubao', profile: { runtimeId: 'doubao', skills: ['apollo-board', 'docs'] } })],
     });
     const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
 
@@ -277,6 +279,45 @@ describe('POST chat messages (M10a a4)', () => {
     listChatSkillsRoute(deps, request({}), out.f);
     expect(out.r.statusCode).toBe(200);
     expect((out.r.body as { skills: { id: string }[] }).skills.map(s => s.id)).toEqual(['docs']);
+  });
+
+  it('fails closed: an employee without declared skills cannot inject any skill', async () => {
+    const service = makeTurnService();
+    const specs: Record<string, { id: string; instructions: string; status: string }> = {
+      'apollo-board': { id: 'apollo-board', instructions: 'BOARD-MANUAL', status: 'active' },
+    };
+    const deps = makeDeps({ turnService: service as never, skills: id => specs[id] as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { r, f } = reply();
+    await postChatMessageRoute(
+      deps,
+      request({ params: { id: conversation.id }, body: { content: '建卡', skillIds: ['apollo-board'] } }),
+      f,
+    );
+    expect(r.statusCode).toBe(202);
+    const input = service.startTurn.mock.calls[0]?.[0] as unknown as { skills: unknown[] };
+    expect(input.skills).toEqual([]);
+  });
+
+  it('narrows the / skills catalogue to an employee whitelist (empty list = empty catalogue)', () => {
+    const skills = [
+      { id: 'docs', name: 'docs', description: '文档', version: '0.1.0', tags: [], sourceDir: '/x', contentSha: 'a', instructions: 'x', status: 'active' as const },
+      { id: 'apollo-board', name: 'board', description: '看板', version: '0.1.0', tags: [], sourceDir: '/z', contentSha: 'c', instructions: 'z', status: 'active' as const },
+    ];
+    const deps = makeDeps({
+      listSkills: () => skills,
+      employees: () => [
+        employee({ id: 'docs-agent', profile: { runtimeId: 'doubao', skills: ['docs'] } }),
+        employee({ id: 'no-skills', profile: { runtimeId: 'doubao', skills: [] } }),
+      ],
+    });
+    const scoped = reply();
+    listChatSkillsRoute(deps, request({ query: { employeeId: 'docs-agent' } }), scoped.f);
+    expect((scoped.r.body as { skills: { id: string }[] }).skills.map(s => s.id)).toEqual(['docs']);
+
+    const empty = reply();
+    listChatSkillsRoute(deps, request({ query: { employeeId: 'no-skills' } }), empty.f);
+    expect((empty.r.body as { skills: { id: string }[] }).skills).toEqual([]);
   });
 });
 
@@ -551,7 +592,11 @@ describe('retry chat turn (M10b b2)', () => {
       'apollo-board': { id: 'apollo-board', instructions: 'BOARD-MANUAL', status: 'active' },
       docs: { id: 'docs', instructions: 'DOCS-MANUAL', status: 'deprecated' },
     };
-    const deps = makeDeps({ turnService: { retryTurn } as never, skills: id => specs[id] as never });
+    const deps = makeDeps({
+      turnService: { retryTurn } as never,
+      skills: id => specs[id] as never,
+      employees: () => [employee({ id: 'doubao', profile: { runtimeId: 'doubao', skills: ['apollo-board', 'docs'] } })],
+    });
     const { turn } = settledTurn(deps);
 
     const { r, f } = reply();

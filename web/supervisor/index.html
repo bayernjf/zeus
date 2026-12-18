@@ -6405,9 +6405,8 @@
     if (!raw) return;
     const employeeId = state.chatEmployeeId;
     const skills = (state.chatPendingSkills || []).map(s => s.id);
-    let content = raw;
-    for (const id of skills) content = content.split('/' + id).join('');
-    content = content.replace(/\s{2,}/g, ' ').trim();
+    // T0-M10d: no `/skillId` stripping — skills are sent structured as skillIds.
+    const content = raw;
     if (!content) { toast(t('chat.emptyInput'), 'bad'); return; }
 
     // 发送态按会话隔离：POST 期间 + turn 运行期间一直保持，SSE 终态才释放。
@@ -6456,18 +6455,17 @@
     return { query, start: pos - query.length - 1, end: pos };
   }
 
-  // 当前员工的技能白名单：声明过（profile.skills 非空）才收窄，未声明时返回 null
-  // 表示不限制——与后端 POST /messages 的 allowed 判定保持同一口径，避免前端把
-  // 「未声明技能」的员工在 UI 上堵死，而后端仍然放行。
+  // 当前员工的技能白名单：profile.skills 即白名单，空列表 = 无技能（fail-closed）。
+  // 与后端 /api/v1/chat/skills?employeeId= 及 POST /messages 的过滤保持同一口径。
   function chatEmployeeSkillAllowlist() {
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     if (!emp) return null;
     const declared = (Array.isArray(emp.skills) ? emp.skills : [])
       .filter(id => typeof id === 'string' && id.trim() !== '');
-    return declared.length ? new Set(declared) : null;
+    return new Set(declared);
   }
 
-  // 目录里当前员工可用的技能（未声明技能 = 全目录）。
+  // 目录里当前员工可用的技能（未声明技能 = 无可用技能，空态）。
   function chatAllowedSkills() {
     const allow = chatEmployeeSkillAllowlist();
     const all = state.chatSkills || [];
@@ -6548,9 +6546,9 @@
     const m = chatSlashMatch();
     const el = $('chatInput');
     if (!item) { closeChatSkillMenu(); return; }
-    el.value = m
-      ? el.value.slice(0, m.start) + '/' + item.id + ' ' + el.value.slice(m.end)
-      : el.value + '/' + item.id + ' ';
+    // T0-M10d: the skill travels structured via `skillIds`, never as `/id` text
+    // in the message body. Selecting from the `/` menu removes the trigger.
+    if (m) el.value = el.value.slice(0, m.start) + el.value.slice(m.end);
     if (!state.chatPendingSkills.some(s => s.id === item.id)) state.chatPendingSkills.push({ id: item.id });
     renderChatChips();
     closeChatSkillMenu();

@@ -109,19 +109,18 @@ function workspaceNotAllowedReply(reply: FastifyReply, error: ChatWorkspaceNotAl
 }
 
 /**
- * T0-M9c: resolve requested skill ids to their manuals. A skill only travels
- * when it is active and the employee declared it; an employee without declared
- * skills is not narrowed (the same rule the `/` picker uses).
+ * T0-M9c / T0-M10d: resolve requested skill ids to their manuals. A skill only
+ * travels when it is active AND declared in the employee's `profile.skills`
+ * whitelist; an empty list means "no skills" (fail-closed, design §2.5.2.5).
  */
 function resolveChatSkills(deps: ChatDeps, requested: readonly string[], employee: Employee | undefined): ChatSkillInput[] {
   if (!deps.skills) return [];
-  const declared = employee?.profile?.skills ?? [];
-  const allowed = declared.length > 0 ? new Set(declared) : null;
+  const allowed = new Set(employee?.profile?.skills ?? []);
   const skills: ChatSkillInput[] = [];
   for (const skillId of requested) {
+    if (!allowed.has(skillId)) continue;
     const spec = deps.skills(skillId);
     if (!spec || spec.status !== 'active') continue;
-    if (allowed && !allowed.has(skillId)) continue;
     skills.push({ id: spec.id, instructions: spec.instructions });
   }
   return skills;
@@ -214,11 +213,18 @@ export interface ChatDeps {
 /** M9c: active employee skills for the chat input's `/` popup. */
 export function listChatSkillsRoute(
   deps: ChatDeps,
-  _request: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply,
 ): unknown {
+  const query = (request.query ?? {}) as { employeeId?: string };
+  const employeeId = typeof query.employeeId === 'string' ? query.employeeId.trim() : '';
+  // T0-M10d: with an employee in scope the catalogue narrows to its
+  // `profile.skills` whitelist; an empty list means no skills (fail-closed).
+  const employee = employeeId ? deps.employees().find(candidate => candidate.id === employeeId) : undefined;
+  const allowlist = employeeId ? new Set(employee?.profile?.skills ?? []) : undefined;
   const skills = (deps.listSkills?.() ?? [])
     .filter(skill => skill.status === 'active')
+    .filter(skill => allowlist === undefined || allowlist.has(skill.id))
     .map(skill => ({
       id: skill.id,
       name: skill.name,

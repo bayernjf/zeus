@@ -56,15 +56,14 @@ describe('supervisor chat slash-menu whitelist', () => {
     expect(s.chatAllowedSkills().map(x => x.id)).toEqual(['docs', 'review']);
   });
 
-  it('leaves an employee without declared skills unrestricted, matching the backend', () => {
+  it('fails closed when the employee declares no skills (empty list = no skills)', () => {
     const s = loadHelpers();
-    // An empty list means "no declared skills" (roster.ts), and the send route
-    // treats that as unrestricted - the menu must not be stricter than the API.
     s.state.chatEmployees = [{ id: 'doubao', skills: [] }];
     s.state.chatEmployeeId = 'doubao';
     s.state.chatSkills = [{ id: 'docs' }, { id: 'apollo-board' }];
-    expect(s.chatEmployeeSkillAllowlist()).toBeNull();
-    expect(s.chatAllowedSkills().map(x => x.id)).toEqual(['docs', 'apollo-board']);
+    expect(s.chatEmployeeSkillAllowlist()).not.toBeNull();
+    expect(s.chatEmployeeSkillAllowlist()?.size).toBe(0);
+    expect(s.chatAllowedSkills()).toEqual([]);
   });
 
   it('stays unrestricted while no employee is selected', () => {
@@ -87,13 +86,21 @@ describe('supervisor chat slash-menu whitelist', () => {
     expect(rendered).toBe(1);
   });
 
-  it('keeps pending chips untouched when the employee declares no skills', () => {
+  it('prunes pending chips when the employee declares no skills', () => {
     const s = loadHelpers();
     s.state.chatEmployees = [{ id: 'doubao', skills: [] }];
     s.state.chatEmployeeId = 'doubao';
     s.state.chatPendingSkills = [{ id: 'apollo-board' }];
     s.pruneChatPendingSkills();
-    expect(s.state.chatPendingSkills.map(x => x.id)).toEqual(['apollo-board']);
+    expect(s.state.chatPendingSkills).toEqual([]);
+  });
+
+  it('sends skills structured (no /skillId text stripping) and removes the slash trigger on pick', () => {
+    expect(HTML).not.toContain("split('/' + id).join('')");
+    expect(HTML).toContain("skillIds: skills");
+    const pick = HTML.slice(HTML.indexOf('function selectChatSkill'), HTML.indexOf('function autosizeChatInput'));
+    expect(pick).toContain('el.value.slice(0, m.start) + el.value.slice(m.end)');
+    expect(pick).not.toContain("'/' + item.id");
   });
 
   it('shows an empty state instead of a silently closed menu', () => {

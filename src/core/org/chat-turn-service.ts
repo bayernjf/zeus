@@ -16,9 +16,35 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 import type { spawn } from 'node:child_process';
-import { AcpClient, type AcpChatEvent, type AcpPermissionOption, type AcpServerRequestReply } from './acp-client.js';
+import {
+  AcpClient,
+  AcpError,
+  probeCapabilities,
+  type AcpChatEvent,
+  type AcpContentBlock,
+  type AcpPermissionOption,
+  type AcpResumeParams,
+  type AcpServerRequestReply,
+  type AcpSystemPrompt,
+} from './acp-client.js';
 import { isAcpRuntime, resolveAcpRuntimeCommand } from './acp-runtime.js';
-import { buildChatPrompt, type ChatSkillInput, type ChatTurnExecutor } from './chat-turn-exec.js';
+import {
+  ChatRateLimited,
+  buildChatHistorySection,
+  buildChatSkillsSection,
+  type ChatSkillInput,
+  type ChatTurnExecutor,
+} from './chat-turn-exec.js';
+import {
+  buildChatIdentityText,
+  buildIdentityContextBlock,
+  createChatProfileSnapshot,
+  hashChatIdentity,
+  parseProfileSnapshot,
+  serializeProfileSnapshot,
+  type ChatProfileSnapshot,
+} from './chat-identity.js';
+import { describeRateLimit, detectRateLimit } from '../../execution/apollo/agent-runtime/rate-limit.js';
 import { classifyRunFailure } from './run-failure.js';
 import { CANCELLED_TURN_NOTE, ChatTurnLifecycle, type TurnRegistry } from './chat-turn-lifecycle.js';
 import type { ChatPermissionDetail, ChatTurnEventHub } from './chat-stream.js';
@@ -89,6 +115,8 @@ export interface ChatTurnServiceDeps {
   /** M10c: pending permission TTL in ms (default 5 minutes). */
   permissionTtlMs?: number | undefined;
   defaultRuntime: string;
+  /** T0-M10d: ACP rate-limit fallback (new generation + rebuilt context). Empty disables. */
+  fallbackRuntime?: string | undefined;
   /** One-shot executor for runtimes without an ACP command (auriga). */
   oneShotExecutor?: ChatTurnExecutor | undefined;
   timeoutMs?: number | undefined;
@@ -137,6 +165,18 @@ export type SwitchChatWorkspaceResult =
       message?: ChatMessage | undefined;
     }
   | { ok: false; reason: 'not_found' | 'running' | 'not_allowed' };
+
+/** T0-M10d: how one ACP attempt relates to a session generation. */
+interface AcpSessionPlan {
+  generation: ChatSessionGeneration;
+  /** Try `session/load` / `session/resume` on `generation.acpSessionId`. */
+  resume: boolean;
+  /** This attempt opens a new ACP session. */
+  fresh: boolean;
+  /** Fresh session that must carry the rebuilt recent transcript (reopen/fallback). */
+  rebuildContext: boolean;
+  profileSnapshot: ChatProfileSnapshot;
+}
 
 /** M10c: a permission card waiting for an answer (agent request or fs client service). */
 interface PendingAsk {
@@ -780,9 +820,287 @@ export class ChatTurnService {
     return { turn, userMessage };
   }
 
+  /** T0-M10d: snapshot the employee profile fields a generation keeps for its lifetime. */
+  private makeProfileSnapshot(input: StartChatTurnInput, runtime: string): ChatProfileSnapshot {
+    const employee = input.employee;
+    return createChatProfileSnapshot({
+      employeeId: employee?.id ?? input.conversation.employeeId,
+      ...(employee?.name ? { employeeName: employee.name } : {}),
+      ...(employee?.profile?.role ? { role: employee.profile.role } : {}),
+      ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
+      skills: employee?.profile?.skills ?? [],
+      runtimeId: runtime,
+      capturedAt: this.now().toISOString(),
+    });
+  }
+
+  private snapshotFields(snapshot: ChatProfileSnapshot): {
+    profileSnapshotJson: string;
+    systemPromptHash?: string;
+  } {
+    const hash = hashChatIdentity(buildChatIdentityText(snapshot));
+    return {
+      profileSnapshotJson: serializeProfileSnapshot(snapshot),
+      ...(hash !== undefined ? { systemPromptHash: hash } : {}),
+    };
+  }
+
+  private shortError(error: unknown): string {
+    return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim().slice(0, 160);
+  }
+
+  /** System note for a fresh generation that must rebuild context from `messages`. */
+  private appendReopenSystemMessage(conversationId: string, reason: string, history: readonly ChatMessage[]): void {
+    const section = buildChatHistorySection(history);
+    const carried =
+      section.messageCount > 0
+        ? `已从本会话最近 ${section.messageCount} 条消息重建上下文${section.truncated ? '（较早部分超出预算，已截断）' : ''}`
+        : '此前没有可携带的对话消息';
+    this.deps.store.appendMessage({
+      conversationId,
+      role: 'system',
+      content: `已重新开启执行会话（${reason}）；${carried}。`,
+    });
+  }
+
+  /**
+   * T0-M10d: decide how the ACP attempt relates to a session generation —
+   * reuse a planned generation (workspace switch), resume the open generation
+   * (`session/load` / `session/resume`), adopt a legacy `harnessSessionId`,
+   * or open a fresh generation (rebuilding recent context on a reopen).
+   */
+  private prepareAcpGeneration(
+    input: StartChatTurnInput,
+    turn: ChatTurn,
+    runtime: string,
+    cwd: string,
+  ): AcpSessionPlan {
+    const conversation = this.deps.store.getConversation(turn.conversationId) ?? input.conversation;
+    const generations = this.deps.store.listSessionGenerations(turn.conversationId);
+    const open = [...generations].reverse().find(generation => !generation.closedAt);
+    const currentSnapshot = this.makeProfileSnapshot(input, runtime);
+
+    // 1) Planned generation without a session yet (workspace switch or a
+    //    previous attempt that died before session/new): open its session now.
+    if (open && !open.acpSessionId) {
+      const snapshot = parseProfileSnapshot(open.profileSnapshotJson) ?? currentSnapshot;
+      if (!open.profileSnapshotJson) {
+        this.deps.store.updateSessionGeneration(open.id, this.snapshotFields(snapshot));
+      }
+      if (conversation.harnessSessionId) {
+        this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
+      }
+      return {
+        generation: open,
+        resume: false,
+        fresh: true,
+        rebuildContext: open.kind === 'reopen',
+        profileSnapshot: snapshot,
+      };
+    }
+
+    // 2) Open generation with a session: resumable only on the same runtime + cwd
+    //    (and while the conversation still points at that session).
+    if (open && open.acpSessionId) {
+      if (open.runtime === runtime && open.cwd === cwd && conversation.harnessSessionId === open.acpSessionId) {
+        const snapshot = parseProfileSnapshot(open.profileSnapshotJson) ?? currentSnapshot;
+        if (!open.profileSnapshotJson) {
+          this.deps.store.updateSessionGeneration(open.id, this.snapshotFields(snapshot));
+        }
+        return {
+          generation: open,
+          resume: true,
+          fresh: false,
+          rebuildContext: false,
+          profileSnapshot: snapshot,
+        };
+      }
+      const at = this.now().toISOString();
+      this.deps.store.closeSessionGeneration(open.id, open.cwd !== cwd ? 'cwd_switch' : 'runtime_switch', at);
+      this.sessionGrants.delete(turn.conversationId);
+      this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
+    }
+
+    // 3) Legacy row: a harnessSessionId with no generation recorded for it.
+    const legacySessionId = conversation.harnessSessionId;
+    const knownSession =
+      legacySessionId !== undefined && generations.some(generation => generation.acpSessionId === legacySessionId);
+    if (legacySessionId && !knownSession) {
+      const generation = this.deps.store.createSessionGeneration({
+        conversationId: turn.conversationId,
+        runtime,
+        cwd,
+        acpSessionId: legacySessionId,
+        kind: 'load',
+        ...this.snapshotFields(currentSnapshot),
+      });
+      return {
+        generation,
+        resume: true,
+        fresh: false,
+        rebuildContext: false,
+        profileSnapshot: currentSnapshot,
+      };
+    }
+
+    // 4) No resumable session: fresh generation. Any earlier context means this
+    //    is a reopen — rebuild recent history and say so in a system note.
+    const hasPrior = generations.length > 0 || Boolean(legacySessionId);
+    const reason = open ? '运行时或工作区已变更，原执行会话无法续接' : '原执行会话无法续接';
+    const generation = this.deps.store.createSessionGeneration({
+      conversationId: turn.conversationId,
+      runtime,
+      cwd,
+      kind: hasPrior ? 'reopen' : 'new',
+      ...this.snapshotFields(currentSnapshot),
+    });
+    if (hasPrior) {
+      this.sessionGrants.delete(turn.conversationId);
+      this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
+      this.appendReopenSystemMessage(turn.conversationId, reason, input.history);
+      return {
+        generation,
+        resume: false,
+        fresh: true,
+        rebuildContext: true,
+        profileSnapshot: currentSnapshot,
+      };
+    }
+    return {
+      generation,
+      resume: false,
+      fresh: true,
+      rebuildContext: false,
+      profileSnapshot: currentSnapshot,
+    };
+  }
+
+  /** T0-M10d: the allowed fallback runtime for an ACP primary (never a silent third runtime). */
+  private fallbackRuntimeFor(runtime: string): string | undefined {
+    const fallback = (this.deps.fallbackRuntime ?? '').trim();
+    if (!fallback || fallback === runtime) return undefined;
+    if (!isAcpRuntime(fallback)) return undefined;
+    return fallback;
+  }
+
+  /**
+   * Automatic fallback is allowed only when the provider throttled us before any
+   * body text or tool side effect: a new generation + new attempt on the backup
+   * runtime, with recent context rebuilt from `messages` and a system note.
+   */
+  private canAutoFallback(error: unknown, runtime: string): boolean {
+    return (
+      error instanceof ChatRateLimited &&
+      !error.producedOutput &&
+      this.fallbackRuntimeFor(runtime) !== undefined
+    );
+  }
+
+  private async runFallbackAttempt(
+    input: StartChatTurnInput,
+    turn: ChatTurn,
+    primaryAttempt: ChatTurnAttempt,
+    primaryAgentMessage: ChatMessage,
+    primaryRuntime: string,
+    requestedRuntime: string,
+    cwd: string,
+    startedAt: Date,
+    error: unknown,
+  ): Promise<void> {
+    const fallback = this.fallbackRuntimeFor(primaryRuntime);
+    if (!fallback) {
+      await this.settleFailure(turn, primaryAttempt, primaryAgentMessage, primaryRuntime, requestedRuntime, startedAt, error);
+      return;
+    }
+    const at = this.now().toISOString();
+    const durationMs = Math.max(0, this.now().getTime() - startedAt.getTime());
+    this.cancelPendingAsksForTurn(turn.id, 'cancelled');
+    this.lifecycle.finishAttempt({
+      attemptId: primaryAttempt.id,
+      closeReason: 'crashed',
+      failureKind: 'rate_limit',
+      durationMs,
+    });
+    this.deps.store.updateMessage(primaryAgentMessage.id, {
+      runtime: primaryRuntime,
+      requestedRuntime,
+      failureKind: 'rate_limit',
+      durationMs,
+    });
+
+    for (const generation of this.deps.store.listSessionGenerations(turn.conversationId)) {
+      if (!generation.closedAt) this.deps.store.closeSessionGeneration(generation.id, 'fallback', at);
+    }
+    this.sessionGrants.delete(turn.conversationId);
+
+    const messages = this.deps.store.listMessages(turn.conversationId);
+    const history = messages.filter(message => !(message.turnId === turn.id && message.role === 'user'));
+    const section = buildChatHistorySection(history);
+    const snapshot = this.makeProfileSnapshot(input, fallback);
+    const generation = this.deps.store.createSessionGeneration({
+      conversationId: turn.conversationId,
+      runtime: fallback,
+      cwd,
+      kind: 'reopen',
+      ...this.snapshotFields(snapshot),
+    });
+    this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
+    const carried =
+      section.messageCount > 0
+        ? `已从本会话最近 ${section.messageCount} 条消息重建上下文${section.truncated ? '（较早部分超出预算，已截断）' : ''}`
+        : '此前没有可携带的对话消息';
+    this.deps.store.appendMessage({
+      conversationId: turn.conversationId,
+      role: 'system',
+      content: `运行时 ${primaryRuntime} 被限流，已自动切换到 ${fallback} 执行（新一轮执行上下文，不会续写上一段输出）；${carried}。`,
+    });
+
+    const { attempt, agentMessage } = this.lifecycle.beginAttempt({
+      turnId: turn.id,
+      runtime: fallback,
+      requestedRuntime,
+      cwd,
+      generationId: generation.id,
+    });
+    this.deps.registry.register({
+      turnId: turn.id,
+      conversationId: turn.conversationId,
+      employeeId: turn.employeeId,
+      controller: new AbortController(),
+      pendingPermissionIds: new Set(),
+    });
+    this.deps.hub.publish(turn.id, {
+      type: 'status',
+      turnId: turn.id,
+      attempt: attempt.attempt,
+      status: 'running',
+      requestedRuntime,
+      runtime: fallback,
+    });
+    const fallbackInput: StartChatTurnInput = {
+      ...input,
+      conversation: this.deps.store.getConversation(turn.conversationId) ?? input.conversation,
+      history,
+      runtimeId: fallback,
+    };
+    const plan: AcpSessionPlan = {
+      generation,
+      resume: false,
+      fresh: true,
+      rebuildContext: true,
+      profileSnapshot: snapshot,
+    };
+    try {
+      await this.runAcpAttempt(fallbackInput, turn, attempt, agentMessage, fallback, requestedRuntime, plan);
+    } catch (second) {
+      await this.settleFailure(turn, attempt, agentMessage, fallback, requestedRuntime, startedAt, second);
+    }
+  }
+
   private async runTurn(input: StartChatTurnInput, turn: ChatTurn): Promise<void> {
     const runtime = turn.runtime ?? this.resolveRuntime(input);
     const startedAt = this.now();
+    const requestedRuntime = input.runtimeId ?? turn.requestedRuntime ?? runtime;
     let cwd: string;
     try {
       cwd = this.resolveConversationWorkspace(input.conversation).dir;
@@ -792,43 +1110,71 @@ export class ChatTurnService {
       const { attempt, agentMessage } = this.lifecycle.beginAttempt({
         turnId: turn.id,
         runtime,
-        requestedRuntime: input.runtimeId ?? turn.requestedRuntime ?? runtime,
+        requestedRuntime,
       });
-      await this.settleFailure(turn, attempt, agentMessage, runtime, input.runtimeId ?? turn.requestedRuntime ?? runtime, startedAt, error);
+      await this.settleFailure(turn, attempt, agentMessage, runtime, requestedRuntime, startedAt, error);
       return;
     }
-    const attemptInput = {
-      turnId: turn.id,
-      runtime,
-      requestedRuntime: input.runtimeId ?? turn.requestedRuntime ?? runtime,
-      cwd,
-    };
+
+    let plan: AcpSessionPlan | undefined;
+    if (isAcpRuntime(runtime)) {
+      try {
+        plan = this.prepareAcpGeneration(input, turn, runtime, cwd);
+      } catch (error) {
+        const { attempt, agentMessage } = this.lifecycle.beginAttempt({
+          turnId: turn.id,
+          runtime,
+          requestedRuntime,
+          cwd,
+        });
+        await this.settleFailure(turn, attempt, agentMessage, runtime, requestedRuntime, startedAt, error);
+        return;
+      }
+    }
 
     // Re-read the fresh attempt number and agent row from the lifecycle.
-    const { attempt, agentMessage } = this.lifecycle.beginAttempt(attemptInput);
+    const { attempt, agentMessage } = this.lifecycle.beginAttempt({
+      turnId: turn.id,
+      runtime,
+      requestedRuntime,
+      cwd,
+      ...(plan ? { generationId: plan.generation.id } : {}),
+    });
     this.deps.hub.publish(turn.id, {
       type: 'status',
       turnId: turn.id,
       attempt: attempt.attempt,
       status: 'running',
-      requestedRuntime: attemptInput.requestedRuntime,
+      requestedRuntime,
       runtime,
     });
 
     try {
-      if (isAcpRuntime(runtime)) {
-        await this.runAcpAttempt(input, turn, attempt, agentMessage, runtime, attemptInput.requestedRuntime);
+      if (isAcpRuntime(runtime) && plan) {
+        await this.runAcpAttempt(input, turn, attempt, agentMessage, runtime, requestedRuntime, plan);
       } else {
         await this.runOneShotAttempt(input, turn, attempt, agentMessage, runtime);
       }
     } catch (error) {
-      await this.settleFailure(turn, attempt, agentMessage, runtime, attemptInput.requestedRuntime, startedAt, error);
+      if (this.canAutoFallback(error, runtime)) {
+        await this.runFallbackAttempt(input, turn, attempt, agentMessage, runtime, requestedRuntime, cwd, startedAt, error);
+        return;
+      }
+      await this.settleFailure(turn, attempt, agentMessage, runtime, requestedRuntime, startedAt, error);
       return;
     }
     // The success path settles inside runAcpAttempt/runOneShotAttempt.
   }
 
-  /** Stream one attempt through the ACP client, throttling body writes. */
+  /**
+   * Stream one attempt through the ACP client, throttling body writes.
+   *
+   * T0-M10d: the attempt first establishes the generation's ACP session —
+   * resuming it with `session/load` / `session/resume` when possible, else
+   * opening a fresh `session/new` (identity via the protocol `systemPrompt`
+   * field when advertised, else a first-prompt context block; reopened
+   * generations also carry the rebuilt recent transcript).
+   */
   private async runAcpAttempt(
     input: StartChatTurnInput,
     turn: ChatTurn,
@@ -836,6 +1182,7 @@ export class ChatTurnService {
     agentMessage: ChatMessage,
     runtime: string,
     requestedRuntime: string,
+    plan: AcpSessionPlan,
   ): Promise<void> {
     const startedAt = this.now();
     const command = resolveAcpRuntimeCommand(runtime)!;
@@ -843,6 +1190,10 @@ export class ChatTurnService {
 
     let accumulated = '';
     let flushedLength = 0;
+    // History replay during `session/load` also arrives as session/update
+    // notifications; drop them until the prompt actually starts.
+    let acceptingEvents = false;
+    let sawToolEvent = false;
     const flush = (): void => {
       if (flushedLength === accumulated.length) return;
       this.deps.store.updateMessage(agentMessage.id, { content: accumulated });
@@ -921,15 +1272,18 @@ export class ChatTurnService {
     });
 
     // a5: expose answerPermission so an HTTP route can answer a pending
-    // permission card while this attempt is streaming.
+    // permission card while this attempt is streaming. hardStop is bound now so
+    // a stop during initialize/load can still tear the child down.
     const registered = this.deps.registry.get(turn.id);
     if (registered) {
       registered.answerPermission = (permissionId, outcome, optionId) => {
         client.answerPermission(permissionId, outcome === 'cancelled' ? 'cancelled' : 'selected', optionId);
       };
+      registered.hardStop = () => client.close();
     }
 
     client.onEvent(event => {
+      if (!acceptingEvents) return;
       if (event.kind === 'message_chunk') {
         accumulated += event.text;
         this.deps.hub.publish(turn.id, { type: 'delta', turnId: turn.id, attempt: attempt.attempt, text: event.text });
@@ -940,26 +1294,136 @@ export class ChatTurnService {
         this.handleAgentPermissionRequest(turn, attempt, event, client, workspaceRoot, createAsk, persistEvent);
         return;
       }
+      if (event.kind === 'tool_call' || event.kind === 'tool_call_update') sawToolEvent = true;
       this.mapNonBodyEvent(turn.id, attempt, event, persistEvent);
     });
 
     try {
-      await client.initialize({ name: 'zeus', version: '0.1.0' });
-      const session = await client.newSession({ cwd: workspaceRoot, mcpServers: [] });
+      const init = await client.initialize({ name: 'zeus', version: '0.1.0' });
+      const capabilities = probeCapabilities(init);
+      let generation = plan.generation;
+      let snapshot = plan.profileSnapshot;
+      let rebuildContext = plan.rebuildContext;
+      let freshSession = false;
+      let sessionId: string | undefined;
+
+      const protocolSystemPrompt = (): AcpSystemPrompt | undefined => {
+        if (!capabilities.systemPrompt.supported) return undefined;
+        const identity = buildChatIdentityText(snapshot);
+        if (!identity) return undefined;
+        return { mode: 'append', content: [{ type: 'text', text: identity }] };
+      };
+
+      if (plan.resume && generation.acpSessionId) {
+        const existingId = generation.acpSessionId;
+        const systemPrompt = protocolSystemPrompt();
+        const resumeParams: AcpResumeParams = {
+          sessionId: existingId,
+          cwd: workspaceRoot,
+          mcpServers: [],
+          ...(systemPrompt ? { systemPrompt } : {}),
+        };
+        try {
+          if (capabilities.loadSession) await client.load(resumeParams);
+          else if (capabilities.resume) await client.resume(resumeParams);
+          else throw new Error('agent advertises neither loadSession nor resume');
+          sessionId = existingId;
+          freshSession = false;
+        } catch (error) {
+          // The old session cannot be resumed: close that generation and open a
+          // fresh one with a new profile snapshot + rebuilt context.
+          const at = this.now().toISOString();
+          this.deps.store.closeSessionGeneration(generation.id, 'session_lost', at);
+          this.sessionGrants.delete(turn.conversationId);
+          snapshot = this.makeProfileSnapshot(input, runtime);
+          generation = this.deps.store.createSessionGeneration({
+            conversationId: turn.conversationId,
+            runtime,
+            cwd: workspaceRoot,
+            kind: 'reopen',
+            ...this.snapshotFields(snapshot),
+          });
+          rebuildContext = true;
+          this.appendReopenSystemMessage(turn.conversationId, `原执行会话无法恢复：${this.shortError(error)}`, input.history);
+          this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
+        }
+      }
+
+      if (!sessionId) {
+        const systemPrompt = protocolSystemPrompt();
+        const session = await client.newSession({
+          cwd: workspaceRoot,
+          mcpServers: [],
+          ...(systemPrompt ? { systemPrompt } : {}),
+        });
+        sessionId = session.sessionId;
+        freshSession = true;
+        this.deps.store.updateSessionGeneration(generation.id, {
+          runtime,
+          cwd: workspaceRoot,
+          acpSessionId: sessionId,
+          ...this.snapshotFields(snapshot),
+        });
+        this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: sessionId });
+      }
+
+      this.deps.store.updateTurnAttempt(attempt.id, {
+        ...(attempt.generationId !== generation.id ? { generationId: generation.id } : {}),
+        acpSessionId: sessionId,
+      });
+
       // b1: the session id only exists now, so the cancel/kill hooks are bound
       // here rather than at registration time.
       const entry = this.deps.registry.get(turn.id);
       if (entry) {
-        entry.cancelSession = () => client.cancel(session.sessionId);
+        entry.cancelSession = () => client.cancel(sessionId);
         entry.hardStop = () => client.close();
       }
-      const promptText = buildChatPrompt({
-        systemPrompt: input.systemPrompt,
-        skills: input.skills,
-        history: input.history,
-        userText: input.userText,
-      });
-      const result = await client.prompt(session.sessionId, [{ type: 'text', text: promptText }]);
+
+      // T0-M10d prompt blocks: identity (degraded path only, first turn of a
+      // fresh session) → rebuilt history (reopen/fallback) → this turn's skills
+      // → the user message. A resumed session keeps its own ACP-side history.
+      const blocks: AcpContentBlock[] = [];
+      const identityText = buildChatIdentityText(snapshot);
+      if (freshSession && !capabilities.systemPrompt.supported && identityText) {
+        blocks.push({ type: 'text', text: buildIdentityContextBlock(identityText) });
+      }
+      if (rebuildContext) {
+        const historySection = buildChatHistorySection(input.history);
+        if (historySection.text) {
+          blocks.push({
+            type: 'text',
+            text: `[对话历史（重建）]\n${historySection.text}${historySection.truncated ? '\n（较早的历史超出预算，已截断）' : ''}`,
+          });
+        }
+      }
+      const skillsText = buildChatSkillsSection(input.skills);
+      if (skillsText) blocks.push({ type: 'text', text: skillsText });
+      blocks.push({ type: 'text', text: input.userText.trim() });
+
+      // A stop requested while initialize/load/new was in flight settles before
+      // any prompt goes out to the agent.
+      if (this.isCancelRequested(turn.id)) {
+        const elapsed = Math.max(0, this.now().getTime() - startedAt.getTime());
+        this.settleCancelled(turn, attempt, elapsed, runtime, requestedRuntime);
+        return;
+      }
+
+      acceptingEvents = true;
+      let result: { stopReason: string };
+      try {
+        result = await client.prompt(sessionId, blocks);
+      } catch (error) {
+        if (this.isCancelRequested(turn.id)) throw error;
+        const detail = `${error instanceof Error ? error.message : String(error)}${error instanceof AcpError && error.stderrTail ? `\n${error.stderrTail}` : ''}`;
+        const throttle = detectRateLimit(detail);
+        if (throttle.limited) {
+          throw new ChatRateLimited(describeRateLimit(throttle, runtime), runtime, {
+            producedOutput: accumulated.length > 0 || sawToolEvent,
+          });
+        }
+        throw error;
+      }
 
       flush();
       const durationMs = Math.max(0, this.now().getTime() - startedAt.getTime());
@@ -968,6 +1432,12 @@ export class ChatTurnService {
       if (result.stopReason === 'cancelled' || this.isCancelRequested(turn.id)) {
         this.settleCancelled(turn, attempt, durationMs, runtime, requestedRuntime);
         return;
+      }
+      // A throttled runtime may print the 429 notice as its answer and still
+      // end the turn cleanly; treat that as a rate-limit failure, not an answer.
+      const answerThrottle = detectRateLimit(accumulated);
+      if (answerThrottle.limited && !sawToolEvent) {
+        throw new ChatRateLimited(describeRateLimit(answerThrottle, runtime), runtime, { producedOutput: true });
       }
       this.lifecycle.finishAttempt({ attemptId: attempt.id, closeReason: 'completed', durationMs });
       this.lifecycle.settleTurn({ turnId: turn.id, status: 'completed' });

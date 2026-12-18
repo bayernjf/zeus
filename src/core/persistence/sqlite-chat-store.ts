@@ -32,6 +32,7 @@ import {
   type UpdateChatEventPatch,
   type UpdateConversationPatch,
   type UpdateMessagePatch,
+  type UpdateSessionGenerationPatch,
   type UpdateTurnAttemptPatch,
   type UpdateTurnPatch,
 } from '../org/chat-store.js';
@@ -638,6 +639,34 @@ export class SqliteChatStore implements ChatStore {
       .prepare('SELECT * FROM chat_session_generations WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(conversationId);
     return (rows as Row[]).map(rowToSessionGeneration);
+  }
+
+  updateSessionGeneration(id: string, patch: UpdateSessionGenerationPatch): ChatSessionGeneration | undefined {
+    const existing = this.getSessionGeneration(id);
+    if (!existing) return undefined;
+    const next: ChatSessionGeneration = {
+      ...existing,
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.cwd !== undefined ? { cwd: patch.cwd } : {}),
+      ...(patch.acpSessionId !== undefined ? { acpSessionId: patch.acpSessionId } : {}),
+      ...(patch.profileSnapshotJson !== undefined ? { profileSnapshotJson: patch.profileSnapshotJson } : {}),
+      ...(patch.systemPromptHash !== undefined ? { systemPromptHash: patch.systemPromptHash } : {}),
+    };
+    this.db
+      .prepare(
+        `UPDATE chat_session_generations
+         SET runtime = ?, cwd = ?, acp_session_id = ?, profile_snapshot_json = ?, system_prompt_hash = ?
+         WHERE id = ?`,
+      )
+      .run(
+        next.runtime ?? null,
+        next.cwd ?? null,
+        next.acpSessionId ?? null,
+        next.profileSnapshotJson ?? null,
+        next.systemPromptHash ?? null,
+        id,
+      );
+    return next;
   }
 
   closeSessionGeneration(

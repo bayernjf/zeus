@@ -71,7 +71,12 @@ export interface AcpClientInfo {
 export interface AcpSessionCapabilities {
   resume?: boolean;
   close?: boolean;
-  systemPrompt?: boolean | { mode?: 'append' | 'override' };
+  /**
+   * `boolean`, the spike's `{mode: 'append'|'override'}` shorthand, or the
+   * schema 1.16 shape `{mode: {override: {}}}` (an object with no `mode` means
+   * `append` only).
+   */
+  systemPrompt?: boolean | { mode?: 'append' | 'override' | { override?: unknown } | null } | null;
   [key: string]: unknown;
 }
 
@@ -142,7 +147,21 @@ export interface AcpNewSessionParams {
   cwd?: string;
   mcpServers?: unknown[];
   /** Identity injection via the protocol field (only when the agent advertises it). */
-  systemPrompt?: string;
+  systemPrompt?: AcpSystemPrompt;
+}
+
+/** Schema 1.16 client-authored instructions: `{ mode, content: ContentBlock[] }`. */
+export interface AcpSystemPrompt {
+  mode: 'append' | 'override';
+  content: { type: 'text'; text: string }[];
+}
+
+export interface AcpResumeParams {
+  sessionId: string;
+  cwd?: string;
+  mcpServers?: unknown[];
+  /** Clients SHOULD re-send the system prompt on load/resume. */
+  systemPrompt?: AcpSystemPrompt;
 }
 
 export interface AcpNewSessionResult {
@@ -155,7 +174,10 @@ export interface AcpPromptResult {
 }
 
 export interface AcpSessionResult {
-  sessionId: string;
+  /** `session/new` returns it; `session/load` / `session/resume` may omit it. */
+  sessionId?: string;
+  modes?: unknown;
+  [key: string]: unknown;
 }
 
 export interface AcpClientOptions {
@@ -218,11 +240,15 @@ export function probeCapabilities(result: AcpInitializeResult): AcpCapabilityPro
   const sp = session.systemPrompt;
   let supported = false;
   let mode: 'append' | 'override' | undefined;
-  if (typeof sp === 'object' && sp !== null) {
+  if (sp === true) {
     supported = true;
-    if (sp.mode === 'append' || sp.mode === 'override') mode = sp.mode;
-  } else if (sp === true) {
+    mode = 'append';
+  } else if (typeof sp === 'object' && sp !== null) {
     supported = true;
+    const rawMode = (sp as Record<string, unknown>).mode;
+    if (rawMode === 'append' || rawMode === 'override') mode = rawMode;
+    else if (rawMode && typeof rawMode === 'object' && (rawMode as Record<string, unknown>).override != null) mode = 'override';
+    else mode = 'append';
   }
   return {
     protocolVersion: result.protocolVersion,
@@ -604,18 +630,22 @@ export class AcpClient {
   }
 
   /** `session/load`: resume and replay history notifications (top-level `loadSession` capability). */
-  load(sessionId: string, systemPrompt?: string): Promise<AcpSessionResult> {
+  load(params: AcpResumeParams): Promise<AcpSessionResult> {
     return this.call<AcpSessionResult>('session/load', {
-      sessionId,
-      ...(systemPrompt === undefined ? {} : { systemPrompt }),
+      sessionId: params.sessionId,
+      ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
+      mcpServers: params.mcpServers ?? [],
+      ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),
     });
   }
 
   /** `session/resume`: resume without replaying history (sessionCapabilities.resume). */
-  resume(sessionId: string, systemPrompt?: string): Promise<AcpSessionResult> {
+  resume(params: AcpResumeParams): Promise<AcpSessionResult> {
     return this.call<AcpSessionResult>('session/resume', {
-      sessionId,
-      ...(systemPrompt === undefined ? {} : { systemPrompt }),
+      sessionId: params.sessionId,
+      ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
+      mcpServers: params.mcpServers ?? [],
+      ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),
     });
   }
 
