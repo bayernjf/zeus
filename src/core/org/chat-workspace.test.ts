@@ -11,6 +11,7 @@ import {
   isForbiddenChildEnvKey,
   isPathInsideRoot,
   isSensitivePath,
+  removePrivateChatWorkspace,
   resolveAllowedRepo,
   workspaceLabelFor,
 } from './chat-workspace.js';
@@ -201,5 +202,35 @@ describe('chat workspace: child env allow-list', () => {
     });
     expect(env[loginName]).toBe('secret-value');
     expect(env[tokenName]).toBeUndefined();
+  });
+});
+
+describe('removePrivateChatWorkspace (T0-M10a a5)', () => {
+  it('removes only the conversation child directory under the workspaces root', () => {
+    const root = tempDir();
+    const dir = ensurePrivateChatWorkspace(root, 'cv_test');
+    writeFileSync(join(dir, 'note.txt'), 'hello');
+    expect(existsSync(dir)).toBe(true);
+
+    expect(removePrivateChatWorkspace(root, 'cv_test')).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(root)).toBe(true);
+  });
+
+  it('refuses ids that are not a single safe path segment', () => {
+    const root = tempDir();
+    const sibling = join(root, 'outside');
+    mkdirSync(sibling);
+    expect(removePrivateChatWorkspace(root, '../outside')).toBe(false);
+    expect(removePrivateChatWorkspace(root, 'a/b')).toBe(false);
+    expect(removePrivateChatWorkspace(root, '..')).toBe(false);
+    expect(removePrivateChatWorkspace(root, '')).toBe(false);
+    expect(existsSync(sibling)).toBe(true);
+    expect(existsSync(root)).toBe(true);
+  });
+
+  it('treats an already-absent directory as clean', () => {
+    const root = tempDir();
+    expect(removePrivateChatWorkspace(root, 'cv_missing')).toBe(true);
   });
 });

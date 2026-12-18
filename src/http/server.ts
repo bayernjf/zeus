@@ -121,6 +121,7 @@ import {
   answerChatPermissionRoute,
   cancelChatTurnRoute,
   createChatConversationRoute,
+  deleteChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
   listChatEmployeesRoute,
@@ -3541,6 +3542,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listChatMessagesRoute(chat, request, reply));
       app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         patchChatConversationRoute(chat, request, reply));
+      // T0-M10a a5: delete an idle conversation (409 while a turn runs; the
+      // private workspace is removed, a repo-bound directory is never touched).
+      app.delete('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        deleteChatConversationRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
       // T0-M10c: switch a conversation's workspace (idle only; repos from

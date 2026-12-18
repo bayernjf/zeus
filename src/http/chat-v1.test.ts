@@ -3,13 +3,15 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
 import { ChatConcurrencyLimitError, ChatWorkspaceNotAllowedError } from '../core/org/chat-turn-service.js';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { ensurePrivateChatWorkspace } from '../core/org/chat-workspace.js';
+import { mkdtempSync, realpathSync, existsSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   answerChatPermissionRoute,
   cancelChatTurnRoute,
   createChatConversationRoute,
+  deleteChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
   listChatEmployeesRoute,
@@ -852,5 +854,103 @@ describe('chat workspace binding and permission card routes (T0-M10c)', () => {
       body: { outcome: 'selected', scope: 'forever' },
     }), invalidScope.f);
     expect(invalidScope.r.statusCode).toBe(400);
+  });
+});
+
+describe('chat conversation rename / delete (T0-M10a a5)', () => {
+  it('trims rename titles to one line and rejects empty or over-long titles', () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const ok = reply();
+    patchChatConversationRoute(
+      deps,
+      request({ params: { id: conversation.id }, body: { title: '  新 标题\n第二行  ' } }),
+      ok.f,
+    );
+    expect(ok.r.statusCode).toBe(200);
+    expect((ok.r.body as { conversation: { title: string } }).conversation.title).toBe('新 标题 第二行');
+
+    const empty = reply();
+    patchChatConversationRoute(deps, request({ params: { id: conversation.id }, body: { title: '   ' } }), empty.f);
+    expect(empty.r.statusCode).toBe(400);
+    expect((empty.r.body as { code: string }).code).toBe('CHAT_TITLE_INVALID');
+    expect(deps.store.getConversation(conversation.id)?.title).toBe('新 标题 第二行');
+
+    const tooLong = reply();
+    patchChatConversationRoute(
+      deps,
+      request({ params: { id: conversation.id }, body: { title: '标'.repeat(121) } }),
+      tooLong.f,
+    );
+    expect(tooLong.r.statusCode).toBe(400);
+    expect((tooLong.r.body as { code: string }).code).toBe('CHAT_TITLE_INVALID');
+    expect(deps.store.getConversation(conversation.id)?.title).toBe('新 标题 第二行');
+  });
+
+  it('deletes an idle private conversation with its rows and private workspace, never a repo directory', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-ws-del-')));
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-repo-del-')));
+    writeFileSync(join(repo, 'keep.txt'), 'keep');
+    const deps = makeDeps({ workspacesRoot: root, turnService: { hasRunningTurn: vi.fn(() => false) } as never });
+
+    const conv = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const wsDir = ensurePrivateChatWorkspace(root, conv.id);
+    writeFileSync(join(wsDir, 'draft.txt'), 'draft');
+    deps.store.appendMessage({ conversationId: conv.id, role: 'user', content: 'hi' });
+    const settled = deps.store.createTurn({ conversationId: conv.id, employeeId: 'doubao', runtime: 'doubao' });
+    deps.store.updateTurn(settled.id, { status: 'completed' });
+    deps.store.createSessionGeneration({ conversationId: conv.id, kind: 'new' });
+
+    const out = reply();
+    deleteChatConversationRoute(deps, request({ params: { id: conv.id } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect(out.r.body).toEqual({ deleted: true, id: conv.id });
+    expect(deps.store.getConversation(conv.id)).toBeUndefined();
+    expect(deps.store.listMessages(conv.id)).toEqual([]);
+    expect(deps.store.listTurns(conv.id)).toEqual([]);
+    expect(deps.store.listSessionGenerations(conv.id)).toEqual([]);
+    expect(existsSync(wsDir)).toBe(false);
+    expect(existsSync(root)).toBe(true);
+
+    const repoConv = deps.store.createConversation({
+      employeeId: 'doubao', runtimeId: 'doubao', workspaceKind: 'repo', workspaceDir: repo, workspaceLabel: 'repo',
+    });
+    const repoOut = reply();
+    deleteChatConversationRoute(deps, request({ params: { id: repoConv.id } }), repoOut.f);
+    expect(repoOut.r.statusCode).toBe(200);
+    expect(deps.store.getConversation(repoConv.id)).toBeUndefined();
+    expect(existsSync(join(repo, 'keep.txt'))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  it('refuses to delete while a turn runs (store or in-memory) and 404s an unknown id', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-ws-run-')));
+    const deps = makeDeps({ workspacesRoot: root, turnService: { hasRunningTurn: vi.fn(() => false) } as never });
+    const conv = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const wsDir = ensurePrivateChatWorkspace(root, conv.id);
+    const turn = deps.store.createTurn({ conversationId: conv.id, employeeId: 'doubao', runtime: 'doubao' });
+    deps.store.updateTurn(turn.id, { status: 'running' });
+
+    const blocked = reply();
+    deleteChatConversationRoute(deps, request({ params: { id: conv.id } }), blocked.f);
+    expect(blocked.r.statusCode).toBe(409);
+    expect((blocked.r.body as { code: string }).code).toBe('CHAT_CONVERSATION_RUNNING');
+    expect(deps.store.getConversation(conv.id)).toBeDefined();
+    expect(existsSync(wsDir)).toBe(true);
+
+    const deps2 = makeDeps({ workspacesRoot: root, turnService: { hasRunningTurn: vi.fn(() => true) } as never });
+    const conv2 = deps2.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const inMemory = reply();
+    deleteChatConversationRoute(deps2, request({ params: { id: conv2.id } }), inMemory.f);
+    expect(inMemory.r.statusCode).toBe(409);
+    expect((inMemory.r.body as { code: string }).code).toBe('CHAT_CONVERSATION_RUNNING');
+    expect(deps2.store.getConversation(conv2.id)).toBeDefined();
+
+    const missing = reply();
+    deleteChatConversationRoute(deps2, request({ params: { id: 'cv_missing' } }), missing.f);
+    expect(missing.r.statusCode).toBe(404);
+    rmSync(root, { recursive: true, force: true });
   });
 });
