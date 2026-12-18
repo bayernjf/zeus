@@ -7,8 +7,8 @@ import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { MemoryChatStore, type ChatStore } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
-import { TurnRegistry } from './chat-turn-lifecycle.js';
-import { ChatTurnService } from './chat-turn-service.js';
+import { TurnRegistry, CANCELLED_TURN_NOTE } from './chat-turn-lifecycle.js';
+import { ChatTurnService, ChatTurnInProgressError, ChatConcurrencyLimitError } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
 
 /**
@@ -18,13 +18,14 @@ import type { ChatTurnExecutor } from './chat-turn-exec.js';
  * fake-server tests; here the turn service only ever receives whole strings.
  */
 
-type Scenario = 'streaming' | 'permission' | 'crash';
+type Scenario = 'streaming' | 'permission' | 'crash' | 'hang' | 'wedged';
 
 function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').spawn {
   return ((_command: string, _args: string[], _spawnOptions: Record<string, unknown>) => {
     const stdout = new Readable({ read() {} });
     const stderr = new Readable({ read() {} });
     let pendingPermissionPromptId: number | string | undefined;
+    let hangingPromptId: number | string | undefined;
 
     const push = (message: unknown): void => {
       stdout.push(`${JSON.stringify(message)}\n`);
@@ -57,6 +58,13 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
       } else if (request.method === 'session/new') {
         result = { sessionId: 'fake-session-1', modes: ['default', 'auto'] };
       } else if (request.method === 'session/prompt') {
+        if (scenario === 'hang' || scenario === 'wedged') {
+          // 'hang' honours session/cancel; 'wedged' ignores it and only dies
+          // when the client tears the process group down.
+          pushUpdate('fake-session-1', textChunk('agent_message_chunk', 'partial before stop'));
+          hangingPromptId = request.id;
+          return;
+        }
         if (scenario === 'permission') {
           pushUpdate('fake-session-1', textChunk('agent_message_chunk', 'running a command'));
           push({
@@ -97,6 +105,10 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
             const promptId = pendingPermissionPromptId;
             pendingPermissionPromptId = undefined;
             push({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
+          } else if (scenario === 'hang' && parsed.method === 'session/cancel' && hangingPromptId !== undefined) {
+            const promptId = hangingPromptId;
+            hangingPromptId = undefined;
+            push({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
           } else {
             respond(parsed);
           }
@@ -112,7 +124,13 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
   }) as unknown as typeof import('node:child_process').spawn;
 }
 
-function makeService(overrides: { spawnImpl?: typeof import('node:child_process').spawn; oneShotExecutor?: ChatTurnExecutor } = {}): {
+function makeService(overrides: {
+  spawnImpl?: typeof import('node:child_process').spawn;
+  oneShotExecutor?: ChatTurnExecutor;
+  cancelGraceMs?: number;
+  maxRunningTurns?: number;
+  maxRunningTurnsPerEmployee?: number;
+} = {}): {
   store: ChatStore;
   hub: ChatTurnEventHub;
   service: ChatTurnService;
@@ -130,10 +148,25 @@ function makeService(overrides: { spawnImpl?: typeof import('node:child_process'
   return { store, hub, service };
 }
 
+/**
+ * M10b b2: one spawn per attempt, so a retried turn can face a different fake
+ * agent than the attempt that failed (the retry path must not depend on the
+ * first attempt's script).
+ */
+function sequenceSpawn(scenarios: Scenario[]): typeof import('node:child_process').spawn {
+  const impls = scenarios.map(scenario => fakeAcpSpawn(scenario));
+  let index = 0;
+  return ((command: string, args: string[], options: Record<string, unknown>) => {
+    const impl = impls[Math.min(index, impls.length - 1)]!;
+    index += 1;
+    return impl(command, args, options);
+  }) as unknown as typeof import('node:child_process').spawn;
+}
+
 function settle(hub: ChatTurnEventHub, turnId: string): Promise<ChatStreamEvent> {
   return new Promise(resolve => {
     const unsubscribe = hub.subscribe(turnId, event => {
-      if (event.type === 'done' || event.type === 'error') {
+      if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled') {
         unsubscribe();
         resolve(event);
       }
@@ -244,5 +277,351 @@ describe('ChatTurnService', () => {
 
     const agent = store.listMessages(conversation.id).find(m => m.role === 'agent');
     expect(agent).toMatchObject({ content: '一次性回答', runtime: 'auriga', status: 'complete' });
+  });
+});
+
+describe('ChatTurnService.cancelTurn (M10b b1)', () => {
+  it('cancels a running turn and settles it cancelled, not failed', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'long answer' });
+    const terminal = settle(hub, turn.id);
+    await until(() => hub.snapshot(turn.id)?.accumulatedText === 'partial before stop');
+
+    const result = service.cancelTurn(turn.id);
+    expect(result.ok).toBe(true);
+    // ① the stop is durable before the agent even acknowledges it.
+    expect(store.getTurn(turn.id)?.cancelRequested).toBe(true);
+
+    expect((await terminal).type).toBe('cancelled');
+    expect(store.getTurn(turn.id)?.status).toBe('cancelled');
+
+    const messages = store.listMessages(conversation.id);
+    const agent = messages.find(m => m.role === 'agent');
+    // The partial body stays on its row; the stop is a reason-only system row.
+    expect(agent).toMatchObject({ content: 'partial before stop', status: 'cancelled' });
+    expect(messages.some(m => m.role === 'system' && m.content === CANCELLED_TURN_NOTE)).toBe(true);
+  });
+
+  it('answers every pending permission with cancelled on the way out', async () => {
+    const { store, service } = makeService({ spawnImpl: fakeAcpSpawn('permission') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'run a command' });
+
+    await until(() => store.listEvents(turn.id).some(e => e.kind === 'permission' && e.status === 'pending'));
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+
+    const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
+    expect(permission?.status).toBe('cancelled');
+    expect(permission?.answeredAt).toBeTruthy();
+  });
+
+  it('kills a wedged turn after the grace period instead of waiting forever', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('wedged'), cancelGraceMs: 20 });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'never answers' });
+    const terminal = settle(hub, turn.id);
+    await until(() => hub.snapshot(turn.id)?.accumulatedText === 'partial before stop');
+
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+    // The agent ignores session/cancel, so only the kill can end this - and the
+    // turn must still read as cancelled rather than as a crash.
+    expect((await terminal).type).toBe('cancelled');
+    expect(store.getTurn(turn.id)?.status).toBe('cancelled');
+  });
+
+  it('refuses to cancel an unknown or already settled turn', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '1+1' });
+    await settle(hub, turn.id);
+
+    expect(service.cancelTurn(turn.id)).toEqual({ ok: false, reason: 'not_running' });
+    expect(service.cancelTurn('no-such-turn')).toEqual({ ok: false, reason: 'not_found' });
+  });
+
+  it('drops the one-shot answer when the turn was stopped meanwhile', async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { store, hub, service } = makeService({
+      oneShotExecutor: {
+        run: async () => {
+          await gate;
+          return { output: '迟到的回答', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 5, exitCode: 0, dir: '/tmp/x' };
+        },
+      },
+    });
+    const conversation = store.createConversation({ employeeId: 'auriga', runtimeId: 'auriga' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'hi' });
+    const terminal = settle(hub, turn.id);
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+    release?.();
+
+    // The one-shot child cannot be interrupted, so its answer arrives anyway -
+    // it must not be published or written as a completed turn.
+    expect((await terminal).type).toBe('cancelled');
+    expect(store.getTurn(turn.id)?.status).toBe('cancelled');
+    expect(hub.snapshot(turn.id)?.accumulatedText).toBe('');
+    const agent = store.listMessages(conversation.id).find(m => m.role === 'agent');
+    expect(agent?.content).toBe('');
+  });
+});
+
+describe('ChatTurnService.startTurn idempotency (M10b b3)', () => {
+  it('answers a repeated client request with the same turn and runs nothing twice', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const first = service.startTurn({ conversation, skills: [], history: [], userText: '1+1', clientRequestId: 'req-1' });
+    const terminal = settle(hub, first.turn.id);
+    const second = service.startTurn({ conversation, skills: [], history: [], userText: '1+1', clientRequestId: 'req-1' });
+    await terminal;
+
+    expect(second.duplicate).toBe(true);
+    expect(second.turn.id).toBe(first.turn.id);
+    expect(second.userMessage.id).toBe(first.userMessage.id);
+    // One question, one answer: the repeat must not have opened an attempt.
+    const messages = store.listMessages(conversation.id);
+    expect(messages.filter(m => m.role === 'user')).toHaveLength(1);
+    expect(messages.filter(m => m.role === 'agent')).toHaveLength(1);
+    expect(store.getTurn(first.turn.id)?.attemptCount).toBe(1);
+  });
+
+  it('replays a repeat while the first turn is still running instead of refusing it', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const first = service.startTurn({ conversation, skills: [], history: [], userText: 'run', clientRequestId: 'req-2' });
+    await until(() => hub.snapshot(first.turn.id)?.accumulatedText === 'partial before stop');
+
+    // A plain second submit would hit the single-flight gate; the same key must not.
+    expect(() => service.startTurn({ conversation, skills: [], history: [], userText: 'run' })).toThrow(ChatTurnInProgressError);
+    const repeat = service.startTurn({ conversation, skills: [], history: [], userText: 'run', clientRequestId: 'req-2' });
+    expect(repeat.duplicate).toBe(true);
+    expect(repeat.turn.id).toBe(first.turn.id);
+    expect(store.getTurn(first.turn.id)?.status).toBe('running');
+  });
+
+  it('scopes the key to the conversation and refuses to replay a turn without its question', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const a = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a', clientRequestId: 'req-3' });
+    const terminalA = settle(hub, a.turn.id);
+    const b = service.startTurn({ conversation: other, skills: [], history: [], userText: 'b', clientRequestId: 'req-3' });
+    const terminalB = settle(hub, b.turn.id);
+    expect(b.duplicate).toBeUndefined();
+    expect(b.turn.id).not.toBe(a.turn.id);
+    await terminalA;
+    await terminalB;
+
+    // A row whose question never landed cannot be replayed, and creating a
+    // second turn under the same key would break the unique index.
+    const orphanConversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const orphan = store.createTurn({
+      conversationId: orphanConversation.id,
+      employeeId: 'doubao',
+      runtime: 'doubao',
+      clientRequestId: 'req-4',
+    });
+    expect(orphan.clientRequestId).toBe('req-4');
+    expect(() =>
+      service.startTurn({ conversation: orphanConversation, skills: [], history: [], userText: 'x', clientRequestId: 'req-4' }),
+    ).toThrow(/has no user row/);
+  });
+});
+
+describe('ChatTurnService concurrency caps (M10b b5)', () => {
+  it('refuses a new turn when the global cap is full and leaves no row behind', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang'), maxRunningTurns: 1 });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const running = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a' });
+    await until(() => hub.snapshot(running.turn.id)?.accumulatedText === 'partial before stop');
+
+    let thrown: unknown;
+    try {
+      service.startTurn({ conversation: other, skills: [], history: [], userText: 'b' });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ChatConcurrencyLimitError);
+    expect(thrown).toMatchObject({ scope: 'global', limit: 1, running: 1 });
+    // Nothing is queued and nothing is written: the refused turn leaves no trace.
+    expect(store.listTurns(other.id)).toEqual([]);
+    expect(store.listMessages(other.id)).toEqual([]);
+  });
+
+  it('caps per employee and leaves another employee free', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang'), maxRunningTurnsPerEmployee: 1 });
+    const doubaoA = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const doubaoB = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    // Same runtime, different employee: the cap counts employees, not runtimes.
+    const codebuddy = store.createConversation({ employeeId: 'codebuddy', runtimeId: 'doubao' });
+
+    const running = service.startTurn({ conversation: doubaoA, skills: [], history: [], userText: 'a' });
+    await until(() => hub.snapshot(running.turn.id)?.accumulatedText === 'partial before stop');
+
+    expect(() => service.startTurn({ conversation: doubaoB, skills: [], history: [], userText: 'b' }))
+      .toThrow(ChatConcurrencyLimitError);
+    const second = service.startTurn({ conversation: codebuddy, skills: [], history: [], userText: 'c' });
+    expect(second.turn.status).toBe('running');
+    expect(store.listRunningTurns()).toHaveLength(2);
+  });
+
+  it('frees the slot once a turn settles and stays unlimited by default', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['streaming', 'streaming']), maxRunningTurns: 1 });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const running = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a' });
+    expect((await settle(hub, running.turn.id)).type).toBe('done');
+
+    const second = service.startTurn({ conversation: other, skills: [], history: [], userText: 'b' });
+    expect((await settle(hub, second.turn.id)).type).toBe('done');
+
+    // No cap configured: two conversations may run at once.
+    const unlimited = makeService({ spawnImpl: fakeAcpSpawn('hang') });
+    const a = unlimited.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const b = unlimited.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    unlimited.service.startTurn({ conversation: a, skills: [], history: [], userText: 'a' });
+    unlimited.service.startTurn({ conversation: b, skills: [], history: [], userText: 'b' });
+    expect(unlimited.store.listRunningTurns()).toHaveLength(2);
+  });
+
+  it('counts a retry as a new running turn', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['crash', 'hang']), maxRunningTurns: 1 });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const failed = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a' });
+    expect((await settle(hub, failed.turn.id)).type).toBe('error');
+
+    const running = service.startTurn({ conversation: other, skills: [], history: [], userText: 'b' });
+    await until(() => hub.snapshot(running.turn.id)?.accumulatedText === 'partial before stop');
+
+    // The failed turn is retryable, but a retry would put a second turn into
+    // `running` while the cap is full.
+    expect(() => service.retryTurn(failed.turn.id, { skills: [] })).toThrow(ChatConcurrencyLimitError);
+    expect(store.getTurn(failed.turn.id)?.status).toBe('failed');
+  });
+});
+
+describe('ChatTurnService.retryTurn (M10b b2)', () => {
+  it('runs a cancelled turn again on a new attempt without asking twice', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['hang', 'streaming']) });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '1+1 等于几' });
+    const stopped = settle(hub, turn.id);
+    await until(() => hub.snapshot(turn.id)?.accumulatedText === 'partial before stop');
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+    expect((await stopped).type).toBe('cancelled');
+
+    // Subscribe before the retry so the new terminal event cannot be missed.
+    const retried = settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] }).ok).toBe(true);
+
+    // The reopened turn must not carry the previous attempt's outcome.
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'running', cancelRequested: false });
+    expect(store.getTurn(turn.id)?.endedAt).toBeUndefined();
+    expect(store.getTurn(turn.id)?.failureKind).toBeUndefined();
+
+    expect((await retried).type).toBe('done');
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'completed', attemptCount: 2 });
+
+    const messages = store.listMessages(conversation.id);
+    // One question only: a retry re-runs the turn, it never appends a user row.
+    expect(messages.filter(m => m.role === 'user')).toHaveLength(1);
+    const agents = messages.filter(m => m.role === 'agent');
+    // The stopped attempt keeps its partial body as history; the retry answers
+    // on a fresh agent row.
+    expect(agents.map(m => m.attempt)).toEqual([1, 2]);
+    expect(agents[0]).toMatchObject({ content: 'partial before stop', status: 'cancelled' });
+    expect(agents[1]).toMatchObject({ content: '1+1 等于 2。', status: 'complete' });
+    expect(store.listTurnAttempts(turn.id).map(a => a.attempt)).toEqual([1, 2]);
+  });
+
+  it('retries a failed turn and clears the old failure on the way out', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['crash', 'streaming']) });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'run' });
+    expect((await settle(hub, turn.id)).type).toBe('error');
+    expect(store.getTurn(turn.id)?.failureKind).toBeTruthy();
+
+    const retried = settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] }).ok).toBe(true);
+    expect((await retried).type).toBe('done');
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'completed', attemptCount: 2 });
+    expect(store.getTurn(turn.id)?.failureKind).toBeUndefined();
+  });
+
+  it('reuses the original question and keeps the previous attempt as history', async () => {
+    const seen: { userText: string; history: { role: string; attempt?: number; content: string }[] }[] = [];
+    let failFirst = true;
+    const { store, hub, service } = makeService({
+      oneShotExecutor: {
+        run: async input => {
+          seen.push({
+            userText: input.userText,
+            history: input.history.map(m => ({ role: m.role, content: m.content, ...(m.attempt !== undefined ? { attempt: m.attempt } : {}) })),
+          });
+          if (failFirst) throw new Error('boom');
+          return { output: '第二次答上来了', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 5, exitCode: 0, dir: '/tmp/x' };
+        },
+      },
+    });
+    const conversation = store.createConversation({ employeeId: 'auriga', runtimeId: 'auriga' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '帮我建一张卡' });
+    expect((await settle(hub, turn.id)).type).toBe('error');
+    failFirst = false;
+
+    const retried = settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] }).ok).toBe(true);
+    expect((await retried).type).toBe('done');
+
+    expect(seen[1]?.userText).toBe('帮我建一张卡');
+    // The question travels as `userText`; replaying it as history would ask twice.
+    expect(seen[1]?.history.some(m => m.role === 'user')).toBe(false);
+    expect(seen[1]?.history.some(m => m.role === 'agent' && m.attempt === 1)).toBe(true);
+    expect(store.listMessages(conversation.id).filter(m => m.role === 'user')).toHaveLength(1);
+  });
+
+  it('refuses a completed turn, an unknown turn and a turn whose question row is gone', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '1+1' });
+    await settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] })).toEqual({ ok: false, reason: 'not_retryable' });
+    expect(service.retryTurn('no-such-turn', { skills: [] })).toEqual({ ok: false, reason: 'not_found' });
+
+    const orphan = store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+    store.updateTurn(orphan.id, { status: 'failed', failureKind: 'exit_error' });
+    expect(service.retryTurn(orphan.id, { skills: [] })).toEqual({ ok: false, reason: 'prompt_missing' });
+  });
+
+  it('refuses to retry while the conversation already has a turn running', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['crash', 'hang']) });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'first' });
+    expect((await settle(hub, turn.id)).type).toBe('error');
+
+    const second = service.startTurn({ conversation, skills: [], history: [], userText: 'second' });
+    await until(() => hub.snapshot(second.turn.id)?.accumulatedText === 'partial before stop');
+
+    // Single-flight is a conversation rule: the retry must not race the new turn.
+    expect(service.retryTurn(turn.id, { skills: [] })).toEqual({ ok: false, reason: 'in_progress' });
+    expect(store.getTurn(turn.id)?.status).toBe('failed');
   });
 });

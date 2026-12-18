@@ -195,6 +195,63 @@ describe('SqliteChatStore', () => {
     expect(store.listRunningTurns()).toHaveLength(0);
   });
 
+  it('clears a turn outcome when the patch passes null (M10b b2 retry)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    store.updateTurn(turn.id, {
+      status: 'cancelled',
+      endedAt: now.toISOString(),
+      durationMs: 5000,
+      failureKind: 'timeout',
+      cancelRequested: true,
+    });
+    expect(store.getTurn(turn.id)).toMatchObject({ endedAt: now.toISOString(), durationMs: 5000, failureKind: 'timeout' });
+
+    // `null` clears the column; `undefined` would leave it untouched.
+    const reopened = store.updateTurn(turn.id, {
+      status: 'running',
+      endedAt: null,
+      durationMs: null,
+      failureKind: null,
+      cancelRequested: false,
+    });
+    expect(reopened).toMatchObject({ status: 'running', cancelRequested: false });
+    expect(reopened?.endedAt).toBeUndefined();
+    expect(reopened?.durationMs).toBeUndefined();
+    expect(reopened?.failureKind).toBeUndefined();
+    // …and the row itself, not just the returned object, lost the old outcome.
+    const reread = store.getTurn(turn.id);
+    expect(reread?.endedAt).toBeUndefined();
+    expect(reread?.durationMs).toBeUndefined();
+    expect(reread?.failureKind).toBeUndefined();
+  });
+
+  it('looks a turn up by client request id and keeps the key unique per conversation (M10b b3)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: first.id, employeeId: 'emp-1', runtime: 'doubao', clientRequestId: 'req-1' });
+
+    expect(store.getTurnByClientRequestId(first.id, 'req-1')?.id).toBe(turn.id);
+    // The key is scoped to the conversation, exactly like the unique index.
+    expect(store.getTurnByClientRequestId(other.id, 'req-1')).toBeUndefined();
+    expect(store.getTurnByClientRequestId(first.id, 'req-2')).toBeUndefined();
+    // A second turn under the same key in the same conversation is refused by
+    // the index — this is what makes a double submit safe across processes.
+    expect(() =>
+      store.createTurn({ conversationId: first.id, employeeId: 'emp-1', runtime: 'doubao', clientRequestId: 'req-1' }),
+    ).toThrow();
+    // …while the same key in another conversation is a different turn.
+    expect(store.createTurn({ conversationId: other.id, employeeId: 'emp-1', runtime: 'doubao', clientRequestId: 'req-1' }).id)
+      .not.toBe(turn.id);
+  });
+
   it('round-trips chat_events and transitions a permission status', () => {
     const db = openSqlite(':memory:');
     migrate(db);
@@ -230,4 +287,95 @@ describe('SqliteChatStore', () => {
     expect(store.listEvents(turn.id)[1]?.status).toBe('answered');
     expect(store.updateEventStatus('missing', { status: 'cancelled' })).toBeUndefined();
   });
-})
+
+  it('persists workspace binding columns and permission mode (0036)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const created = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    expect(created.workspaceKind).toBe('private');
+    expect(created.permissionMode).toBe('ask');
+    expect(store.getConversation(created.id)?.workspaceKind).toBe('private');
+
+    const updated = store.updateConversation(created.id, {
+      workspaceKind: 'repo',
+      workspaceDir: '/Users/x/repo',
+      workspaceLabel: 'repo',
+      harnessSessionId: null,
+    });
+    expect(updated).toMatchObject({ workspaceKind: 'repo', workspaceDir: '/Users/x/repo', workspaceLabel: 'repo' });
+    const reread = store.getConversation(created.id);
+    expect(reread).toMatchObject({ workspaceKind: 'repo', workspaceDir: '/Users/x/repo', workspaceLabel: 'repo' });
+  });
+
+  it('resolves a pending event only once (first-answer-wins)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    const event = store.appendEvent({
+      turnId: turn.id,
+      conversationId: conversation.id,
+      kind: 'permission',
+      status: 'pending',
+      payloadJson: JSON.stringify({ permissionId: 'perm-1' }),
+    });
+    expect(store.resolvePendingEvent(event.id, { status: 'answered', answeredAt: '2026-12-18T08:00:01.000Z' })).toBe(true);
+    expect(store.resolvePendingEvent(event.id, { status: 'cancelled', answeredAt: '2026-12-18T08:00:02.000Z' })).toBe(false);
+    expect(store.getEvent(event.id)?.status).toBe('answered');
+    expect(store.resolvePendingEvent('missing', { status: 'expired' })).toBe(false);
+  });
+
+  it('creates, lists and closes session generations (cwd switch)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const first = store.createSessionGeneration({ conversationId: conversation.id, runtime: 'doubao', cwd: '/ws/1', kind: 'new' });
+    const closed = store.closeSessionGeneration(first.id, 'cwd_switch', '2026-12-18T08:01:00.000Z');
+    expect(closed).toMatchObject({ closedReason: 'cwd_switch', closedAt: '2026-12-18T08:01:00.000Z' });
+    const second = store.createSessionGeneration({ conversationId: conversation.id, runtime: 'doubao', cwd: '/repo/a', kind: 'new' });
+    const list = store.listSessionGenerations(conversation.id);
+    expect(list.map(g => g.id)).toEqual([first.id, second.id]);
+    expect(list[0]?.closedReason).toBe('cwd_switch');
+    expect(list[1]?.closedAt).toBeUndefined();
+    expect(store.getSessionGeneration(second.id)?.cwd).toBe('/repo/a');
+    expect(store.closeSessionGeneration('missing', 'cwd_switch')).toBeUndefined();
+  });
+
+  it('records the session id and profile snapshot on a generation after session/new (M10d)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const generation = store.createSessionGeneration({ conversationId: conversation.id, kind: 'new' });
+    expect(generation.acpSessionId).toBeUndefined();
+    expect(generation.profileSnapshotJson).toBeUndefined();
+
+    const snapshot = JSON.stringify({ employeeId: 'emp-1', role: '文档助手', systemPrompt: '你是小豆。', skills: ['docs'], capturedAt: '2026-12-18T08:00:00.000Z' });
+    const updated = store.updateSessionGeneration(generation.id, {
+      runtime: 'doubao',
+      cwd: '/ws/private',
+      acpSessionId: 'sess-1',
+      profileSnapshotJson: snapshot,
+      systemPromptHash: 'hash-1',
+    });
+    expect(updated).toMatchObject({
+      runtime: 'doubao',
+      cwd: '/ws/private',
+      acpSessionId: 'sess-1',
+      profileSnapshotJson: snapshot,
+      systemPromptHash: 'hash-1',
+    });
+    expect(store.getSessionGeneration(generation.id)).toMatchObject({
+      acpSessionId: 'sess-1',
+      profileSnapshotJson: snapshot,
+      systemPromptHash: 'hash-1',
+    });
+    expect(store.updateSessionGeneration('missing', { acpSessionId: 'x' })).toBeUndefined();
+
+    // New close reasons used by M10d round-trip through the TEXT column.
+    expect(store.closeSessionGeneration(generation.id, 'fallback')?.closedReason).toBe('fallback');
+  });
+});

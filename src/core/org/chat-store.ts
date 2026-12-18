@@ -42,6 +42,8 @@ export const SESSION_GENERATION_CLOSED_REASONS = [
   'cwd_switch',
   'fallback',
   'idle_reclaim',
+  'session_lost',
+  'runtime_switch',
 ] as const;
 export type SessionGenerationClosedReason = (typeof SESSION_GENERATION_CLOSED_REASONS)[number];
 
@@ -57,6 +59,14 @@ export type ChatEventStatus = (typeof CHAT_EVENT_STATUSES)[number];
 export const MESSAGE_STATUSES = ['streaming', 'complete', 'failed', 'cancelled'] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
 
+/** T0-M10c: where a conversation executes (`private` = temp dir, `repo` = allowed repo). */
+export const CHAT_WORKSPACE_KINDS = ['private', 'repo'] as const;
+export type ChatWorkspaceKindName = (typeof CHAT_WORKSPACE_KINDS)[number];
+
+/** T0-M10c: permission mode; P1 ships only the default ask mode. */
+export const CHAT_PERMISSION_MODES = ['ask'] as const;
+export type ChatPermissionMode = (typeof CHAT_PERMISSION_MODES)[number];
+
 export interface Conversation {
   id: string;
   employeeId: string;
@@ -65,6 +75,12 @@ export interface Conversation {
   title: string;
   /** Reserved: written when a harness that supports resuming sessions answers. */
   harnessSessionId?: string | undefined;
+  /** T0-M10c: workspace binding (private temp dir by default, or an allowed repo). */
+  workspaceKind?: ChatWorkspaceKindName | undefined;
+  workspaceDir?: string | undefined;
+  workspaceLabel?: string | undefined;
+  /** T0-M10c: default `ask` — commands and out-of-workspace paths need confirmation. */
+  permissionMode?: ChatPermissionMode | undefined;
   createdAt: string;
   updatedAt: string;
 }
@@ -160,12 +176,39 @@ export interface CreateConversationInput {
   organizationId?: string | undefined;
   runtimeId: string;
   title?: string | undefined;
+  workspaceKind?: ChatWorkspaceKindName | undefined;
+  workspaceDir?: string | undefined;
+  workspaceLabel?: string | undefined;
 }
 
 export interface UpdateConversationPatch {
   title?: string | undefined;
   runtimeId?: string | undefined;
-  harnessSessionId?: string | undefined;
+  /** `null` clears the current resumable session (a workspace switch starts a new generation). */
+  harnessSessionId?: string | null | undefined;
+  workspaceKind?: ChatWorkspaceKindName | undefined;
+  workspaceDir?: string | undefined;
+  workspaceLabel?: string | undefined;
+  permissionMode?: ChatPermissionMode | undefined;
+}
+
+export interface CreateSessionGenerationInput {
+  conversationId: string;
+  runtime?: string | undefined;
+  cwd?: string | undefined;
+  acpSessionId?: string | undefined;
+  kind: SessionGenerationKind;
+  profileSnapshotJson?: string | undefined;
+  systemPromptHash?: string | undefined;
+}
+
+/** T0-M10d: fields filled in after a generation's session actually opens. */
+export interface UpdateSessionGenerationPatch {
+  runtime?: string | undefined;
+  cwd?: string | undefined;
+  acpSessionId?: string | undefined;
+  profileSnapshotJson?: string | undefined;
+  systemPromptHash?: string | undefined;
 }
 
 export interface AppendMessageInput {
@@ -196,9 +239,13 @@ export interface UpdateTurnPatch {
   attemptCount?: number | undefined;
   currentAttemptId?: string | undefined;
   startedAt?: string | undefined;
-  endedAt?: string | undefined;
-  durationMs?: number | undefined;
-  failureKind?: string | undefined;
+  /**
+   * M10b b2: `null` clears the column (a retried turn must not keep the previous
+   * attempt's outcome); `undefined` leaves it untouched.
+   */
+  endedAt?: string | null | undefined;
+  durationMs?: number | null | undefined;
+  failureKind?: string | null | undefined;
   cancelRequested?: boolean | undefined;
 }
 
@@ -262,6 +309,12 @@ export interface ChatStore {
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
   createTurn(input: CreateTurnInput): ChatTurn;
   getTurn(id: string): ChatTurn | undefined;
+  /**
+   * M10b b3: the turn a client request id already created in this conversation.
+   * The key is scoped per conversation, matching the unique index on
+   * `(conversation_id, client_request_id)`.
+   */
+  getTurnByClientRequestId(conversationId: string, clientRequestId: string): ChatTurn | undefined;
   listTurns(conversationId: string): ChatTurn[];
   updateTurn(id: string, patch: UpdateTurnPatch): ChatTurn | undefined;
   createTurnAttempt(input: CreateTurnAttemptInput): ChatTurnAttempt;
@@ -274,8 +327,25 @@ export interface ChatStore {
   appendEvent(input: AppendChatEventInput): ChatEvent;
   /** Events of one turn in publish order (the reconnect replay source). */
   listEvents(turnId: string): ChatEvent[];
+  getEvent(id: string): ChatEvent | undefined;
   /** Permission-event status transition (pending → answered/expired/cancelled). */
   updateEventStatus(id: string, patch: UpdateChatEventPatch): ChatEvent | undefined;
+  /**
+   * M10c: first-answer-wins transition. Only a row still `pending` is flipped;
+   * returns false when another tab/route already resolved it (or it expired).
+   */
+  resolvePendingEvent(id: string, patch: UpdateChatEventPatch): boolean;
+  /** T0-M10d: ACP session generations (one per cwd switch / reopen / fallback). */
+  createSessionGeneration(input: CreateSessionGenerationInput): ChatSessionGeneration;
+  getSessionGeneration(id: string): ChatSessionGeneration | undefined;
+  listSessionGenerations(conversationId: string): ChatSessionGeneration[];
+  /** T0-M10d: record the session id / profile snapshot once the session opens. */
+  updateSessionGeneration(id: string, patch: UpdateSessionGenerationPatch): ChatSessionGeneration | undefined;
+  closeSessionGeneration(
+    id: string,
+    reason: SessionGenerationClosedReason,
+    closedAt?: string,
+  ): ChatSessionGeneration | undefined;
   /** Delete a conversation and every row hanging off it (turns/attempts/messages/events/generations). */
   deleteConversation(id: string): boolean;
 }
@@ -289,6 +359,7 @@ export class MemoryChatStore implements ChatStore {
   private readonly turns = new Map<string, ChatTurn>();
   private readonly attempts = new Map<string, ChatTurnAttempt>();
   private readonly events = new Map<string, ChatEvent>();
+  private readonly generations = new Map<string, ChatSessionGeneration>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -310,6 +381,10 @@ export class MemoryChatStore implements ChatStore {
       ...(input.organizationId ? { organizationId: input.organizationId } : {}),
       runtimeId: input.runtimeId,
       title: input.title?.trim() || DEFAULT_CONVERSATION_TITLE,
+      workspaceKind: input.workspaceKind ?? 'private',
+      ...(input.workspaceDir !== undefined ? { workspaceDir: input.workspaceDir } : {}),
+      ...(input.workspaceLabel !== undefined ? { workspaceLabel: input.workspaceLabel } : {}),
+      permissionMode: 'ask',
       createdAt: at,
       updatedAt: at,
     };
@@ -325,7 +400,13 @@ export class MemoryChatStore implements ChatStore {
       ...existing,
       ...(patch.title !== undefined ? { title: patch.title.trim() || DEFAULT_CONVERSATION_TITLE } : {}),
       ...(patch.runtimeId !== undefined ? { runtimeId: patch.runtimeId } : {}),
-      ...(patch.harnessSessionId !== undefined ? { harnessSessionId: patch.harnessSessionId } : {}),
+      ...(patch.harnessSessionId !== undefined
+        ? { harnessSessionId: patch.harnessSessionId ?? undefined }
+        : {}),
+      ...(patch.workspaceKind !== undefined ? { workspaceKind: patch.workspaceKind } : {}),
+      ...(patch.workspaceDir !== undefined ? { workspaceDir: patch.workspaceDir } : {}),
+      ...(patch.workspaceLabel !== undefined ? { workspaceLabel: patch.workspaceLabel } : {}),
+      ...(patch.permissionMode !== undefined ? { permissionMode: patch.permissionMode } : {}),
       updatedAt: this.now().toISOString(),
     };
     this.conversations.set(id, next);
@@ -394,6 +475,12 @@ export class MemoryChatStore implements ChatStore {
   }
 
   createTurn(input: CreateTurnInput): ChatTurn {
+    // M10b b3: mirror the durable unique index on (conversation, client request
+    // id) so a service that forgets to deduplicate fails here instead of only
+    // against SQLite.
+    if (input.clientRequestId !== undefined && this.getTurnByClientRequestId(input.conversationId, input.clientRequestId)) {
+      throw new Error(`chat turn already exists for client request ${input.clientRequestId} in ${input.conversationId}`);
+    }
     const at = this.now().toISOString();
     const turn: ChatTurn = {
       id: `turn_${randomUUID()}`,
@@ -416,6 +503,13 @@ export class MemoryChatStore implements ChatStore {
     return this.turns.get(id);
   }
 
+  getTurnByClientRequestId(conversationId: string, clientRequestId: string): ChatTurn | undefined {
+    for (const turn of this.turns.values()) {
+      if (turn.conversationId === conversationId && turn.clientRequestId === clientRequestId) return turn;
+    }
+    return undefined;
+  }
+
   listTurns(conversationId: string): ChatTurn[] {
     return [...this.turns.values()]
       .filter(turn => turn.conversationId === conversationId)
@@ -432,9 +526,9 @@ export class MemoryChatStore implements ChatStore {
       ...(patch.attemptCount !== undefined ? { attemptCount: patch.attemptCount } : {}),
       ...(patch.currentAttemptId !== undefined ? { currentAttemptId: patch.currentAttemptId } : {}),
       ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt } : {}),
-      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
-      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
-      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind } : {}),
+      ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt ?? undefined } : {}),
+      ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs ?? undefined } : {}),
+      ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind ?? undefined } : {}),
       ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
     };
     this.turns.set(id, next);
@@ -515,6 +609,10 @@ export class MemoryChatStore implements ChatStore {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  getEvent(id: string): ChatEvent | undefined {
+    return this.events.get(id);
+  }
+
   updateEventStatus(id: string, patch: UpdateChatEventPatch): ChatEvent | undefined {
     const existing = this.events.get(id);
     if (!existing) return undefined;
@@ -524,6 +622,71 @@ export class MemoryChatStore implements ChatStore {
       ...(patch.answeredAt !== undefined ? { answeredAt: patch.answeredAt } : {}),
     };
     this.events.set(id, next);
+    return next;
+  }
+
+  resolvePendingEvent(id: string, patch: UpdateChatEventPatch): boolean {
+    const existing = this.events.get(id);
+    if (!existing || existing.status !== 'pending') return false;
+    this.updateEventStatus(id, patch);
+    return true;
+  }
+
+  createSessionGeneration(input: CreateSessionGenerationInput): ChatSessionGeneration {
+    const at = this.now().toISOString();
+    const generation: ChatSessionGeneration = {
+      id: `gen_${randomUUID()}`,
+      conversationId: input.conversationId,
+      kind: input.kind,
+      createdAt: at,
+      ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+      ...(input.acpSessionId !== undefined ? { acpSessionId: input.acpSessionId } : {}),
+      ...(input.profileSnapshotJson !== undefined ? { profileSnapshotJson: input.profileSnapshotJson } : {}),
+      ...(input.systemPromptHash !== undefined ? { systemPromptHash: input.systemPromptHash } : {}),
+    };
+    this.generations.set(generation.id, generation);
+    return generation;
+  }
+
+  getSessionGeneration(id: string): ChatSessionGeneration | undefined {
+    return this.generations.get(id);
+  }
+
+  listSessionGenerations(conversationId: string): ChatSessionGeneration[] {
+    return [...this.generations.values()]
+      .filter(generation => generation.conversationId === conversationId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  updateSessionGeneration(id: string, patch: UpdateSessionGenerationPatch): ChatSessionGeneration | undefined {
+    const existing = this.generations.get(id);
+    if (!existing) return undefined;
+    const next: ChatSessionGeneration = {
+      ...existing,
+      ...(patch.runtime !== undefined ? { runtime: patch.runtime } : {}),
+      ...(patch.cwd !== undefined ? { cwd: patch.cwd } : {}),
+      ...(patch.acpSessionId !== undefined ? { acpSessionId: patch.acpSessionId } : {}),
+      ...(patch.profileSnapshotJson !== undefined ? { profileSnapshotJson: patch.profileSnapshotJson } : {}),
+      ...(patch.systemPromptHash !== undefined ? { systemPromptHash: patch.systemPromptHash } : {}),
+    };
+    this.generations.set(id, next);
+    return next;
+  }
+
+  closeSessionGeneration(
+    id: string,
+    reason: SessionGenerationClosedReason,
+    closedAt?: string,
+  ): ChatSessionGeneration | undefined {
+    const existing = this.generations.get(id);
+    if (!existing) return undefined;
+    const next: ChatSessionGeneration = {
+      ...existing,
+      closedReason: reason,
+      closedAt: closedAt ?? this.now().toISOString(),
+    };
+    this.generations.set(id, next);
     return next;
   }
 
@@ -541,6 +704,9 @@ export class MemoryChatStore implements ChatStore {
     }
     for (const [eventId, event] of this.events) {
       if (event.conversationId === id) this.events.delete(eventId);
+    }
+    for (const [generationId, generation] of this.generations) {
+      if (generation.conversationId === id) this.generations.delete(generationId);
     }
     return true;
   }

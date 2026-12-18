@@ -22,14 +22,19 @@ import type {
   TurnStatus,
 } from './chat-store.js';
 
-/** Which transitions are legal; a terminal status has no outgoing edges. */
+/**
+ * Which transitions are legal. A terminal status has no outgoing edge except the
+ * explicit M10b b2 retry edge: a turn that failed, was cancelled or was
+ * interrupted by a restart may be reopened for a new attempt. `completed` stays
+ * closed - a finished answer is never rewritten.
+ */
 export const TURN_TRANSITIONS: Record<TurnStatus, readonly TurnStatus[]> = {
   queued: ['running', 'cancelled', 'interrupted'],
   running: ['completed', 'failed', 'cancelled', 'interrupted'],
   completed: [],
-  failed: [],
-  cancelled: [],
-  interrupted: [],
+  failed: ['running'],
+  cancelled: ['running'],
+  interrupted: ['running'],
 };
 
 export const TERMINAL_TURN_STATUSES: readonly TurnStatus[] = ['completed', 'failed', 'cancelled', 'interrupted'];
@@ -170,6 +175,28 @@ export class ChatTurnLifecycle {
   }
 
   /**
+   * M10b b2: reopen a settled turn for another attempt. No user row is appended
+   * (the turn keeps its question) and the previous attempt's agent row stays as
+   * history; only the turn's own outcome columns are cleared so a running retry
+   * never reads as the old failure. The next `beginAttempt` opens attempt n+1
+   * with a fresh agent row.
+   */
+  reopenTurn(turnId: string): ChatTurn {
+    const turn = this.deps.store.getTurn(turnId);
+    if (!turn) throw new Error(`turn not found: ${turnId}`);
+    assertTurnTransition(turn.status, 'running');
+    const updated = this.deps.store.updateTurn(turnId, {
+      status: 'running',
+      startedAt: this.now().toISOString(),
+      endedAt: null,
+      durationMs: null,
+      failureKind: null,
+      cancelRequested: false,
+    });
+    return updated ?? turn;
+  }
+
+  /**
    * Settle a turn into a terminal status. The partial agent text stays on its
    * agent row (status set to the matching terminal), and `failed`/`cancelled`/
    * `interrupted` append a reason-only system row — the body is never copied.
@@ -234,6 +261,18 @@ export interface RegisteredTurn {
    * ACP attempt is streaming). Absent on the one-shot path and after teardown.
    */
   answerPermission?: (permissionId: string, outcome: string, optionId?: string) => void;
+  /**
+   * M10b b1: ACP `session/cancel` bound to the running client *and* its session
+   * (cancels the current turn only; the session stays open).
+   */
+  cancelSession?: () => void;
+  /**
+   * M10b b1: last-resort teardown. Closing the ACP client terminates the child
+   * process group, so a wedged turn cannot outlive its cancel request.
+   */
+  hardStop?: () => void;
+  /** M10b b1: set by `cancelTurn`; the runner settles the attempt as cancelled. */
+  cancelRequested?: boolean;
 }
 
 /**
@@ -275,6 +314,18 @@ export class TurnRegistry {
     this.byTurnId.get(turnId)?.controller.abort();
   }
 
+  /** M10b b1: flag a running turn as cancel-requested; returns its entry. */
+  requestCancel(turnId: string): RegisteredTurn | undefined {
+    const entry = this.byTurnId.get(turnId);
+    if (entry) entry.cancelRequested = true;
+    return entry;
+  }
+
+  /** M10b b1: whether an operator asked this turn to stop. */
+  isCancelRequested(turnId: string): boolean {
+    return this.byTurnId.get(turnId)?.cancelRequested === true;
+  }
+
   trackPermission(turnId: string, permissionId: string): void {
     this.byTurnId.get(turnId)?.pendingPermissionIds.add(permissionId);
   }
@@ -312,6 +363,9 @@ export class TurnRegistry {
 /** Human note for a turn drained by a restart (failureKind 'unknown'). */
 export const INTERRUPTED_TURN_NOTE = '服务重启，这一轮中断了，可以重试';
 
+/** Human note for a turn an operator stopped. */
+export const CANCELLED_TURN_NOTE = '已停止这一轮';
+
 /**
  * Startup reconciliation: any turn still `running` after a restart can never
  * finish (its process is gone). Mark each `interrupted`, finalize its current
@@ -321,6 +375,14 @@ export function reconcileInterruptedTurns(store: ChatStore, now: () => Date = ()
   const lifecycle = new ChatTurnLifecycle({ store, now });
   const running = store.listRunningTurns();
   for (const turn of running) {
+    // M10c: pending permission rows cannot outlive the turn that raised them —
+    // record them cancelled so a reconnect never replays a dead card.
+    const nowIso = now().toISOString();
+    for (const event of store.listEvents(turn.id)) {
+      if (event.kind === 'permission' && event.status === 'pending') {
+        store.resolvePendingEvent(event.id, { status: 'cancelled', answeredAt: nowIso });
+      }
+    }
     // Interrupting a running turn is a legal edge on the machine; drive it
     // through the lifecycle so the agent row and system note stay consistent.
     lifecycle.settleTurn({

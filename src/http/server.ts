@@ -119,6 +119,7 @@ import {
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import {
   answerChatPermissionRoute,
+  cancelChatTurnRoute,
   createChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
@@ -127,6 +128,8 @@ import {
   listChatMessagesRoute,
   patchChatConversationRoute,
   postChatMessageRoute,
+  retryChatTurnRoute,
+  switchChatWorkspaceRoute,
 } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { streamChatTurnEvents } from '../core/org/chat-stream.js';
@@ -3540,10 +3543,22 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         patchChatConversationRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
-      // M10a a5: answer a pending permission card on a running turn (minimal
-      // reply path; the full permission lifecycle lands in M10c).
+      // T0-M10c: switch a conversation's workspace (idle only; repos from
+      // ZEUS_WORKSPACE_ALLOWED_REPOS; new session generation + cleared grants).
+      app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        switchChatWorkspaceRoute(chat, request, reply));
+      // M10a a5 / M10c: answer a pending permission card on a running turn
+      // (first answer wins; scope='session' records a session grant).
       app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         answerChatPermissionRoute(chat, request, reply));
+      // M10b b1: stop a running turn (cancel_requested → pending permissions
+      // cancelled → session/cancel → process-group kill after a grace period).
+      app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        cancelChatTurnRoute(chat, request, reply));
+      // M10b b2: run a settled turn again (failed/cancelled/interrupted). The
+      // turn keeps its question; the new attempt answers on a fresh agent row.
+      app.post('/api/v1/chat/turns/:turnId/retry', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        retryChatTurnRoute(chat, request, reply));
       // M10a a4: SSE for one turn. A terminal turn is replayed inline (snapshot +
       // done/error) and never occupies a live-stream slot; a running turn holds
       // the socket open and counts against `liveSseStreams`. The raw socket is

@@ -2,8 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
+import { ChatConcurrencyLimitError, ChatWorkspaceNotAllowedError } from '../core/org/chat-turn-service.js';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   answerChatPermissionRoute,
+  cancelChatTurnRoute,
   createChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
@@ -12,6 +17,8 @@ import {
   listChatSkillsRoute,
   patchChatConversationRoute,
   postChatMessageRoute,
+  retryChatTurnRoute,
+  switchChatWorkspaceRoute,
   type ChatDeps,
 } from './chat-v1.js';
 
@@ -246,6 +253,8 @@ describe('POST chat messages (M10a a4)', () => {
     const deps = makeDeps({
       turnService: service as never,
       skills: id => specs[id] as never,
+      // T0-M10d: profile.skills is the whitelist — an empty list allows none.
+      employees: () => [employee({ id: 'doubao', profile: { runtimeId: 'doubao', skills: ['apollo-board', 'docs'] } })],
     });
     const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
 
@@ -270,6 +279,45 @@ describe('POST chat messages (M10a a4)', () => {
     listChatSkillsRoute(deps, request({}), out.f);
     expect(out.r.statusCode).toBe(200);
     expect((out.r.body as { skills: { id: string }[] }).skills.map(s => s.id)).toEqual(['docs']);
+  });
+
+  it('fails closed: an employee without declared skills cannot inject any skill', async () => {
+    const service = makeTurnService();
+    const specs: Record<string, { id: string; instructions: string; status: string }> = {
+      'apollo-board': { id: 'apollo-board', instructions: 'BOARD-MANUAL', status: 'active' },
+    };
+    const deps = makeDeps({ turnService: service as never, skills: id => specs[id] as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const { r, f } = reply();
+    await postChatMessageRoute(
+      deps,
+      request({ params: { id: conversation.id }, body: { content: '建卡', skillIds: ['apollo-board'] } }),
+      f,
+    );
+    expect(r.statusCode).toBe(202);
+    const input = service.startTurn.mock.calls[0]?.[0] as unknown as { skills: unknown[] };
+    expect(input.skills).toEqual([]);
+  });
+
+  it('narrows the / skills catalogue to an employee whitelist (empty list = empty catalogue)', () => {
+    const skills = [
+      { id: 'docs', name: 'docs', description: '文档', version: '0.1.0', tags: [], sourceDir: '/x', contentSha: 'a', instructions: 'x', status: 'active' as const },
+      { id: 'apollo-board', name: 'board', description: '看板', version: '0.1.0', tags: [], sourceDir: '/z', contentSha: 'c', instructions: 'z', status: 'active' as const },
+    ];
+    const deps = makeDeps({
+      listSkills: () => skills,
+      employees: () => [
+        employee({ id: 'docs-agent', profile: { runtimeId: 'doubao', skills: ['docs'] } }),
+        employee({ id: 'no-skills', profile: { runtimeId: 'doubao', skills: [] } }),
+      ],
+    });
+    const scoped = reply();
+    listChatSkillsRoute(deps, request({ query: { employeeId: 'docs-agent' } }), scoped.f);
+    expect((scoped.r.body as { skills: { id: string }[] }).skills.map(s => s.id)).toEqual(['docs']);
+
+    const empty = reply();
+    listChatSkillsRoute(deps, request({ query: { employeeId: 'no-skills' } }), empty.f);
+    expect((empty.r.body as { skills: { id: string }[] }).skills).toEqual([]);
   });
 });
 
@@ -411,5 +459,398 @@ describe('answer chat permission (M10a a5)', () => {
       f,
     );
     expect(r.statusCode).toBe(503);
+  });
+});
+
+describe('cancel chat turn (M10b b1)', () => {
+  it('stops a running turn and answers 202', () => {
+    const cancelTurn = vi.fn(() => ({ ok: true, turn: { id: 'turn_1', status: 'running' } }));
+    const deps = makeDeps({ turnService: { cancelTurn } as never });
+    const { r, f } = reply();
+    cancelChatTurnRoute(deps, request({ params: { turnId: 'turn_1' } }), f);
+    expect(r.statusCode).toBe(202);
+    expect(r.body).toMatchObject({ cancelRequested: true });
+    expect(cancelTurn).toHaveBeenCalledWith('turn_1');
+  });
+
+  it('answers 404 for an unknown turn and 409 for one that is not running', () => {
+    const unknown = makeDeps({ turnService: { cancelTurn: () => ({ ok: false, reason: 'not_found' }) } as never });
+    const a = reply();
+    cancelChatTurnRoute(unknown, request({ params: { turnId: 'nope' } }), a.f);
+    expect(a.r.statusCode).toBe(404);
+    expect((a.r.body as { code: string }).code).toBe('CHAT_TURN_NOT_FOUND');
+
+    const settled = makeDeps({ turnService: { cancelTurn: () => ({ ok: false, reason: 'not_running' }) } as never });
+    const b = reply();
+    cancelChatTurnRoute(settled, request({ params: { turnId: 'turn_1' } }), b.f);
+    expect(b.r.statusCode).toBe(409);
+    expect((b.r.body as { code: string }).code).toBe('CHAT_TURN_NOT_RUNNING');
+  });
+
+  it('answers 503 when the turn service is not assembled', () => {
+    const { r, f } = reply();
+    cancelChatTurnRoute(makeDeps(), request({ params: { turnId: 'turn_1' } }), f);
+    expect(r.statusCode).toBe(503);
+  });
+});
+
+describe('send chat message idempotency (M10b b3)', () => {
+  /** The first-submit shape: a fresh turn, no duplicate flag. */
+  function makeTurnService() {
+    const startTurn = vi.fn((input: { conversation: { id: string }; userText: string }) => ({
+      turn: { id: 'turn_1', conversationId: input.conversation.id, status: 'running', attemptCount: 0, cancelRequested: false },
+      userMessage: { id: 'msg_user_1', conversationId: input.conversation.id, role: 'user', content: input.userText },
+    }));
+    return { startTurn, hasRunningTurn: vi.fn(() => false) };
+  }
+
+  it('passes the idempotency key through and flags nothing on a first submit', async () => {
+    const service = makeTurnService();
+    const deps = makeDeps({ turnService: service as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi', clientRequestId: 'req-1' } }), f);
+
+    expect(r.statusCode).toBe(202);
+    expect(r.body).not.toHaveProperty('duplicate');
+    const input = service.startTurn.mock.calls[0]?.[0] as unknown as { clientRequestId?: string };
+    expect(input.clientRequestId).toBe('req-1');
+  });
+
+  it('refuses a malformed idempotency key instead of silently dropping it', async () => {
+    const service = makeTurnService();
+    const deps = makeDeps({ turnService: service as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    for (const clientRequestId of [42, '', '   ', 'x'.repeat(129)]) {
+      const { r, f } = reply();
+      await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi', clientRequestId } }), f);
+      expect(r.statusCode, String(clientRequestId).slice(0, 8)).toBe(400);
+      expect((r.body as { code: string }).code).toBe('VALIDATION_FAILED');
+    }
+    // A dropped key is what lets a double submit run twice.
+    expect(service.startTurn).not.toHaveBeenCalled();
+  });
+
+  it('replays a repeat of the same key even while that turn is still running', async () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const existing = deps.store.createTurn({
+      conversationId: conversation.id,
+      employeeId: 'doubao',
+      runtime: 'doubao',
+      clientRequestId: 'req-1',
+    });
+    const userMessage = deps.store.appendMessage({
+      conversationId: conversation.id,
+      role: 'user',
+      content: 'hi',
+      turnId: existing.id,
+    });
+    const startTurn = vi.fn(() => ({ turn: existing, userMessage, duplicate: true }));
+    const hasRunningTurn = vi.fn(() => true);
+    deps.turnService = { startTurn, hasRunningTurn } as never;
+
+    // A plain submit is still refused while a turn runs…
+    const plain = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), plain.f);
+    expect(plain.r.statusCode).toBe(409);
+    expect(startTurn).not.toHaveBeenCalled();
+
+    // …but the same key must reach the service instead of the single-flight gate.
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi', clientRequestId: 'req-1' } }), f);
+    expect(r.statusCode).toBe(202);
+    expect(r.body).toMatchObject({ duplicate: true, turn: { id: existing.id } });
+    expect(startTurn).toHaveBeenCalledOnce();
+    // A replay must not retitle the conversation from the repeated content.
+    expect(deps.store.getConversation(conversation.id)?.title).not.toBe('hi');
+  });
+});
+
+describe('retry chat turn (M10b b2)', () => {
+  /** A turn that settled as `failed`, carrying the skills it was started with. */
+  function settledTurn(deps: ChatDeps) {
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const turn = deps.store.createTurn({
+      conversationId: conversation.id,
+      employeeId: 'doubao',
+      runtime: 'doubao',
+      skillIdsJson: '["apollo-board","docs"]',
+    });
+    deps.store.updateTurn(turn.id, { status: 'failed', failureKind: 'timeout' });
+    return { conversation, turn };
+  }
+
+  it('reopens a settled turn and answers 202 with the skills it was started with', () => {
+    const retryTurn = vi.fn((_turnId: string, _input: { skills: unknown[] }) => ({
+      ok: true,
+      turn: { id: 'turn_1', status: 'running' },
+    }));
+    const specs: Record<string, { id: string; instructions: string; status: string }> = {
+      'apollo-board': { id: 'apollo-board', instructions: 'BOARD-MANUAL', status: 'active' },
+      docs: { id: 'docs', instructions: 'DOCS-MANUAL', status: 'deprecated' },
+    };
+    const deps = makeDeps({
+      turnService: { retryTurn } as never,
+      skills: id => specs[id] as never,
+      employees: () => [employee({ id: 'doubao', profile: { runtimeId: 'doubao', skills: ['apollo-board', 'docs'] } })],
+    });
+    const { turn } = settledTurn(deps);
+
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+
+    expect(r.statusCode).toBe(202);
+    expect(r.body).toMatchObject({ turn: { id: 'turn_1', status: 'running' } });
+    expect(retryTurn).toHaveBeenCalledWith(turn.id, expect.anything());
+    // The retry reuses the turn's own skill ids, filtered exactly like a send.
+    const input = retryTurn.mock.calls[0]?.[1] as unknown as { skills: { id: string; instructions: string }[] };
+    expect(input.skills).toEqual([{ id: 'apollo-board', instructions: 'BOARD-MANUAL' }]);
+  });
+
+  it('maps the service refusals onto 404 and 409', () => {
+    const cases = [
+      ['not_found', 404, 'CHAT_TURN_NOT_FOUND'],
+      ['not_retryable', 409, 'CHAT_TURN_NOT_RETRYABLE'],
+      ['in_progress', 409, 'CHAT_TURN_IN_PROGRESS'],
+      ['prompt_missing', 409, 'CHAT_TURN_NOT_RETRYABLE'],
+    ] as const;
+    for (const [reason, status, code] of cases) {
+      const deps = makeDeps({ turnService: { retryTurn: () => ({ ok: false, reason }) } as never });
+      const { turn } = settledTurn(deps);
+      const { r, f } = reply();
+      retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+      expect(r.statusCode, reason).toBe(status);
+      expect((r.body as { code: string }).code, reason).toBe(code);
+    }
+  });
+
+  it('answers 404 for a turn the store does not know, without calling the service', () => {
+    const retryTurn = vi.fn();
+    const deps = makeDeps({ turnService: { retryTurn } as never });
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: 'nope' } }), f);
+    expect(r.statusCode).toBe(404);
+    expect((r.body as { code: string }).code).toBe('CHAT_TURN_NOT_FOUND');
+    expect(retryTurn).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 without a turn service and 400 when the runtime left the allow-list', () => {
+    const offline = makeDeps();
+    const { turn } = settledTurn(offline);
+    const a = reply();
+    retryChatTurnRoute(offline, request({ params: { turnId: turn.id } }), a.f);
+    expect(a.r.statusCode).toBe(503);
+
+    const retryTurn = vi.fn();
+    const banned = makeDeps({
+      turnService: { retryTurn } as never,
+      allowedRuntimes: () => new Set(['codebuddy']),
+    });
+    const { turn: bannedTurn } = settledTurn(banned);
+    const b = reply();
+    retryChatTurnRoute(banned, request({ params: { turnId: bannedTurn.id } }), b.f);
+    expect(b.r.statusCode).toBe(400);
+    expect((b.r.body as { code: string }).code).toBe('CHAT_RUNTIME_NOT_ALLOWED');
+    expect(retryTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe('chat concurrency limit (M10b b5)', () => {
+  it('answers 409 with the cap and the occupancy when a send is refused', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatConcurrencyLimitError('global', 2, 2);
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: () => false } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), f);
+
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({ code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 2, running: 2 });
+  });
+
+  it('names the employee when the per-employee cap is the one that is full', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatConcurrencyLimitError('employee', 1, 1, 'doubao');
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: () => false } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), f);
+
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({
+      code: 'CHAT_CONCURRENCY_LIMIT',
+      scope: 'employee',
+      limit: 1,
+      running: 1,
+      employeeId: 'doubao',
+    });
+  });
+
+  it('refuses a retry the same way, because a retry is a new running turn', () => {
+    const retryTurn = vi.fn(() => {
+      throw new ChatConcurrencyLimitError('global', 1, 1);
+    });
+    const deps = makeDeps({ turnService: { retryTurn } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+    deps.store.updateTurn(turn.id, { status: 'failed', failureKind: 'exit_error' });
+
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({ code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 1, running: 1 });
+  });
+});
+
+
+describe('chat workspace binding and permission card routes (T0-M10c)', () => {
+  it('creates a conversation in its private workspace and returns the workspace view', () => {
+    const root = mkdtempSync(join(tmpdir(), 'zeus-chat-ws-http-'));
+    const deps = makeDeps({ workspacesRoot: root });
+    const { r, f } = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao' } }), f);
+    expect(r.statusCode).toBe(201);
+    const created = (r.body as { conversation: { id: string; workspaceKind: string; workspaceDir?: string; workspaceLabel?: string } }).conversation;
+    expect(created.workspaceKind).toBe('private');
+    expect(created.workspaceDir).toBe(join(root, created.id));
+    expect(created.workspaceLabel).toBe('本次会话私有（临时）');
+
+    const out = reply();
+    getChatConversationRoute(deps, request({ params: { id: created.id } }), out.f);
+    expect(out.r.body).toMatchObject({
+      workspace: { kind: 'private', dir: join(root, created.id), permissionMode: 'ask' },
+    });
+  });
+
+  it('binds a new conversation to an allowed repo and rejects any other path', () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-repo-')));
+    const deps = makeDeps({ workspaceAllowedRepos: () => [repo] });
+    const ok = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', workspaceKind: 'repo', repoPath: repo } }), ok.f);
+    expect(ok.r.statusCode).toBe(201);
+    expect(ok.r.body).toMatchObject({
+      conversation: { workspaceKind: 'repo', workspaceDir: repo, workspaceLabel: repo.split('/').pop() },
+    });
+
+    const bad = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', workspaceKind: 'repo', repoPath: '/tmp/not-allowed' } }), bad.f);
+    expect(bad.r.statusCode).toBe(400);
+    expect((bad.r.body as { code: string }).code).toBe('CHAT_WORKSPACE_NOT_ALLOWED');
+  });
+
+  it('switches workspace through the turn service and maps running / not-allowed results', () => {
+    const conversation = { id: 'cv_1', employeeId: 'doubao', runtimeId: 'doubao', title: 'x', createdAt: 't', updatedAt: 't', workspaceKind: 'private' as const };
+    const switchWorkspace = vi.fn((_id: string, target: { kind: string; repoPath?: string }) => {
+      if (target.kind === 'repo' && target.repoPath === '/blocked') return { ok: false, reason: 'not_allowed' };
+      if (target.kind === 'repo' && target.repoPath === '/running') return { ok: false, reason: 'running' };
+      return {
+        ok: true,
+        conversation: { ...conversation, workspaceKind: target.kind, workspaceDir: target.kind === 'repo' ? target.repoPath : '/ws/cv_1', workspaceLabel: 'proj' },
+        message: { id: 'msg_sys', role: 'system', content: '工作区已切换' },
+      };
+    });
+    const deps = makeDeps();
+    deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const conv = deps.store.listConversations()[0]!;
+    deps.turnService = { switchWorkspace, hasRunningTurn: vi.fn(() => false) } as never;
+
+    const ok = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'repo', repoPath: '/repo/a' } }), ok.f);
+    expect(ok.r.statusCode).toBe(200);
+    expect(ok.r.body).toMatchObject({ conversation: { workspaceKind: 'repo' }, workspace: { kind: 'repo', label: 'proj' } });
+    expect(switchWorkspace).toHaveBeenCalledWith(conv.id, { kind: 'repo', repoPath: '/repo/a' });
+
+    const blocked = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'repo', repoPath: '/blocked' } }), blocked.f);
+    expect(blocked.r.statusCode).toBe(400);
+    expect((blocked.r.body as { code: string }).code).toBe('CHAT_WORKSPACE_NOT_ALLOWED');
+
+    const running = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'repo', repoPath: '/running' } }), running.f);
+    expect(running.r.statusCode).toBe(409);
+    expect((running.r.body as { code: string }).code).toBe('CHAT_TURN_IN_PROGRESS');
+
+    const badKind = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'other' } }), badKind.f);
+    expect(badKind.r.statusCode).toBe(400);
+
+    const missing = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: 'cv_missing' }, body: { kind: 'private' } }), missing.f);
+    expect(missing.r.statusCode).toBe(404);
+  });
+
+  it('reports repo branch/dirty and active runs for a repo-bound conversation', async () => {
+    const deps = makeDeps({ workspaceAllowedRepos: () => ['/repo/a'] });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao', workspaceKind: 'repo', workspaceDir: '/repo/a', workspaceLabel: 'a' });
+    deps.workspaceRepoStatus = vi.fn(async () => ({ branch: 'dev', head: 'abc123', dirty: true, detail: 'dirty', activeRuns: 2 }));
+    const out = reply();
+    const result = getChatConversationRoute(deps, request({ params: { id: conversation.id } }), out.f);
+    await result;
+    expect(out.r.body).toMatchObject({
+      workspace: { kind: 'repo', repo: { branch: 'dev', head: 'abc123', dirty: true, activeRuns: 2 } },
+    });
+  });
+
+  it('refuses to send or retry when the bound repo left the allow-list (readable 409)', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatWorkspaceNotAllowedError('cv_x', '/repo/removed');
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: vi.fn(() => false) } as never });
+    const conversation = deps.store.createConversation({
+      employeeId: 'doubao', runtimeId: 'doubao', workspaceKind: 'repo', workspaceDir: '/repo/removed', workspaceLabel: 'removed',
+    });
+    const out = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), out.f);
+    expect(out.r.statusCode).toBe(409);
+    expect(out.r.body).toMatchObject({ code: 'CHAT_WORKSPACE_NOT_ALLOWED', workspaceDir: '/repo/removed' });
+
+    const retryTurn = vi.fn(() => {
+      throw new ChatWorkspaceNotAllowedError(conversation.id, '/repo/removed');
+    });
+    deps.turnService = { retryTurn, hasRunningTurn: vi.fn(() => false) } as never;
+    const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+    const retry = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), retry.f);
+    expect(retry.r.statusCode).toBe(409);
+    expect((retry.r.body as { code: string }).code).toBe('CHAT_WORKSPACE_NOT_ALLOWED');
+  });
+
+  it('answers a permission with scope=session and surfaces first-answer-wins as 409', () => {
+    const answerPermissionDetailed = vi.fn()
+      .mockReturnValueOnce({ ok: true, outcome: 'selected', optionId: 'allow_always' })
+      .mockReturnValueOnce({ ok: false, reason: 'already_resolved', status: 'answered' });
+    const deps = makeDeps({ turnService: { answerPermissionDetailed } as never });
+
+    const first = reply();
+    answerChatPermissionRoute(deps, request({
+      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      body: { outcome: 'selected', scope: 'session' },
+    }), first.f);
+    expect(first.r.statusCode).toBe(200);
+    expect(first.r.body).toMatchObject({ answered: true, outcome: 'selected', scope: 'session', optionId: 'allow_always' });
+    expect(answerPermissionDetailed).toHaveBeenCalledWith('turn_1', 'perm-1', 'selected', undefined, 'session');
+
+    const second = reply();
+    answerChatPermissionRoute(deps, request({
+      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      body: { outcome: 'selected', scope: 'session' },
+    }), second.f);
+    expect(second.r.statusCode).toBe(409);
+    expect(second.r.body).toMatchObject({ code: 'PERMISSION_ALREADY_RESOLVED', status: 'answered' });
+
+    const invalidScope = reply();
+    answerChatPermissionRoute(deps, request({
+      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      body: { outcome: 'selected', scope: 'forever' },
+    }), invalidScope.f);
+    expect(invalidScope.r.statusCode).toBe(400);
   });
 });

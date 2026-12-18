@@ -308,6 +308,29 @@
   .chat-perm.answered { border-left-color: var(--text-3); color: var(--text-3); font-size: 12px; }
   .chat-perm-label { font-size: 12px; margin-bottom: 6px; word-break: break-word; }
   .chat-perm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat-fail { align-self: stretch; max-width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 12.5px; }
+  .chat-fail-detail summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 11px; user-select: none; }
+  .chat-fail-detail > div { margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+  .chat-fail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* T0-M10c: workspace chip + switch dialog + permission detail */
+  .chat-workspace-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font-size: 12px; cursor: pointer; }
+  .chat-workspace-chip:hover { border-color: var(--accent); color: var(--text); }
+  .chat-workspace-chip.disabled { opacity: .5; cursor: not-allowed; }
+  .chat-workspace-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-workspace-meta { font-size: 11px; color: var(--text-3); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-workspace-meta.warn { color: var(--warn); }
+  .chat-empty-workspace { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--text-3); font-size: 13px; padding: 26px 12px; }
+  .chat-ws-current { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
+  .chat-ws-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; margin: 8px 0; }
+  .chat-ws-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 12.5px; cursor: pointer; text-align: left; }
+  .chat-ws-option:hover:not(:disabled) { border-color: var(--accent); }
+  .chat-ws-option.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .chat-ws-option:disabled { opacity: .5; cursor: not-allowed; }
+  .chat-ws-option small { color: var(--text-3); font-size: 11px; }
+  .chat-ws-confirm { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel-2); font-size: 12px; color: var(--text-2); line-height: 1.55; }
+  .chat-ws-confirm strong { color: var(--text); }
+  .chat-perm-detail { margin: 4px 0 6px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .chat-perm.resolved { border-left-color: var(--text-3); color: var(--text-3); font-size: 12px; }
   .chat-stream-body { white-space: pre-wrap; word-break: break-word; }
   .chat-stream-waiting { color: var(--text-3); font-style: italic; }
   .chat-msg.streaming { border-color: var(--line); }
@@ -539,6 +562,8 @@
               </div>
             </div>
             <div class="chat-head-actions">
+              <button type="button" class="chat-workspace-chip" id="chatWorkspaceChip" title=""><span id="chatWorkspaceLabel">—</span></button>
+              <span class="chat-workspace-meta" id="chatWorkspaceMeta"></span>
               <a class="chat-config-link" id="chatConfigLink" href="#/org" data-i18n="chat.viewConfig">查看员工配置 ↗</a>
               <label class="hint" for="chatRuntimeSel" data-i18n="chat.runtime">运行时</label>
               <select id="chatRuntimeSel"></select>
@@ -1102,6 +1127,30 @@
       "chat.permLabel": "需要授权：{tool}",
       "chat.permAnswered": "已应答授权请求",
       "chat.permReject": "拒绝",
+      "chat.workspace": "工作区",
+      "chat.workspacePrivate": "本次会话私有（临时）",
+      "chat.workspacePick": "选择项目",
+      "chat.workspaceHint": "当前在临时工作区，文件只保存在本次对话；要改项目点这里选择",
+      "chat.workspaceTitle": "切换工作区",
+      "chat.workspaceCurrent": "当前：{label}",
+      "chat.workspaceConfirm": "{from} → {to}",
+      "chat.workspaceImpact": "将停止当前生成（如有）、关闭旧执行会话并按新目录重新打开、清空本会话已授予的权限、开启新的执行上下文（聊天记录保留，但不继承旧 ACP 内部上下文）；旧项目已产生的改动不会回退，旧临时目录文件保留到会话删除。",
+      "chat.workspaceSwitch": "切换并重开执行会话",
+      "chat.workspaceNewConv": "新开会话",
+      "chat.workspaceSwitched": "工作区已切换",
+      "chat.workspaceFail": "切换工作区失败：{msg}",
+      "chat.workspaceDisabled": "先停止当前生成",
+      "chat.workspaceClickHint": "点击切换工作区",
+      "chat.workspaceUnavailable": "路径不存在",
+      "chat.workspaceDirty": "有未提交改动",
+      "chat.workspaceClean": "工作区干净",
+      "chat.workspaceActiveRuns": "同仓库有 {n} 个运行中的任务",
+      "chat.workspaceRepoMeta": "分支 {branch} · {dirty}",
+      "chat.permAllowOnce": "允许一次",
+      "chat.permAllowSession": "本会话允许",
+      "chat.permExpired": "授权请求已过期（已按拒绝处理）",
+      "chat.permPath": "路径：{path}",
+      "chat.permCommand": "命令：{cmd}",
       "chat.permAnswerFail": "授权应答失败：{msg}",
       "chat.streaming": "正在输出（{runtime}）· {s}s",
       "chat.streamDenied": "无权访问流（HTTP {status}）",
@@ -1110,6 +1159,21 @@
       "chat.copy": "复制",
       "chat.copied": "已复制",
       "chat.copyFail": "复制失败，请手动选中代码",
+      "chat.stop": "停止",
+      "chat.stopFail": "停止失败：{msg}",
+      "chat.retry": "重试",
+      "chat.retryFail": "重试失败：{msg}",
+      "chat.concurrencyLimit": "当前对话并发已满（{running}/{limit}），等正在运行的一轮结束后再试",
+      "chat.concurrencyLimitEmployee": "该员工的对话并发已满（{running}/{limit}），等正在运行的一轮结束后再试",
+      "chat.failDetail": "查看原始错误",
+      "chat.fail.rate_limit": "运行时被限流，这一轮没答完",
+      "chat.fail.auth": "运行时鉴权失败，先修好凭证再重试",
+      "chat.fail.timeout": "运行时超时，没有按时答完",
+      "chat.fail.runtime_missing": "运行时未注册，这一轮没法执行",
+      "chat.fail.empty_output": "运行时没有输出任何内容",
+      "chat.fail.exit_error": "运行时异常退出",
+      "chat.fail.unknown": "运行时没有答上来",
+      "chat.fail.cancelled": "这一轮已停止",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
       "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
@@ -1906,6 +1970,30 @@
       "chat.permLabel": "Permission needed: {tool}",
       "chat.permAnswered": "Permission request answered",
       "chat.permReject": "Deny",
+      "chat.workspace": "Workspace",
+      "chat.workspacePrivate": "Private to this conversation (temporary)",
+      "chat.workspacePick": "Choose project",
+      "chat.workspaceHint": "You are in a temporary workspace: files stay with this conversation only. Click here to pick a project instead.",
+      "chat.workspaceTitle": "Switch workspace",
+      "chat.workspaceCurrent": "Current: {label}",
+      "chat.workspaceConfirm": "{from} → {to}",
+      "chat.workspaceImpact": "This stops any running turn, closes the old execution session and opens a new one in the new directory, clears the permissions granted for this session, and starts a fresh execution context (chat history stays, the old ACP context does not). Changes already made in the old project are kept; files in the old temp directory stay until the conversation is deleted.",
+      "chat.workspaceSwitch": "Switch and reopen session",
+      "chat.workspaceNewConv": "New conversation",
+      "chat.workspaceSwitched": "Workspace switched",
+      "chat.workspaceFail": "Failed to switch workspace: {msg}",
+      "chat.workspaceDisabled": "Stop the running turn first",
+      "chat.workspaceClickHint": "Click to switch workspace",
+      "chat.workspaceUnavailable": "Path does not exist",
+      "chat.workspaceDirty": "uncommitted changes",
+      "chat.workspaceClean": "clean",
+      "chat.workspaceActiveRuns": "{n} active task(s) on the same repo",
+      "chat.workspaceRepoMeta": "branch {branch} · {dirty}",
+      "chat.permAllowOnce": "Allow once",
+      "chat.permAllowSession": "Allow for this session",
+      "chat.permExpired": "Permission request expired (denied)",
+      "chat.permPath": "Path: {path}",
+      "chat.permCommand": "Command: {cmd}",
       "chat.permAnswerFail": "Failed to answer permission: {msg}",
       "chat.streaming": "Streaming ({runtime}) · {s}s",
       "chat.streamDenied": "Stream access denied (HTTP {status})",
@@ -1914,6 +2002,21 @@
       "chat.copy": "Copy",
       "chat.copied": "Copied",
       "chat.copyFail": "Copy failed — select the code manually",
+      "chat.stop": "Stop",
+      "chat.stopFail": "Stop failed: {msg}",
+      "chat.retry": "Retry",
+      "chat.retryFail": "Retry failed: {msg}",
+      "chat.concurrencyLimit": "Chat concurrency limit reached ({running}/{limit}) — wait for a running turn to finish, then retry",
+      "chat.concurrencyLimitEmployee": "This employee's chat concurrency limit is reached ({running}/{limit}) — wait for a running turn to finish, then retry",
+      "chat.failDetail": "Show the raw error",
+      "chat.fail.rate_limit": "The runtime was rate limited before finishing this turn",
+      "chat.fail.auth": "The runtime failed to authenticate — fix the credentials before retrying",
+      "chat.fail.timeout": "The runtime timed out before answering",
+      "chat.fail.runtime_missing": "The runtime is not registered, so this turn could not run",
+      "chat.fail.empty_output": "The runtime produced no output",
+      "chat.fail.exit_error": "The runtime exited with an error",
+      "chat.fail.unknown": "The runtime did not answer",
+      "chat.fail.cancelled": "This turn was stopped",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
       "rt.createTitle": "New role (agent employee) on this CLI",
@@ -2812,6 +2915,8 @@
     chatConversations: [],
     chatConversationId: null,
     chatConversation: null,
+    // T0-M10c: workspace view for the open conversation (kind/dir/label + repo status).
+    chatWorkspaceInfo: null,
     chatMessages: [],
     chatSendingByConversation: {},
     chatPendingSkills: [],
@@ -2897,6 +3002,10 @@
       const detail = json && typeof json === 'object' && json.detail ? json.detail : (text || res.status);
       const err = new Error(`${res.status} ${detail}`);
       err.status = res.status;
+      if (json && typeof json === 'object') {
+        err.body = json;
+        if (json.code !== undefined) err.code = json.code;
+      }
       throw err;
     }
     return json;
@@ -5594,7 +5703,36 @@
     return renderSegments(safe);
   }
 
-  function renderChatMessage(m) {
+  // b4: 失败/取消的可读归因。按 turn 取最后一条 agent 行的终态：仍 streaming 说明
+  // 新 attempt 在跑，不出卡片；failed/cancelled 才把该 turn 的 system 原因行升级成
+  // 人话卡片 + 重试按钮 + 原始错误折叠。
+  const CHAT_FAILURE_KINDS = ['rate_limit', 'auth', 'timeout', 'runtime_missing', 'empty_output', 'exit_error', 'unknown', 'cancelled'];
+
+  function chatFailureIndex(msgs) {
+    const lastAgent = new Map();
+    for (const m of msgs) {
+      if (m.turnId && m.role === 'agent') lastAgent.set(m.turnId, m);
+    }
+    const index = new Map();
+    for (const [turnId, agent] of lastAgent) {
+      if (agent.status === 'failed' || agent.status === 'cancelled') index.set(turnId, agent);
+    }
+    return index;
+  }
+
+  function renderChatFailureCard(m, agent) {
+    const rawKind = agent.status === 'cancelled' ? 'cancelled' : (agent.failureKind || m.failureKind || 'unknown');
+    const kind = CHAT_FAILURE_KINDS.includes(rawKind) ? rawKind : 'unknown';
+    const detail = (m.content || '').trim();
+    return `<div class="chat-msg system chat-fail" data-fail-turn="${esc(m.turnId || '')}">`
+      + `<div class="chat-fail-text">${esc(t('chat.fail.' + kind))}</div>`
+      + (detail ? `<details class="chat-fail-detail"><summary>${esc(t('chat.failDetail'))}</summary><div>${esc(detail)}</div></details>` : '')
+      + `<div class="chat-fail-actions"><button type="button" class="btn small" data-retry-turn="${esc(m.turnId || '')}">${esc(t('chat.retry'))}</button></div>`
+      + `</div>`;
+  }
+
+  function renderChatMessage(m, failedAgent) {
+    if (m.role === 'system' && failedAgent) return renderChatFailureCard(m, failedAgent);
     const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
     let meta = '';
     if (m.role === 'agent') {
@@ -5628,14 +5766,23 @@
     }
     if (stream.permissions && stream.permissions.length) {
       parts.push(stream.permissions.map(p => {
-        if (p.answered) return `<div class="chat-perm answered">${esc(t('chat.permAnswered'))}</div>`;
-        const options = (p.options || []).map(o =>
-          `<button type="button" class="btn small" data-perm-option="${esc(o.optionId)}">${esc(o.name || o.optionId)}</button>`
-        ).join('');
+        if (p.answered || (p.status && p.status !== 'pending')) {
+          const label = p.status === 'expired' ? t('chat.permExpired') : t('chat.permAnswered');
+          return `<div class="chat-perm resolved">${esc(label)}</div>`;
+        }
+        const detail = p.detail || {};
+        const tool = detail.title || detail.toolName || p.toolCallId || '';
+        const lines = [];
+        if (detail.command) lines.push(t('chat.permCommand', { cmd: detail.command }));
+        if (detail.path) lines.push(t('chat.permPath', { path: detail.path }));
         return `<div class="chat-perm" data-perm-id="${esc(p.permissionId)}">`
-          + `<div class="chat-perm-label">${esc(t('chat.permLabel', { tool: p.toolCallId || '' }))}</div>`
-          + `<div class="chat-perm-actions">${options}<button type="button" class="btn small danger" data-perm-reject>${esc(t('chat.permReject'))}</button></div>`
-          + `</div>`;
+          + `<div class="chat-perm-label">${esc(t('chat.permLabel', { tool }))}</div>`
+          + (lines.length ? `<div class="chat-perm-detail">${esc(lines.join('\n'))}</div>` : '')
+          + `<div class="chat-perm-actions">`
+          + `<button type="button" class="btn small primary" data-perm-scope="once">${esc(t('chat.permAllowOnce'))}</button>`
+          + `<button type="button" class="btn small" data-perm-scope="session">${esc(t('chat.permAllowSession'))}</button>`
+          + `<button type="button" class="btn small danger" data-perm-reject>${esc(t('chat.permReject'))}</button>`
+          + `</div></div>`;
       }).join(''));
     }
     const elapsed = Math.max(0, Math.round((Date.now() - (stream.startedAt || Date.now())) / 1000));
@@ -5653,12 +5800,24 @@
   function renderChatThread() {
     const log = $('chatLog');
     if (!log) return;
-    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); return; }
+    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); renderChatWorkspace(); return; }
     const msgs = state.chatMessages || [];
     const stream = state.chatStream && state.chatStream.conversationId === state.chatConversationId ? state.chatStream : null;
-    if (!msgs.length && !stream) { log.innerHTML = emptyRow(t('chat.empty')); return; }
-    log.innerHTML = msgs.map(renderChatMessage).join('') + (stream ? renderChatStream(stream) : '');
+    if (!msgs.length && !stream) {
+      // T0-M10c: first-screen hint for the default private workspace.
+      if (chatWorkspaceKind(state.chatConversation) === 'private') {
+        log.innerHTML = `<div class="empty chat-empty-workspace"><span>${esc(t('chat.workspaceHint'))}</span>`
+          + `<button type="button" class="btn small" data-open-workspace>${esc(t('chat.workspacePick'))}</button></div>`;
+      } else {
+        log.innerHTML = emptyRow(t('chat.empty'));
+      }
+      renderChatWorkspace();
+      return;
+    }
+    const failures = chatFailureIndex(msgs);
+    log.innerHTML = msgs.map(m => renderChatMessage(m, failures.get(m.turnId || ''))).join('') + (stream ? renderChatStream(stream) : '');
     log.scrollTop = log.scrollHeight;
+    renderChatWorkspace();
   }
 
   function renderChatChips() {
@@ -5669,12 +5828,205 @@
     ).join('');
   }
 
+  // ===== T0-M10c: workspace chip / switch dialog =====
+  function chatWorkspaceKind(conv) {
+    return (conv && conv.workspaceKind) || 'private';
+  }
+
+  function chatWorkspaceLabel(conv) {
+    if (!conv) return '';
+    if (conv.workspaceLabel) return conv.workspaceLabel;
+    if (chatWorkspaceKind(conv) === 'repo' && conv.workspaceDir) {
+      const parts = String(conv.workspaceDir).split('/').filter(Boolean);
+      return parts[parts.length - 1] || conv.workspaceDir;
+    }
+    return t('chat.workspacePrivate');
+  }
+
+  function renderChatWorkspace() {
+    const chip = $('chatWorkspaceChip');
+    if (!chip) return;
+    const conv = state.chatConversation;
+    const label = $('chatWorkspaceLabel');
+    const meta = $('chatWorkspaceMeta');
+    if (!conv) {
+      if (label) label.textContent = t('chat.workspace');
+      chip.title = '';
+      chip.disabled = true;
+      chip.classList.remove('disabled');
+      if (meta) { meta.textContent = ''; meta.classList.remove('warn'); }
+      return;
+    }
+    const kind = chatWorkspaceKind(conv);
+    if (label) label.textContent = t('chat.workspace') + '：' + chatWorkspaceLabel(conv);
+    const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
+    chip.disabled = false;
+    chip.classList.toggle('disabled', activeSending);
+    chip.title = activeSending
+      ? t('chat.workspaceDisabled')
+      : [conv.workspaceDir || '', t('chat.workspaceClickHint')].filter(Boolean).join(' · ');
+    if (meta) {
+      const info = state.chatWorkspaceInfo;
+      if (kind === 'repo' && info && info.repo) {
+        const r = info.repo;
+        const dirty = r.dirty === true ? t('chat.workspaceDirty') : (r.dirty === false ? t('chat.workspaceClean') : '');
+        const parts = [r.branch ? t('chat.workspaceRepoMeta', { branch: r.branch, dirty }) : (r.detail || '')];
+        if (r.activeRuns > 0) parts.push(t('chat.workspaceActiveRuns', { n: r.activeRuns }));
+        meta.textContent = parts.filter(Boolean).join(' · ');
+        meta.classList.toggle('warn', r.dirty === true || r.activeRuns > 0);
+      } else {
+        meta.textContent = '';
+        meta.classList.remove('warn');
+      }
+    }
+  }
+
+  async function openChatWorkspaceDialog() {
+    const conv = state.chatConversation;
+    if (!conv) return;
+    if (chatConversationSending(state.chatSendingByConversation, state.chatConversationId)) {
+      toast(t('chat.workspaceDisabled'), 'bad');
+      return;
+    }
+    let repos = [];
+    try {
+      const data = await api('GET', '/api/v1/apollo/repos');
+      repos = (data && data.repos) || [];
+    } catch (e) {
+      toast(t('chat.workspaceFail', { msg: e.message }), 'bad');
+      return;
+    }
+    const currentKind = chatWorkspaceKind(conv);
+    const currentLabel = chatWorkspaceLabel(conv);
+    let selected = null;
+    const mask = document.createElement('div');
+    mask.className = 'dlg-mask';
+    mask.innerHTML = '<div class="dlg chat-ws-dlg" role="dialog" aria-modal="true">'
+      + '<div class="dlg-title"></div><div class="dlg-body"><div class="chat-ws-current"></div>'
+      + '<div class="chat-ws-list"></div><div class="chat-ws-confirm" hidden></div></div>'
+      + '<div class="dlg-actions"><button type="button" class="btn" data-ws-cancel></button>'
+      + '<button type="button" class="btn" data-ws-new disabled></button>'
+      + '<button type="button" class="btn primary" data-ws-switch disabled></button></div></div>';
+    mask.querySelector('.dlg-title').textContent = t('chat.workspaceTitle');
+    mask.querySelector('.chat-ws-current').textContent = t('chat.workspaceCurrent', { label: currentLabel });
+    mask.querySelector('[data-ws-cancel]').textContent = t('dlg.cancel');
+    mask.querySelector('[data-ws-new]').textContent = t('chat.workspaceNewConv');
+    mask.querySelector('[data-ws-switch]').textContent = t('chat.workspaceSwitch');
+    const list = mask.querySelector('.chat-ws-list');
+    const option = (kind, repoPath, title, sub, disabled) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-ws-option';
+      btn.dataset.wsKind = kind;
+      if (repoPath) btn.dataset.wsRepo = repoPath;
+      btn.disabled = !!disabled;
+      btn.innerHTML = '<span>' + esc(title) + '</span>' + (sub ? '<small>' + esc(sub) + '</small>' : '');
+      return btn;
+    };
+    list.appendChild(option('private', '', t('chat.workspacePrivate'), conv.workspaceDir && currentKind === 'private' ? conv.workspaceDir : '', false));
+    repos.forEach(r => {
+      list.appendChild(option('repo', r.path, r.name || r.path, r.detail || r.path, r.exists === false));
+    });
+    const confirm = mask.querySelector('.chat-ws-confirm');
+    const renderConfirm = () => {
+      if (!selected) { confirm.hidden = true; return; }
+      const targetLabel = selected.kind === 'private'
+        ? t('chat.workspacePrivate')
+        : ((repos.find(r => r.path === selected.repoPath) || {}).name || selected.repoPath);
+      confirm.hidden = false;
+      confirm.innerHTML = '<div><strong>' + esc(t('chat.workspaceConfirm', { from: currentLabel, to: targetLabel })) + '</strong></div>'
+        + '<div>' + esc(t('chat.workspaceImpact')) + '</div>';
+      mask.querySelector('[data-ws-switch]').disabled = false;
+      mask.querySelector('[data-ws-new]').disabled = false;
+    };
+    const close = () => { window.removeEventListener('keydown', onKey, true); mask.remove(); };
+    const onKey = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+    window.addEventListener('keydown', onKey, true);
+    mask.addEventListener('click', async ev => {
+      if (ev.target === mask) { close(); return; }
+      const tgt = ev.target;
+      if (tgt.closest('[data-ws-cancel]')) { close(); return; }
+      const opt = tgt.closest('.chat-ws-option');
+      if (opt && !opt.disabled) {
+        list.querySelectorAll('.chat-ws-option').forEach(el => el.classList.remove('sel'));
+        opt.classList.add('sel');
+        selected = opt.dataset.wsKind === 'repo'
+          ? { kind: 'repo', repoPath: opt.dataset.wsRepo || '' }
+          : { kind: 'private' };
+        renderConfirm();
+        return;
+      }
+      if (tgt.closest('[data-ws-switch]') && selected) {
+        await applyChatWorkspace(selected, close);
+        return;
+      }
+      if (tgt.closest('[data-ws-new]') && selected) {
+        await newConversationInWorkspace(selected, close);
+      }
+    });
+    $('dlgRoot').appendChild(mask);
+  }
+
+  async function applyChatWorkspace(target, close) {
+    const id = state.chatConversationId;
+    if (!id) return;
+    try {
+      const res = await api('POST', '/api/v1/chat/conversations/' + encodeURIComponent(id) + '/workspace',
+        target.kind === 'repo' ? { kind: 'repo', repoPath: target.repoPath } : { kind: 'private' });
+      if (res && res.conversation) state.chatConversation = res.conversation;
+      if (res && res.workspace) state.chatWorkspaceInfo = res.workspace;
+      close();
+      toast(t('chat.workspaceSwitched'), 'ok');
+      renderChatWho();
+      await loadChatThread();
+    } catch (e) {
+      toast(t('chat.workspaceFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function newConversationInWorkspace(target, close) {
+    const employeeId = state.chatEmployeeId;
+    if (!employeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    try {
+      const body = target.kind === 'repo'
+        ? { employeeId, workspaceKind: 'repo', repoPath: target.repoPath }
+        : { employeeId, workspaceKind: 'private' };
+      const created = await api('POST', '/api/v1/chat/conversations', body);
+      const conv = created && created.conversation;
+      if (!conv) return;
+      close();
+      state.chatConversationId = conv.id;
+      state.chatConversation = conv;
+      state.chatWorkspaceInfo = null;
+      state.chatMessages = [];
+      state.chatPendingSkills = [];
+      state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
+      renderChatChips();
+      renderChatConversations();
+      renderChatThread();
+      renderChatWho();
+      renderChatCompose();
+      await loadChatThread();
+    } catch (e) {
+      toast(t('chat.workspaceFail', { msg: e.message }), 'bad');
+    }
+  }
+
   function renderChatCompose() {
     const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
     const input = $('chatInput');
     const send = $('chatSend');
     if (input) input.disabled = activeSending || !state.chatConversationId;
-    if (send) send.disabled = activeSending || !state.chatConversationId;
+    // b1: while a turn runs the same button becomes "stop" - it stays enabled and
+    // routes to the cancel endpoint instead of the send path.
+    if (send) {
+      send.disabled = !state.chatConversationId;
+      send.textContent = t(activeSending ? 'chat.stop' : 'chat.send');
+      send.setAttribute('data-i18n', activeSending ? 'chat.stop' : 'chat.send');
+      send.classList.toggle('primary', !activeSending);
+      send.classList.toggle('danger', activeSending);
+      send.setAttribute('data-mode', activeSending ? 'stop' : 'send');
+    }
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     const status = $('chatStatus');
     if (status) {
@@ -5691,6 +6043,7 @@
     }
     chatRuntimeOptions();
     autosizeChatInput();
+    if (typeof renderChatWorkspace === 'function') renderChatWorkspace();
   }
 
   async function loadChat() {
@@ -5733,6 +6086,7 @@
     state.chatEmployeeId = employeeId;
     state.chatConversationId = null;
     state.chatConversation = null;
+    state.chatWorkspaceInfo = null;
     state.chatMessages = [];
     state.chatConversations = [];
     // 换员工后上一位员工的技能 chip 不再适用，按新白名单摘掉。
@@ -5770,6 +6124,7 @@
     }
     const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`);
     state.chatConversation = (data && data.conversation) || state.chatConversation;
+    state.chatWorkspaceInfo = (data && data.workspace) || null;
     state.chatMessages = (data && data.messages) || [];
     if (state.chatConversation) {
       const idx = state.chatConversations.findIndex(c => c.id === state.chatConversation.id);
@@ -5790,6 +6145,7 @@
       if (!conv) return;
       state.chatConversationId = conv.id;
       state.chatConversation = conv;
+      state.chatWorkspaceInfo = null;
       state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
       state.chatMessages = [];
       state.chatPendingSkills = [];
@@ -5858,8 +6214,21 @@
       return;
     }
     if (evt === 'permission') {
-      if (!stream.permissions.some(p => p.permissionId === payload.permissionId)) {
-        stream.permissions.push({ permissionId: payload.permissionId, toolCallId: payload.toolCallId, options: payload.options || [], answered: false });
+      const existing = stream.permissions.find(p => p.permissionId === payload.permissionId);
+      const resolved = !!(payload.status && payload.status !== 'pending');
+      if (existing) {
+        if (payload.status) existing.status = payload.status;
+        if (payload.detail) existing.detail = payload.detail;
+        if (resolved) existing.answered = true;
+      } else {
+        stream.permissions.push({
+          permissionId: payload.permissionId,
+          toolCallId: payload.toolCallId,
+          options: payload.options || [],
+          detail: payload.detail || null,
+          status: payload.status || 'pending',
+          answered: resolved,
+        });
       }
       return;
     }
@@ -5952,7 +6321,7 @@
           let payload = {};
           try { payload = JSON.parse(data); } catch { continue; }
           handleChatStreamEvent(evt, payload, stream);
-          if (evt === 'done' || evt === 'error') {
+          if (evt === 'done' || evt === 'error' || evt === 'cancelled') {
             render();
             await finish(true);
             return;
@@ -5966,18 +6335,65 @@
     await connect();
   }
 
-  async function answerChatPermission(turnId, permissionId, outcome, optionId) {
+  async function answerChatPermission(turnId, permissionId, outcome, scope) {
     try {
-      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, { outcome, ...(optionId ? { optionId } : {}) });
+      const body = outcome === 'selected'
+        ? { outcome, ...(scope ? { scope } : {}) }
+        : { outcome };
+      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, body);
       const stream = state.chatStream;
       if (stream && stream.turnId === turnId) {
         const p = stream.permissions.find(x => x.permissionId === permissionId);
-        if (p) p.answered = true;
+        if (p) {
+          p.answered = true;
+          p.status = outcome === 'selected' ? 'answered' : 'cancelled';
+        }
         renderChatThread();
       }
     } catch (e) {
+      // First-answer-wins: another tab answered first — reflect the winning state.
+      if (e && e.status === 409 && (e.code || (e.body && e.body.code)) === 'PERMISSION_ALREADY_RESOLVED') {
+        const stream = state.chatStream;
+        if (stream && stream.turnId === turnId) {
+          const p = stream.permissions.find(x => x.permissionId === permissionId);
+          if (p) { p.answered = true; p.status = (e.body && e.body.status) || 'answered'; }
+          renderChatThread();
+        }
+        return;
+      }
       toast(t('chat.permAnswerFail', { msg: e.message }), 'bad');
     }
+  }
+
+  // b3: 幂等键。同一份草稿在失败后重发时复用同一个键，内容变了就换新的；服务端
+  // 命中同一个键会直接返回已创建的 turn，双击或重试不会跑两轮。
+  function chatClientRequestId(content) {
+    const draft = state.chatDraftRequest;
+    if (draft && draft.content === content) return draft.id;
+    const id = (window.crypto && typeof window.crypto.randomUUID === 'function')
+      ? window.crypto.randomUUID()
+      : 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    state.chatDraftRequest = { content, id };
+    return id;
+  }
+
+  // b5 follow-up: turn a 409 CHAT_CONCURRENCY_LIMIT into a readable toast
+  // instead of dumping the raw JSON response text.
+  function chatConcurrencyLimitMessage(e) {
+    if (!e || e.status !== 409) return null;
+    const body = e.body && typeof e.body === 'object' ? e.body : {};
+    if ((e.code || body.code) !== 'CHAT_CONCURRENCY_LIMIT') return null;
+    const rawLimit = body.limit !== undefined ? body.limit : e.limit;
+    const rawRunning = body.running !== undefined ? body.running : e.running;
+    const limit = Number(rawLimit);
+    const running = Number(rawRunning);
+    const params = {
+      limit: Number.isFinite(limit) ? limit : '?',
+      running: Number.isFinite(running) ? running : '?',
+    };
+    const scope = body.scope !== undefined ? body.scope : e.scope;
+    if (scope === 'employee') return t('chat.concurrencyLimitEmployee', params);
+    return t('chat.concurrencyLimit', params);
   }
 
   async function sendChat() {
@@ -5989,9 +6405,8 @@
     if (!raw) return;
     const employeeId = state.chatEmployeeId;
     const skills = (state.chatPendingSkills || []).map(s => s.id);
-    let content = raw;
-    for (const id of skills) content = content.split('/' + id).join('');
-    content = content.replace(/\s{2,}/g, ' ').trim();
+    // T0-M10d: no `/skillId` stripping — skills are sent structured as skillIds.
+    const content = raw;
     if (!content) { toast(t('chat.emptyInput'), 'bad'); return; }
 
     // 发送态按会话隔离：POST 期间 + turn 运行期间一直保持，SSE 终态才释放。
@@ -6000,11 +6415,11 @@
     renderChatCompose();
     let res;
     try {
-      res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills });
+      res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills, clientRequestId: chatClientRequestId(content) });
     } catch (e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
-      toast(t('chat.sendFail', { msg: e.message }), 'bad');
+      toast(chatConcurrencyLimitMessage(e) || t('chat.sendFail', { msg: e.message }), 'bad');
       return;
     }
     const turn = res && res.turn;
@@ -6014,6 +6429,8 @@
       toast(t('chat.sendFail', { msg: 'no turn returned' }), 'bad');
       return;
     }
+    // 已被服务端接受：这份草稿的幂等键用掉了，下一条消息要换新的。
+    state.chatDraftRequest = null;
     if (chatTurnIsCurrent(state, employeeId, conversationId)) {
       el.value = '';
       autosizeChatInput();
@@ -6038,18 +6455,17 @@
     return { query, start: pos - query.length - 1, end: pos };
   }
 
-  // 当前员工的技能白名单：声明过（profile.skills 非空）才收窄，未声明时返回 null
-  // 表示不限制——与后端 POST /messages 的 allowed 判定保持同一口径，避免前端把
-  // 「未声明技能」的员工在 UI 上堵死，而后端仍然放行。
+  // 当前员工的技能白名单：profile.skills 即白名单，空列表 = 无技能（fail-closed）。
+  // 与后端 /api/v1/chat/skills?employeeId= 及 POST /messages 的过滤保持同一口径。
   function chatEmployeeSkillAllowlist() {
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     if (!emp) return null;
     const declared = (Array.isArray(emp.skills) ? emp.skills : [])
       .filter(id => typeof id === 'string' && id.trim() !== '');
-    return declared.length ? new Set(declared) : null;
+    return new Set(declared);
   }
 
-  // 目录里当前员工可用的技能（未声明技能 = 全目录）。
+  // 目录里当前员工可用的技能（未声明技能 = 无可用技能，空态）。
   function chatAllowedSkills() {
     const allow = chatEmployeeSkillAllowlist();
     const all = state.chatSkills || [];
@@ -6130,9 +6546,9 @@
     const m = chatSlashMatch();
     const el = $('chatInput');
     if (!item) { closeChatSkillMenu(); return; }
-    el.value = m
-      ? el.value.slice(0, m.start) + '/' + item.id + ' ' + el.value.slice(m.end)
-      : el.value + '/' + item.id + ' ';
+    // T0-M10d: the skill travels structured via `skillIds`, never as `/id` text
+    // in the message body. Selecting from the `/` menu removes the trigger.
+    if (m) el.value = el.value.slice(0, m.start) + el.value.slice(m.end);
     if (!state.chatPendingSkills.some(s => s.id === item.id)) state.chatPendingSkills.push({ id: item.id });
     renderChatChips();
     closeChatSkillMenu();
@@ -6215,7 +6631,54 @@
     }
   }
 
-  $('chatSend').addEventListener('click', sendChat);
+  // b1: 停止当前运行中的轮次。后端落 cancel_requested、应答挂起权限卡并发
+  // session/cancel；SSE 收到 cancelled 终态后自己收口，这里只负责发请求。
+  async function stopChatTurn() {
+    const stream = state.chatStream;
+    const turnId = stream ? stream.turnId : null;
+    if (!turnId) return;
+    try {
+      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/cancel`, {});
+    } catch (e) {
+      toast(t('chat.stopFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  // b2: 重试一条已结算的轮次（失败/取消/中断）。后端不新建 user 消息，在同一 turn
+  // 下 attempt+1 再跑；这里只负责发请求并重新订阅该 turn 的事件流。
+  async function retryChatTurn(turnId) {
+    const conversationId = state.chatConversationId;
+    const employeeId = state.chatEmployeeId;
+    if (!turnId || !conversationId) return;
+    if (chatConversationSending(state.chatSendingByConversation, conversationId)) return;
+    state.chatSendingByConversation = { ...state.chatSendingByConversation, [conversationId]: employeeId };
+    renderChatCompose();
+    let res;
+    try {
+      res = await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/retry`, {});
+    } catch (e) {
+      clearChatSending(conversationId);
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+      toast(chatConcurrencyLimitMessage(e) || t('chat.retryFail', { msg: e.message }), 'bad');
+      return;
+    }
+    const turn = res && res.turn;
+    if (!turn) {
+      clearChatSending(conversationId);
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
+      toast(t('chat.retryFail', { msg: 'no turn returned' }), 'bad');
+      return;
+    }
+    if (chatTurnIsCurrent(state, employeeId, conversationId)) {
+      subscribeChatTurn(turn.id, conversationId, employeeId, turn);
+    }
+  }
+
+  $('chatSend').addEventListener('click', function () {
+    const send = $('chatSend');
+    if (send && send.getAttribute('data-mode') === 'stop') { stopChatTurn(); return; }
+    sendChat();
+  });
   $('chatNew').addEventListener('click', newChatConversation);
   $('chatSearch').addEventListener('input', () => { renderChatPeople(); renderChatConversations(); });
   $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
@@ -6243,21 +6706,27 @@
     if (!btn) return;
     selectChatConversation(btn.dataset.convId);
   });
-  // 代码块复制按钮 + 权限卡应答：都委托在消息区上，复制不依赖是否有流在跑。
+  // 代码块复制按钮 + 重试按钮 + 权限卡应答：都委托在消息区上，复制与重试不依赖
+  // 是否有流在跑。
   $('chatLog').addEventListener('click', function (ev) {
     const target = ev.target && ev.target.closest ? ev.target : null;
     if (!target || !target.closest) return;
     const copyBtn = target.closest('[data-copy-code]');
     if (copyBtn) { copyChatCode(copyBtn); return; }
+    const retryBtn = target.closest('[data-retry-turn]');
+    if (retryBtn) { retryChatTurn(retryBtn.dataset.retryTurn); return; }
+    const openWs = target.closest('[data-open-workspace]');
+    if (openWs) { openChatWorkspaceDialog(); return; }
     const stream = state.chatStream;
     if (!stream) return;
     const card = target.closest('[data-perm-id]');
     if (!card) return;
-    const optBtn = target.closest('[data-perm-option]');
+    const scopeBtn = target.closest('[data-perm-scope]');
     const rejectBtn = target.closest('[data-perm-reject]');
-    if (optBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', optBtn.dataset.permOption);
+    if (scopeBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', scopeBtn.dataset.permScope);
     else if (rejectBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'cancelled');
   });
+  if ($('chatWorkspaceChip')) $('chatWorkspaceChip').addEventListener('click', function () { openChatWorkspaceDialog(); });
 
   function startPoll() {
     if (state.timer) return;

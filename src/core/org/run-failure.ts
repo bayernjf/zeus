@@ -86,7 +86,7 @@ export class RunFailure extends Error {
 const PATTERNS: readonly { kind: RunFailureKind; test: RegExp }[] = [
   { kind: 'rate_limit', test: /429|rate.?limit|too many requests|throttl|quota|限流|频率限制/i },
   { kind: 'auth', test: /401|403|unauthoriz|forbidden|invalid api key|not logged in|no credentials?|未登录|鉴权|认证失败|凭证/i },
-  { kind: 'timeout', test: /timed out|timeout|deadline|超时/i },
+  { kind: 'timeout', test: /timed out|timeout|deadline|wall-clock|wall clock|超时/i },
   { kind: 'runtime_missing', test: /not registered|command not found|no such file or directory|ENOENT|未安装|找不到运行时/i },
   { kind: 'empty_output', test: /produced no output|no output|空输出/i },
   { kind: 'exit_error', test: /exited \d|exit code|non-zero|异常退出/i },

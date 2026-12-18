@@ -55,6 +55,66 @@ export interface ChatPromptInput {
   userText: string;
 }
 
+export interface ChatHistorySection {
+  text: string;
+  /** How many transcript rows fit in the budget. */
+  messageCount: number;
+  /** True when older rows (or a clipped row) were dropped to fit. */
+  truncated: boolean;
+}
+
+/**
+ * Assemble the recent transcript within the shared budget. Used by the
+ * one-shot prompt builder and by M10d's rebuilt-context path when a new
+ * generation cannot resume the previous ACP session.
+ */
+export function buildChatHistorySection(history: readonly ChatMessage[]): ChatHistorySection {
+  const transcript = history.filter(
+    message => (message.role === 'user' || message.role === 'agent') && message.content.trim() !== '',
+  );
+  const kept: ChatMessage[] = [];
+  let used = 0;
+  let truncated = false;
+  let index = transcript.length - 1;
+  for (; index >= 0 && kept.length < CHAT_HISTORY_MAX_MESSAGES; index -= 1) {
+    const message = transcript[index];
+    if (!message) continue;
+    const line = `[${message.role}] ${message.content}`;
+    if (used + line.length > CHAT_HISTORY_MAX_CHARS && kept.length > 0) {
+      truncated = true;
+      break;
+    }
+    if (line.length > CHAT_HISTORY_MAX_CHARS) {
+      // Even the newest line alone is over budget: clip it rather than drop it.
+      kept.unshift({ ...message, content: message.content.slice(0, CHAT_HISTORY_MAX_CHARS) });
+      truncated = true;
+      break;
+    }
+    kept.unshift(message);
+    used += line.length;
+  }
+  if (index >= 0) truncated = true;
+  return {
+    text: kept.map(message => `[${message.role}] ${message.content}`).join('\n'),
+    messageCount: kept.length,
+    truncated,
+  };
+}
+
+/** Selected skill manuals as delimited sections, sharing the skill budget. */
+export function buildChatSkillsSection(skills: readonly ChatSkillInput[]): string | undefined {
+  const sections: string[] = [];
+  let skillBudget = CHAT_SKILL_MAX_CHARS;
+  for (const skill of skills) {
+    const body = (skill.instructions ?? '').trim();
+    if (!body || skillBudget <= 0) continue;
+    const clipped = body.length > skillBudget ? body.slice(0, skillBudget) : body;
+    skillBudget -= clipped.length;
+    sections.push(`[技能: ${skill.id}]\n${clipped}`);
+  }
+  return sections.length > 0 ? sections.join('\n\n') : undefined;
+}
+
 /**
  * Assemble the prompt: identity → skills → recent transcript → this turn.
  * The transcript keeps the newest lines that fit the budget (characters are a
@@ -66,33 +126,14 @@ export function buildChatPrompt(input: ChatPromptInput): string {
   const identity = (input.systemPrompt ?? '').trim();
   if (identity) sections.push(`[身份]\n${identity}`);
 
-  let skillBudget = CHAT_SKILL_MAX_CHARS;
-  for (const skill of input.skills) {
-    const body = (skill.instructions ?? '').trim();
-    if (!body || skillBudget <= 0) continue;
-    const clipped = body.length > skillBudget ? body.slice(0, skillBudget) : body;
-    skillBudget -= clipped.length;
-    sections.push(`[技能: ${skill.id}]\n${clipped}`);
-  }
+  const skillsText = buildChatSkillsSection(input.skills);
+  if (skillsText) sections.push(skillsText);
 
-  const transcript = input.history.filter(m => m.role === 'user' || m.role === 'agent');
-  const kept: ChatMessage[] = [];
-  let used = 0;
-  for (let index = transcript.length - 1; index >= 0 && kept.length < CHAT_HISTORY_MAX_MESSAGES; index -= 1) {
-    const message = transcript[index];
-    if (!message) continue;
-    const line = `[${message.role}] ${message.content}`;
-    if (used + line.length > CHAT_HISTORY_MAX_CHARS && kept.length > 0) break;
-    if (line.length > CHAT_HISTORY_MAX_CHARS) {
-      // Even the newest line alone is over budget: clip it rather than drop it.
-      kept.unshift({ ...message, content: message.content.slice(0, CHAT_HISTORY_MAX_CHARS) });
-      break;
-    }
-    kept.unshift(message);
-    used += line.length;
-  }
-  if (kept.length > 0) {
-    sections.push(`[对话历史]\n${kept.map(m => `[${m.role}] ${m.content}`).join('\n')}`);
+  const history = buildChatHistorySection(input.history);
+  if (history.text) {
+    sections.push(
+      `[对话历史]\n${history.text}${history.truncated ? '\n（较早的历史超出预算，已截断）' : ''}`,
+    );
   }
 
   sections.push(`[本轮]\n${input.userText.trim()}`);
@@ -100,12 +141,13 @@ export function buildChatPrompt(input: ChatPromptInput): string {
 }
 
 export class ChatRateLimited extends RunFailure {
-  constructor(
-    message: string,
-    readonly runtime: string,
-  ) {
+  /** True when some body text or a tool side effect already happened. */
+  readonly producedOutput: boolean;
+
+  constructor(message: string, readonly runtime: string, options: { producedOutput?: boolean } = {}) {
     super('rate_limit', message);
     this.name = 'ChatRateLimited';
+    this.producedOutput = options.producedOutput ?? false;
   }
 }
 

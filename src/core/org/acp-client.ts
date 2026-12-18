@@ -71,7 +71,12 @@ export interface AcpClientInfo {
 export interface AcpSessionCapabilities {
   resume?: boolean;
   close?: boolean;
-  systemPrompt?: boolean | { mode?: 'append' | 'override' };
+  /**
+   * `boolean`, the spike's `{mode: 'append'|'override'}` shorthand, or the
+   * schema 1.16 shape `{mode: {override: {}}}` (an object with no `mode` means
+   * `append` only).
+   */
+  systemPrompt?: boolean | { mode?: 'append' | 'override' | { override?: unknown } | null } | null;
   [key: string]: unknown;
 }
 
@@ -109,8 +114,32 @@ export type AcpChatEvent =
   | { kind: 'tool_call'; sessionId: string; toolCallId: string; title?: string; toolKind?: string; status?: string }
   | { kind: 'tool_call_update'; sessionId: string; toolCallId: string; status?: string }
   | { kind: 'plan'; sessionId: string; data: Record<string, unknown> }
-  | { kind: 'permission_request'; permissionId: string; sessionId: string; toolCallId: string; options: AcpPermissionOption[] }
+  | {
+      kind: 'permission_request';
+      permissionId: string;
+      sessionId: string;
+      toolCallId: string;
+      options: AcpPermissionOption[];
+      /** M10c: what the agent wants to do — drives policy and the card label. */
+      toolName?: string;
+      toolKind?: string;
+      title?: string;
+      rawInput?: unknown;
+    }
   | { kind: 'server_request'; method: string; sessionId?: string; params: Record<string, unknown> };
+
+/** What a client-service handler may return for a server→client request. */
+export type AcpServerRequestReply =
+  | { result: unknown }
+  | { error: { code: number; message: string } }
+  | undefined;
+
+export type AcpServerRequestHandler = (input: {
+  id: string | number;
+  method: string;
+  sessionId?: string;
+  params: Record<string, unknown>;
+}) => AcpServerRequestReply | Promise<AcpServerRequestReply>;
 
 export type AcpEventListener = (event: AcpChatEvent) => void;
 
@@ -118,7 +147,21 @@ export interface AcpNewSessionParams {
   cwd?: string;
   mcpServers?: unknown[];
   /** Identity injection via the protocol field (only when the agent advertises it). */
-  systemPrompt?: string;
+  systemPrompt?: AcpSystemPrompt;
+}
+
+/** Schema 1.16 client-authored instructions: `{ mode, content: ContentBlock[] }`. */
+export interface AcpSystemPrompt {
+  mode: 'append' | 'override';
+  content: { type: 'text'; text: string }[];
+}
+
+export interface AcpResumeParams {
+  sessionId: string;
+  cwd?: string;
+  mcpServers?: unknown[];
+  /** Clients SHOULD re-send the system prompt on load/resume. */
+  systemPrompt?: AcpSystemPrompt;
 }
 
 export interface AcpNewSessionResult {
@@ -131,7 +174,10 @@ export interface AcpPromptResult {
 }
 
 export interface AcpSessionResult {
-  sessionId: string;
+  /** `session/new` returns it; `session/load` / `session/resume` may omit it. */
+  sessionId?: string;
+  modes?: unknown;
+  [key: string]: unknown;
 }
 
 export interface AcpClientOptions {
@@ -150,6 +196,13 @@ export interface AcpClientOptions {
   callTimeoutSeconds?: number;
   /** Injection seam for tests; defaults to node:child_process spawn. */
   spawnImpl?: typeof spawn;
+  /**
+   * M10c: handles client-service requests the agent sends to us
+   * (`fs/read_text_file`, `fs/write_text_file`, `terminal/*`, …). Without a
+   * handler each request is answered with JSON-RPC -32601 instead of leaving
+   * the agent waiting forever.
+   */
+  onServerRequest?: AcpServerRequestHandler;
 }
 
 interface Pending {
@@ -187,11 +240,15 @@ export function probeCapabilities(result: AcpInitializeResult): AcpCapabilityPro
   const sp = session.systemPrompt;
   let supported = false;
   let mode: 'append' | 'override' | undefined;
-  if (typeof sp === 'object' && sp !== null) {
+  if (sp === true) {
     supported = true;
-    if (sp.mode === 'append' || sp.mode === 'override') mode = sp.mode;
-  } else if (sp === true) {
+    mode = 'append';
+  } else if (typeof sp === 'object' && sp !== null) {
     supported = true;
+    const rawMode = (sp as Record<string, unknown>).mode;
+    if (rawMode === 'append' || rawMode === 'override') mode = rawMode;
+    else if (rawMode && typeof rawMode === 'object' && (rawMode as Record<string, unknown>).override != null) mode = 'override';
+    else mode = 'append';
   }
   return {
     protocolVersion: result.protocolVersion,
@@ -382,25 +439,84 @@ export class AcpClient {
     const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
     if (method === 'session/request_permission') {
       const permissionId = String(message.id);
-      const toolCall = params.toolCall as { toolCallId?: string } | undefined;
+      const toolCall = params.toolCall as
+        | { toolCallId?: string; title?: unknown; kind?: unknown; rawInput?: unknown; _meta?: unknown }
+        | undefined;
       this.permissions.set(permissionId, { ...(sessionId === undefined ? {} : { sessionId }) });
+      const meta = toolCall?._meta && typeof toolCall._meta === 'object'
+        ? (toolCall._meta as Record<string, unknown>)
+        : undefined;
+      const toolName = typeof meta?.['codebuddy.ai/toolName'] === 'string'
+        ? (meta['codebuddy.ai/toolName'] as string)
+        : typeof meta?.toolName === 'string'
+          ? (meta.toolName as string)
+          : undefined;
       this.emit({
         kind: 'permission_request',
         permissionId,
         sessionId: sessionId ?? '',
         toolCallId: toolCall?.toolCallId ?? '',
         options: (params.options ?? []) as AcpPermissionOption[],
+        ...(toolName !== undefined ? { toolName } : {}),
+        ...(typeof toolCall?.kind === 'string' ? { toolKind: toolCall.kind } : {}),
+        ...(typeof toolCall?.title === 'string' ? { title: toolCall.title } : {}),
+        ...(toolCall?.rawInput !== undefined ? { rawInput: toolCall.rawInput } : {}),
       });
       return;
     }
-    // fs/*, terminal/* and other client services are out of scope for the thin
-    // client in a1; surface them so the spike can observe what a real runtime
-    // asks for, without crashing the channel.
+    // M10c: fs/*, terminal/* and other client services go through the
+    // configured handler; with no handler the agent gets an explicit JSON-RPC
+    // error so it can react instead of hanging on a missing response.
     this.emit({
       kind: 'server_request',
       method,
       ...(sessionId === undefined ? {} : { sessionId }),
       params,
+    });
+    const handler = this.options.onServerRequest;
+    if (!handler) {
+      this.respondError(message.id, -32601, `client does not implement ${method}`);
+      return;
+    }
+    const replyTo = message.id;
+    void Promise.resolve()
+      .then(() =>
+        handler({
+          id: message.id as string | number,
+          method,
+          ...(sessionId === undefined ? {} : { sessionId }),
+          params,
+        }),
+      )
+      .then(reply => {
+        if (this.closed) return;
+        if (!reply) {
+          this.respondError(replyTo, -32601, `client does not implement ${method}`);
+        } else if ('result' in reply) {
+          this.respond(replyTo, reply.result);
+        } else {
+          this.respondError(replyTo, reply.error.code, reply.error.message);
+        }
+      })
+      .catch(error => {
+        if (this.closed) return;
+        this.respondError(replyTo, -32000, error instanceof Error ? error.message : String(error));
+      });
+  }
+
+  /** Write a JSON-RPC result frame for a server→client request. */
+  respond(id: AcpWireMessage['id'], result: unknown): void {
+    if (this.closed || !this.child) return;
+    void this.writeLine(this.child, `${JSON.stringify({ jsonrpc: JSONRPC, id: id ?? null, result })}\n`).catch(() => {
+      // Channel errors reject in-flight calls via the stdin listener.
+    });
+  }
+
+  /** Write a JSON-RPC error frame for a server→client request. */
+  respondError(id: AcpWireMessage['id'], code: number, message: string): void {
+    if (this.closed || !this.child) return;
+    void this.writeLine(this.child, `${JSON.stringify({ jsonrpc: JSONRPC, id: id ?? null, error: { code, message } })}\n`).catch(() => {
+      // Same as respond().
     });
   }
 
@@ -514,18 +630,22 @@ export class AcpClient {
   }
 
   /** `session/load`: resume and replay history notifications (top-level `loadSession` capability). */
-  load(sessionId: string, systemPrompt?: string): Promise<AcpSessionResult> {
+  load(params: AcpResumeParams): Promise<AcpSessionResult> {
     return this.call<AcpSessionResult>('session/load', {
-      sessionId,
-      ...(systemPrompt === undefined ? {} : { systemPrompt }),
+      sessionId: params.sessionId,
+      ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
+      mcpServers: params.mcpServers ?? [],
+      ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),
     });
   }
 
   /** `session/resume`: resume without replaying history (sessionCapabilities.resume). */
-  resume(sessionId: string, systemPrompt?: string): Promise<AcpSessionResult> {
+  resume(params: AcpResumeParams): Promise<AcpSessionResult> {
     return this.call<AcpSessionResult>('session/resume', {
-      sessionId,
-      ...(systemPrompt === undefined ? {} : { systemPrompt }),
+      sessionId: params.sessionId,
+      ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
+      mcpServers: params.mcpServers ?? [],
+      ...(params.systemPrompt !== undefined ? { systemPrompt: params.systemPrompt } : {}),
     });
   }
 

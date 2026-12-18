@@ -34,6 +34,7 @@ describe('classifyRunFailure', () => {
 
   it('keeps timeout, missing runtime and empty output apart', () => {
     expect(classifyRunFailure(new Error('runtime "doubao" timed out after 600s'))).toBe('timeout');
+    expect(classifyRunFailure(new Error('ACP process exceeded its wall-clock bound (3s)'))).toBe('timeout');
     expect(
       classifyRunFailure(new Error('scheduled prompt names runtime "nope", which is not registered')),
     ).toBe('runtime_missing');
