@@ -53,8 +53,8 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；下一步 M10b b2–b5（重试/幂等/可读错误/并发限制）；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
-| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止/取消/重试/幂等/可读错误/并发限制 | in_progress | p0 | self | b1 停止/取消已完成（见 §M10b b1）；b2 重试（`retryOfTurnId` 同 turn 下 `attempt+1`、不新建 user 消息）→ b3 幂等（`clientRequestId` 唯一索引）→ b4 可读错误归因（`RunFailureKind` → 人话卡片 + 重试按钮）→ b5 并发限制（`ZEUS_CHAT_MAX_RUNNING_TURNS` / `_PER_EMPLOYEE`，默认 0=不限，超限 429/409 `CHAT_CONCURRENCY_LIMIT`） | b1：cancelTurn 五步 + `cancelled` 流事件 + cancel 路由（234 条）+ 前端停止按钮；service 测试 11 例、chat-v1 24 例、chat-stop 8 例 | 2026-12-18 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；下一步 M10b b3/b5（幂等/并发限制）；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
+| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止/取消/重试/幂等/可读错误/并发限制 | in_progress | p0 | self | b1 停止/取消、b2 重试、b4 可读错误归因已完成（见 §M10b b1 / §M10b b2）；剩 b3 幂等（`clientRequestId` 唯一索引，重复提交返回同一 turn）→ b5 并发限制（`ZEUS_CHAT_MAX_RUNNING_TURNS` / `_PER_EMPLOYEE`，默认 0=不限，超限 429/409 `CHAT_CONCURRENCY_LIMIT`） | b1：cancelTurn 五步 + `cancelled` 流事件 + cancel 路由 + 前端停止按钮；b2：`reopenTurn`/`retryTurn` + retry 路由（普查 235 条）+ 前端失败卡与重试按钮；service 16 例、chat-v1 28 例、chat-stop 8 例、chat-retry 8 例 | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -374,6 +374,36 @@
 - 新增 `tests/web-supervisor-chat-stop.test.ts` 8 例：`renderChatCompose` 与 `stopChatTurn` 用 `vm` 从页面脚本真跑断言（运行中 stop 模式 / 空闲 send 模式 / 无会话禁用 / 点击分流 / 取消请求形状 / 无流不发请求 / 失败 toast），另含 `cancelled` 收口与双表 i18n 断言。
 - `doc-consistency` 18/18（server.ts 增行致 5 处行号锚点漂移已重钉）、`operator-surface-coverage` 10/10（cancel 路由由 Web 驱动，未登记 HTTP_ONLY）。
 - 全量 vitest 与 `npm run build` 见本批提交记录；**浏览器真机未点**（停止按钮、cancelled 卡片未目视）。
+
+## 2026-12-18 T0-M10b b2：重试（后端 reopen/retry + 前端失败卡与重试按钮）
+
+对应任务书 M10b「重试：`retryOfTurnId`，不新建 user 消息，同 turn 下 `attempt+1` 再跑（新 attempt、新 agent 行）；上一 attempt 正文保留为历史」与「可读错误归因：失败/取消走 `RunFailureKind` → 人话卡片 + 重试按钮 + raw detail 折叠」。HTTP 面按独立路由落地（`POST /api/v1/chat/turns/:turnId/retry`），未走「消息体带 `retryOfTurnId`」的另一种写法。
+
+### 已落地（后端）
+
+- **状态机加重试边**：`TURN_TRANSITIONS` 给 `failed` / `cancelled` / `interrupted` 加 `['running']` 出边，`completed` 保持无出边（已落地的答案不重写）。`ChatTurnLifecycle.reopenTurn(turnId)` 断言可迁到 `running` 后写 `status:'running'`、重设 `startedAt`、清 `endedAt`/`durationMs`/`failureKind`（`null`）与 `cancelRequested:false`；**不新建 user 消息**，下一次 `beginAttempt` 自动 `attemptCount+1` 并建新 agent 行。
+- **清列口径**：`UpdateTurnPatch` 的 `endedAt`/`durationMs`/`failureKind` 改为允许 `null`（`null` = 清空列，`undefined` = 不动），内存与 SQLite 两个 store 同步归一。
+- **`ChatTurnService.retryTurn(turnId, input)`**：`reopenTurn` → 清 `cancelledTurnIds` → `hub.release(turnId)`（丢弃上一 attempt 的流状态，避免订阅方回放旧终态）→ `registry.register`（新 AbortController）→ `runTurn`。userText 从该 turn 的 user 消息行取；`history` 取 `listMessages` 全量但**排除本 turn 的 user 行**（问题走 `userText`，不再作为历史重放），上一 attempt 的 agent 行留在历史里。拒绝口径：`not_found` / `not_retryable`（completed、queued、running）/ `in_progress`（会话单飞槽被占）/ `prompt_missing`（该 turn 没有 user 行）。
+- **路由**：`POST /api/v1/chat/turns/:turnId/retry`（`zeus:board:write`）——202 `{turn}` / 404 `CHAT_TURN_NOT_FOUND` / 409 `CHAT_TURN_IN_PROGRESS` / 409 `CHAT_TURN_NOT_RETRYABLE` / 503 `CHAT_TURN_UNAVAILABLE`；写前按 a6 口径重查会话 runtime 是否仍在允许清单（400 `CHAT_RUNTIME_NOT_ALLOWED`）；技能从 `chat_turns.skill_ids_json` 还原，过滤口径与发送路径共用同一个 `resolveChatSkills`（active + 员工声明）。路由普查 234 → **235**（10 公开 + 225 bearer），办公室对话分组 11 → 12。
+
+### 已落地（前端）
+
+- **失败/取消卡片**：`chatFailureIndex` 按 turn 取最后一条 agent 行终态，只有 `failed`/`cancelled` 才把该 turn 的 system 原因行升级成卡片（`renderChatFailureCard`）：`RunFailureKind` → 人话（`chat.fail.*` 八类，未登记的 kind 落 `unknown`）、原始原因折进 `<details>`、带 `data-retry-turn` 重试按钮。卡片由落库行推导，刷新后仍在；重试一开始流式（新 agent 行 `streaming`）卡片即消失。
+- **`retryChatTurn(turnId)`**：发 retry 路由并重新订阅同一 turn 的 SSE；失败 toast `chat.retryFail` 并释放发送态；会话已有运行轮时直接不发。`#chatLog` 委托把重试分支放在「是否有流在跑」判定之前。
+- **i18n**：zh/en 新增 `chat.retry` `chat.retryFail` `chat.failDetail` 与 `chat.fail.{rate_limit,auth,timeout,runtime_missing,empty_output,exit_error,unknown,cancelled}`。
+
+### 门禁
+
+- `npm run typecheck` 过；`npm run build` 过；页面内联脚本抽出 `node --check` 过。
+- `src/core/org/chat-turn-lifecycle.test.ts` 14 → **17 例**（reopen 清列且不加行 / reopen 后 attempt n+1 新 agent 行 / completed 与 running 拒绝、queued 边合法）；`src/core/persistence/sqlite-chat-store.test.ts` 8 → **9 例**（`null` 清列且重读行确实清空）；`src/core/org/chat-turn-service.test.ts` 11 → **16 例**（取消后重试跑完 / 失败后重试清旧 failureKind / 复用原问题且历史保留上一 attempt / 四种拒绝 / 会话有运行轮时拒绝）。
+- `src/http/chat-v1.test.ts` 24 → **28 例**（202 + 技能还原 / 四种拒绝映射 / 未知 turn 不打服务 / 503 与允许清单 400）；新增 `tests/web-supervisor-chat-retry.test.ts` 8 例（索引只认 failed/cancelled 且重试中不出卡 / 卡片三要素 / cancelled 与未知 kind 兜底 / 八类双表 i18n 与页面 kind 表不漂移 / retry 请求形状与重订阅 / 失败释放发送态 / 运行中不发 / 无流时点击仍路由到重试）。
+- `doc-consistency` 18/18（server.ts 增行致 3 处行号锚点漂移已重钉：`mcp-integration.md` `#content` 220 → 221、`design-self-host-loop.md` 与 `verify-self-host-pilot.md` `#setTimeout` 4409 → 4414）、`operator-surface-coverage` 10/10（retry 路由由 Web 驱动，未登记 HTTP_ONLY）、`web-supervisor-i18n` 39/39。
+- 全量 vitest **337 files / 3577 tests 全绿**（b1 后 336/3556）。
+- **未做**：浏览器真机目视（失败卡、重试按钮、raw detail 折叠未点过）。
+
+### 提交
+
+`8e1e5eb` feat(chat): allow reopening a settled turn for retry → `f754af7` feat(chat): retry a settled turn on a new attempt → `1d417eb` feat(chat): expose turn retry route → `17864e6` feat(supervisor): add retry on failed chat turns → 本节 docs 提交。
 
 ## 2026-12-16 P4-05 ③⑤ 定时任务收尾：分组/标签 + 时区/法定节假日（迁移 0033）
 
