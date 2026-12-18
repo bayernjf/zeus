@@ -448,6 +448,81 @@ describe('cancel chat turn (M10b b1)', () => {
   });
 });
 
+describe('send chat message idempotency (M10b b3)', () => {
+  /** The first-submit shape: a fresh turn, no duplicate flag. */
+  function makeTurnService() {
+    const startTurn = vi.fn((input: { conversation: { id: string }; userText: string }) => ({
+      turn: { id: 'turn_1', conversationId: input.conversation.id, status: 'running', attemptCount: 0, cancelRequested: false },
+      userMessage: { id: 'msg_user_1', conversationId: input.conversation.id, role: 'user', content: input.userText },
+    }));
+    return { startTurn, hasRunningTurn: vi.fn(() => false) };
+  }
+
+  it('passes the idempotency key through and flags nothing on a first submit', async () => {
+    const service = makeTurnService();
+    const deps = makeDeps({ turnService: service as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi', clientRequestId: 'req-1' } }), f);
+
+    expect(r.statusCode).toBe(202);
+    expect(r.body).not.toHaveProperty('duplicate');
+    const input = service.startTurn.mock.calls[0]?.[0] as unknown as { clientRequestId?: string };
+    expect(input.clientRequestId).toBe('req-1');
+  });
+
+  it('refuses a malformed idempotency key instead of silently dropping it', async () => {
+    const service = makeTurnService();
+    const deps = makeDeps({ turnService: service as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    for (const clientRequestId of [42, '', '   ', 'x'.repeat(129)]) {
+      const { r, f } = reply();
+      await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi', clientRequestId } }), f);
+      expect(r.statusCode, String(clientRequestId).slice(0, 8)).toBe(400);
+      expect((r.body as { code: string }).code).toBe('VALIDATION_FAILED');
+    }
+    // A dropped key is what lets a double submit run twice.
+    expect(service.startTurn).not.toHaveBeenCalled();
+  });
+
+  it('replays a repeat of the same key even while that turn is still running', async () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const existing = deps.store.createTurn({
+      conversationId: conversation.id,
+      employeeId: 'doubao',
+      runtime: 'doubao',
+      clientRequestId: 'req-1',
+    });
+    const userMessage = deps.store.appendMessage({
+      conversationId: conversation.id,
+      role: 'user',
+      content: 'hi',
+      turnId: existing.id,
+    });
+    const startTurn = vi.fn(() => ({ turn: existing, userMessage, duplicate: true }));
+    const hasRunningTurn = vi.fn(() => true);
+    deps.turnService = { startTurn, hasRunningTurn } as never;
+
+    // A plain submit is still refused while a turn runs…
+    const plain = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), plain.f);
+    expect(plain.r.statusCode).toBe(409);
+    expect(startTurn).not.toHaveBeenCalled();
+
+    // …but the same key must reach the service instead of the single-flight gate.
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi', clientRequestId: 'req-1' } }), f);
+    expect(r.statusCode).toBe(202);
+    expect(r.body).toMatchObject({ duplicate: true, turn: { id: existing.id } });
+    expect(startTurn).toHaveBeenCalledOnce();
+    // A replay must not retitle the conversation from the repeated content.
+    expect(deps.store.getConversation(conversation.id)?.title).not.toBe('hi');
+  });
+});
+
 describe('retry chat turn (M10b b2)', () => {
   /** A turn that settled as `failed`, carrying the skills it was started with. */
   function settledTurn(deps: ChatDeps) {

@@ -16,6 +16,9 @@ import type { Employee, Team } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
 
+/** M10b b3: an idempotency key is a short opaque token, not a payload. */
+export const CHAT_CLIENT_REQUEST_ID_MAX_CHARS = 128;
+
 export interface ChatEmployeeView {
   id: string;
   name: string;
@@ -131,6 +134,20 @@ function turnSkillIds(turn: ChatTurn): string[] {
     // A hand-edited row must not turn a retry into a 500.
     return [];
   }
+}
+
+/**
+ * M10b b3: read the optional idempotency key. Absent is fine; present but
+ * malformed is a 400, because silently dropping the key is what lets a double
+ * submit run twice.
+ */
+function readClientRequestId(body: Record<string, unknown>): { ok: true; value: string | undefined } | { ok: false } {
+  const raw = body.clientRequestId;
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== 'string') return { ok: false };
+  const value = raw.trim();
+  if (!value || value.length > CHAT_CLIENT_REQUEST_ID_MAX_CHARS) return { ok: false };
+  return { ok: true, value };
 }
 
 /** M9c: active employee skills for the chat input's `/` popup. */
@@ -315,11 +332,24 @@ export async function postChatMessageRoute(
       .code(400)
       .send({ code: 'VALIDATION_FAILED', message: `content exceeds ${CHAT_MESSAGE_MAX_CHARS} characters` });
   }
+  // M10b b3: the idempotency key is optional, but a malformed one is refused
+  // rather than silently dropped — a dropped key turns a double submit into two
+  // runs, which is exactly what the key exists to prevent.
+  const clientRequestId = readClientRequestId(body);
+  if (!clientRequestId.ok) {
+    return reply.code(400).send({
+      code: 'VALIDATION_FAILED',
+      message: `clientRequestId must be a non-empty string of at most ${CHAT_CLIENT_REQUEST_ID_MAX_CHARS} characters`,
+    });
+  }
   const turnService = deps.turnService;
   if (!turnService) {
     return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
   }
-  if (turnService.hasRunningTurn(id)) {
+  // A repeat of a key that already created a turn answers with that turn even
+  // while it is still running, so the single-flight guard must not fire for it.
+  const replay = clientRequestId.value ? deps.store.getTurnByClientRequestId(id, clientRequestId.value) : undefined;
+  if (!replay && turnService.hasRunningTurn(id)) {
     return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
   }
 
@@ -330,19 +360,20 @@ export async function postChatMessageRoute(
   const skills = resolveChatSkills(deps, requested, employee);
 
   try {
-    const { turn, userMessage } = turnService.startTurn({
+    const { turn, userMessage, duplicate } = turnService.startTurn({
       conversation,
       employee,
       systemPrompt: employee?.profile?.systemPrompt,
       skills,
       history: deps.store.listMessages(id),
       userText: content,
+      ...(clientRequestId.value ? { clientRequestId: clientRequestId.value } : {}),
     });
-    if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
+    if (!duplicate && conversation.title === DEFAULT_CONVERSATION_TITLE) {
       const title = content.replace(/\s+/g, ' ').trim().slice(0, 30);
       if (title) deps.store.updateConversation(id, { title });
     }
-    return reply.code(202).send({ turn, userMessage });
+    return reply.code(202).send({ turn, userMessage, ...(duplicate ? { duplicate: true } : {}) });
   } catch (error) {
     if (error instanceof ChatTurnInProgressError) {
       return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
