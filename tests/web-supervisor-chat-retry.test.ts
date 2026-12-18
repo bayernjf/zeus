@@ -82,7 +82,8 @@ function loadRetry(options: {
   } as unknown as RetrySandbox & { state: RetrySandbox['state'] };
   vm.createContext(sandbox as unknown as object);
   vm.runInContext(
-    `${slice('async function retryChatTurn(turnId) {', "$('chatSend').addEventListener('click', function () {")}
+    `${slice('function chatConcurrencyLimitMessage(e) {', 'async function sendChat() {')}
+     ${slice('async function retryChatTurn(turnId) {', "$('chatSend').addEventListener('click', function () {")}
      this.retryChatTurn = retryChatTurn;`,
     sandbox as unknown as object,
   );
@@ -173,6 +174,22 @@ describe('supervisor chat retry button (M10b b2)', () => {
     });
     await sandbox.retryChatTurn('turn_1');
     expect(toasts).toEqual([['chat.retryFail', 'bad']]);
+    expect(subscribed).toEqual([]);
+    expect(sandbox.state.chatSendingByConversation).toEqual({});
+  });
+
+  it('shows the readable concurrency message when a retry hits the 409 cap', async () => {
+    const { sandbox, toasts, subscribed } = loadRetry({
+      api: async () => {
+        throw Object.assign(new Error('409 {"code":"CHAT_CONCURRENCY_LIMIT"}'), {
+          status: 409,
+          code: 'CHAT_CONCURRENCY_LIMIT',
+          body: { code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 1, running: 1 },
+        });
+      },
+    });
+    await sandbox.retryChatTurn('turn_1');
+    expect(toasts).toEqual([['chat.concurrencyLimit', 'bad']]);
     expect(subscribed).toEqual([]);
     expect(sandbox.state.chatSendingByConversation).toEqual({});
   });

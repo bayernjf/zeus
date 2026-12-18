@@ -1118,6 +1118,8 @@
       "chat.stopFail": "停止失败：{msg}",
       "chat.retry": "重试",
       "chat.retryFail": "重试失败：{msg}",
+      "chat.concurrencyLimit": "当前对话并发已满（{running}/{limit}），等正在运行的一轮结束后再试",
+      "chat.concurrencyLimitEmployee": "该员工的对话并发已满（{running}/{limit}），等正在运行的一轮结束后再试",
       "chat.failDetail": "查看原始错误",
       "chat.fail.rate_limit": "运行时被限流，这一轮没答完",
       "chat.fail.auth": "运行时鉴权失败，先修好凭证再重试",
@@ -1935,6 +1937,8 @@
       "chat.stopFail": "Stop failed: {msg}",
       "chat.retry": "Retry",
       "chat.retryFail": "Retry failed: {msg}",
+      "chat.concurrencyLimit": "Chat concurrency limit reached ({running}/{limit}) — wait for a running turn to finish, then retry",
+      "chat.concurrencyLimitEmployee": "This employee's chat concurrency limit is reached ({running}/{limit}) — wait for a running turn to finish, then retry",
       "chat.failDetail": "Show the raw error",
       "chat.fail.rate_limit": "The runtime was rate limited before finishing this turn",
       "chat.fail.auth": "The runtime failed to authenticate — fix the credentials before retrying",
@@ -2927,6 +2931,10 @@
       const detail = json && typeof json === 'object' && json.detail ? json.detail : (text || res.status);
       const err = new Error(`${res.status} ${detail}`);
       err.status = res.status;
+      if (json && typeof json === 'object') {
+        err.body = json;
+        if (json.code !== undefined) err.code = json.code;
+      }
       throw err;
     }
     return json;
@@ -6061,6 +6069,25 @@
     return id;
   }
 
+  // b5 follow-up: turn a 409 CHAT_CONCURRENCY_LIMIT into a readable toast
+  // instead of dumping the raw JSON response text.
+  function chatConcurrencyLimitMessage(e) {
+    if (!e || e.status !== 409) return null;
+    const body = e.body && typeof e.body === 'object' ? e.body : {};
+    if ((e.code || body.code) !== 'CHAT_CONCURRENCY_LIMIT') return null;
+    const rawLimit = body.limit !== undefined ? body.limit : e.limit;
+    const rawRunning = body.running !== undefined ? body.running : e.running;
+    const limit = Number(rawLimit);
+    const running = Number(rawRunning);
+    const params = {
+      limit: Number.isFinite(limit) ? limit : '?',
+      running: Number.isFinite(running) ? running : '?',
+    };
+    const scope = body.scope !== undefined ? body.scope : e.scope;
+    if (scope === 'employee') return t('chat.concurrencyLimitEmployee', params);
+    return t('chat.concurrencyLimit', params);
+  }
+
   async function sendChat() {
     const conversationId = state.chatConversationId;
     if (!conversationId) { toast(t('chat.pickEmployee'), 'bad'); return; }
@@ -6085,7 +6112,7 @@
     } catch (e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
-      toast(t('chat.sendFail', { msg: e.message }), 'bad');
+      toast(chatConcurrencyLimitMessage(e) || t('chat.sendFail', { msg: e.message }), 'bad');
       return;
     }
     const turn = res && res.turn;
@@ -6326,7 +6353,7 @@
     } catch (e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
-      toast(t('chat.retryFail', { msg: e.message }), 'bad');
+      toast(chatConcurrencyLimitMessage(e) || t('chat.retryFail', { msg: e.message }), 'bad');
       return;
     }
     const turn = res && res.turn;

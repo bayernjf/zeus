@@ -136,6 +136,24 @@ describe('supervisor chat send idempotency (M10b b3)', () => {
     expect(sandbox.chatClientRequestId('问题二')).not.toBe(first);
   });
 
+  it('shows the readable concurrency message when a send hits the 409 cap', async () => {
+    const { sandbox, toasts } = loadSend({
+      api: async () => {
+        throw Object.assign(new Error('409 {"code":"CHAT_CONCURRENCY_LIMIT"}'), {
+          status: 409,
+          code: 'CHAT_CONCURRENCY_LIMIT',
+          body: { code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 1, running: 1 },
+        });
+      },
+    });
+    await sandbox.sendChat();
+    expect(toasts).toEqual([['chat.concurrencyLimit', 'bad']]);
+    // The 409 is a refusal, not an acceptance: the draft and its idempotency
+    // key stay so the operator can resend once a running turn settles.
+    expect(sandbox.state.chatDraftRequest).not.toBeNull();
+    expect(sandbox.state.chatSendingByConversation).toEqual({});
+  });
+
   it('falls back to a generated key where crypto.randomUUID is unavailable', async () => {
     const { sandbox, calls } = loadSend({
       api: async () => ({ turn: { id: 'turn_1' } }),
