@@ -375,6 +375,14 @@ export function reconcileInterruptedTurns(store: ChatStore, now: () => Date = ()
   const lifecycle = new ChatTurnLifecycle({ store, now });
   const running = store.listRunningTurns();
   for (const turn of running) {
+    // M10c: pending permission rows cannot outlive the turn that raised them —
+    // record them cancelled so a reconnect never replays a dead card.
+    const nowIso = now().toISOString();
+    for (const event of store.listEvents(turn.id)) {
+      if (event.kind === 'permission' && event.status === 'pending') {
+        store.resolvePendingEvent(event.id, { status: 'cancelled', answeredAt: nowIso });
+      }
+    }
     // Interrupting a running turn is a legal edge on the machine; drive it
     // through the lifecycle so the agent row and system note stay consistent.
     lifecycle.settleTurn({

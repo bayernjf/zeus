@@ -13,18 +13,39 @@
  * (auriga) falls back to the one-shot executor, buffered into a single delta so
  * the non-streaming path still answers through the same turn service.
  */
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 import type { spawn } from 'node:child_process';
-import { AcpClient, type AcpChatEvent } from './acp-client.js';
+import { AcpClient, type AcpChatEvent, type AcpPermissionOption, type AcpServerRequestReply } from './acp-client.js';
 import { isAcpRuntime, resolveAcpRuntimeCommand } from './acp-runtime.js';
 import { buildChatPrompt, type ChatSkillInput, type ChatTurnExecutor } from './chat-turn-exec.js';
 import { classifyRunFailure } from './run-failure.js';
 import { CANCELLED_TURN_NOTE, ChatTurnLifecycle, type TurnRegistry } from './chat-turn-lifecycle.js';
-import type { ChatTurnEventHub } from './chat-stream.js';
+import type { ChatPermissionDetail, ChatTurnEventHub } from './chat-stream.js';
+import {
+  PRIVATE_WORKSPACE_LABEL,
+  buildChatChildEnv,
+  canonicalizeForContainment,
+  classifyWorkspacePath,
+  ensurePrivateChatWorkspace,
+  expandHomePath,
+  resolveAllowedRepo,
+  workspaceLabelFor,
+  type ChatWorkspaceKind,
+} from './chat-workspace.js';
+import {
+  chooseAllowOnceOption,
+  chooseAllowSessionOption,
+  chooseRejectOption,
+  evaluatePermissionRequest,
+  extractCommand,
+  extractPaths,
+  permissionGrantKey,
+} from './chat-permission-policy.js';
 import type {
   ChatEvent,
   ChatMessage,
+  ChatSessionGeneration,
   ChatStore,
   ChatTurn,
   ChatTurnAttempt,
@@ -45,6 +66,12 @@ const DEFAULT_TURN_TIMEOUT_MS = 10 * 60_000;
  * able to ignore the stop request forever.
  */
 const DEFAULT_CANCEL_GRACE_MS = 5_000;
+/**
+ * M10c: a pending permission card that nobody answers expires after 5 minutes
+ * and is answered as a rejection (design §2.5.2.4), so the conversation lock is
+ * released instead of deadlocking forever.
+ */
+const DEFAULT_PERMISSION_TTL_MS = 5 * 60_000;
 
 export interface ChatTurnServiceDeps {
   store: ChatStore;
@@ -52,6 +79,15 @@ export interface ChatTurnServiceDeps {
   registry: TurnRegistry;
   /** Root of the per-turn scratch directories, e.g. `data/chat-runs`. */
   runsRoot: string;
+  /**
+   * Root of the private conversation workspaces, e.g. `<data>/chat-workspaces`.
+   * Defaults to the sibling `chat-workspaces` of `runsRoot`.
+   */
+  workspacesRoot?: string | undefined;
+  /** `ZEUS_WORKSPACE_ALLOWED_REPOS` reader; repo workspaces outside it are refused. */
+  workspaceAllowedRepos?: (() => readonly string[]) | undefined;
+  /** M10c: pending permission TTL in ms (default 5 minutes). */
+  permissionTtlMs?: number | undefined;
   defaultRuntime: string;
   /** One-shot executor for runtimes without an ACP command (auriga). */
   oneShotExecutor?: ChatTurnExecutor | undefined;
@@ -67,6 +103,118 @@ export interface ChatTurnServiceDeps {
   maxRunningTurns?: number | undefined;
   /** M10b b5: cap on turns running at once for one employee (0/undefined = unlimited). */
   maxRunningTurnsPerEmployee?: number | undefined;
+}
+
+/**
+ * M10c: the conversation is bound to a repo that is no longer on the workspace
+ * allow-list. Continuing would execute against a repo the operator removed;
+ * the route answers a readable 409 asking to switch workspace.
+ */
+export class ChatWorkspaceNotAllowedError extends Error {
+  constructor(
+    readonly conversationId: string,
+    readonly workspaceDir: string,
+  ) {
+    super(
+      `conversation workspace is not in ZEUS_WORKSPACE_ALLOWED_REPOS: ${workspaceDir || '(unset)'}; choose another workspace before continuing`,
+    );
+    this.name = 'ChatWorkspaceNotAllowedError';
+  }
+}
+
+/** M10c: result of switching a conversation's workspace (design §2.5.2.4). */
+export type SwitchChatWorkspaceTarget =
+  | { kind: 'private' }
+  | { kind: 'repo'; repoPath: string };
+
+export type SwitchChatWorkspaceResult =
+  | {
+      ok: true;
+      conversation: Conversation;
+      /** Present when the switch created a new ACP session generation. */
+      generation?: ChatSessionGeneration | undefined;
+      /** Present when the switch appended the audit/system message. */
+      message?: ChatMessage | undefined;
+    }
+  | { ok: false; reason: 'not_found' | 'running' | 'not_allowed' };
+
+/** M10c: a permission card waiting for an answer (agent request or fs client service). */
+interface PendingAsk {
+  permissionId: string;
+  turnId: string;
+  conversationId: string;
+  attempt: number;
+  eventId: string;
+  toolCallId: string;
+  options: AcpPermissionOption[];
+  grantKey?: string | undefined;
+  detail?: ChatPermissionDetail | undefined;
+  kind: 'agent' | 'client';
+  /** Client-service asks: replies to the ACP fs/* request with allowed/denied. */
+  reply?: ((allowed: boolean) => void) | undefined;
+  timer?: NodeJS.Timeout | undefined;
+}
+
+/** M10c: detailed outcome of answering a permission card. */
+export type AnswerPermissionResult =
+  | { ok: true; outcome: 'selected' | 'cancelled'; optionId?: string | undefined }
+  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'already_resolved'; status?: string | undefined };
+
+type PersistChatEvent = (
+  kind: 'thought' | 'tool_call' | 'tool_update' | 'permission',
+  payload: unknown,
+  status?: 'pending' | 'answered' | 'cancelled' | 'expired',
+) => ChatEvent;
+
+interface CreateAskSpec {
+  permissionId: string;
+  toolCallId: string;
+  options: AcpPermissionOption[];
+  grantKey?: string | undefined;
+  detail?: ChatPermissionDetail | undefined;
+  kind: 'agent' | 'client';
+  reply?: ((allowed: boolean) => void) | undefined;
+}
+
+type CreateAsk = (spec: CreateAskSpec) => PendingAsk;
+
+/** M10c: serve an ACP `fs/read_text_file` / `fs/write_text_file` inside the workspace. */
+function performFsRequest(
+  method: 'fs/read_text_file' | 'fs/write_text_file',
+  workspaceRoot: string,
+  params: Record<string, unknown>,
+): { ok: true; result: unknown } | { ok: false; message: string } {
+  const rawPath = typeof params.path === 'string' ? params.path : '';
+  const expanded = expandHomePath(rawPath.trim());
+  const absolute = isAbsolute(expanded) ? normalize(expanded) : resolve(workspaceRoot, expanded);
+  const target = canonicalizeForContainment(absolute);
+  if (!target) return { ok: false, message: 'failed to resolve path' };
+  try {
+    if (method === 'fs/read_text_file') {
+      let text = readFileSync(target, 'utf8');
+      const line = typeof params.line === 'number' && Number.isFinite(params.line)
+        ? Math.max(1, Math.trunc(params.line))
+        : undefined;
+      const limit = typeof params.limit === 'number' && Number.isFinite(params.limit)
+        ? Math.max(0, Math.trunc(params.limit))
+        : undefined;
+      if (line !== undefined) {
+        const rows = text.split('\n');
+        const start = line - 1;
+        text = rows.slice(start, limit !== undefined ? start + limit : undefined).join('\n');
+      } else if (limit !== undefined) {
+        text = text.split('\n').slice(0, limit).join('\n');
+      }
+      return { ok: true, result: { content: text } };
+    }
+    mkdirSync(dirname(target), { recursive: true });
+    const content = typeof params.content === 'string' ? params.content : '';
+    writeFileSync(target, content, 'utf8');
+    return { ok: true, result: {} };
+  } catch (error) {
+    return { ok: false, message: `${method} failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
 
 /**
@@ -142,6 +290,8 @@ export class ChatTurnService {
   private readonly now: () => Date;
   private readonly timeoutMs: number;
   private readonly cancelGraceMs: number;
+  private readonly workspacesRoot: string;
+  private readonly permissionTtlMs: number;
   private readonly lifecycle: ChatTurnLifecycle;
   /**
    * M10b b1: turns an operator stopped. The registry entry is torn down in the
@@ -150,11 +300,21 @@ export class ChatTurnService {
    * a crash. Entries are dropped when the turn settles.
    */
   private readonly cancelledTurnIds = new Set<string>();
+  /**
+   * M10c: "allow for this session" grants, keyed by conversation. Bound to the
+   * current execution context: cleared on a workspace switch, a retry/new ACP
+   * session and (naturally) a new conversation.
+   */
+  private readonly sessionGrants = new Map<string, Set<string>>();
+  /** M10c: pending permission cards (agent requests + fs client-service asks). */
+  private readonly pendingAsks = new Map<string, PendingAsk>();
 
   constructor(private readonly deps: ChatTurnServiceDeps) {
     this.now = deps.now ?? (() => new Date());
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     this.cancelGraceMs = deps.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS;
+    this.permissionTtlMs = deps.permissionTtlMs ?? DEFAULT_PERMISSION_TTL_MS;
+    this.workspacesRoot = deps.workspacesRoot ?? join(dirname(deps.runsRoot), 'chat-workspaces');
     this.lifecycle = new ChatTurnLifecycle({ store: deps.store, now: this.now });
   }
 
@@ -164,21 +324,148 @@ export class ChatTurnService {
   }
 
   /**
-   * a5: answer a pending permission card on a running turn. Forwards to the ACP
-   * client, flips the stored `chat_events` row to `answered`/`cancelled`, and
-   * forgets the permission. Returns false when the turn or permission is unknown.
+   * a5/M10c: answer a pending permission card on a running turn.
+   *
+   * First-answer-wins is enforced by the conditional `chat_events` update
+   * (`WHERE status='pending'`): a second tab or a late click gets
+   * `already_resolved` and never reaches the ACP client again. `scope='session'`
+   * records a grant for the conversation's current execution context; the
+   * grant is cleared by a workspace switch or a retry.
    */
-  answerPermission(turnId: string, permissionId: string, outcome: 'selected' | 'cancelled', optionId?: string): boolean {
-    const entry = this.deps.registry.get(turnId);
-    if (!entry || !entry.pendingPermissionIds.has(permissionId)) return false;
-    this.deps.registry.answerPermission(turnId, permissionId, outcome, optionId);
-    const eventId = this.deps.registry.permissionEventId(turnId, permissionId);
-    if (eventId) {
-      const status = outcome === 'selected' ? 'answered' : 'cancelled';
-      this.deps.store.updateEventStatus(eventId, { status, answeredAt: this.now().toISOString() });
+  answerPermissionDetailed(
+    turnId: string,
+    permissionId: string,
+    outcome: 'selected' | 'cancelled',
+    optionId?: string,
+    scope?: 'once' | 'session',
+  ): AnswerPermissionResult {
+    const ask = this.pendingAsks.get(permissionId);
+    if (!ask || ask.turnId !== turnId) {
+      // The ask was already resolved and dropped from the in-memory map. Look
+      // it up in `chat_events` so a second tab gets `already_resolved` (409)
+      // instead of a misleading 404.
+      const resolved = this.findPermissionEvent(turnId, permissionId);
+      if (resolved && resolved.status && resolved.status !== 'pending') {
+        return { ok: false, reason: 'already_resolved', status: resolved.status };
+      }
+      return { ok: false, reason: 'not_found' };
     }
-    this.deps.registry.forgetPermission(turnId, permissionId);
-    return true;
+    const current = this.deps.store.getEvent(ask.eventId);
+    if (current && current.status !== 'pending') {
+      return { ok: false, reason: 'already_resolved', ...(current.status ? { status: current.status } : {}) };
+    }
+    let resolvedOptionId = optionId;
+    if (outcome === 'selected') {
+      if (scope === 'session') {
+        resolvedOptionId = resolvedOptionId
+          ?? chooseAllowSessionOption(ask.options)?.optionId
+          ?? chooseAllowOnceOption(ask.options)?.optionId;
+        if (ask.grantKey) this.rememberGrant(ask.conversationId, ask.grantKey);
+      } else {
+        resolvedOptionId = resolvedOptionId
+          ?? chooseAllowOnceOption(ask.options)?.optionId
+          ?? ask.options[0]?.optionId;
+      }
+    }
+    const status = outcome === 'selected' ? 'answered' : 'cancelled';
+    const changed = this.deps.store.resolvePendingEvent(ask.eventId, {
+      status,
+      answeredAt: this.now().toISOString(),
+    });
+    if (!changed) {
+      const latest = this.deps.store.getEvent(ask.eventId);
+      return { ok: false, reason: 'already_resolved', ...(latest?.status ? { status: latest.status } : {}) };
+    }
+    this.finishAsk(ask, outcome, resolvedOptionId, status);
+    return { ok: true, outcome, ...(resolvedOptionId ? { optionId: resolvedOptionId } : {}) };
+  }
+
+  /** Backwards-compatible boolean wrapper (M10a a5 callers and tests). */
+  answerPermission(turnId: string, permissionId: string, outcome: 'selected' | 'cancelled', optionId?: string): boolean {
+    const result = this.answerPermissionDetailed(turnId, permissionId, outcome, optionId);
+    return result.ok;
+  }
+
+  /** Complete one pending ask: clear timer, drop bookkeeping, reply, publish status. */
+  private finishAsk(
+    ask: PendingAsk,
+    outcome: 'selected' | 'cancelled',
+    optionId?: string,
+    statusOverride?: string,
+  ): void {
+    if (ask.timer) clearTimeout(ask.timer);
+    this.pendingAsks.delete(ask.permissionId);
+    this.deps.registry.forgetPermission(ask.turnId, ask.permissionId);
+    if (ask.kind === 'client') {
+      ask.reply?.(outcome === 'selected');
+    } else {
+      this.deps.registry.answerPermission(ask.turnId, ask.permissionId, outcome, optionId);
+    }
+    const status = statusOverride ?? (outcome === 'selected' ? 'answered' : 'cancelled');
+    this.deps.hub.publish(ask.turnId, {
+      type: 'permission',
+      turnId: ask.turnId,
+      attempt: ask.attempt,
+      permissionId: ask.permissionId,
+      toolCallId: ask.toolCallId,
+      options: ask.options,
+      status,
+      ...(ask.detail ? { detail: ask.detail } : {}),
+    });
+  }
+
+  /** TTL reached with no answer: reject the request and record `expired`. */
+  private expireAsk(ask: PendingAsk): void {
+    if (!this.pendingAsks.has(ask.permissionId)) return;
+    const changed = this.deps.store.resolvePendingEvent(ask.eventId, {
+      status: 'expired',
+      answeredAt: this.now().toISOString(),
+    });
+    if (!changed) return;
+    this.finishAsk(ask, 'cancelled', undefined, 'expired');
+  }
+
+  /** Cancel every still-pending ask of one turn (stop, crash, teardown). */
+  private cancelPendingAsksForTurn(turnId: string, status: 'cancelled' | 'expired' = 'cancelled'): void {
+    for (const ask of [...this.pendingAsks.values()]) {
+      if (ask.turnId !== turnId) continue;
+      const changed = this.deps.store.resolvePendingEvent(ask.eventId, {
+        status,
+        answeredAt: this.now().toISOString(),
+      });
+      if (changed) this.finishAsk(ask, 'cancelled', undefined, status);
+      else {
+        if (ask.timer) clearTimeout(ask.timer);
+        this.pendingAsks.delete(ask.permissionId);
+      }
+    }
+  }
+
+  private rememberGrant(conversationId: string, grantKey: string): void {
+    let set = this.sessionGrants.get(conversationId);
+    if (!set) {
+      set = new Set();
+      this.sessionGrants.set(conversationId, set);
+    }
+    set.add(grantKey);
+  }
+
+  private hasGrant(conversationId: string, grantKey: string | undefined): boolean {
+    return grantKey !== undefined && (this.sessionGrants.get(conversationId)?.has(grantKey) ?? false);
+  }
+
+  /** Find the stored permission row for a permissionId (used for late answers). */
+  private findPermissionEvent(turnId: string, permissionId: string): ChatEvent | undefined {
+    for (const event of this.deps.store.listEvents(turnId)) {
+      if (event.kind !== 'permission') continue;
+      try {
+        const payload = JSON.parse(event.payloadJson) as { permissionId?: unknown };
+        if (payload.permissionId === permissionId) return event;
+      } catch {
+        // Malformed payload: keep scanning.
+      }
+    }
+    return undefined;
   }
 
   /** Resolve the runtime for a turn (no fallback yet; that lands in a6). */
@@ -207,14 +494,9 @@ export class ChatTurnService {
     this.cancelledTurnIds.add(turnId);
     this.deps.store.updateTurn(turnId, { cancelRequested: true });
 
-    for (const permissionId of this.deps.registry.pendingPermissionIds(turnId)) {
-      const eventId = this.deps.registry.permissionEventId(turnId, permissionId);
-      if (eventId) {
-        this.deps.store.updateEventStatus(eventId, { status: 'cancelled', answeredAt: this.now().toISOString() });
-      }
-      this.deps.registry.answerPermission(turnId, permissionId, 'cancelled');
-      this.deps.registry.forgetPermission(turnId, permissionId);
-    }
+    // M10c: every pending ask (agent permission card and fs client service) is
+    // answered with cancelled and recorded as `cancelled`, timed-out or not.
+    this.cancelPendingAsksForTurn(turnId, 'cancelled');
 
     entry.cancelSession?.();
 
@@ -238,6 +520,7 @@ export class ChatTurnService {
     runtime: string,
     requestedRuntime: string,
   ): void {
+    this.cancelPendingAsksForTurn(turn.id, 'cancelled');
     this.lifecycle.finishAttempt({ attemptId: attempt.id, closeReason: 'cancelled', durationMs });
     this.lifecycle.settleTurn({ turnId: turn.id, status: 'cancelled', reason: CANCELLED_TURN_NOTE });
     this.deps.hub.publish(turn.id, {
@@ -277,6 +560,103 @@ export class ChatTurnService {
   }
 
   /**
+   * M10c: a repo workspace is only usable while its path is still on the
+   * allow-list. A conversation bound to a removed repo is refused before a new
+   * turn starts (readable error; the repo's files are never touched).
+   */
+  assertWorkspaceAllowed(conversation: Conversation): void {
+    if ((conversation.workspaceKind ?? 'private') !== 'repo') return;
+    const dir = conversation.workspaceDir ?? '';
+    const allowed = this.deps.workspaceAllowedRepos?.() ?? [];
+    if (!dir || !resolveAllowedRepo(dir, allowed)) {
+      throw new ChatWorkspaceNotAllowedError(conversation.id, dir);
+    }
+  }
+
+  /**
+   * Resolve (and lazily create for private workspaces) the conversation's cwd.
+   * Updates the stored workspace_dir when a legacy row had none.
+   */
+  private resolveConversationWorkspace(conversation: Conversation): { dir: string; conversation: Conversation } {
+    if ((conversation.workspaceKind ?? 'private') === 'repo') {
+      this.assertWorkspaceAllowed(conversation);
+      return { dir: conversation.workspaceDir ?? '', conversation };
+    }
+    const dir = ensurePrivateChatWorkspace(this.workspacesRoot, conversation.id);
+    if (conversation.workspaceKind !== 'private' || conversation.workspaceDir !== dir) {
+      const updated = this.deps.store.updateConversation(conversation.id, {
+        workspaceKind: 'private',
+        workspaceDir: dir,
+        workspaceLabel: conversation.workspaceLabel || PRIVATE_WORKSPACE_LABEL,
+      });
+      return { dir, conversation: updated ?? conversation };
+    }
+    return { dir, conversation };
+  }
+
+  /**
+   * M10c: switch the conversation workspace (idle only). Creates a new ACP
+   * session generation, closes the open one with `cwd_switch`, clears every
+   * "allow for this session" grant and appends a system note describing the
+   * move. Only repos from `ZEUS_WORKSPACE_ALLOWED_REPOS` are accepted.
+   */
+  switchWorkspace(conversationId: string, target: SwitchChatWorkspaceTarget): SwitchChatWorkspaceResult {
+    const conversation = this.deps.store.getConversation(conversationId);
+    if (!conversation) return { ok: false, reason: 'not_found' };
+    if (this.hasRunningTurn(conversationId)) return { ok: false, reason: 'running' };
+
+    let kind: ChatWorkspaceKind;
+    let dir: string;
+    let label: string;
+    if (target.kind === 'repo') {
+      const allowed = resolveAllowedRepo(target.repoPath, this.deps.workspaceAllowedRepos?.() ?? []);
+      if (!allowed) return { ok: false, reason: 'not_allowed' };
+      kind = 'repo';
+      dir = allowed;
+      label = workspaceLabelFor('repo', allowed);
+    } else {
+      kind = 'private';
+      dir = ensurePrivateChatWorkspace(this.workspacesRoot, conversationId);
+      label = PRIVATE_WORKSPACE_LABEL;
+    }
+
+    const currentKind = conversation.workspaceKind ?? 'private';
+    const currentLabel = conversation.workspaceLabel || workspaceLabelFor(currentKind, conversation.workspaceDir);
+    this.sessionGrants.delete(conversationId);
+    if (currentKind === kind && conversation.workspaceDir === dir) {
+      const updated = this.deps.store.updateConversation(conversationId, {
+        workspaceKind: kind,
+        workspaceDir: dir,
+        workspaceLabel: label,
+      });
+      return { ok: true, conversation: updated ?? conversation };
+    }
+
+    const at = this.now().toISOString();
+    for (const generation of this.deps.store.listSessionGenerations(conversationId)) {
+      if (!generation.closedAt) this.deps.store.closeSessionGeneration(generation.id, 'cwd_switch', at);
+    }
+    const generation = this.deps.store.createSessionGeneration({
+      conversationId,
+      runtime: conversation.runtimeId,
+      cwd: dir,
+      kind: 'new',
+    });
+    const updated = this.deps.store.updateConversation(conversationId, {
+      workspaceKind: kind,
+      workspaceDir: dir,
+      workspaceLabel: label,
+      harnessSessionId: null,
+    }) ?? conversation;
+    const message = this.deps.store.appendMessage({
+      conversationId,
+      role: 'system',
+      content: `工作区已切换：${currentLabel} → ${label}；已开启新的执行上下文，之前的本会话授权已清空。`,
+    });
+    return { ok: true, conversation: updated, generation, message };
+  }
+
+  /**
    * M10b b2: run a settled turn again. Nothing new is asked — the turn keeps its
    * own user row, the next `beginAttempt` opens attempt n+1 with a fresh agent
    * row, and the previous attempt's body stays in the transcript as history.
@@ -292,6 +672,8 @@ export class ChatTurnService {
     const conversation = this.deps.store.getConversation(existing.conversationId);
     if (!conversation) return { ok: false, reason: 'not_found' };
     if (this.hasRunningTurn(conversation.id)) return { ok: false, reason: 'in_progress' };
+    // M10c: a repo workspace removed from the allow-list refuses to run again.
+    this.assertWorkspaceAllowed(conversation);
     // A retry puts a turn back into `running`, so it answers to the same caps.
     this.assertConcurrency(existing.employeeId);
 
@@ -303,6 +685,8 @@ export class ChatTurnService {
     // A retry must not inherit the previous attempt's stop intent, and a client
     // that subscribes to the retry must not replay the old terminal event.
     this.cancelledTurnIds.delete(turn.id);
+    // A new attempt opens a new ACP session → session-scoped grants are cleared.
+    this.sessionGrants.delete(conversation.id);
     this.deps.hub.release(turn.id);
     this.deps.registry.register({
       turnId: turn.id,
@@ -360,6 +744,9 @@ export class ChatTurnService {
     const employeeId = input.employee?.id ?? conversation.employeeId;
     this.assertConcurrency(employeeId);
     if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
+    this.assertWorkspaceAllowed(conversation);
+    // Ensure the private workspace directory exists and the row records it.
+    this.resolveConversationWorkspace(conversation);
 
     const runtime = this.resolveRuntime(input);
     const turn = this.deps.store.createTurn({
@@ -396,11 +783,25 @@ export class ChatTurnService {
   private async runTurn(input: StartChatTurnInput, turn: ChatTurn): Promise<void> {
     const runtime = turn.runtime ?? this.resolveRuntime(input);
     const startedAt = this.now();
+    let cwd: string;
+    try {
+      cwd = this.resolveConversationWorkspace(input.conversation).dir;
+    } catch (error) {
+      // Workspace resolution failed between startTurn and the attempt start
+      // (e.g. the repo vanished). Settle through the normal failure path.
+      const { attempt, agentMessage } = this.lifecycle.beginAttempt({
+        turnId: turn.id,
+        runtime,
+        requestedRuntime: input.runtimeId ?? turn.requestedRuntime ?? runtime,
+      });
+      await this.settleFailure(turn, attempt, agentMessage, runtime, input.runtimeId ?? turn.requestedRuntime ?? runtime, startedAt, error);
+      return;
+    }
     const attemptInput = {
       turnId: turn.id,
       runtime,
       requestedRuntime: input.runtimeId ?? turn.requestedRuntime ?? runtime,
-      cwd: this.scratchDir(input.conversation.id),
+      cwd,
     };
 
     // Re-read the fresh attempt number and agent row from the lifecycle.
@@ -427,12 +828,6 @@ export class ChatTurnService {
     // The success path settles inside runAcpAttempt/runOneShotAttempt.
   }
 
-  private scratchDir(conversationId: string): string {
-    const dir = join(this.deps.runsRoot, conversationId, this.now().toISOString().replace(/[:.]/g, '-'));
-    mkdirSync(dir, { recursive: true });
-    return dir;
-  }
-
   /** Stream one attempt through the ACP client, throttling body writes. */
   private async runAcpAttempt(
     input: StartChatTurnInput,
@@ -444,6 +839,7 @@ export class ChatTurnService {
   ): Promise<void> {
     const startedAt = this.now();
     const command = resolveAcpRuntimeCommand(runtime)!;
+    const workspaceRoot = attempt.cwd ?? '';
 
     let accumulated = '';
     let flushedLength = 0;
@@ -455,22 +851,72 @@ export class ChatTurnService {
     const flushTimer = setInterval(flush, FLUSH_INTERVAL_MS);
     flushTimer.unref();
 
-    const persistEvent = (kind: 'thought' | 'tool_call' | 'tool_update' | 'permission', payload: unknown, status?: 'pending') => {
+    const persistEvent: PersistChatEvent = (kind, payload, status) => {
       return this.deps.store.appendEvent({
         turnId: turn.id,
         attemptId: attempt.id,
         conversationId: turn.conversationId,
         kind,
-        status,
+        ...(status !== undefined ? { status } : {}),
         payloadJson: JSON.stringify(payload),
       });
     };
+
+    const createAsk: CreateAsk = (spec) => {
+      const payload = {
+        permissionId: spec.permissionId,
+        toolCallId: spec.toolCallId,
+        options: spec.options,
+        ...(spec.detail ? { detail: spec.detail } : {}),
+      };
+      const persisted = persistEvent('permission', payload, 'pending');
+      const ask: PendingAsk = {
+        permissionId: spec.permissionId,
+        turnId: turn.id,
+        conversationId: turn.conversationId,
+        attempt: attempt.attempt,
+        eventId: persisted.id,
+        toolCallId: spec.toolCallId,
+        options: spec.options,
+        kind: spec.kind,
+        ...(spec.grantKey !== undefined ? { grantKey: spec.grantKey } : {}),
+        ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
+        ...(spec.reply ? { reply: spec.reply } : {}),
+      };
+      this.pendingAsks.set(ask.permissionId, ask);
+      const entry = this.deps.registry.get(turn.id);
+      entry?.pendingPermissionIds.add(ask.permissionId);
+      if (entry) {
+        const ids = entry.permissionEventIds ?? (entry.permissionEventIds = new Map());
+        ids.set(ask.permissionId, persisted.id);
+      }
+      ask.timer = setTimeout(() => this.expireAsk(ask), this.permissionTtlMs);
+      ask.timer.unref?.();
+      this.deps.hub.publish(turn.id, {
+        type: 'permission',
+        turnId: turn.id,
+        attempt: attempt.attempt,
+        permissionId: ask.permissionId,
+        toolCallId: ask.toolCallId,
+        options: ask.options,
+        status: 'pending',
+        ...(ask.detail ? { detail: ask.detail } : {}),
+      });
+      return ask;
+    };
+
+    // M10c: explicit child-process environment. The ACP runtime gets base keys
+    // plus its registered keys only — never the inherited process.env that
+    // carries ZEUS_*TOKEN*, DB paths or cloud credentials.
+    const childEnv = buildChatChildEnv({ runtimeId: runtime, extraEnv: this.deps.env?.() });
 
     const client = new AcpClient({
       command: command.command,
       args: command.args,
       maxWallSeconds: Math.max(1, Math.ceil(this.timeoutMs / 1000)),
-      ...(this.deps.env ? { env: this.deps.env() } : {}),
+      envAllowList: Object.keys(childEnv),
+      env: childEnv,
+      onServerRequest: ctx => this.handleClientServiceRequest(ctx, workspaceRoot, turn, createAsk),
       ...(this.deps.spawnImpl ? { spawnImpl: this.deps.spawnImpl } : {}),
     });
 
@@ -490,12 +936,16 @@ export class ChatTurnService {
         if (accumulated.length - flushedLength >= FLUSH_CHAR_THRESHOLD) flush();
         return;
       }
+      if (event.kind === 'permission_request') {
+        this.handleAgentPermissionRequest(turn, attempt, event, client, workspaceRoot, createAsk, persistEvent);
+        return;
+      }
       this.mapNonBodyEvent(turn.id, attempt, event, persistEvent);
     });
 
     try {
       await client.initialize({ name: 'zeus', version: '0.1.0' });
-      const session = await client.newSession({ cwd: attempt.cwd ?? '', mcpServers: [] });
+      const session = await client.newSession({ cwd: workspaceRoot, mcpServers: [] });
       // b1: the session id only exists now, so the cancel/kill hooks are bound
       // here rather than at registration time.
       const entry = this.deps.registry.get(turn.id);
@@ -532,9 +982,160 @@ export class ChatTurnService {
     } finally {
       flush();
       clearInterval(flushTimer);
+      this.cancelPendingAsksForTurn(turn.id, 'cancelled');
       client.close();
       this.deps.registry.unregister(turn.id);
     }
+  }
+
+  /**
+   * M10c: apply the permission policy to an agent-raised
+   * `session/request_permission`. Inside-workspace read/edit is auto-allowed,
+   * sensitive/destructive requests are denied outright, session grants skip the
+   * card, and anything else persists a pending card and waits for an answer.
+   */
+  private handleAgentPermissionRequest(
+    turn: ChatTurn,
+    attempt: ChatTurnAttempt,
+    event: Extract<AcpChatEvent, { kind: 'permission_request' }>,
+    client: AcpClient,
+    workspaceRoot: string,
+    createAsk: CreateAsk,
+    persistEvent: PersistChatEvent,
+  ): void {
+    const subject = {
+      sessionId: event.sessionId,
+      toolCallId: event.toolCallId,
+      ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
+      ...(event.toolKind !== undefined ? { toolKind: event.toolKind } : {}),
+      ...(event.title !== undefined ? { title: event.title } : {}),
+      ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
+    };
+    const evaluation = evaluatePermissionRequest({ workspaceRoot, subject });
+    const grantKey = evaluation.grantKey || permissionGrantKey(subject);
+    const command = extractCommand(event.rawInput);
+    const [firstPath] = extractPaths(event.rawInput);
+    const detail: ChatPermissionDetail = {
+      ...(event.toolName ? { toolName: event.toolName } : {}),
+      ...(event.toolKind ? { toolKind: event.toolKind } : {}),
+      ...(event.title ? { title: event.title } : {}),
+      ...(command ? { command: command.slice(0, 1000) } : {}),
+      ...(firstPath ? { path: firstPath } : {}),
+      reason: evaluation.reason,
+      grantKey,
+    };
+    const recordAuto = (status: 'answered' | 'cancelled', auto: NonNullable<ChatPermissionDetail['auto']>): void => {
+      persistEvent(
+        'permission',
+        {
+          permissionId: event.permissionId,
+          toolCallId: event.toolCallId,
+          options: event.options,
+          detail: { ...detail, auto },
+        },
+        status,
+      );
+    };
+    const allowOnce = chooseAllowOnceOption(event.options)
+      ?? event.options.find(option => /allow/i.test(option.kind))
+      ?? event.options[0];
+
+    if (evaluation.action === 'deny') {
+      recordAuto('cancelled', 'denied');
+      const reject = chooseRejectOption(event.options);
+      if (reject) client.answerPermission(event.permissionId, 'selected', reject.optionId);
+      else client.answerPermission(event.permissionId, 'cancelled');
+      return;
+    }
+    if (evaluation.action === 'allow') {
+      recordAuto('answered', 'allowed');
+      client.answerPermission(event.permissionId, 'selected', allowOnce?.optionId);
+      return;
+    }
+    if (this.hasGrant(turn.conversationId, grantKey)) {
+      recordAuto('answered', 'session-grant');
+      client.answerPermission(event.permissionId, 'selected', allowOnce?.optionId);
+      return;
+    }
+    void attempt;
+    createAsk({
+      permissionId: event.permissionId,
+      toolCallId: event.toolCallId,
+      options: event.options,
+      grantKey,
+      detail,
+      kind: 'agent',
+    });
+  }
+
+  /**
+   * M10c: ACP client-service requests (`fs/read_text_file`, `fs/write_text_file`,
+   * `terminal/*`). Workspace-inside reads/writes are served directly (after the
+   * realpath guard), outside-workspace paths raise a confirmation card, and
+   * terminal requests fail closed (the agent's own terminal tool asks for
+   * permission through `session/request_permission`).
+   */
+  private handleClientServiceRequest(
+    ctx: { id: string | number; method: string; sessionId?: string; params: Record<string, unknown> },
+    workspaceRoot: string,
+    turn: ChatTurn,
+    createAsk: CreateAsk,
+  ): AcpServerRequestReply | Promise<AcpServerRequestReply> {
+    const method = ctx.method;
+    if (method === 'fs/read_text_file' || method === 'fs/write_text_file') {
+      const rawPath = typeof ctx.params.path === 'string' ? ctx.params.path : '';
+      const verdict = classifyWorkspacePath(workspaceRoot, rawPath);
+      if (verdict === 'sensitive' || verdict === 'invalid') {
+        return { error: { code: -32000, message: `path denied by workspace policy (${verdict})` } };
+      }
+      if (verdict === 'inside') {
+        const outcome = performFsRequest(method, workspaceRoot, ctx.params);
+        return outcome.ok ? { result: outcome.result } : { error: { code: -32000, message: outcome.message } };
+      }
+      const grantKey = `fs:${rawPath}`;
+      if (this.hasGrant(turn.conversationId, grantKey)) {
+        const outcome = performFsRequest(method, workspaceRoot, ctx.params);
+        return outcome.ok ? { result: outcome.result } : { error: { code: -32000, message: outcome.message } };
+      }
+      return new Promise<AcpServerRequestReply>(resolve => {
+        const options: AcpPermissionOption[] = [
+          { optionId: 'allow-once', name: '允许一次', kind: 'allow_once' },
+          { optionId: 'reject', name: '拒绝', kind: 'reject_once' },
+        ];
+        const detail: ChatPermissionDetail = {
+          toolName: method,
+          title: method === 'fs/read_text_file' ? '读取工作区外文件' : '写入工作区外文件',
+          path: rawPath,
+          reason: 'path is outside the conversation workspace',
+          grantKey,
+        };
+        createAsk({
+          permissionId: `fs-${turn.id}-${String(ctx.id)}`,
+          toolCallId: String(ctx.id),
+          options,
+          grantKey,
+          detail,
+          kind: 'client',
+          reply: (allowed: boolean) => {
+            if (!allowed) {
+              resolve({ error: { code: -32000, message: 'outside-workspace path denied by the operator' } });
+              return;
+            }
+            const outcome = performFsRequest(method, workspaceRoot, ctx.params);
+            resolve(outcome.ok ? { result: outcome.result } : { error: { code: -32000, message: outcome.message } });
+          },
+        });
+      });
+    }
+    if (method.startsWith('terminal/')) {
+      return {
+        error: {
+          code: -32000,
+          message: 'terminal client service is not available; use the agent terminal tool which asks for permission',
+        },
+      };
+    }
+    return { error: { code: -32601, message: `client does not implement ${method}` } };
   }
 
   /** Non-ACP runtime: buffer the one-shot output into a single delta. */
@@ -591,7 +1192,7 @@ export class ChatTurnService {
     turnId: string,
     attempt: { id: string; attempt: number },
     event: AcpChatEvent,
-    persist: (kind: 'thought' | 'tool_call' | 'tool_update' | 'permission', payload: unknown, status?: 'pending') => ChatEvent,
+    persist: PersistChatEvent,
   ): void {
     switch (event.kind) {
       case 'thought_chunk':
@@ -620,32 +1221,10 @@ export class ChatTurnService {
           ...(event.status !== undefined ? { status: event.status } : {}),
         });
         return;
-      case 'permission_request': {
-        const entry = this.deps.registry.get(turnId);
-        entry?.pendingPermissionIds.add(event.permissionId);
-        const payload = {
-          permissionId: event.permissionId,
-          toolCallId: event.toolCallId,
-          options: event.options,
-        };
-        const persisted = persist('permission', payload, 'pending');
-        // a5: remember the stored row so an answer can flip it to answered/cancelled.
-        if (entry) {
-          const eventIds = entry.permissionEventIds ?? (entry.permissionEventIds = new Map());
-          eventIds.set(event.permissionId, persisted.id);
-        }
-        this.deps.hub.publish(turnId, {
-          type: 'permission',
-          turnId,
-          attempt: attempt.attempt,
-          permissionId: event.permissionId,
-          toolCallId: event.toolCallId,
-          options: event.options,
-        });
-        return;
-      }
       default:
-        return; // plan / server_request are out of scope for the thin client in a4
+        // permission_request goes through handleAgentPermissionRequest; plan and
+        // server_request are not chat events.
+        return;
     }
   }
 
@@ -669,6 +1248,7 @@ export class ChatTurnService {
     const kind = classifyRunFailure(error);
     const message = error instanceof Error ? error.message : String(error);
     const closeReason = kind === 'timeout' ? 'timeout' : 'crashed';
+    this.cancelPendingAsksForTurn(turn.id, 'cancelled');
 
     this.deps.store.updateMessage(agentMessage.id, {
       runtime,

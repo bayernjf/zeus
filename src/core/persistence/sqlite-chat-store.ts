@@ -15,14 +15,18 @@ import {
   type ChatEventStatus,
   type ChatMessage,
   type ChatRole,
+  type ChatSessionGeneration,
   type ChatStore,
   type ChatTurn,
   type ChatTurnAttempt,
   type Conversation,
   type CreateConversationInput,
+  type CreateSessionGenerationInput,
   type CreateTurnAttemptInput,
   type CreateTurnInput,
   type MessageStatus,
+  type SessionGenerationClosedReason,
+  type SessionGenerationKind,
   type TurnCloseReason,
   type TurnStatus,
   type UpdateChatEventPatch,
@@ -41,6 +45,7 @@ const optionalNumber = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
 function rowToConversation(row: Row): Conversation {
+  const workspaceKind = row.workspace_kind === 'repo' ? 'repo' : 'private';
   return {
     id: String(row.id),
     employeeId: String(row.employee_id),
@@ -48,6 +53,10 @@ function rowToConversation(row: Row): Conversation {
     runtimeId: String(row.runtime_id ?? 'doubao'),
     title: String(row.title ?? DEFAULT_CONVERSATION_TITLE),
     ...(optionalText(row.harness_session_id) ? { harnessSessionId: String(row.harness_session_id) } : {}),
+    workspaceKind,
+    ...(optionalText(row.workspace_dir) ? { workspaceDir: String(row.workspace_dir) } : {}),
+    ...(optionalText(row.workspace_label) ? { workspaceLabel: String(row.workspace_label) } : {}),
+    permissionMode: 'ask',
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -106,6 +115,22 @@ function rowToChatEvent(row: Row): ChatEvent {
   };
 }
 
+function rowToSessionGeneration(row: Row): ChatSessionGeneration {
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
+    ...(optionalText(row.cwd) ? { cwd: String(row.cwd) } : {}),
+    ...(optionalText(row.acp_session_id) ? { acpSessionId: String(row.acp_session_id) } : {}),
+    kind: String(row.kind) as SessionGenerationKind,
+    ...(optionalText(row.closed_reason) ? { closedReason: String(row.closed_reason) as SessionGenerationClosedReason } : {}),
+    ...(optionalText(row.profile_snapshot_json) ? { profileSnapshotJson: String(row.profile_snapshot_json) } : {}),
+    ...(optionalText(row.system_prompt_hash) ? { systemPromptHash: String(row.system_prompt_hash) } : {}),
+    createdAt: String(row.created_at),
+    ...(optionalText(row.closed_at) ? { closedAt: String(row.closed_at) } : {}),
+  };
+}
+
 function rowToMessage(row: Row): ChatMessage {
   return {
     id: String(row.id),
@@ -151,14 +176,19 @@ export class SqliteChatStore implements ChatStore {
       ...(input.organizationId ? { organizationId: input.organizationId } : {}),
       runtimeId: input.runtimeId,
       title: input.title?.trim() || DEFAULT_CONVERSATION_TITLE,
+      workspaceKind: input.workspaceKind ?? 'private',
+      ...(input.workspaceDir !== undefined ? { workspaceDir: input.workspaceDir } : {}),
+      ...(input.workspaceLabel !== undefined ? { workspaceLabel: input.workspaceLabel } : {}),
+      permissionMode: 'ask',
       createdAt: at,
       updatedAt: at,
     };
     this.db
       .prepare(
         `INSERT INTO conversations (
-          id, employee_id, organization_id, runtime_id, title, harness_session_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, employee_id, organization_id, runtime_id, title, harness_session_id,
+          workspace_kind, workspace_dir, workspace_label, permission_mode, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         conversation.id,
@@ -167,6 +197,10 @@ export class SqliteChatStore implements ChatStore {
         conversation.runtimeId,
         conversation.title,
         null,
+        conversation.workspaceKind ?? 'private',
+        conversation.workspaceDir ?? null,
+        conversation.workspaceLabel ?? null,
+        conversation.permissionMode ?? 'ask',
         conversation.createdAt,
         conversation.updatedAt,
       );
@@ -180,19 +214,30 @@ export class SqliteChatStore implements ChatStore {
       ...existing,
       ...(patch.title !== undefined ? { title: patch.title.trim() || DEFAULT_CONVERSATION_TITLE } : {}),
       ...(patch.runtimeId !== undefined ? { runtimeId: patch.runtimeId } : {}),
-      ...(patch.harnessSessionId !== undefined ? { harnessSessionId: patch.harnessSessionId } : {}),
+      ...(patch.harnessSessionId !== undefined
+        ? { harnessSessionId: patch.harnessSessionId ?? undefined }
+        : {}),
+      ...(patch.workspaceKind !== undefined ? { workspaceKind: patch.workspaceKind } : {}),
+      ...(patch.workspaceDir !== undefined ? { workspaceDir: patch.workspaceDir } : {}),
+      ...(patch.workspaceLabel !== undefined ? { workspaceLabel: patch.workspaceLabel } : {}),
+      ...(patch.permissionMode !== undefined ? { permissionMode: patch.permissionMode } : {}),
       updatedAt: this.now().toISOString(),
     };
     this.db
       .prepare(
         `UPDATE conversations
-         SET title = ?, runtime_id = ?, harness_session_id = ?, updated_at = ?
+         SET title = ?, runtime_id = ?, harness_session_id = ?, workspace_kind = ?, workspace_dir = ?,
+             workspace_label = ?, permission_mode = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
         next.title,
         next.runtimeId,
         next.harnessSessionId ?? null,
+        next.workspaceKind ?? 'private',
+        next.workspaceDir ?? null,
+        next.workspaceLabel ?? null,
+        next.permissionMode ?? 'ask',
         next.updatedAt,
         id,
       );
@@ -521,6 +566,11 @@ export class SqliteChatStore implements ChatStore {
     return (rows as Row[]).map(rowToChatEvent);
   }
 
+  getEvent(id: string): ChatEvent | undefined {
+    const row = this.db.prepare('SELECT * FROM chat_events WHERE id = ?').get(id) as Row | undefined;
+    return row ? rowToChatEvent(row) : undefined;
+  }
+
   updateEventStatus(id: string, patch: UpdateChatEventPatch): ChatEvent | undefined {
     const existing = this.db.prepare('SELECT * FROM chat_events WHERE id = ?').get(id) as Row | undefined;
     if (!existing) return undefined;
@@ -531,6 +581,77 @@ export class SqliteChatStore implements ChatStore {
       .prepare('UPDATE chat_events SET status = ?, answered_at = ? WHERE id = ?')
       .run(next.status ?? null, next.answeredAt ?? null, id);
     return next;
+  }
+
+  resolvePendingEvent(id: string, patch: UpdateChatEventPatch): boolean {
+    // First-answer-wins: the conditional WHERE is the concurrency guard across
+    // tabs and routes, not an application-level read-then-write.
+    const result = this.db
+      .prepare("UPDATE chat_events SET status = ?, answered_at = ? WHERE id = ? AND status = 'pending'")
+      .run(patch.status ?? 'cancelled', patch.answeredAt ?? null, id);
+    return Number(result.changes) === 1;
+  }
+
+  createSessionGeneration(input: CreateSessionGenerationInput): ChatSessionGeneration {
+    const at = this.now().toISOString();
+    const generation: ChatSessionGeneration = {
+      id: `gen_${randomUUID()}`,
+      conversationId: input.conversationId,
+      kind: input.kind,
+      createdAt: at,
+      ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
+      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+      ...(input.acpSessionId !== undefined ? { acpSessionId: input.acpSessionId } : {}),
+      ...(input.profileSnapshotJson !== undefined ? { profileSnapshotJson: input.profileSnapshotJson } : {}),
+      ...(input.systemPromptHash !== undefined ? { systemPromptHash: input.systemPromptHash } : {}),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO chat_session_generations (
+          id, conversation_id, runtime, cwd, acp_session_id, kind, closed_reason,
+          profile_snapshot_json, system_prompt_hash, created_at, closed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        generation.id,
+        generation.conversationId,
+        generation.runtime ?? null,
+        generation.cwd ?? null,
+        generation.acpSessionId ?? null,
+        generation.kind,
+        null,
+        generation.profileSnapshotJson ?? null,
+        generation.systemPromptHash ?? null,
+        generation.createdAt,
+        null,
+      );
+    return generation;
+  }
+
+  getSessionGeneration(id: string): ChatSessionGeneration | undefined {
+    const row = this.db.prepare('SELECT * FROM chat_session_generations WHERE id = ?').get(id) as Row | undefined;
+    return row ? rowToSessionGeneration(row) : undefined;
+  }
+
+  listSessionGenerations(conversationId: string): ChatSessionGeneration[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_session_generations WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
+      .all(conversationId);
+    return (rows as Row[]).map(rowToSessionGeneration);
+  }
+
+  closeSessionGeneration(
+    id: string,
+    reason: SessionGenerationClosedReason,
+    closedAt?: string,
+  ): ChatSessionGeneration | undefined {
+    const existing = this.getSessionGeneration(id);
+    if (!existing) return undefined;
+    const at = closedAt ?? this.now().toISOString();
+    this.db
+      .prepare('UPDATE chat_session_generations SET closed_reason = ?, closed_at = ? WHERE id = ?')
+      .run(reason, at, id);
+    return { ...existing, closedReason: reason, closedAt: at };
   }
 
   deleteConversation(id: string): boolean {

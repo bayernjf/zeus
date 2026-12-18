@@ -129,6 +129,7 @@ import {
   patchChatConversationRoute,
   postChatMessageRoute,
   retryChatTurnRoute,
+  switchChatWorkspaceRoute,
 } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { streamChatTurnEvents } from '../core/org/chat-stream.js';
@@ -3542,8 +3543,12 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         patchChatConversationRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
-      // M10a a5: answer a pending permission card on a running turn (minimal
-      // reply path; the full permission lifecycle lands in M10c).
+      // T0-M10c: switch a conversation's workspace (idle only; repos from
+      // ZEUS_WORKSPACE_ALLOWED_REPOS; new session generation + cleared grants).
+      app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        switchChatWorkspaceRoute(chat, request, reply));
+      // M10a a5 / M10c: answer a pending permission card on a running turn
+      // (first answer wins; scope='session' records a session grant).
       app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         answerChatPermissionRoute(chat, request, reply));
       // M10b b1: stop a running turn (cancel_requested → pending permissions

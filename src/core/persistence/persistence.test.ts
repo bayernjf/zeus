@@ -44,6 +44,7 @@ import {
   MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
   MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
   MIGRATION_0035_CHAT_TURNS,
+  MIGRATION_0036_CHAT_WORKSPACE,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -149,6 +150,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
       MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
       MIGRATION_0035_CHAT_TURNS,
+      MIGRATION_0036_CHAT_WORKSPACE,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -187,6 +189,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS,
       MIGRATION_0034_CHAT_REQUESTED_RUNTIME,
       MIGRATION_0035_CHAT_TURNS,
+      MIGRATION_0036_CHAT_WORKSPACE,
     ]);
     db.close();
   });

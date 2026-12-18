@@ -109,8 +109,32 @@ export type AcpChatEvent =
   | { kind: 'tool_call'; sessionId: string; toolCallId: string; title?: string; toolKind?: string; status?: string }
   | { kind: 'tool_call_update'; sessionId: string; toolCallId: string; status?: string }
   | { kind: 'plan'; sessionId: string; data: Record<string, unknown> }
-  | { kind: 'permission_request'; permissionId: string; sessionId: string; toolCallId: string; options: AcpPermissionOption[] }
+  | {
+      kind: 'permission_request';
+      permissionId: string;
+      sessionId: string;
+      toolCallId: string;
+      options: AcpPermissionOption[];
+      /** M10c: what the agent wants to do — drives policy and the card label. */
+      toolName?: string;
+      toolKind?: string;
+      title?: string;
+      rawInput?: unknown;
+    }
   | { kind: 'server_request'; method: string; sessionId?: string; params: Record<string, unknown> };
+
+/** What a client-service handler may return for a server→client request. */
+export type AcpServerRequestReply =
+  | { result: unknown }
+  | { error: { code: number; message: string } }
+  | undefined;
+
+export type AcpServerRequestHandler = (input: {
+  id: string | number;
+  method: string;
+  sessionId?: string;
+  params: Record<string, unknown>;
+}) => AcpServerRequestReply | Promise<AcpServerRequestReply>;
 
 export type AcpEventListener = (event: AcpChatEvent) => void;
 
@@ -150,6 +174,13 @@ export interface AcpClientOptions {
   callTimeoutSeconds?: number;
   /** Injection seam for tests; defaults to node:child_process spawn. */
   spawnImpl?: typeof spawn;
+  /**
+   * M10c: handles client-service requests the agent sends to us
+   * (`fs/read_text_file`, `fs/write_text_file`, `terminal/*`, …). Without a
+   * handler each request is answered with JSON-RPC -32601 instead of leaving
+   * the agent waiting forever.
+   */
+  onServerRequest?: AcpServerRequestHandler;
 }
 
 interface Pending {
@@ -382,25 +413,84 @@ export class AcpClient {
     const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
     if (method === 'session/request_permission') {
       const permissionId = String(message.id);
-      const toolCall = params.toolCall as { toolCallId?: string } | undefined;
+      const toolCall = params.toolCall as
+        | { toolCallId?: string; title?: unknown; kind?: unknown; rawInput?: unknown; _meta?: unknown }
+        | undefined;
       this.permissions.set(permissionId, { ...(sessionId === undefined ? {} : { sessionId }) });
+      const meta = toolCall?._meta && typeof toolCall._meta === 'object'
+        ? (toolCall._meta as Record<string, unknown>)
+        : undefined;
+      const toolName = typeof meta?.['codebuddy.ai/toolName'] === 'string'
+        ? (meta['codebuddy.ai/toolName'] as string)
+        : typeof meta?.toolName === 'string'
+          ? (meta.toolName as string)
+          : undefined;
       this.emit({
         kind: 'permission_request',
         permissionId,
         sessionId: sessionId ?? '',
         toolCallId: toolCall?.toolCallId ?? '',
         options: (params.options ?? []) as AcpPermissionOption[],
+        ...(toolName !== undefined ? { toolName } : {}),
+        ...(typeof toolCall?.kind === 'string' ? { toolKind: toolCall.kind } : {}),
+        ...(typeof toolCall?.title === 'string' ? { title: toolCall.title } : {}),
+        ...(toolCall?.rawInput !== undefined ? { rawInput: toolCall.rawInput } : {}),
       });
       return;
     }
-    // fs/*, terminal/* and other client services are out of scope for the thin
-    // client in a1; surface them so the spike can observe what a real runtime
-    // asks for, without crashing the channel.
+    // M10c: fs/*, terminal/* and other client services go through the
+    // configured handler; with no handler the agent gets an explicit JSON-RPC
+    // error so it can react instead of hanging on a missing response.
     this.emit({
       kind: 'server_request',
       method,
       ...(sessionId === undefined ? {} : { sessionId }),
       params,
+    });
+    const handler = this.options.onServerRequest;
+    if (!handler) {
+      this.respondError(message.id, -32601, `client does not implement ${method}`);
+      return;
+    }
+    const replyTo = message.id;
+    void Promise.resolve()
+      .then(() =>
+        handler({
+          id: message.id as string | number,
+          method,
+          ...(sessionId === undefined ? {} : { sessionId }),
+          params,
+        }),
+      )
+      .then(reply => {
+        if (this.closed) return;
+        if (!reply) {
+          this.respondError(replyTo, -32601, `client does not implement ${method}`);
+        } else if ('result' in reply) {
+          this.respond(replyTo, reply.result);
+        } else {
+          this.respondError(replyTo, reply.error.code, reply.error.message);
+        }
+      })
+      .catch(error => {
+        if (this.closed) return;
+        this.respondError(replyTo, -32000, error instanceof Error ? error.message : String(error));
+      });
+  }
+
+  /** Write a JSON-RPC result frame for a server→client request. */
+  respond(id: AcpWireMessage['id'], result: unknown): void {
+    if (this.closed || !this.child) return;
+    void this.writeLine(this.child, `${JSON.stringify({ jsonrpc: JSONRPC, id: id ?? null, result })}\n`).catch(() => {
+      // Channel errors reject in-flight calls via the stdin listener.
+    });
+  }
+
+  /** Write a JSON-RPC error frame for a server→client request. */
+  respondError(id: AcpWireMessage['id'], code: number, message: string): void {
+    if (this.closed || !this.child) return;
+    void this.writeLine(this.child, `${JSON.stringify({ jsonrpc: JSONRPC, id: id ?? null, error: { code, message } })}\n`).catch(() => {
+      // Same as respond().
     });
   }
 

@@ -312,6 +312,25 @@
   .chat-fail-detail summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 11px; user-select: none; }
   .chat-fail-detail > div { margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
   .chat-fail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* T0-M10c: workspace chip + switch dialog + permission detail */
+  .chat-workspace-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font-size: 12px; cursor: pointer; }
+  .chat-workspace-chip:hover { border-color: var(--accent); color: var(--text); }
+  .chat-workspace-chip.disabled { opacity: .5; cursor: not-allowed; }
+  .chat-workspace-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-workspace-meta { font-size: 11px; color: var(--text-3); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-workspace-meta.warn { color: var(--warn); }
+  .chat-empty-workspace { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--text-3); font-size: 13px; padding: 26px 12px; }
+  .chat-ws-current { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
+  .chat-ws-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; margin: 8px 0; }
+  .chat-ws-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 12.5px; cursor: pointer; text-align: left; }
+  .chat-ws-option:hover:not(:disabled) { border-color: var(--accent); }
+  .chat-ws-option.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .chat-ws-option:disabled { opacity: .5; cursor: not-allowed; }
+  .chat-ws-option small { color: var(--text-3); font-size: 11px; }
+  .chat-ws-confirm { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel-2); font-size: 12px; color: var(--text-2); line-height: 1.55; }
+  .chat-ws-confirm strong { color: var(--text); }
+  .chat-perm-detail { margin: 4px 0 6px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .chat-perm.resolved { border-left-color: var(--text-3); color: var(--text-3); font-size: 12px; }
   .chat-stream-body { white-space: pre-wrap; word-break: break-word; }
   .chat-stream-waiting { color: var(--text-3); font-style: italic; }
   .chat-msg.streaming { border-color: var(--line); }
@@ -543,6 +562,8 @@
               </div>
             </div>
             <div class="chat-head-actions">
+              <button type="button" class="chat-workspace-chip" id="chatWorkspaceChip" title=""><span id="chatWorkspaceLabel">—</span></button>
+              <span class="chat-workspace-meta" id="chatWorkspaceMeta"></span>
               <a class="chat-config-link" id="chatConfigLink" href="#/org" data-i18n="chat.viewConfig">查看员工配置 ↗</a>
               <label class="hint" for="chatRuntimeSel" data-i18n="chat.runtime">运行时</label>
               <select id="chatRuntimeSel"></select>
@@ -1106,6 +1127,30 @@
       "chat.permLabel": "需要授权：{tool}",
       "chat.permAnswered": "已应答授权请求",
       "chat.permReject": "拒绝",
+      "chat.workspace": "工作区",
+      "chat.workspacePrivate": "本次会话私有（临时）",
+      "chat.workspacePick": "选择项目",
+      "chat.workspaceHint": "当前在临时工作区，文件只保存在本次对话；要改项目点这里选择",
+      "chat.workspaceTitle": "切换工作区",
+      "chat.workspaceCurrent": "当前：{label}",
+      "chat.workspaceConfirm": "{from} → {to}",
+      "chat.workspaceImpact": "将停止当前生成（如有）、关闭旧执行会话并按新目录重新打开、清空本会话已授予的权限、开启新的执行上下文（聊天记录保留，但不继承旧 ACP 内部上下文）；旧项目已产生的改动不会回退，旧临时目录文件保留到会话删除。",
+      "chat.workspaceSwitch": "切换并重开执行会话",
+      "chat.workspaceNewConv": "新开会话",
+      "chat.workspaceSwitched": "工作区已切换",
+      "chat.workspaceFail": "切换工作区失败：{msg}",
+      "chat.workspaceDisabled": "先停止当前生成",
+      "chat.workspaceClickHint": "点击切换工作区",
+      "chat.workspaceUnavailable": "路径不存在",
+      "chat.workspaceDirty": "有未提交改动",
+      "chat.workspaceClean": "工作区干净",
+      "chat.workspaceActiveRuns": "同仓库有 {n} 个运行中的任务",
+      "chat.workspaceRepoMeta": "分支 {branch} · {dirty}",
+      "chat.permAllowOnce": "允许一次",
+      "chat.permAllowSession": "本会话允许",
+      "chat.permExpired": "授权请求已过期（已按拒绝处理）",
+      "chat.permPath": "路径：{path}",
+      "chat.permCommand": "命令：{cmd}",
       "chat.permAnswerFail": "授权应答失败：{msg}",
       "chat.streaming": "正在输出（{runtime}）· {s}s",
       "chat.streamDenied": "无权访问流（HTTP {status}）",
@@ -1925,6 +1970,30 @@
       "chat.permLabel": "Permission needed: {tool}",
       "chat.permAnswered": "Permission request answered",
       "chat.permReject": "Deny",
+      "chat.workspace": "Workspace",
+      "chat.workspacePrivate": "Private to this conversation (temporary)",
+      "chat.workspacePick": "Choose project",
+      "chat.workspaceHint": "You are in a temporary workspace: files stay with this conversation only. Click here to pick a project instead.",
+      "chat.workspaceTitle": "Switch workspace",
+      "chat.workspaceCurrent": "Current: {label}",
+      "chat.workspaceConfirm": "{from} → {to}",
+      "chat.workspaceImpact": "This stops any running turn, closes the old execution session and opens a new one in the new directory, clears the permissions granted for this session, and starts a fresh execution context (chat history stays, the old ACP context does not). Changes already made in the old project are kept; files in the old temp directory stay until the conversation is deleted.",
+      "chat.workspaceSwitch": "Switch and reopen session",
+      "chat.workspaceNewConv": "New conversation",
+      "chat.workspaceSwitched": "Workspace switched",
+      "chat.workspaceFail": "Failed to switch workspace: {msg}",
+      "chat.workspaceDisabled": "Stop the running turn first",
+      "chat.workspaceClickHint": "Click to switch workspace",
+      "chat.workspaceUnavailable": "Path does not exist",
+      "chat.workspaceDirty": "uncommitted changes",
+      "chat.workspaceClean": "clean",
+      "chat.workspaceActiveRuns": "{n} active task(s) on the same repo",
+      "chat.workspaceRepoMeta": "branch {branch} · {dirty}",
+      "chat.permAllowOnce": "Allow once",
+      "chat.permAllowSession": "Allow for this session",
+      "chat.permExpired": "Permission request expired (denied)",
+      "chat.permPath": "Path: {path}",
+      "chat.permCommand": "Command: {cmd}",
       "chat.permAnswerFail": "Failed to answer permission: {msg}",
       "chat.streaming": "Streaming ({runtime}) · {s}s",
       "chat.streamDenied": "Stream access denied (HTTP {status})",
@@ -2846,6 +2915,8 @@
     chatConversations: [],
     chatConversationId: null,
     chatConversation: null,
+    // T0-M10c: workspace view for the open conversation (kind/dir/label + repo status).
+    chatWorkspaceInfo: null,
     chatMessages: [],
     chatSendingByConversation: {},
     chatPendingSkills: [],
@@ -5695,14 +5766,23 @@
     }
     if (stream.permissions && stream.permissions.length) {
       parts.push(stream.permissions.map(p => {
-        if (p.answered) return `<div class="chat-perm answered">${esc(t('chat.permAnswered'))}</div>`;
-        const options = (p.options || []).map(o =>
-          `<button type="button" class="btn small" data-perm-option="${esc(o.optionId)}">${esc(o.name || o.optionId)}</button>`
-        ).join('');
+        if (p.answered || (p.status && p.status !== 'pending')) {
+          const label = p.status === 'expired' ? t('chat.permExpired') : t('chat.permAnswered');
+          return `<div class="chat-perm resolved">${esc(label)}</div>`;
+        }
+        const detail = p.detail || {};
+        const tool = detail.title || detail.toolName || p.toolCallId || '';
+        const lines = [];
+        if (detail.command) lines.push(t('chat.permCommand', { cmd: detail.command }));
+        if (detail.path) lines.push(t('chat.permPath', { path: detail.path }));
         return `<div class="chat-perm" data-perm-id="${esc(p.permissionId)}">`
-          + `<div class="chat-perm-label">${esc(t('chat.permLabel', { tool: p.toolCallId || '' }))}</div>`
-          + `<div class="chat-perm-actions">${options}<button type="button" class="btn small danger" data-perm-reject>${esc(t('chat.permReject'))}</button></div>`
-          + `</div>`;
+          + `<div class="chat-perm-label">${esc(t('chat.permLabel', { tool }))}</div>`
+          + (lines.length ? `<div class="chat-perm-detail">${esc(lines.join('\n'))}</div>` : '')
+          + `<div class="chat-perm-actions">`
+          + `<button type="button" class="btn small primary" data-perm-scope="once">${esc(t('chat.permAllowOnce'))}</button>`
+          + `<button type="button" class="btn small" data-perm-scope="session">${esc(t('chat.permAllowSession'))}</button>`
+          + `<button type="button" class="btn small danger" data-perm-reject>${esc(t('chat.permReject'))}</button>`
+          + `</div></div>`;
       }).join(''));
     }
     const elapsed = Math.max(0, Math.round((Date.now() - (stream.startedAt || Date.now())) / 1000));
@@ -5720,13 +5800,24 @@
   function renderChatThread() {
     const log = $('chatLog');
     if (!log) return;
-    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); return; }
+    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); renderChatWorkspace(); return; }
     const msgs = state.chatMessages || [];
     const stream = state.chatStream && state.chatStream.conversationId === state.chatConversationId ? state.chatStream : null;
-    if (!msgs.length && !stream) { log.innerHTML = emptyRow(t('chat.empty')); return; }
+    if (!msgs.length && !stream) {
+      // T0-M10c: first-screen hint for the default private workspace.
+      if (chatWorkspaceKind(state.chatConversation) === 'private') {
+        log.innerHTML = `<div class="empty chat-empty-workspace"><span>${esc(t('chat.workspaceHint'))}</span>`
+          + `<button type="button" class="btn small" data-open-workspace>${esc(t('chat.workspacePick'))}</button></div>`;
+      } else {
+        log.innerHTML = emptyRow(t('chat.empty'));
+      }
+      renderChatWorkspace();
+      return;
+    }
     const failures = chatFailureIndex(msgs);
     log.innerHTML = msgs.map(m => renderChatMessage(m, failures.get(m.turnId || ''))).join('') + (stream ? renderChatStream(stream) : '');
     log.scrollTop = log.scrollHeight;
+    renderChatWorkspace();
   }
 
   function renderChatChips() {
@@ -5735,6 +5826,190 @@
     el.innerHTML = (state.chatPendingSkills || []).map(s =>
       `<span class="chat-chip">/${esc(s.id)}<button type="button" data-chip-id="${esc(s.id)}" aria-label="${esc(t('chat.chipRemove'))}">×</button></span>`
     ).join('');
+  }
+
+  // ===== T0-M10c: workspace chip / switch dialog =====
+  function chatWorkspaceKind(conv) {
+    return (conv && conv.workspaceKind) || 'private';
+  }
+
+  function chatWorkspaceLabel(conv) {
+    if (!conv) return '';
+    if (conv.workspaceLabel) return conv.workspaceLabel;
+    if (chatWorkspaceKind(conv) === 'repo' && conv.workspaceDir) {
+      const parts = String(conv.workspaceDir).split('/').filter(Boolean);
+      return parts[parts.length - 1] || conv.workspaceDir;
+    }
+    return t('chat.workspacePrivate');
+  }
+
+  function renderChatWorkspace() {
+    const chip = $('chatWorkspaceChip');
+    if (!chip) return;
+    const conv = state.chatConversation;
+    const label = $('chatWorkspaceLabel');
+    const meta = $('chatWorkspaceMeta');
+    if (!conv) {
+      if (label) label.textContent = t('chat.workspace');
+      chip.title = '';
+      chip.disabled = true;
+      chip.classList.remove('disabled');
+      if (meta) { meta.textContent = ''; meta.classList.remove('warn'); }
+      return;
+    }
+    const kind = chatWorkspaceKind(conv);
+    if (label) label.textContent = t('chat.workspace') + '：' + chatWorkspaceLabel(conv);
+    const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
+    chip.disabled = false;
+    chip.classList.toggle('disabled', activeSending);
+    chip.title = activeSending
+      ? t('chat.workspaceDisabled')
+      : [conv.workspaceDir || '', t('chat.workspaceClickHint')].filter(Boolean).join(' · ');
+    if (meta) {
+      const info = state.chatWorkspaceInfo;
+      if (kind === 'repo' && info && info.repo) {
+        const r = info.repo;
+        const dirty = r.dirty === true ? t('chat.workspaceDirty') : (r.dirty === false ? t('chat.workspaceClean') : '');
+        const parts = [r.branch ? t('chat.workspaceRepoMeta', { branch: r.branch, dirty }) : (r.detail || '')];
+        if (r.activeRuns > 0) parts.push(t('chat.workspaceActiveRuns', { n: r.activeRuns }));
+        meta.textContent = parts.filter(Boolean).join(' · ');
+        meta.classList.toggle('warn', r.dirty === true || r.activeRuns > 0);
+      } else {
+        meta.textContent = '';
+        meta.classList.remove('warn');
+      }
+    }
+  }
+
+  async function openChatWorkspaceDialog() {
+    const conv = state.chatConversation;
+    if (!conv) return;
+    if (chatConversationSending(state.chatSendingByConversation, state.chatConversationId)) {
+      toast(t('chat.workspaceDisabled'), 'bad');
+      return;
+    }
+    let repos = [];
+    try {
+      const data = await api('GET', '/api/v1/apollo/repos');
+      repos = (data && data.repos) || [];
+    } catch (e) {
+      toast(t('chat.workspaceFail', { msg: e.message }), 'bad');
+      return;
+    }
+    const currentKind = chatWorkspaceKind(conv);
+    const currentLabel = chatWorkspaceLabel(conv);
+    let selected = null;
+    const mask = document.createElement('div');
+    mask.className = 'dlg-mask';
+    mask.innerHTML = '<div class="dlg chat-ws-dlg" role="dialog" aria-modal="true">'
+      + '<div class="dlg-title"></div><div class="dlg-body"><div class="chat-ws-current"></div>'
+      + '<div class="chat-ws-list"></div><div class="chat-ws-confirm" hidden></div></div>'
+      + '<div class="dlg-actions"><button type="button" class="btn" data-ws-cancel></button>'
+      + '<button type="button" class="btn" data-ws-new disabled></button>'
+      + '<button type="button" class="btn primary" data-ws-switch disabled></button></div></div>';
+    mask.querySelector('.dlg-title').textContent = t('chat.workspaceTitle');
+    mask.querySelector('.chat-ws-current').textContent = t('chat.workspaceCurrent', { label: currentLabel });
+    mask.querySelector('[data-ws-cancel]').textContent = t('dlg.cancel');
+    mask.querySelector('[data-ws-new]').textContent = t('chat.workspaceNewConv');
+    mask.querySelector('[data-ws-switch]').textContent = t('chat.workspaceSwitch');
+    const list = mask.querySelector('.chat-ws-list');
+    const option = (kind, repoPath, title, sub, disabled) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-ws-option';
+      btn.dataset.wsKind = kind;
+      if (repoPath) btn.dataset.wsRepo = repoPath;
+      btn.disabled = !!disabled;
+      btn.innerHTML = '<span>' + esc(title) + '</span>' + (sub ? '<small>' + esc(sub) + '</small>' : '');
+      return btn;
+    };
+    list.appendChild(option('private', '', t('chat.workspacePrivate'), conv.workspaceDir && currentKind === 'private' ? conv.workspaceDir : '', false));
+    repos.forEach(r => {
+      list.appendChild(option('repo', r.path, r.name || r.path, r.detail || r.path, r.exists === false));
+    });
+    const confirm = mask.querySelector('.chat-ws-confirm');
+    const renderConfirm = () => {
+      if (!selected) { confirm.hidden = true; return; }
+      const targetLabel = selected.kind === 'private'
+        ? t('chat.workspacePrivate')
+        : ((repos.find(r => r.path === selected.repoPath) || {}).name || selected.repoPath);
+      confirm.hidden = false;
+      confirm.innerHTML = '<div><strong>' + esc(t('chat.workspaceConfirm', { from: currentLabel, to: targetLabel })) + '</strong></div>'
+        + '<div>' + esc(t('chat.workspaceImpact')) + '</div>';
+      mask.querySelector('[data-ws-switch]').disabled = false;
+      mask.querySelector('[data-ws-new]').disabled = false;
+    };
+    const close = () => { window.removeEventListener('keydown', onKey, true); mask.remove(); };
+    const onKey = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+    window.addEventListener('keydown', onKey, true);
+    mask.addEventListener('click', async ev => {
+      if (ev.target === mask) { close(); return; }
+      const tgt = ev.target;
+      if (tgt.closest('[data-ws-cancel]')) { close(); return; }
+      const opt = tgt.closest('.chat-ws-option');
+      if (opt && !opt.disabled) {
+        list.querySelectorAll('.chat-ws-option').forEach(el => el.classList.remove('sel'));
+        opt.classList.add('sel');
+        selected = opt.dataset.wsKind === 'repo'
+          ? { kind: 'repo', repoPath: opt.dataset.wsRepo || '' }
+          : { kind: 'private' };
+        renderConfirm();
+        return;
+      }
+      if (tgt.closest('[data-ws-switch]') && selected) {
+        await applyChatWorkspace(selected, close);
+        return;
+      }
+      if (tgt.closest('[data-ws-new]') && selected) {
+        await newConversationInWorkspace(selected, close);
+      }
+    });
+    $('dlgRoot').appendChild(mask);
+  }
+
+  async function applyChatWorkspace(target, close) {
+    const id = state.chatConversationId;
+    if (!id) return;
+    try {
+      const res = await api('POST', '/api/v1/chat/conversations/' + encodeURIComponent(id) + '/workspace',
+        target.kind === 'repo' ? { kind: 'repo', repoPath: target.repoPath } : { kind: 'private' });
+      if (res && res.conversation) state.chatConversation = res.conversation;
+      if (res && res.workspace) state.chatWorkspaceInfo = res.workspace;
+      close();
+      toast(t('chat.workspaceSwitched'), 'ok');
+      renderChatWho();
+      await loadChatThread();
+    } catch (e) {
+      toast(t('chat.workspaceFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function newConversationInWorkspace(target, close) {
+    const employeeId = state.chatEmployeeId;
+    if (!employeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
+    try {
+      const body = target.kind === 'repo'
+        ? { employeeId, workspaceKind: 'repo', repoPath: target.repoPath }
+        : { employeeId, workspaceKind: 'private' };
+      const created = await api('POST', '/api/v1/chat/conversations', body);
+      const conv = created && created.conversation;
+      if (!conv) return;
+      close();
+      state.chatConversationId = conv.id;
+      state.chatConversation = conv;
+      state.chatWorkspaceInfo = null;
+      state.chatMessages = [];
+      state.chatPendingSkills = [];
+      state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
+      renderChatChips();
+      renderChatConversations();
+      renderChatThread();
+      renderChatWho();
+      renderChatCompose();
+      await loadChatThread();
+    } catch (e) {
+      toast(t('chat.workspaceFail', { msg: e.message }), 'bad');
+    }
   }
 
   function renderChatCompose() {
@@ -5768,6 +6043,7 @@
     }
     chatRuntimeOptions();
     autosizeChatInput();
+    if (typeof renderChatWorkspace === 'function') renderChatWorkspace();
   }
 
   async function loadChat() {
@@ -5810,6 +6086,7 @@
     state.chatEmployeeId = employeeId;
     state.chatConversationId = null;
     state.chatConversation = null;
+    state.chatWorkspaceInfo = null;
     state.chatMessages = [];
     state.chatConversations = [];
     // 换员工后上一位员工的技能 chip 不再适用，按新白名单摘掉。
@@ -5847,6 +6124,7 @@
     }
     const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`);
     state.chatConversation = (data && data.conversation) || state.chatConversation;
+    state.chatWorkspaceInfo = (data && data.workspace) || null;
     state.chatMessages = (data && data.messages) || [];
     if (state.chatConversation) {
       const idx = state.chatConversations.findIndex(c => c.id === state.chatConversation.id);
@@ -5867,6 +6145,7 @@
       if (!conv) return;
       state.chatConversationId = conv.id;
       state.chatConversation = conv;
+      state.chatWorkspaceInfo = null;
       state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
       state.chatMessages = [];
       state.chatPendingSkills = [];
@@ -5935,8 +6214,21 @@
       return;
     }
     if (evt === 'permission') {
-      if (!stream.permissions.some(p => p.permissionId === payload.permissionId)) {
-        stream.permissions.push({ permissionId: payload.permissionId, toolCallId: payload.toolCallId, options: payload.options || [], answered: false });
+      const existing = stream.permissions.find(p => p.permissionId === payload.permissionId);
+      const resolved = !!(payload.status && payload.status !== 'pending');
+      if (existing) {
+        if (payload.status) existing.status = payload.status;
+        if (payload.detail) existing.detail = payload.detail;
+        if (resolved) existing.answered = true;
+      } else {
+        stream.permissions.push({
+          permissionId: payload.permissionId,
+          toolCallId: payload.toolCallId,
+          options: payload.options || [],
+          detail: payload.detail || null,
+          status: payload.status || 'pending',
+          answered: resolved,
+        });
       }
       return;
     }
@@ -6043,16 +6335,32 @@
     await connect();
   }
 
-  async function answerChatPermission(turnId, permissionId, outcome, optionId) {
+  async function answerChatPermission(turnId, permissionId, outcome, scope) {
     try {
-      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, { outcome, ...(optionId ? { optionId } : {}) });
+      const body = outcome === 'selected'
+        ? { outcome, ...(scope ? { scope } : {}) }
+        : { outcome };
+      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, body);
       const stream = state.chatStream;
       if (stream && stream.turnId === turnId) {
         const p = stream.permissions.find(x => x.permissionId === permissionId);
-        if (p) p.answered = true;
+        if (p) {
+          p.answered = true;
+          p.status = outcome === 'selected' ? 'answered' : 'cancelled';
+        }
         renderChatThread();
       }
     } catch (e) {
+      // First-answer-wins: another tab answered first — reflect the winning state.
+      if (e && e.status === 409 && (e.code || (e.body && e.body.code)) === 'PERMISSION_ALREADY_RESOLVED') {
+        const stream = state.chatStream;
+        if (stream && stream.turnId === turnId) {
+          const p = stream.permissions.find(x => x.permissionId === permissionId);
+          if (p) { p.answered = true; p.status = (e.body && e.body.status) || 'answered'; }
+          renderChatThread();
+        }
+        return;
+      }
       toast(t('chat.permAnswerFail', { msg: e.message }), 'bad');
     }
   }
@@ -6409,15 +6717,18 @@
     if (copyBtn) { copyChatCode(copyBtn); return; }
     const retryBtn = target.closest('[data-retry-turn]');
     if (retryBtn) { retryChatTurn(retryBtn.dataset.retryTurn); return; }
+    const openWs = target.closest('[data-open-workspace]');
+    if (openWs) { openChatWorkspaceDialog(); return; }
     const stream = state.chatStream;
     if (!stream) return;
     const card = target.closest('[data-perm-id]');
     if (!card) return;
-    const optBtn = target.closest('[data-perm-option]');
+    const scopeBtn = target.closest('[data-perm-scope]');
     const rejectBtn = target.closest('[data-perm-reject]');
-    if (optBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', optBtn.dataset.permOption);
+    if (scopeBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', scopeBtn.dataset.permScope);
     else if (rejectBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'cancelled');
   });
+  if ($('chatWorkspaceChip')) $('chatWorkspaceChip').addEventListener('click', function () { openChatWorkspaceDialog(); });
 
   function startPoll() {
     if (state.timer) return;

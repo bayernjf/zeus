@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
-import { ChatConcurrencyLimitError } from '../core/org/chat-turn-service.js';
+import { ChatConcurrencyLimitError, ChatWorkspaceNotAllowedError } from '../core/org/chat-turn-service.js';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   answerChatPermissionRoute,
   cancelChatTurnRoute,
@@ -15,6 +18,7 @@ import {
   patchChatConversationRoute,
   postChatMessageRoute,
   retryChatTurnRoute,
+  switchChatWorkspaceRoute,
   type ChatDeps,
 } from './chat-v1.js';
 
@@ -658,5 +662,150 @@ describe('chat concurrency limit (M10b b5)', () => {
 
     expect(r.statusCode).toBe(409);
     expect(r.body).toMatchObject({ code: 'CHAT_CONCURRENCY_LIMIT', scope: 'global', limit: 1, running: 1 });
+  });
+});
+
+
+describe('chat workspace binding and permission card routes (T0-M10c)', () => {
+  it('creates a conversation in its private workspace and returns the workspace view', () => {
+    const root = mkdtempSync(join(tmpdir(), 'zeus-chat-ws-http-'));
+    const deps = makeDeps({ workspacesRoot: root });
+    const { r, f } = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao' } }), f);
+    expect(r.statusCode).toBe(201);
+    const created = (r.body as { conversation: { id: string; workspaceKind: string; workspaceDir?: string; workspaceLabel?: string } }).conversation;
+    expect(created.workspaceKind).toBe('private');
+    expect(created.workspaceDir).toBe(join(root, created.id));
+    expect(created.workspaceLabel).toBe('本次会话私有（临时）');
+
+    const out = reply();
+    getChatConversationRoute(deps, request({ params: { id: created.id } }), out.f);
+    expect(out.r.body).toMatchObject({
+      workspace: { kind: 'private', dir: join(root, created.id), permissionMode: 'ask' },
+    });
+  });
+
+  it('binds a new conversation to an allowed repo and rejects any other path', () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-repo-')));
+    const deps = makeDeps({ workspaceAllowedRepos: () => [repo] });
+    const ok = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', workspaceKind: 'repo', repoPath: repo } }), ok.f);
+    expect(ok.r.statusCode).toBe(201);
+    expect(ok.r.body).toMatchObject({
+      conversation: { workspaceKind: 'repo', workspaceDir: repo, workspaceLabel: repo.split('/').pop() },
+    });
+
+    const bad = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', workspaceKind: 'repo', repoPath: '/tmp/not-allowed' } }), bad.f);
+    expect(bad.r.statusCode).toBe(400);
+    expect((bad.r.body as { code: string }).code).toBe('CHAT_WORKSPACE_NOT_ALLOWED');
+  });
+
+  it('switches workspace through the turn service and maps running / not-allowed results', () => {
+    const conversation = { id: 'cv_1', employeeId: 'doubao', runtimeId: 'doubao', title: 'x', createdAt: 't', updatedAt: 't', workspaceKind: 'private' as const };
+    const switchWorkspace = vi.fn((_id: string, target: { kind: string; repoPath?: string }) => {
+      if (target.kind === 'repo' && target.repoPath === '/blocked') return { ok: false, reason: 'not_allowed' };
+      if (target.kind === 'repo' && target.repoPath === '/running') return { ok: false, reason: 'running' };
+      return {
+        ok: true,
+        conversation: { ...conversation, workspaceKind: target.kind, workspaceDir: target.kind === 'repo' ? target.repoPath : '/ws/cv_1', workspaceLabel: 'proj' },
+        message: { id: 'msg_sys', role: 'system', content: '工作区已切换' },
+      };
+    });
+    const deps = makeDeps();
+    deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const conv = deps.store.listConversations()[0]!;
+    deps.turnService = { switchWorkspace, hasRunningTurn: vi.fn(() => false) } as never;
+
+    const ok = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'repo', repoPath: '/repo/a' } }), ok.f);
+    expect(ok.r.statusCode).toBe(200);
+    expect(ok.r.body).toMatchObject({ conversation: { workspaceKind: 'repo' }, workspace: { kind: 'repo', label: 'proj' } });
+    expect(switchWorkspace).toHaveBeenCalledWith(conv.id, { kind: 'repo', repoPath: '/repo/a' });
+
+    const blocked = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'repo', repoPath: '/blocked' } }), blocked.f);
+    expect(blocked.r.statusCode).toBe(400);
+    expect((blocked.r.body as { code: string }).code).toBe('CHAT_WORKSPACE_NOT_ALLOWED');
+
+    const running = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'repo', repoPath: '/running' } }), running.f);
+    expect(running.r.statusCode).toBe(409);
+    expect((running.r.body as { code: string }).code).toBe('CHAT_TURN_IN_PROGRESS');
+
+    const badKind = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: conv.id }, body: { kind: 'other' } }), badKind.f);
+    expect(badKind.r.statusCode).toBe(400);
+
+    const missing = reply();
+    switchChatWorkspaceRoute(deps, request({ params: { id: 'cv_missing' }, body: { kind: 'private' } }), missing.f);
+    expect(missing.r.statusCode).toBe(404);
+  });
+
+  it('reports repo branch/dirty and active runs for a repo-bound conversation', async () => {
+    const deps = makeDeps({ workspaceAllowedRepos: () => ['/repo/a'] });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao', workspaceKind: 'repo', workspaceDir: '/repo/a', workspaceLabel: 'a' });
+    deps.workspaceRepoStatus = vi.fn(async () => ({ branch: 'dev', head: 'abc123', dirty: true, detail: 'dirty', activeRuns: 2 }));
+    const out = reply();
+    const result = getChatConversationRoute(deps, request({ params: { id: conversation.id } }), out.f);
+    await result;
+    expect(out.r.body).toMatchObject({
+      workspace: { kind: 'repo', repo: { branch: 'dev', head: 'abc123', dirty: true, activeRuns: 2 } },
+    });
+  });
+
+  it('refuses to send or retry when the bound repo left the allow-list (readable 409)', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatWorkspaceNotAllowedError('cv_x', '/repo/removed');
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: vi.fn(() => false) } as never });
+    const conversation = deps.store.createConversation({
+      employeeId: 'doubao', runtimeId: 'doubao', workspaceKind: 'repo', workspaceDir: '/repo/removed', workspaceLabel: 'removed',
+    });
+    const out = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), out.f);
+    expect(out.r.statusCode).toBe(409);
+    expect(out.r.body).toMatchObject({ code: 'CHAT_WORKSPACE_NOT_ALLOWED', workspaceDir: '/repo/removed' });
+
+    const retryTurn = vi.fn(() => {
+      throw new ChatWorkspaceNotAllowedError(conversation.id, '/repo/removed');
+    });
+    deps.turnService = { retryTurn, hasRunningTurn: vi.fn(() => false) } as never;
+    const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+    const retry = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), retry.f);
+    expect(retry.r.statusCode).toBe(409);
+    expect((retry.r.body as { code: string }).code).toBe('CHAT_WORKSPACE_NOT_ALLOWED');
+  });
+
+  it('answers a permission with scope=session and surfaces first-answer-wins as 409', () => {
+    const answerPermissionDetailed = vi.fn()
+      .mockReturnValueOnce({ ok: true, outcome: 'selected', optionId: 'allow_always' })
+      .mockReturnValueOnce({ ok: false, reason: 'already_resolved', status: 'answered' });
+    const deps = makeDeps({ turnService: { answerPermissionDetailed } as never });
+
+    const first = reply();
+    answerChatPermissionRoute(deps, request({
+      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      body: { outcome: 'selected', scope: 'session' },
+    }), first.f);
+    expect(first.r.statusCode).toBe(200);
+    expect(first.r.body).toMatchObject({ answered: true, outcome: 'selected', scope: 'session', optionId: 'allow_always' });
+    expect(answerPermissionDetailed).toHaveBeenCalledWith('turn_1', 'perm-1', 'selected', undefined, 'session');
+
+    const second = reply();
+    answerChatPermissionRoute(deps, request({
+      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      body: { outcome: 'selected', scope: 'session' },
+    }), second.f);
+    expect(second.r.statusCode).toBe(409);
+    expect(second.r.body).toMatchObject({ code: 'PERMISSION_ALREADY_RESOLVED', status: 'answered' });
+
+    const invalidScope = reply();
+    answerChatPermissionRoute(deps, request({
+      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      body: { outcome: 'selected', scope: 'forever' },
+    }), invalidScope.f);
+    expect(invalidScope.r.statusCode).toBe(400);
   });
 });

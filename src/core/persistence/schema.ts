@@ -46,6 +46,7 @@ export const MIGRATION_0032_BOARD_TASK_COMMENTS = '0032_board_task_comments';
 export const MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS = '0033_scheduled_prompt_group_tags_holidays';
 export const MIGRATION_0034_CHAT_REQUESTED_RUNTIME = '0034_chat_requested_runtime';
 export const MIGRATION_0035_CHAT_TURNS = '0035_chat_turns';
+export const MIGRATION_0036_CHAT_WORKSPACE = '0036_chat_workspace';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1032,6 +1033,18 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       // turn_id/attempt left empty.
       db.prepare(`DELETE FROM messages WHERE conversation_id NOT IN (SELECT id FROM conversations)`).run();
       db.prepare(`UPDATE messages SET status = 'complete' WHERE status IS NULL`).run();
+    },
+  },
+  {
+    id: MIGRATION_0036_CHAT_WORKSPACE,
+    up: (db) => {
+      // T0-M10c: workspace binding + permission mode per conversation. Defaults
+      // keep every existing conversation on the private temp workspace and the
+      // ask-before-running permission mode (design §2.5.2.4).
+      addColumnIfMissing(db, 'conversations', 'workspace_kind', "TEXT NOT NULL DEFAULT 'private'");
+      addColumnIfMissing(db, 'conversations', 'workspace_dir', 'TEXT');
+      addColumnIfMissing(db, 'conversations', 'workspace_label', 'TEXT');
+      addColumnIfMissing(db, 'conversations', 'permission_mode', "TEXT NOT NULL DEFAULT 'ask'");
     },
   },
 ];

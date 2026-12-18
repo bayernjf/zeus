@@ -108,7 +108,7 @@ import { syncSkillCatalog } from '../core/org/skill-catalog.js';
 import { runtimeRegistry } from '../execution/apollo/agent-runtime/runtime-registry.js';
 import type { EmployeeProfileLookup } from '../execution/apollo/executor.js';
 import { GitWorktreeManager } from '../core/org/index.js';
-import { allowedReposFromEnv } from '../execution/apollo/repo-catalog.js';
+import { allowedReposFromEnv, listWorkspaceRepos } from '../execution/apollo/repo-catalog.js';
 import { JsonlDecisionAuditStore } from '../app/audit/jsonl-chain-store.js';
 import { JsonlDecisionWebhookStore } from '../core/decision-service/webhook-jsonl.js';
 import {
@@ -987,6 +987,14 @@ async function main(): Promise<void> {
       const chatRunsRoot =
         process.env.ZEUS_CHAT_RUNS_DIR?.trim()
         || join(dbFile ? dirname(dbFile) : process.cwd(), 'chat-runs');
+      // T0-M10c: private conversation workspaces live beside the chat runs
+      // (never in the system /tmp, which is cleaned across reboots).
+      const chatWorkspacesRoot =
+        process.env.ZEUS_CHAT_WORKSPACES_DIR?.trim()
+        || join(dbFile ? dirname(dbFile) : process.cwd(), 'chat-workspaces');
+      const chatPermissionTtlRaw = Number(process.env.ZEUS_CHAT_PERMISSION_TTL_MS);
+      const chatPermissionTtlMs =
+        Number.isFinite(chatPermissionTtlRaw) && chatPermissionTtlRaw > 0 ? chatPermissionTtlRaw : undefined;
       const chatDefaultRuntime = process.env.ZEUS_CHAT_DEFAULT_RUNTIME?.trim() || 'doubao';
       const chatFallbackRuntime =
         process.env.ZEUS_CHAT_FALLBACK_RUNTIME === undefined
@@ -1062,6 +1070,9 @@ async function main(): Promise<void> {
         hub: chatHub,
         registry: turnRegistry,
         runsRoot: chatRunsRoot,
+        workspacesRoot: chatWorkspacesRoot,
+        workspaceAllowedRepos: () => allowedReposFromEnv(),
+        ...(chatPermissionTtlMs !== undefined ? { permissionTtlMs: chatPermissionTtlMs } : {}),
         defaultRuntime: chatDefaultRuntime,
         oneShotExecutor: turnExecutor,
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
@@ -1072,6 +1083,22 @@ async function main(): Promise<void> {
           ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
         }),
       });
+      // M10c: repo binding status for a repo-mode conversation — branch/dirty
+      // from the same describe the picker uses, plus a same-repo active-run
+      // warning from the board (warn only, never blocks).
+      const chatWorkspaceRepoStatus = async (repoPath: string) => {
+        const [descriptor] = await listWorkspaceRepos([repoPath]);
+        const activeRuns = boardService
+          ? boardService.list().filter(task => task.status === 'in_progress' && task.repo === repoPath).length
+          : 0;
+        return {
+          branch: descriptor?.branch ?? null,
+          head: descriptor?.head ?? null,
+          dirty: descriptor?.dirty ?? null,
+          detail: descriptor?.detail ?? '',
+          activeRuns,
+        };
+      };
       chat = {
         store: chatStore,
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
@@ -1082,6 +1109,9 @@ async function main(): Promise<void> {
         defaultRuntime: chatDefaultRuntime,
         fallbackRuntime: chatFallbackAllowed,
         defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
+        workspacesRoot: chatWorkspacesRoot,
+        workspaceAllowedRepos: () => allowedReposFromEnv(),
+        workspaceRepoStatus: chatWorkspaceRepoStatus,
         turnService,
         hub: chatHub,
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),

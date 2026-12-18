@@ -287,4 +287,60 @@ describe('SqliteChatStore', () => {
     expect(store.listEvents(turn.id)[1]?.status).toBe('answered');
     expect(store.updateEventStatus('missing', { status: 'cancelled' })).toBeUndefined();
   });
-})
+
+  it('persists workspace binding columns and permission mode (0036)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const created = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    expect(created.workspaceKind).toBe('private');
+    expect(created.permissionMode).toBe('ask');
+    expect(store.getConversation(created.id)?.workspaceKind).toBe('private');
+
+    const updated = store.updateConversation(created.id, {
+      workspaceKind: 'repo',
+      workspaceDir: '/Users/x/repo',
+      workspaceLabel: 'repo',
+      harnessSessionId: null,
+    });
+    expect(updated).toMatchObject({ workspaceKind: 'repo', workspaceDir: '/Users/x/repo', workspaceLabel: 'repo' });
+    const reread = store.getConversation(created.id);
+    expect(reread).toMatchObject({ workspaceKind: 'repo', workspaceDir: '/Users/x/repo', workspaceLabel: 'repo' });
+  });
+
+  it('resolves a pending event only once (first-answer-wins)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    const event = store.appendEvent({
+      turnId: turn.id,
+      conversationId: conversation.id,
+      kind: 'permission',
+      status: 'pending',
+      payloadJson: JSON.stringify({ permissionId: 'perm-1' }),
+    });
+    expect(store.resolvePendingEvent(event.id, { status: 'answered', answeredAt: '2026-12-18T08:00:01.000Z' })).toBe(true);
+    expect(store.resolvePendingEvent(event.id, { status: 'cancelled', answeredAt: '2026-12-18T08:00:02.000Z' })).toBe(false);
+    expect(store.getEvent(event.id)?.status).toBe('answered');
+    expect(store.resolvePendingEvent('missing', { status: 'expired' })).toBe(false);
+  });
+
+  it('creates, lists and closes session generations (cwd switch)', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-18T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const first = store.createSessionGeneration({ conversationId: conversation.id, runtime: 'doubao', cwd: '/ws/1', kind: 'new' });
+    const closed = store.closeSessionGeneration(first.id, 'cwd_switch', '2026-12-18T08:01:00.000Z');
+    expect(closed).toMatchObject({ closedReason: 'cwd_switch', closedAt: '2026-12-18T08:01:00.000Z' });
+    const second = store.createSessionGeneration({ conversationId: conversation.id, runtime: 'doubao', cwd: '/repo/a', kind: 'new' });
+    const list = store.listSessionGenerations(conversation.id);
+    expect(list.map(g => g.id)).toEqual([first.id, second.id]);
+    expect(list[0]?.closedReason).toBe('cwd_switch');
+    expect(list[1]?.closedAt).toBeUndefined();
+    expect(store.getSessionGeneration(second.id)?.cwd).toBe('/repo/a');
+    expect(store.closeSessionGeneration('missing', 'cwd_switch')).toBeUndefined();
+  });
+});

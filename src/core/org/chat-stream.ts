@@ -20,6 +20,18 @@ export interface ChatPermissionOption {
   kind: string;
 }
 
+export interface ChatPermissionDetail {
+  toolName?: string;
+  toolKind?: string;
+  title?: string;
+  command?: string;
+  path?: string;
+  reason?: string;
+  grantKey?: string;
+  /** M10c: set when the backend resolved the request without a card (policy / session grant). */
+  auto?: 'allowed' | 'denied' | 'session-grant';
+}
+
 export type ChatStreamEvent =
   | {
       type: 'status';
@@ -50,6 +62,10 @@ export type ChatStreamEvent =
       permissionId: string;
       toolCallId: string;
       options: ChatPermissionOption[];
+      /** M10c: `pending` (needs an answer) / `answered` / `cancelled` / `expired`. */
+      status?: string;
+      /** M10c: readable tool/command/path/reason for the confirmation card. */
+      detail?: ChatPermissionDetail;
     }
   | {
       type: 'done';
@@ -300,8 +316,51 @@ export function streamChatTurnEvents(raw: ChatStreamSocket, options: StreamChatT
     ...meta,
   });
 
+  // M10c: permission rows live in `chat_events` (status pending/answered/...).
+  // A reconnect must re-render cards that are still pending and never replay
+  // ones another tab already answered, expired or cancelled.
+  const storedPermissions = new Map<string, Extract<ChatStreamEvent, { type: 'permission' }>>();
+  for (const row of store.listEvents(turnId)) {
+    if (row.kind !== 'permission') continue;
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(row.payloadJson);
+      if (parsed && typeof parsed === 'object') payload = parsed as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const permissionId = typeof payload.permissionId === 'string' ? payload.permissionId : '';
+    if (!permissionId) continue;
+    storedPermissions.set(permissionId, {
+      type: 'permission',
+      turnId,
+      attempt: turn.attemptCount || 1,
+      permissionId,
+      toolCallId: typeof payload.toolCallId === 'string' ? payload.toolCallId : '',
+      options: Array.isArray(payload.options) ? (payload.options as ChatPermissionOption[]) : [],
+      status: row.status ?? 'pending',
+      ...(payload.detail && typeof payload.detail === 'object'
+        ? { detail: payload.detail as ChatPermissionDetail }
+        : {}),
+    });
+  }
+  const sentPermissions = new Set<string>();
   for (const event of snapshot?.events ?? []) {
     if (closed) return;
+    if (event.type === 'permission') {
+      const stored = storedPermissions.get(event.permissionId);
+      // Only pending cards matter on replay; a resolved row may still sit in the
+      // in-memory hub snapshot from when it was first raised.
+      if (stored && stored.status !== 'pending') continue;
+      if (event.status && event.status !== 'pending') continue;
+      sentPermissions.add(event.permissionId);
+    }
+    send(event);
+  }
+  for (const [permissionId, event] of storedPermissions) {
+    if (closed) return;
+    if ((event.type === 'permission' ? event.status : undefined) !== 'pending') continue;
+    if (sentPermissions.has(permissionId)) continue;
     send(event);
   }
 

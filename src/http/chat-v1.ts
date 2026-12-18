@@ -10,7 +10,18 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type ChatTurn, type Conversation } from '../core/org/chat-store.js';
 import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
-import { ChatConcurrencyLimitError, ChatTurnInProgressError, type ChatTurnService } from '../core/org/chat-turn-service.js';
+import {
+  ChatConcurrencyLimitError,
+  ChatTurnInProgressError,
+  ChatWorkspaceNotAllowedError,
+  type ChatTurnService,
+} from '../core/org/chat-turn-service.js';
+import {
+  PRIVATE_WORKSPACE_LABEL,
+  ensurePrivateChatWorkspace,
+  resolveAllowedRepo,
+  workspaceLabelFor,
+} from '../core/org/chat-workspace.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import type { Employee, Team } from '../core/org/roster.js';
 
@@ -38,40 +49,6 @@ export interface ChatEmployeeView {
   teamId?: string | undefined;
   /** Resolved team name when the roster can supply teams. */
   teamName?: string | undefined;
-}
-
-export interface ChatDeps {
-  store: ChatStore;
-  /** Every roster employee; the route filters to active agents. */
-  employees: () => readonly Employee[];
-  /** Optional team lookup for human-readable employee metadata. */
-  teams?: (() => readonly Team[]) | undefined;
-  /** Runtime ids from the registry (source of truth for "can this answer"). */
-  runtimes: () => string[];
-  /**
-   * T0-M10a a6: the chat allow-list (already intersected with the registry).
-   * Absent means "no allow-list gate" — used by tests; serve always supplies it.
-   */
-  allowedRuntimes?: (() => ReadonlySet<string>) | undefined;
-  /**
-   * T0-M10a a6: runtime ids whose registry adapter carries `acp: true`. The
-   * chat shell branches on this to pick the streaming path instead of the
-   * one-shot path (never by hard-coding runtime ids).
-   */
-  acpRuntimes?: (() => string[]) | undefined;
-  /** Configured default for employees without an explicit profile runtime. */
-  defaultRuntime?: string | undefined;
-  /** Configured one-shot fallback runtime; empty means fallback is disabled. */
-  fallbackRuntime?: string | undefined;
-  defaultOrganizationId?: (() => string | undefined) | undefined;
-  /** M10a a4: the streaming turn runner; absent means POST messages answers 503. */
-  turnService?: ChatTurnService | undefined;
-  /** M10a a4: the in-memory event hub backing `GET /turns/:id/events`. */
-  hub?: ChatTurnEventHub | undefined;
-  /** M9b: resolve a selected skill id to its manual. */
-  skills?: ((id: string) => SkillSourceSpec | undefined) | undefined;
-  /** M9c: the employee skill catalogue backing the `/` picker. */
-  listSkills?: (() => SkillSourceSpec[]) | undefined;
 }
 
 const DEFAULT_RUNTIME = 'doubao';
@@ -121,6 +98,16 @@ function concurrencyLimitReply(reply: FastifyReply, error: ChatConcurrencyLimitE
   });
 }
 
+/** M10c: the bound repo left the allow-list — readable, actionable, never runs. */
+function workspaceNotAllowedReply(reply: FastifyReply, error: ChatWorkspaceNotAllowedError): unknown {
+  return reply.code(409).send({
+    code: 'CHAT_WORKSPACE_NOT_ALLOWED',
+    message: error.message,
+    conversationId: error.conversationId,
+    workspaceDir: error.workspaceDir,
+  });
+}
+
 /**
  * T0-M9c: resolve requested skill ids to their manuals. A skill only travels
  * when it is active and the employee declared it; an employee without declared
@@ -164,6 +151,64 @@ function readClientRequestId(body: Record<string, unknown>): { ok: true; value: 
   const value = raw.trim();
   if (!value || value.length > CHAT_CLIENT_REQUEST_ID_MAX_CHARS) return { ok: false };
   return { ok: true, value };
+}
+
+/** M10c: repo binding status shown for a repo-mode conversation (warning only). */
+export interface ChatRepoStatus {
+  branch: string | null;
+  head: string | null;
+  dirty: boolean | null;
+  detail: string;
+  /** Board cards currently in progress against the same repo (warning only). */
+  activeRuns: number;
+}
+
+export interface ChatWorkspaceView {
+  kind: 'private' | 'repo';
+  dir?: string | undefined;
+  label: string;
+  permissionMode: string;
+  repo?: ChatRepoStatus | undefined;
+}
+
+export interface ChatDeps {
+  store: ChatStore;
+  /** Every roster employee; the route filters to active agents. */
+  employees: () => readonly Employee[];
+  /** Optional team lookup for human-readable employee metadata. */
+  teams?: (() => readonly Team[]) | undefined;
+  /** Runtime ids from the registry (source of truth for "can this answer"). */
+  runtimes: () => string[];
+  /**
+   * T0-M10a a6: the chat allow-list (already intersected with the registry).
+   * Absent means "no allow-list gate" — used by tests; serve always supplies it.
+   */
+  allowedRuntimes?: (() => ReadonlySet<string>) | undefined;
+  /**
+   * T0-M10a a6: runtime ids whose registry adapter carries `acp: true`. The
+   * chat shell branches on this to pick the streaming path instead of the
+   * one-shot path (never by hard-coding runtime ids).
+   */
+  acpRuntimes?: (() => string[]) | undefined;
+  /** Configured default for employees without an explicit profile runtime. */
+  defaultRuntime?: string | undefined;
+  /** Configured one-shot fallback runtime; empty means fallback is disabled. */
+  fallbackRuntime?: string | undefined;
+  defaultOrganizationId?: (() => string | undefined) | undefined;
+  /** M10a a4: the streaming turn runner; absent means POST messages answers 503. */
+  turnService?: ChatTurnService | undefined;
+  /** M10a a4: the in-memory event hub backing `GET /turns/:id/events`. */
+  hub?: ChatTurnEventHub | undefined;
+  /** M9b: resolve a selected skill id to its manual. */
+  skills?: ((id: string) => SkillSourceSpec | undefined) | undefined;
+  /** M9c: the employee skill catalogue backing the `/` picker. */
+  listSkills?: (() => SkillSourceSpec[]) | undefined;
+  /** M10c: root of private conversation workspaces (`<data>/chat-workspaces`). */
+  workspacesRoot?: string | undefined;
+  /** M10c: `ZEUS_WORKSPACE_ALLOWED_REPOS` reader — the only repo authority. */
+  workspaceAllowedRepos?: (() => readonly string[]) | undefined;
+  /** M10c: branch/dirty + active-run warning for a repo-bound conversation. */
+  workspaceRepoStatus?: ((repoPath: string) => Promise<ChatRepoStatus>) | undefined;
 }
 
 /** M9c: active employee skills for the chat input's `/` popup. */
@@ -250,13 +295,47 @@ export function createChatConversationRoute(
   if (runtimeNotAllowed(deps, runtimeId)) {
     return runtimeNotAllowedReply(reply, runtimeId);
   }
-  const conversation = deps.store.createConversation({
+  // M10c: a new conversation defaults to its private temporary workspace; the
+  // "新开会话" branch of the switch dialog may ask for a repo-bound one.
+  let workspaceKind: 'private' | 'repo' = 'private';
+  let workspaceDir: string | undefined;
+  let workspaceLabel: string | undefined;
+  if (body.workspaceKind === 'repo' || body.repoPath !== undefined) {
+    const repoPath = typeof body.repoPath === 'string' ? body.repoPath.trim() : '';
+    const canonical = repoPath ? resolveAllowedRepo(repoPath, deps.workspaceAllowedRepos?.() ?? []) : undefined;
+    if (!canonical) {
+      return reply.code(400).send({
+        code: 'CHAT_WORKSPACE_NOT_ALLOWED',
+        message: `repo is not in ZEUS_WORKSPACE_ALLOWED_REPOS: ${repoPath || '(missing repoPath)'}`,
+      });
+    }
+    workspaceKind = 'repo';
+    workspaceDir = canonical;
+    workspaceLabel = workspaceLabelFor('repo', canonical);
+  }
+  const created = deps.store.createConversation({
     employeeId,
     organizationId: employee.organizationId || deps.defaultOrganizationId?.(),
     runtimeId,
+    workspaceKind,
+    ...(workspaceDir !== undefined ? { workspaceDir } : {}),
+    ...(workspaceLabel !== undefined ? { workspaceLabel } : {}),
     ...(typeof body.title === 'string' ? { title: body.title } : {}),
   });
-  return reply.code(201).send({ conversation });
+  if (workspaceKind === 'private' && deps.workspacesRoot) {
+    try {
+      const dir = ensurePrivateChatWorkspace(deps.workspacesRoot, created.id);
+      const updated = deps.store.updateConversation(created.id, {
+        workspaceKind: 'private',
+        workspaceDir: dir,
+        workspaceLabel: PRIVATE_WORKSPACE_LABEL,
+      });
+      return reply.code(201).send({ conversation: updated ?? created });
+    } catch {
+      // Fall through with the base row; the turn service retries the mkdir.
+    }
+  }
+  return reply.code(201).send({ conversation: created });
 }
 
 export function listChatConversationsRoute(
@@ -269,6 +348,16 @@ export function listChatConversationsRoute(
   return reply.send({ conversations });
 }
 
+function workspaceViewOf(conversation: Conversation): ChatWorkspaceView {
+  const kind = conversation.workspaceKind ?? 'private';
+  return {
+    kind,
+    ...(conversation.workspaceDir ? { dir: conversation.workspaceDir } : {}),
+    label: conversation.workspaceLabel || workspaceLabelFor(kind, conversation.workspaceDir),
+    permissionMode: conversation.permissionMode ?? 'ask',
+  };
+}
+
 export function getChatConversationRoute(
   deps: ChatDeps,
   request: FastifyRequest,
@@ -277,7 +366,17 @@ export function getChatConversationRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
-  return reply.send({ conversation, messages: deps.store.listMessages(id) });
+  const messages = deps.store.listMessages(id);
+  const workspace = workspaceViewOf(conversation);
+  // M10c: repo-bound conversations report branch/dirty + same-repo active runs.
+  // The async status lookup only runs for repo workspaces, so the private path
+  // stays synchronous for unit tests.
+  if (workspace.kind === 'repo' && deps.workspaceRepoStatus && conversation.workspaceDir) {
+    return deps.workspaceRepoStatus(conversation.workspaceDir)
+      .then(repo => reply.send({ conversation, messages, workspace: { ...workspace, repo } }))
+      .catch(() => reply.send({ conversation, messages, workspace }));
+  }
+  return reply.send({ conversation, messages, workspace });
 }
 
 export function listChatMessagesRoute(
@@ -395,15 +494,18 @@ export async function postChatMessageRoute(
       return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
     }
     if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
+    if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
     throw error;
   }
 }
 
 /**
- * T0-M10a a5: answer a pending permission card on a running turn. This is the
- * minimal reply path — `AcpClient.answerPermission` is wired through the turn
- * service, and the stored `chat_events` row flips to `answered`/`cancelled`.
- * The full permission lifecycle (TTL, first-answer-wins, ask mode) lands in M10c.
+ * T0-M10c: answer a pending permission card on a running turn.
+ *
+ * `scope: 'session'` is the "allow for this session" button: the grant is
+ * remembered for the conversation's current execution context (cleared on a
+ * workspace switch or retry). First-answer-wins: a second answer gets 409
+ * `PERMISSION_ALREADY_RESOLVED` with the status that won.
  */
 export function answerChatPermissionRoute(
   deps: ChatDeps,
@@ -421,7 +523,39 @@ export function answerChatPermissionRoute(
   if (!outcome) {
     return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'outcome must be "selected" or "cancelled"' });
   }
+  const rawScope = typeof body.scope === 'string' ? body.scope : '';
+  if (rawScope && rawScope !== 'once' && rawScope !== 'session') {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'scope must be "once" or "session"' });
+  }
+  const scope = rawScope === 'session' ? 'session' : rawScope === 'once' ? 'once' : undefined;
   const optionId = typeof body.optionId === 'string' && body.optionId.trim() ? body.optionId.trim() : undefined;
+
+  if (typeof turnService.answerPermissionDetailed === 'function') {
+    const result = turnService.answerPermissionDetailed(turnId, permissionId, outcome, optionId, scope);
+    if (result.ok) {
+      return reply.send({
+        answered: true,
+        permissionId,
+        outcome,
+        ...(result.optionId ? { optionId: result.optionId } : {}),
+        ...(scope ? { scope } : {}),
+      });
+    }
+    if (result.reason === 'already_resolved') {
+      return reply.code(409).send({
+        code: 'PERMISSION_ALREADY_RESOLVED',
+        message: `permission ${permissionId} was already resolved${result.status ? ` (${result.status})` : ''}`,
+        permissionId,
+        status: result.status ?? 'resolved',
+      });
+    }
+    return reply.code(404).send({
+      code: 'PERMISSION_NOT_FOUND',
+      message: `no pending permission ${permissionId} on turn ${turnId}`,
+    });
+  }
+
+  // Legacy/mocked service shape: plain boolean answerPermission.
   const answered = turnService.answerPermission(turnId, permissionId, outcome, optionId);
   if (!answered) {
     return reply.code(404).send({
@@ -429,7 +563,7 @@ export function answerChatPermissionRoute(
       message: `no pending permission ${permissionId} on turn ${turnId}`,
     });
   }
-  return reply.send({ answered: true, permissionId, outcome });
+  return reply.send({ answered: true, permissionId, outcome, ...(scope ? { scope } : {}) });
 }
 
 /**
@@ -496,6 +630,7 @@ export function retryChatTurnRoute(
   } catch (error) {
     // A retry puts a turn back into `running`, so it answers to the same caps.
     if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
+    if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
     throw error;
   }
   if (!result.ok) {
@@ -511,4 +646,57 @@ export function retryChatTurnRoute(
     return reply.code(409).send({ code: 'CHAT_TURN_NOT_RETRYABLE', message: `turn cannot be retried: ${turnId}` });
   }
   return reply.code(202).send({ turn: result.turn });
+}
+
+/**
+ * T0-M10c: switch a conversation's workspace (design §2.5.2.4).
+ *
+ * Only idle conversations may switch (409 `CHAT_TURN_IN_PROGRESS` while a turn
+ * runs). `kind: 'repo'` accepts only paths from `ZEUS_WORKSPACE_ALLOWED_REPOS`
+ * (400 `CHAT_WORKSPACE_NOT_ALLOWED`); `kind: 'private'` returns to the
+ * conversation's private temporary directory. A successful switch closes the
+ * open ACP session generation, opens a new one, clears session-scoped
+ * permission grants and appends a system message describing the move.
+ */
+export function switchChatWorkspaceRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  const existing = deps.store.getConversation(id);
+  if (!existing) return notFound(reply, id);
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
+  }
+  const body = bodyOf(request);
+  const kind = typeof body.kind === 'string' ? body.kind.trim() : '';
+  if (kind !== 'private' && kind !== 'repo') {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'kind must be "private" or "repo"' });
+  }
+  let repoPath = '';
+  if (kind === 'repo') {
+    repoPath = typeof body.repoPath === 'string' ? body.repoPath.trim() : '';
+    if (!repoPath) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'repoPath is required for a repo workspace' });
+    }
+  }
+  const result = turnService.switchWorkspace(id, kind === 'repo' ? { kind: 'repo', repoPath } : { kind: 'private' });
+  if (!result.ok) {
+    if (result.reason === 'not_found') return notFound(reply, id);
+    if (result.reason === 'running') {
+      return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'stop the running turn before switching workspace' });
+    }
+    return reply.code(400).send({
+      code: 'CHAT_WORKSPACE_NOT_ALLOWED',
+      message: `repo is not in ZEUS_WORKSPACE_ALLOWED_REPOS: ${repoPath}`,
+    });
+  }
+  return reply.send({
+    conversation: result.conversation,
+    workspace: workspaceViewOf(result.conversation),
+    ...(result.generation ? { generation: result.generation } : {}),
+    ...(result.message ? { message: result.message } : {}),
+  });
 }
