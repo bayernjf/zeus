@@ -142,6 +142,21 @@ function makeService(overrides: { spawnImpl?: typeof import('node:child_process'
   return { store, hub, service };
 }
 
+/**
+ * M10b b2: one spawn per attempt, so a retried turn can face a different fake
+ * agent than the attempt that failed (the retry path must not depend on the
+ * first attempt's script).
+ */
+function sequenceSpawn(scenarios: Scenario[]): typeof import('node:child_process').spawn {
+  const impls = scenarios.map(scenario => fakeAcpSpawn(scenario));
+  let index = 0;
+  return ((command: string, args: string[], options: Record<string, unknown>) => {
+    const impl = impls[Math.min(index, impls.length - 1)]!;
+    index += 1;
+    return impl(command, args, options);
+  }) as unknown as typeof import('node:child_process').spawn;
+}
+
 function settle(hub: ChatTurnEventHub, turnId: string): Promise<ChatStreamEvent> {
   return new Promise(resolve => {
     const unsubscribe = hub.subscribe(turnId, event => {
@@ -348,5 +363,117 @@ describe('ChatTurnService.cancelTurn (M10b b1)', () => {
     expect(hub.snapshot(turn.id)?.accumulatedText).toBe('');
     const agent = store.listMessages(conversation.id).find(m => m.role === 'agent');
     expect(agent?.content).toBe('');
+  });
+});
+
+describe('ChatTurnService.retryTurn (M10b b2)', () => {
+  it('runs a cancelled turn again on a new attempt without asking twice', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['hang', 'streaming']) });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '1+1 等于几' });
+    const stopped = settle(hub, turn.id);
+    await until(() => hub.snapshot(turn.id)?.accumulatedText === 'partial before stop');
+    expect(service.cancelTurn(turn.id).ok).toBe(true);
+    expect((await stopped).type).toBe('cancelled');
+
+    // Subscribe before the retry so the new terminal event cannot be missed.
+    const retried = settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] }).ok).toBe(true);
+
+    // The reopened turn must not carry the previous attempt's outcome.
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'running', cancelRequested: false });
+    expect(store.getTurn(turn.id)?.endedAt).toBeUndefined();
+    expect(store.getTurn(turn.id)?.failureKind).toBeUndefined();
+
+    expect((await retried).type).toBe('done');
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'completed', attemptCount: 2 });
+
+    const messages = store.listMessages(conversation.id);
+    // One question only: a retry re-runs the turn, it never appends a user row.
+    expect(messages.filter(m => m.role === 'user')).toHaveLength(1);
+    const agents = messages.filter(m => m.role === 'agent');
+    // The stopped attempt keeps its partial body as history; the retry answers
+    // on a fresh agent row.
+    expect(agents.map(m => m.attempt)).toEqual([1, 2]);
+    expect(agents[0]).toMatchObject({ content: 'partial before stop', status: 'cancelled' });
+    expect(agents[1]).toMatchObject({ content: '1+1 等于 2。', status: 'complete' });
+    expect(store.listTurnAttempts(turn.id).map(a => a.attempt)).toEqual([1, 2]);
+  });
+
+  it('retries a failed turn and clears the old failure on the way out', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['crash', 'streaming']) });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'run' });
+    expect((await settle(hub, turn.id)).type).toBe('error');
+    expect(store.getTurn(turn.id)?.failureKind).toBeTruthy();
+
+    const retried = settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] }).ok).toBe(true);
+    expect((await retried).type).toBe('done');
+    expect(store.getTurn(turn.id)).toMatchObject({ status: 'completed', attemptCount: 2 });
+    expect(store.getTurn(turn.id)?.failureKind).toBeUndefined();
+  });
+
+  it('reuses the original question and keeps the previous attempt as history', async () => {
+    const seen: { userText: string; history: { role: string; attempt?: number; content: string }[] }[] = [];
+    let failFirst = true;
+    const { store, hub, service } = makeService({
+      oneShotExecutor: {
+        run: async input => {
+          seen.push({
+            userText: input.userText,
+            history: input.history.map(m => ({ role: m.role, content: m.content, ...(m.attempt !== undefined ? { attempt: m.attempt } : {}) })),
+          });
+          if (failFirst) throw new Error('boom');
+          return { output: '第二次答上来了', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 5, exitCode: 0, dir: '/tmp/x' };
+        },
+      },
+    });
+    const conversation = store.createConversation({ employeeId: 'auriga', runtimeId: 'auriga' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '帮我建一张卡' });
+    expect((await settle(hub, turn.id)).type).toBe('error');
+    failFirst = false;
+
+    const retried = settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] }).ok).toBe(true);
+    expect((await retried).type).toBe('done');
+
+    expect(seen[1]?.userText).toBe('帮我建一张卡');
+    // The question travels as `userText`; replaying it as history would ask twice.
+    expect(seen[1]?.history.some(m => m.role === 'user')).toBe(false);
+    expect(seen[1]?.history.some(m => m.role === 'agent' && m.attempt === 1)).toBe(true);
+    expect(store.listMessages(conversation.id).filter(m => m.role === 'user')).toHaveLength(1);
+  });
+
+  it('refuses a completed turn, an unknown turn and a turn whose question row is gone', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: '1+1' });
+    await settle(hub, turn.id);
+    expect(service.retryTurn(turn.id, { skills: [] })).toEqual({ ok: false, reason: 'not_retryable' });
+    expect(service.retryTurn('no-such-turn', { skills: [] })).toEqual({ ok: false, reason: 'not_found' });
+
+    const orphan = store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+    store.updateTurn(orphan.id, { status: 'failed', failureKind: 'exit_error' });
+    expect(service.retryTurn(orphan.id, { skills: [] })).toEqual({ ok: false, reason: 'prompt_missing' });
+  });
+
+  it('refuses to retry while the conversation already has a turn running', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: sequenceSpawn(['crash', 'hang']) });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'first' });
+    expect((await settle(hub, turn.id)).type).toBe('error');
+
+    const second = service.startTurn({ conversation, skills: [], history: [], userText: 'second' });
+    await until(() => hub.snapshot(second.turn.id)?.accumulatedText === 'partial before stop');
+
+    // Single-flight is a conversation rule: the retry must not race the new turn.
+    expect(service.retryTurn(turn.id, { skills: [] })).toEqual({ ok: false, reason: 'in_progress' });
+    expect(store.getTurn(turn.id)?.status).toBe('failed');
   });
 });

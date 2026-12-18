@@ -22,7 +22,15 @@ import { buildChatPrompt, type ChatSkillInput, type ChatTurnExecutor } from './c
 import { classifyRunFailure } from './run-failure.js';
 import { CANCELLED_TURN_NOTE, ChatTurnLifecycle, type TurnRegistry } from './chat-turn-lifecycle.js';
 import type { ChatTurnEventHub } from './chat-stream.js';
-import type { ChatEvent, ChatMessage, ChatStore, ChatTurn, ChatTurnAttempt, Conversation } from './chat-store.js';
+import type {
+  ChatEvent,
+  ChatMessage,
+  ChatStore,
+  ChatTurn,
+  ChatTurnAttempt,
+  Conversation,
+  TurnStatus,
+} from './chat-store.js';
 import type { Employee } from './roster.js';
 
 /** Body text is flushed to the message row at least this often. */
@@ -60,6 +68,24 @@ export interface ChatTurnServiceDeps {
 export type CancelTurnResult =
   | { ok: true; turn: ChatTurn }
   | { ok: false; reason: 'not_found' | 'not_running' };
+
+/**
+ * M10b b2: the settled statuses a turn may be retried from. `completed` stays
+ * out — an answer that landed is never rewritten — and an un-settled turn is
+ * still running, so there is nothing to retry yet.
+ */
+export const RETRYABLE_TURN_STATUSES: readonly TurnStatus[] = ['failed', 'cancelled', 'interrupted'];
+
+export interface RetryChatTurnInput {
+  employee?: Employee | undefined;
+  systemPrompt?: string | undefined;
+  /** Re-resolved from the turn's own `skillIdsJson` by the HTTP face. */
+  skills: readonly ChatSkillInput[];
+}
+
+export type RetryTurnResult =
+  | { ok: true; turn: ChatTurn }
+  | { ok: false; reason: 'not_found' | 'not_retryable' | 'in_progress' | 'prompt_missing' };
 
 export interface StartChatTurnInput {
   conversation: Conversation;
@@ -202,6 +228,60 @@ export class ChatTurnService {
   /** Whether an operator asked this turn to stop (survives registry teardown). */
   private isCancelRequested(turnId: string): boolean {
     return this.cancelledTurnIds.has(turnId) || this.deps.registry.isCancelRequested(turnId);
+  }
+
+  /**
+   * M10b b2: run a settled turn again. Nothing new is asked — the turn keeps its
+   * own user row, the next `beginAttempt` opens attempt n+1 with a fresh agent
+   * row, and the previous attempt's body stays in the transcript as history.
+   * Only `failed` / `cancelled` / `interrupted` reopen; a completed answer is
+   * never rewritten and a running turn is not retried (it is stopped first).
+   */
+  retryTurn(turnId: string, input: RetryChatTurnInput): RetryTurnResult {
+    const existing = this.deps.store.getTurn(turnId);
+    if (!existing) return { ok: false, reason: 'not_found' };
+    if (!(RETRYABLE_TURN_STATUSES as readonly string[]).includes(existing.status)) {
+      return { ok: false, reason: 'not_retryable' };
+    }
+    const conversation = this.deps.store.getConversation(existing.conversationId);
+    if (!conversation) return { ok: false, reason: 'not_found' };
+    if (this.hasRunningTurn(conversation.id)) return { ok: false, reason: 'in_progress' };
+
+    const messages = this.deps.store.listMessages(conversation.id);
+    const userText = [...messages].reverse().find(m => m.turnId === existing.id && m.role === 'user')?.content;
+    if (userText === undefined || userText.trim() === '') return { ok: false, reason: 'prompt_missing' };
+
+    const turn = this.lifecycle.reopenTurn(existing.id);
+    // A retry must not inherit the previous attempt's stop intent, and a client
+    // that subscribes to the retry must not replay the old terminal event.
+    this.cancelledTurnIds.delete(turn.id);
+    this.deps.hub.release(turn.id);
+    this.deps.registry.register({
+      turnId: turn.id,
+      conversationId: conversation.id,
+      employeeId: turn.employeeId,
+      controller: new AbortController(),
+      pendingPermissionIds: new Set(),
+    });
+
+    void this.runTurn(
+      {
+        conversation,
+        employee: input.employee,
+        systemPrompt: input.systemPrompt,
+        skills: input.skills,
+        // The transcript keeps every earlier agent row (previous attempts
+        // included); this turn's own question travels as `userText` instead of
+        // being replayed as history.
+        history: messages.filter(m => !(m.turnId === existing.id && m.role === 'user')),
+        userText,
+      },
+      turn,
+    ).catch(() => {
+      // Same defensive net as startTurn: runTurn settles every terminal path.
+    });
+
+    return { ok: true, turn: this.deps.store.getTurn(turn.id) ?? turn };
   }
 
   /**
