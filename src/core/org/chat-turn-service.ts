@@ -96,11 +96,18 @@ export interface StartChatTurnInput {
   userText: string;
   /** Per-turn runtime override; falls back to the conversation's runtime. */
   runtimeId?: string | undefined;
+  /**
+   * M10b b3: idempotency key, scoped to the conversation. A repeat with the
+   * same key answers with the turn the first call created and starts nothing.
+   */
+  clientRequestId?: string | undefined;
 }
 
 export interface StartChatTurnResult {
   turn: ChatTurn;
   userMessage: ChatMessage;
+  /** M10b b3: true when this call matched an existing turn and ran nothing. */
+  duplicate?: boolean;
 }
 
 /** A conversation already has one un-settled turn; the route maps this to 409. */
@@ -291,6 +298,24 @@ export class ChatTurnService {
    */
   startTurn(input: StartChatTurnInput): StartChatTurnResult {
     const conversation = input.conversation;
+
+    // M10b b3: idempotency before the single-flight gate — a double submit must
+    // answer with the turn it already created, even while that turn is still
+    // running (the gate below would otherwise turn the repeat into a 409).
+    if (input.clientRequestId !== undefined) {
+      const existing = this.deps.store.getTurnByClientRequestId(conversation.id, input.clientRequestId);
+      const userMessage = existing
+        ? this.deps.store.listMessages(conversation.id).find(m => m.turnId === existing.id && m.role === 'user')
+        : undefined;
+      if (existing && userMessage) return { turn: existing, userMessage, duplicate: true };
+      if (existing) {
+        // The turn row exists but its question row does not (a crash between the
+        // two writes). Replaying is impossible and creating a second turn under
+        // the same key would break the unique index — fail loudly instead.
+        throw new Error(`chat turn ${existing.id} has no user row; cannot replay client request ${input.clientRequestId}`);
+      }
+    }
+
     if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
 
     const runtime = this.resolveRuntime(input);
@@ -300,6 +325,7 @@ export class ChatTurnService {
       employeeId,
       requestedRuntime: runtime,
       runtime,
+      ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
       ...(input.skills.length > 0 ? { skillIdsJson: JSON.stringify(input.skills.map(skill => skill.id)) } : {}),
     });
     const userMessage = this.deps.store.appendMessage({

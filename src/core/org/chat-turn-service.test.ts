@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryChatStore, type ChatStore } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
 import { TurnRegistry, CANCELLED_TURN_NOTE } from './chat-turn-lifecycle.js';
-import { ChatTurnService } from './chat-turn-service.js';
+import { ChatTurnService, ChatTurnInProgressError } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
 
 /**
@@ -363,6 +363,71 @@ describe('ChatTurnService.cancelTurn (M10b b1)', () => {
     expect(hub.snapshot(turn.id)?.accumulatedText).toBe('');
     const agent = store.listMessages(conversation.id).find(m => m.role === 'agent');
     expect(agent?.content).toBe('');
+  });
+});
+
+describe('ChatTurnService.startTurn idempotency (M10b b3)', () => {
+  it('answers a repeated client request with the same turn and runs nothing twice', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const first = service.startTurn({ conversation, skills: [], history: [], userText: '1+1', clientRequestId: 'req-1' });
+    const terminal = settle(hub, first.turn.id);
+    const second = service.startTurn({ conversation, skills: [], history: [], userText: '1+1', clientRequestId: 'req-1' });
+    await terminal;
+
+    expect(second.duplicate).toBe(true);
+    expect(second.turn.id).toBe(first.turn.id);
+    expect(second.userMessage.id).toBe(first.userMessage.id);
+    // One question, one answer: the repeat must not have opened an attempt.
+    const messages = store.listMessages(conversation.id);
+    expect(messages.filter(m => m.role === 'user')).toHaveLength(1);
+    expect(messages.filter(m => m.role === 'agent')).toHaveLength(1);
+    expect(store.getTurn(first.turn.id)?.attemptCount).toBe(1);
+  });
+
+  it('replays a repeat while the first turn is still running instead of refusing it', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('hang') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const first = service.startTurn({ conversation, skills: [], history: [], userText: 'run', clientRequestId: 'req-2' });
+    await until(() => hub.snapshot(first.turn.id)?.accumulatedText === 'partial before stop');
+
+    // A plain second submit would hit the single-flight gate; the same key must not.
+    expect(() => service.startTurn({ conversation, skills: [], history: [], userText: 'run' })).toThrow(ChatTurnInProgressError);
+    const repeat = service.startTurn({ conversation, skills: [], history: [], userText: 'run', clientRequestId: 'req-2' });
+    expect(repeat.duplicate).toBe(true);
+    expect(repeat.turn.id).toBe(first.turn.id);
+    expect(store.getTurn(first.turn.id)?.status).toBe('running');
+  });
+
+  it('scopes the key to the conversation and refuses to replay a turn without its question', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const a = service.startTurn({ conversation: first, skills: [], history: [], userText: 'a', clientRequestId: 'req-3' });
+    const terminalA = settle(hub, a.turn.id);
+    const b = service.startTurn({ conversation: other, skills: [], history: [], userText: 'b', clientRequestId: 'req-3' });
+    const terminalB = settle(hub, b.turn.id);
+    expect(b.duplicate).toBeUndefined();
+    expect(b.turn.id).not.toBe(a.turn.id);
+    await terminalA;
+    await terminalB;
+
+    // A row whose question never landed cannot be replayed, and creating a
+    // second turn under the same key would break the unique index.
+    const orphanConversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const orphan = store.createTurn({
+      conversationId: orphanConversation.id,
+      employeeId: 'doubao',
+      runtime: 'doubao',
+      clientRequestId: 'req-4',
+    });
+    expect(orphan.clientRequestId).toBe('req-4');
+    expect(() =>
+      service.startTurn({ conversation: orphanConversation, skills: [], history: [], userText: 'x', clientRequestId: 'req-4' }),
+    ).toThrow(/has no user row/);
   });
 });
 
