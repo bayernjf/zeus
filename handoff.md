@@ -55,6 +55,7 @@
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
 | T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
 | T0-M10c | 第一部分 MVP 体验打磨 M10c：工作区绑定与权限卡 | done | p0 | self | 设计稿 §2.6 第 15、18–21、26、27 条已全部落码并有测试覆盖；见下方 §T0-M10c | 私有工作区（`<data>/chat-workspaces/<conversationId>/` 0700）+ 迁移 0036（会话工作区字段/权限模式/`chat_session_generations`）+ realpath 防逃逸 + 子进程 env allowlist + 权限策略（ask：区内读/写允许、命令与区外询问、敏感与破坏性直接拒）+ TTL 默认 5 分钟落 `expired` + 首答获胜条件更新 + 切换工作区路由（仅空闲、白名单仓库、generation 重开、授权清空、系统消息）+ 监督台 chip/确认弹窗/三选一权限卡；全量 343 files / 3643 tests 绿 | 2026-12-18 |
+| T0-M10d | 第一部分 MVP 体验打磨 M10d：会话续接与重启恢复 | done | p0 | self | 设计稿 §2.6 第 16、23–25 条已全部落码并有测试覆盖；见下方 §T0-M10d | generation 四层落库（`updateSessionGeneration` 回填 acp_session_id/快照）+ 跨轮与重启 `session/load`/`session/resume` 续接（load 优先、fail 重开重建历史+系统消息）+ profile 快照跨重启生效 + systemPrompt 协议字段（探测 `sessionCapabilities.systemPrompt`，不支持走首轮身份上下文块；load/resume 重发快照身份）+ `profile.skills` 白名单 fail-closed（前端/后端/技能目录三处同口径，去掉 `/skillId` 文本 hack）+ ACP 限流 fallback（仅无正文/工具副作用前，新 generation+新 attempt，重建最近 12 条/32000 上下文+系统消息；有半截内容只失败保留） | 2026-12-18 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -477,6 +478,40 @@
 - 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**343 files / 3643 tests 全绿**；`tests/doc-consistency.test.ts` 18/18、`tests/operator-surface-coverage.test.ts` 10/10 绿（路由普查 235 → 236：10 公开 + 226 bearer，办公室对话 12 → 13）。
 - 备注：`npx eslint .` 仍报 5 个 error，全部在 `data/workspaces/org-tier0-daily/task-*/SocialTreeModal.tsx`（历史任务工作区残留，非本批文件，未改动）。
 - 提交：`84d0d56` feat(chat): bind workspaces and enforce permission cards → 本节 docs 提交（含 `docs/feature-inventory.md` 路由普查与 5 处行号锚点重钉）。
+
+## 2026-12-18 T0-M10d：会话续接与重启恢复
+
+对应任务书 M10d 与设计稿 §2.5.1 / §2.5.2.5、§2.6 第 16、23–25 条。未 push。
+
+### 交付判定 ↔ 测试落点
+
+- **第 16 条（会话可续接）**：`ChatTurnService.prepareAcpGeneration` 在每轮 ACP attempt 前按会话当前 generation 决定 new/load/reopen；`runAcpAttempt` 按 `initialize` 探测结果优先 `session/load`（`agentCapabilities.loadSession`），否则 `session/resume`（`sessionCapabilities.resume`）；成功则第二轮起只发本轮用户消息（不重发最近 12 条历史），`session/load` 回放通知在 prompt 前被丢弃（不进正文）。服务重启（新实例同库）后下一轮/中断重试同样走 `session/load`；load/resume 失败或无能力 → 关旧 generation（`session_lost`）建 `reopen` generation，从 `messages` 重建最近 12 条 / 32000 字符上下文并发系统消息。`chat-turn-service-session.test.ts` 12 例覆盖跨轮 load、重启 load、`resume` 能力、无能力 reopen、load 失败 reopen、遗留 `harnessSessionId` 认领（kind `load`）、中断重试 load、工作区切换后复用 planned generation。
+- **第 23 条（身份与技能注入）**：`initialize` 探测 `sessionCapabilities.systemPrompt`；支持则 `session/new`/`load`/`resume` 传 `{mode:'append', content:[{type:'text', text: 身份}]}`（身份 = `systemPrompt` + 角色 + 技能目录），不往用户文本 prepend；不支持则仅在新 session 首轮 prompt 前加带边界标签的身份上下文块，续接轮不重复注入。`chat-identity.ts` 产出快照/身份文本/sha256；`profile.skills` 改 fail-closed 白名单：`POST /messages` 注入、`GET /api/v1/chat/skills?employeeId=` 目录、监督台 `/` 弹层三处同口径（`[]` = 无技能空态），选技能改为结构化 `skillIds`，不再把 `/skillId` 塞文本框再删。profile 中途修改不影响进行中 generation（load/resume 重发的是快照身份），新 generation 才取新快照。测试：`chat-identity.test.ts` 4 例、`chat-v1.test.ts` 新增 fail-closed 与 employeeId 过滤 2 例、`web-supervisor-chat-compose.test.ts` 12 例（含结构化发送/移除 slash 触发器）、`acp-client.test.ts` 新增 systemPrompt 参数与能力归一化 2 例。
+- **第 24 条（fallback 不伪装连续回复）**：ACP attempt 捕获到限流（prompt 错误文本或结束后的 429 文案）时分类 `rate_limit`；仅当「无正文、无工具事件」且 `fallbackRuntime` 是另一个 ACP runtime 时自动 fallback：旧 attempt 收口 `failed/rate_limit`（保留空/半截行），旧 generation 关 `fallback`，新建 `reopen` generation + 新 attempt，从 `messages` 重建最近上下文并始终追加系统消息说明切换与携带范围；已有正文/工具副作用则只失败保留半截，不再切换。消息/attempt/generation 三处均带 runtime、requestedRuntime、generationId、acpSessionId。测试：`chat-turn-service-session.test.ts` 3 例（切换成功含重建+审计、有半截不切换、限流文案当正文识别）。
+- **第 25 条（profile 快照跨重启生效）**：generation 创建/首次开 session 时落 `profile_snapshot_json` + `system_prompt_hash`；重启恢复读 generation 快照，不读当前 profile。测试：重启用例中把 profile 改成「重启后改的提示词」后，`session/load` 重发的仍是快照里的「你是小豆。」；load 失败重开的新 generation 才取新快照。
+
+### 主要改动
+
+- `src/core/org/chat-identity.ts`（新）：`ChatProfileSnapshot`、创建/序列化/解析、身份文本、sha256、身份上下文块边界标签。
+- `src/core/org/chat-turn-service.ts`：deps 加 `fallbackRuntime`；新增 `makeProfileSnapshot`/`prepareAcpGeneration`/`runFallbackAttempt`/`canAutoFallback`；`runAcpAttempt` 改写为 generation 感知（load/resume/new、协议或块身份注入、技能块、重建历史块、事件门控、限流分类）；`hardStop` 提前绑定 + 会话建立前可取消。
+- `src/core/org/chat-turn-exec.ts`：抽出 `buildChatHistorySection`（返回条数/截断标记、过滤空行）与 `buildChatSkillsSection`；`buildChatPrompt` 复用并显式标注截断；`ChatRateLimited` 带 `producedOutput`。
+- `src/core/org/acp-client.ts`：`systemPrompt` 能力兼容 spike 简写与 schema 1.16 `{mode:{override:{}}}`；`newSession` 支持 `systemPrompt` 对象；`load`/`resume` 改对象参数并带 `cwd`、`mcpServers`（默认 `[]`）、可选 `systemPrompt`。
+- `src/core/org/chat-store.ts` + `sqlite-chat-store.ts`：新增 `updateSessionGeneration`（回填 `acp_session_id`/`profile_snapshot_json`/`system_prompt_hash`）；closed reasons 增 `session_lost`/`runtime_switch`。
+- `src/http/chat-v1.ts`：`resolveChatSkills` fail-closed；`listChatSkillsRoute` 支持 `?employeeId=` 按白名单过滤。`src/http/serve.ts`：`fallbackRuntime` 传入 `ChatTurnService`。
+- `web/supervisor/index.html`：技能白名单空列表 = 空态（fail-closed）；`selectChatSkill` 移除 `/query` 触发器且不再写入 `/id`；`sendChat` 不再 `split('/'+id).join('')`。
+
+### 取舍与边界
+
+- 进程仍按 attempt 启停（不常驻复用 ACP 进程）：跨轮续接靠 `session/load`（回放历史被客户端丢弃，UI 历史来自 `messages`）；空闲进程回收/常驻优化不在本批。
+- 自动 fallback 只切到另一个 ACP runtime（doubao ↔ codebuddy）；非 ACP runtime 不允许作为 ACP 限流 fallback（保持 fail-closed，返回可重试错误）。
+- 重启时在途 turn 仍统一收口为 `interrupted`（子进程已死，不自动重放 prompt 以避免重复副作用）；可续接会话的上下文由下一轮/重试的 `session/load` 接回。
+- 工作区切换产生的 generation 按设计「上下文重开」不重建历史；reopen/fallback 才重建并插系统消息。
+
+### 门禁 / 提交
+
+- `npm run typecheck`、`npm run build` 过；改动文件 eslint 0 错；页面内联脚本 `node --check` 过。
+- 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**345 files / 3666 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿（`serve.ts` 一行位移把 `docs/deferred-items.md` 的 `serve.ts:1201` 重钉为 `1202`）。
+- 提交：见下方 git log（feat + docs 两个原子提交）。
 
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 
