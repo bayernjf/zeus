@@ -3468,7 +3468,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       app.post('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createBoardTaskRoute(board, request, reply));
       app.get('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        getBoardTaskRoute(board, request, reply));
+        getBoardTaskRoute(board, request, reply, boardDeps));
       app.patch('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         patchBoardTaskRoute(board, request, reply));
       app.delete('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>

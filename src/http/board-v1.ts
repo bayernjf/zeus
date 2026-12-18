@@ -14,6 +14,7 @@ import {
   type BoardRunDeps,
 } from '../board/exec.js';
 import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
+import { boardDiagnosticsForTask, type BoardDiagnosticsDeps } from '../board/insight.js';
 import type { OrgTask } from '../core/org/types.js';
 import { OrgServiceError } from '../core/org/types.js';
 import { defaultReviewer, reviewPermission } from '../core/org/authority.js';
@@ -130,9 +131,11 @@ export async function getBoardTaskRoute(
   board: BoardService,
   request: FastifyRequest,
   reply: FastifyReply,
+  deps?: BoardDiagnosticsDeps,
 ): Promise<unknown> {
   try {
-    return reply.send(board.get((request.params as { id: string }).id));
+    const task = board.get((request.params as { id: string }).id);
+    return reply.send({ ...task, diagnostics: boardDiagnosticsForTask(task, deps) });
   } catch (thrown) {
     return sendBoardError(reply, thrown);
   }

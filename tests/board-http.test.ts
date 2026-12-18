@@ -99,6 +99,62 @@ describe('board HTTP face', () => {
     expect(unauthorized.statusCode).toBe(401);
   });
 
+  it('adds read-only diagnostics with nudge fields on the detail endpoint', async () => {
+    const server = await assemble();
+    const description = [
+      '## 定位',
+      '- 页面：https://app.example.com/orders',
+      '- 元素：`button.submit`（button）',
+      '- 文本：提交订单',
+      '- 视口：1440x900 × 1x · light',
+      '- 仓库：zeus',
+      '',
+      '## 证据',
+      '- 截图（只读，按此绝对路径直接打开看图，不要 cd 进去）：`/tmp/nudge/shot.png`',
+      '',
+      '## 约束',
+      '- 只修改 zeus 当前隔离 worktree',
+    ].join('\n');
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'Nudge card', description, repo: '/repos/zeus', assignee: '@agent:tst001' },
+    });
+    expect(created.statusCode).toBe(201);
+    const moved = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks/b-001/move',
+      headers: AUTH,
+      payload: { status: 'blocked' },
+    });
+    expect(moved.statusCode).toBe(200);
+
+    const detail = await server.inject({ method: 'GET', url: '/api/v1/board/tasks/b-001', headers: AUTH });
+    expect(detail.statusCode).toBe(200);
+    const body = detail.json() as {
+      diagnostics?: {
+        source?: { kind: string; implicit?: boolean };
+        nudge?: { pageUrl?: string; element?: string; screenshot?: string; repo?: string };
+        failure?: { kind: string; title: string };
+      };
+    };
+    expect(body.diagnostics?.source).toEqual({ kind: 'nudge', label: 'nudge', implicit: true });
+    expect(body.diagnostics?.nudge).toMatchObject({
+      pageUrl: 'https://app.example.com/orders',
+      element: 'button.submit',
+      repo: 'zeus',
+      screenshot: '/tmp/nudge/shot.png',
+    });
+    expect(body.diagnostics?.failure?.kind).toBe('unknown');
+    expect(body.diagnostics?.failure?.title).toBe('卡片被阻塞');
+
+    // The list payload stays untouched for CLI / nudge / scheduled callers.
+    const listed = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: AUTH });
+    const tasks = (listed.json() as { tasks: { diagnostics?: unknown }[] }).tasks;
+    expect(tasks[0]?.diagnostics).toBeUndefined();
+  });
+
   it('creates, lists, moves and reads a card', async () => {
     const server = await assemble();
     const created = await server.inject({
