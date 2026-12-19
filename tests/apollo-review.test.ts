@@ -76,6 +76,7 @@ function setup(): {
   org: OrgService;
   organizationId: string;
   runs: SqliteApolloRunStore;
+  audit: SqliteKernelAuditStore;
   repo: string;
   base: string;
 } {
@@ -101,14 +102,15 @@ function setup(): {
   const roles = new RoleStore(dir);
   const teams = new TeamStore(dir, id => roles.getRole(id));
   const runs = new SqliteApolloRunStore(db);
+  const audit = new SqliteKernelAuditStore(db);
   const service = new TaskLifecycleService({
     org,
     runs,
-    audit: new SqliteKernelAuditStore(db),
+    audit,
     roles,
     teams,
   });
-  return { service, org, organizationId: organization.id, runs, repo, base };
+  return { service, org, organizationId: organization.id, runs, audit, repo, base };
 }
 
 function reviewedRun(taskId: string, workspacePath: string, base: string): ApolloRunRecord {
@@ -177,6 +179,36 @@ describe('apollo review gate', () => {
       'README.md',
       'new.txt',
     ]);
+  });
+
+  it('leaves the run in review when the org task merge is blocked', async () => {
+    const { service, org, organizationId, runs, audit, repo, base } = setup();
+    const task = await service.createTask({
+      organizationId,
+      employeeId: APOLLO_EMPLOYEE_ID,
+      title: 'Blocked accept',
+      runtimeId: 'codex',
+      instruction: 'write a change',
+      baseRepo: repo,
+    });
+    const dispatched = await org.dispatch(task.id, executor);
+    const workspacePath = dispatched.task.workspacePath!;
+    writeFileSync(join(workspacePath, 'README.md'), 'changed\n');
+    const run = reviewedRun(task.id, workspacePath, base);
+    runs.recordRun(run);
+    writeFileSync(join(repo, 'README.md'), 'dirty base\n');
+
+    expect(() => service.acceptRun(run.id)).toThrow(/workspace merge blocked \(dirty/);
+    expect(org.getTask(task.id)?.status).toBe('review');
+    expect(runs.getRun(run.id)?.status).toBe('review');
+    expect(service.listRunEvents(run.id).map(event => event.type)).not.toContain('accepted');
+    expect(audit.list({ taskId: task.id, type: 'run.accepted' })).toHaveLength(0);
+
+    writeFileSync(join(repo, 'README.md'), 'base\n');
+    const accepted = service.acceptRun(run.id);
+    expect(accepted.run.status).toBe('done');
+    expect(accepted.task.status).toBe('done');
+    expect(audit.list({ taskId: task.id, type: 'run.accepted' })).toHaveLength(1);
   });
 
   it('has the real executor record review state and git evidence', async () => {
