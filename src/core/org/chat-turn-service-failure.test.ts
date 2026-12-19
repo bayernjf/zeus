@@ -5,14 +5,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryChatStore, type AppendMessageInput, type Conversation, type UpdateTurnPatch } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
 import { TurnRegistry } from './chat-turn-lifecycle.js';
-import { ChatTurnService } from './chat-turn-service.js';
+import { ChatEmployeeUnavailableError, ChatTurnService } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
+import type { Employee } from './roster.js';
 
 /**
- * A store write that throws while a turn is starting used to leave the durable
- * `running` row for the life of the process: the conversation refused messages
- * and deletion, the employee's concurrency slot stayed taken, and `stop`
- * answered `not_running`.
+ * Two ways a turn used to outlive the thing that stopped it:
+ *
+ * - the employee was disabled after the conversation was created. The board
+ *   refuses that employee (`requireAgentEmployee`); chat only filtered the
+ *   employee *list*, so the old conversation kept answering.
+ * - a store write threw while the turn was starting. The durable `running` row
+ *   stayed for the life of the process: the conversation refused messages and
+ *   deletion, the employee's concurrency slot stayed taken, and `stop` answered
+ *   `not_running`.
  */
 
 type Fault = (method: 'appendMessage' | 'updateTurn', input: unknown) => boolean;
@@ -61,8 +67,31 @@ function makeService(): {
   return { store, hub, service, executor };
 }
 
-const start = (service: ChatTurnService, conversation: Conversation, userText: string): { turn: { id: string } } =>
-  service.startTurn({ conversation, skills: [], history: [], userText });
+function agent(overrides: Partial<Employee> = {}): Employee {
+  return {
+    format: 'zeus-employee',
+    version: 1,
+    id: 'emp-1',
+    organizationId: 'org-1',
+    teamId: 'team-1',
+    staffId: 'AAA1',
+    name: 'Agent One',
+    nameNorm: 'agent one',
+    type: 'agent',
+    status: 'active',
+    profile: { runtimeId: 'auriga', concurrency: 1 },
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const start = (
+  service: ChatTurnService,
+  conversation: Conversation,
+  employee: Employee | undefined,
+  userText: string,
+): { turn: { id: string } } => service.startTurn({ conversation, employee, skills: [], history: [], userText });
 
 function settle(hub: ChatTurnEventHub, turnId: string): Promise<ChatStreamEvent> {
   return new Promise(resolve => {
@@ -74,6 +103,57 @@ function settle(hub: ChatTurnEventHub, turnId: string): Promise<ChatStreamEvent>
     });
   });
 }
+
+describe('ChatTurnService employee availability', () => {
+  it('refuses to start a turn for a disabled agent employee and leaves no turn behind', () => {
+    const { store, service, executor } = makeService();
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'auriga' });
+
+    expect(() => start(service, conversation, agent({ status: 'disabled' }), 'hi')).toThrow(ChatEmployeeUnavailableError);
+
+    expect(executor.run).not.toHaveBeenCalled();
+    expect(store.listTurns(conversation.id)).toHaveLength(0);
+    expect(service.hasRunningTurn(conversation.id)).toBe(false);
+  });
+
+  it('refuses a human employee even when the conversation names it', () => {
+    const { store, service, executor } = makeService();
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'auriga' });
+
+    expect(() => start(service, conversation, agent({ type: 'human' }), 'hi')).toThrow(/not an agent \(human\)/);
+
+    expect(executor.run).not.toHaveBeenCalled();
+  });
+
+  it('runs for an active agent employee', async () => {
+    const { store, hub, service, executor } = makeService();
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'auriga' });
+
+    const { turn } = start(service, conversation, agent(), 'hi');
+
+    expect((await settle(hub, turn.id)).type).toBe('done');
+    expect(executor.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to retry a turn once the employee is disabled', async () => {
+    const { store, hub, service, executor } = makeService();
+    // The real one-shot executor throws on a non-zero exit; mirror that shape.
+    executor.run.mockRejectedValueOnce(Object.assign(new Error('runtime exited with code 1'), { kind: 'exit_error' }));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'auriga' });
+    const { turn } = start(service, conversation, agent(), 'hi');
+    expect((await settle(hub, turn.id)).type).toBe('error');
+    expect(store.getTurn(turn.id)?.status).toBe('failed');
+
+    expect(() => service.retryTurn(turn.id, { employee: agent({ status: 'disabled' }), skills: [] })).toThrow(
+      ChatEmployeeUnavailableError,
+    );
+
+    expect(executor.run).toHaveBeenCalledTimes(1);
+    // The refusal came before the reopen: the turn is still its old failed self.
+    expect(store.getTurn(turn.id)?.status).toBe('failed');
+    expect(service.hasRunningTurn(conversation.id)).toBe(false);
+  });
+});
 
 describe('ChatTurnService when a store write fails under a starting turn', () => {
   const roleIs = (role: AppendMessageInput['role']) => (method: string, input: unknown): boolean =>
@@ -87,7 +167,7 @@ describe('ChatTurnService when a store write fails under a starting turn', () =>
     const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'auriga' });
     store.faults.push(userRow);
 
-    expect(() => start(service, conversation, 'hi')).toThrow(/disk is full/);
+    expect(() => start(service, conversation, undefined, 'hi')).toThrow(/disk is full/);
 
     const [turn] = store.listTurns(conversation.id);
     expect(turn?.status).toBe('failed');
@@ -97,7 +177,7 @@ describe('ChatTurnService when a store write fails under a starting turn', () =>
     expect(executor.run).not.toHaveBeenCalled();
     expect(store.listMessages(conversation.id).some(m => m.role === 'system' && m.content.includes('这一轮没能启动'))).toBe(true);
     // Nothing is held: the conversation takes the next message.
-    expect(() => start(service, conversation, 'again')).not.toThrow();
+    expect(() => start(service, conversation, undefined, 'again')).not.toThrow();
   });
 
   it('settles the turn and closes the stream when the attempt cannot be opened', async () => {
@@ -105,7 +185,7 @@ describe('ChatTurnService when a store write fails under a starting turn', () =>
     const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'auriga' });
     store.faults.push(agentRow);
 
-    const { turn } = start(service, conversation, 'hi');
+    const { turn } = start(service, conversation, undefined, 'hi');
     const terminal = settle(hub, turn.id);
 
     expect((await terminal).type).toBe('error');
@@ -120,7 +200,7 @@ describe('ChatTurnService when a store write fails under a starting turn', () =>
     // The question row and the settlement's own system note both fail.
     store.faults.push(userRow, systemRow);
 
-    expect(() => start(service, conversation, 'hi')).toThrow(/disk is full/);
+    expect(() => start(service, conversation, undefined, 'hi')).toThrow(/disk is full/);
 
     const [turn] = store.listTurns(conversation.id);
     // The row is still `running` (nothing could write), but the conversation is not locked.

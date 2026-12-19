@@ -328,6 +328,18 @@ export class ChatTurnInProgressError extends Error {
   }
 }
 
+/**
+ * The employee a turn would run for is not an active agent employee. The board
+ * refuses the same case (`requireAgentEmployee`); a disabled employee used to
+ * keep answering in chat because only the employee *list* looked at `status`.
+ */
+export class ChatEmployeeUnavailableError extends Error {
+  constructor(employeeId: string, detail: string) {
+    super(`employee cannot answer: ${detail} (${employeeId})`);
+    this.name = 'ChatEmployeeUnavailableError';
+  }
+}
+
 export class ChatTurnService {
   private readonly now: () => Date;
   private readonly timeoutMs: number;
@@ -737,6 +749,7 @@ export class ChatTurnService {
     const conversation = this.deps.store.getConversation(existing.conversationId);
     if (!conversation) return { ok: false, reason: 'not_found' };
     if (this.hasRunningTurn(conversation.id)) return { ok: false, reason: 'in_progress' };
+    this.assertEmployeeRunnable(input.employee, existing.employeeId);
     // M10c: a repo workspace removed from the allow-list refuses to run again.
     this.assertWorkspaceAllowed(conversation);
     // A retry puts a turn back into `running`, so it answers to the same caps.
@@ -808,6 +821,7 @@ export class ChatTurnService {
     }
 
     const employeeId = input.employee?.id ?? conversation.employeeId;
+    this.assertEmployeeRunnable(input.employee, employeeId);
     this.assertConcurrency(employeeId);
     if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
     this.assertWorkspaceAllowed(conversation);
@@ -854,6 +868,18 @@ export class ChatTurnService {
     });
 
     return { turn, userMessage };
+  }
+
+  /**
+   * A turn only ever runs for an active agent employee — the rule the board
+   * enforces in `requireAgentEmployee`. The HTTP face resolves the employee and
+   * refuses a missing one before it gets here; a caller that passes none (tests,
+   * internal use) is trusted with the conversation's own `employeeId`.
+   */
+  private assertEmployeeRunnable(employee: Employee | undefined, employeeId: string): void {
+    if (!employee) return;
+    if (employee.type !== 'agent') throw new ChatEmployeeUnavailableError(employeeId, `not an agent (${employee.type})`);
+    if (employee.status !== 'active') throw new ChatEmployeeUnavailableError(employeeId, `status is ${employee.status}`);
   }
 
   /**
