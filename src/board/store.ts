@@ -10,6 +10,8 @@ export interface BoardStore {
   /** List cards; `organizationId` filters by org (undefined = all). */
   list(organizationId?: string): BoardTask[];
   get(id: string): BoardTask | undefined;
+  /** Find the card created with an idempotency key in one org (undefined = legacy no-org scope). */
+  findByClientRef(organizationId: string | undefined, clientRef: string): BoardTask | undefined;
   /** Reserve a never-reused card id, even after the previous card is deleted. */
   allocateTaskId(): string;
   put(task: BoardTask): BoardTask;
@@ -28,6 +30,15 @@ export class MemoryBoardStore implements BoardStore {
 
   get(id: string): BoardTask | undefined {
     return this.tasks.get(id);
+  }
+
+  findByClientRef(organizationId: string | undefined, clientRef: string): BoardTask | undefined {
+    for (const task of this.tasks.values()) {
+      if (task.clientRef === clientRef && (task.organizationId ?? undefined) === (organizationId ?? undefined)) {
+        return task;
+      }
+    }
+    return undefined;
   }
 
   allocateTaskId(): string {

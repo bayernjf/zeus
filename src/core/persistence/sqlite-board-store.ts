@@ -39,6 +39,7 @@ interface BoardRow {
   evidence: string | null;
   depends_on_json: string;
   execution_json: string | null;
+  client_ref: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -62,6 +63,17 @@ export class SqliteBoardStore implements BoardStore {
     return row ? this.toTask(row) : undefined;
   }
 
+  findByClientRef(organizationId: string | undefined, clientRef: string): BoardTask | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM board_tasks
+         WHERE client_ref = ? AND COALESCE(organization_id, '') = ?
+         LIMIT 1`,
+      )
+      .get(clientRef, organizationId ?? '') as BoardRow | undefined;
+    return row ? this.toTask(row) : undefined;
+  }
+
   allocateTaskId(): string {
     const row = this.db
       .prepare(
@@ -79,16 +91,16 @@ export class SqliteBoardStore implements BoardStore {
       .prepare(
         `INSERT INTO board_tasks (
            id, organization_id, title, description, status, assignee_json, origin_json, acceptance,
-           repo, evidence, depends_on_json, execution_json, created_at, updated_at
+           repo, evidence, depends_on_json, execution_json, client_ref, created_at, updated_at
          ) VALUES (
            @id, @organization_id, @title, @description, @status, @assignee, @origin, @acceptance,
-           @repo, @evidence, @depends_on, @execution, @created_at, @updated_at
+           @repo, @evidence, @depends_on, @execution, @client_ref, @created_at, @updated_at
          )
          ON CONFLICT(id) DO UPDATE SET
            organization_id=@organization_id, title=@title, description=@description, status=@status,
            assignee_json=@assignee, origin_json=@origin, acceptance=@acceptance,
            repo=@repo, evidence=@evidence, depends_on_json=@depends_on,
-           execution_json=@execution, updated_at=@updated_at`,
+           execution_json=@execution, client_ref=@client_ref, updated_at=@updated_at`,
       )
       .run({
         id: task.id,
@@ -103,6 +115,7 @@ export class SqliteBoardStore implements BoardStore {
         evidence: opt(task.evidence),
         depends_on: JSON.stringify(task.dependsOn ?? []),
         execution: task.execution ? JSON.stringify(task.execution) : null,
+        client_ref: opt(task.clientRef),
         created_at: task.createdAt,
         updated_at: task.updatedAt,
       });
@@ -134,6 +147,7 @@ export class SqliteBoardStore implements BoardStore {
       evidence: row.evidence,
       ...(dependsOn ? { dependsOn } : {}),
       ...(execution ? { execution } : {}),
+      ...(row.client_ref !== null ? { clientRef: row.client_ref } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

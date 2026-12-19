@@ -27,6 +27,11 @@ export const BOARD_STATUS_LABELS: Record<BoardStatus, string> = {
   done: 'Done',
 };
 
+/** Optional caller-supplied idempotency key for board card creation. */
+export const BOARD_CLIENT_REF_MAX_CHARS = 200;
+/** Upper bound for board search `limit`. */
+export const BOARD_SEARCH_MAX_LIMIT = 100;
+
 export type ParticipantType = 'human' | 'agent' | 'role' | 'team';
 
 /** Anything that can be @-mentioned on a card. */
@@ -68,6 +73,12 @@ export interface BoardTask {
   evidence?: string | null | undefined;
   dependsOn?: string[] | undefined;
   execution?: BoardExecution | undefined;
+  /**
+   * Optional idempotency key supplied at creation. Unique per organization;
+   * replaying the same key returns the existing card instead of creating a
+   * second one. Immutable after creation.
+   */
+  clientRef?: string | undefined;
   createdAt: string;
   updatedAt: string;
 }

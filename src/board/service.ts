@@ -6,6 +6,7 @@
 
 import type { Employee } from '../core/org/roster.js';
 import {
+  BOARD_CLIENT_REF_MAX_CHARS,
   assertBoardTransition,
   isBoardStatus,
   type BoardExecution,
@@ -41,6 +42,24 @@ export interface CreateBoardTaskInput {
   dependsOn?: string[] | undefined;
   /** Phase-2: the org the card belongs to; legacy cards may omit it. */
   organizationId?: string | undefined;
+  /** Optional idempotency key, unique per organization. */
+  clientRef?: string | undefined;
+}
+
+export interface CreateBoardTaskResult {
+  task: BoardTask;
+  /** True when an existing card with the same clientRef was returned. */
+  duplicate: boolean;
+}
+
+export interface BoardTaskFilter {
+  status?: BoardStatus | undefined;
+  /** Case-insensitive text terms (all whitespace-separated terms must match). */
+  q?: string | undefined;
+  /** Assignee id/staffId/name, with an optional `@type:` prefix. */
+  assignee?: string | undefined;
+  /** Maximum cards returned; newest-updated first when `q` is present. */
+  limit?: number | undefined;
 }
 
 export interface UpdateBoardTaskInput {
@@ -81,6 +100,34 @@ function requireString(value: unknown, field: string): string {
   return value.trim();
 }
 
+function normalizeClientRef(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    throw new BoardError(
+      `clientRef must be a non-empty string of at most ${BOARD_CLIENT_REF_MAX_CHARS} characters`,
+      'BOARD_VALIDATION',
+    );
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > BOARD_CLIENT_REF_MAX_CHARS) {
+    throw new BoardError(
+      `clientRef must be a non-empty string of at most ${BOARD_CLIENT_REF_MAX_CHARS} characters`,
+      'BOARD_VALIDATION',
+    );
+  }
+  return trimmed;
+}
+
+function isClientRefUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const text = `${error.message} ${String((error as { code?: unknown }).code ?? '')}`;
+  return /UNIQUE constraint failed/i.test(text) && /client_ref/.test(text);
+}
+
+function normalizeAssigneeFilter(value: string): string {
+  return value.trim().replace(/^@(?:agent|human|role|team):/i, '').toLocaleLowerCase('en-US');
+}
+
 export class BoardService {
   private readonly store: BoardStore;
   private readonly agents: (() => readonly string[]) | undefined;
@@ -96,9 +143,47 @@ export class BoardService {
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
-  list(filter: { status?: BoardStatus } = {}, organizationId?: string): BoardTask[] {
-    const tasks = this.store.list(organizationId);
-    return filter.status ? tasks.filter((task) => task.status === filter.status) : tasks;
+  list(filter: BoardTaskFilter = {}, organizationId?: string): BoardTask[] {
+    let tasks = this.store.list(organizationId);
+    if (filter.status) tasks = tasks.filter((task) => task.status === filter.status);
+    const terms = (filter.q ?? '')
+      .toLocaleLowerCase('en-US')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (terms.length) {
+      tasks = tasks.filter((task) => {
+        const haystack = [
+          task.id,
+          task.title,
+          task.description,
+          task.acceptance,
+          task.repo,
+          task.clientRef,
+          task.evidence,
+        ]
+          .filter((value): value is string => typeof value === 'string' && value.length > 0)
+          .join('\n')
+          .toLocaleLowerCase('en-US');
+        return terms.every((term) => haystack.includes(term));
+      });
+      // Search results surface the most recently updated cards first; the
+      // unfiltered board keeps the store's stable creation order.
+      tasks = [...tasks].sort(
+        (left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id),
+      );
+    }
+    if (filter.assignee && filter.assignee.trim()) {
+      const wanted = normalizeAssigneeFilter(filter.assignee);
+      tasks = tasks.filter((task) => {
+        if (!task.assignee) return false;
+        return (
+          task.assignee.id.toLocaleLowerCase('en-US') === wanted ||
+          task.assignee.name.toLocaleLowerCase('en-US') === wanted
+        );
+      });
+    }
+    if (filter.limit !== undefined) tasks = tasks.slice(0, filter.limit);
+    return tasks;
   }
 
   get(id: string): BoardTask {
@@ -108,17 +193,39 @@ export class BoardService {
   }
 
   async create(input: CreateBoardTaskInput): Promise<BoardTask> {
+    return (await this.createOrGet(input)).task;
+  }
+
+  /**
+   * Create a card, or return the existing one when `clientRef` matches an
+   * earlier create in the same organization. `clientRef` is optional; without
+   * it every call creates a new card. The store's unique index closes the race
+   * across processes; the local re-check avoids allocating a fresh id on the
+   * common replay path.
+   */
+  async createOrGet(input: CreateBoardTaskInput): Promise<CreateBoardTaskResult> {
     const title = requireString(input.title, 'title');
+    const clientRef = normalizeClientRef(input.clientRef);
     if (input.status !== undefined && !isBoardStatus(input.status)) {
       throw new BoardError(`unknown board status: ${input.status}`, 'BOARD_VALIDATION');
     }
     const assignee = input.assignee;
     const organizationId = await this.resolveOrganization(input.organizationId, assignee);
+    if (clientRef) {
+      const existing = this.store.findByClientRef(organizationId, clientRef);
+      if (existing) return { task: existing, duplicate: true };
+    }
     if (assignee) {
       this.assertParticipant(assignee);
       await this.assertParticipantInOrg(assignee, organizationId);
     }
     if (input.origin) this.assertParticipant(input.origin);
+    if (clientRef) {
+      // Re-check after the async roster lookup: a concurrent create might
+      // have landed while this call was suspended.
+      const existing = this.store.findByClientRef(organizationId, clientRef);
+      if (existing) return { task: existing, duplicate: true };
+    }
     const status = input.status ?? (assignee ? 'todo' : 'backlog');
     const existing = this.store.list(organizationId);
     const dependsOn = input.dependsOn?.filter((id) => existing.some((task) => task.id === id));
@@ -138,8 +245,17 @@ export class BoardService {
       ...(assignee ? { assignee } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       ...(dependsOn && dependsOn.length ? { dependsOn } : {}),
+      ...(clientRef ? { clientRef } : {}),
     };
-    return this.store.put(task);
+    try {
+      return { task: this.store.put(task), duplicate: false };
+    } catch (error) {
+      if (clientRef && isClientRefUniqueViolation(error)) {
+        const winner = this.store.findByClientRef(organizationId, clientRef);
+        if (winner) return { task: winner, duplicate: true };
+      }
+      throw error;
+    }
   }
 
   /**

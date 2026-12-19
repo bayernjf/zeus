@@ -13,7 +13,12 @@ import {
   syncBoardTask,
   type BoardRunDeps,
 } from '../board/exec.js';
-import { isBoardStatus, type BoardStatus, type ParticipantRef } from '../board/model.js';
+import {
+  BOARD_SEARCH_MAX_LIMIT,
+  isBoardStatus,
+  type BoardStatus,
+  type ParticipantRef,
+} from '../board/model.js';
 import { boardDiagnosticsForTask, type BoardDiagnosticsDeps } from '../board/insight.js';
 import type { OrgTask } from '../core/org/types.js';
 import { OrgServiceError } from '../core/org/types.js';
@@ -87,12 +92,46 @@ export async function listBoardTasksRoute(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<unknown> {
-  const query = request.query as { status?: string; organizationId?: string };
+  const query = request.query as {
+    status?: string;
+    organizationId?: string;
+    q?: string;
+    assignee?: string;
+    limit?: string;
+  };
   const raw = query.status;
   if (raw !== undefined && !isBoardStatus(raw)) {
     return reply.code(400).send({ code: 'BOARD_VALIDATION', message: `unknown board status: ${raw}` });
   }
-  const filter: { status?: BoardStatus } = raw ? { status: raw } : {};
+  const q = typeof query.q === 'string' ? query.q.trim() : undefined;
+  if (q !== undefined && q.length > 200) {
+    return reply.code(400).send({ code: 'BOARD_VALIDATION', message: 'q must be at most 200 characters' });
+  }
+  const assignee = typeof query.assignee === 'string' ? query.assignee.trim() : undefined;
+  if (assignee !== undefined && assignee.length > 200) {
+    return reply.code(400).send({ code: 'BOARD_VALIDATION', message: 'assignee must be at most 200 characters' });
+  }
+  let limit: number | undefined;
+  if (query.limit !== undefined) {
+    const parsed = Number(query.limit);
+    if (!/^\d+$/.test(query.limit) || !Number.isInteger(parsed) || parsed < 1 || parsed > BOARD_SEARCH_MAX_LIMIT) {
+      return reply.code(400).send({
+        code: 'BOARD_VALIDATION',
+        message: `limit must be an integer from 1 to ${BOARD_SEARCH_MAX_LIMIT}`,
+      });
+    }
+    limit = parsed;
+  }
+  const filter: {
+    status?: BoardStatus;
+    q?: string;
+    assignee?: string;
+    limit?: number;
+  } = {};
+  if (raw) filter.status = raw;
+  if (q) filter.q = q;
+  if (assignee) filter.assignee = assignee;
+  if (limit !== undefined) filter.limit = limit;
   const organizationId = query.organizationId?.trim() || undefined;
   return reply.send({ tasks: board.list(filter, organizationId) });
 }
@@ -108,7 +147,7 @@ export async function createBoardTaskRoute(
       typeof body.organizationId === 'string' && body.organizationId.trim() ? body.organizationId.trim() : undefined;
     const assignee = await normalizeAssignee(board, body.assignee, 'assignee', organizationId);
     const origin = await normalizeAssignee(board, body.origin, 'origin');
-    const created = await board.create({
+    const { task: created, duplicate } = await board.createOrGet({
       title: String(body.title ?? ''),
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
       ...(typeof body.acceptance === 'string' ? { acceptance: body.acceptance } : {}),
@@ -120,8 +159,9 @@ export async function createBoardTaskRoute(
       ...(Array.isArray(body.dependsOn)
         ? { dependsOn: body.dependsOn.filter((v): v is string => typeof v === 'string') }
         : {}),
+      ...(body.clientRef !== undefined ? { clientRef: body.clientRef as string } : {}),
     });
-    return reply.code(201).send(created);
+    return reply.code(201).send({ ...created, ...(duplicate ? { duplicate: true } : {}) });
   } catch (thrown) {
     return sendBoardError(reply, thrown);
   }

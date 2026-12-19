@@ -40,6 +40,7 @@ const boardTaskId = {
   },
 };
 const BOARD_MOVE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'] as const;
+const BOARD_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done'] as const;
 /** Owner/origin can be an `@ref` string or a `{type,id,name}` object; the
  *  service normalizes both. `@agent:<profileId>` is the agent form. */
 const participantRefSchema = {
@@ -178,12 +179,40 @@ export const MCP_TOOLS: ToolDef[] = [
     },
   ),
   tool(
+    'board_search_tasks',
+    'Search Apollo delivery board cards. `q` is matched case-insensitively across id, title, description, acceptance, repo, clientRef and evidence; all whitespace-separated terms must appear. Optional status / assignee / organizationId narrow the set. Results are newest-updated first when `q` is present; default limit 50, max 100.',
+    'GET',
+    () => '/api/v1/board/tasks',
+    {
+      query: args => {
+        const out: Record<string, string> = {};
+        if (typeof args.q === 'string' && args.q.trim()) out.q = args.q.trim();
+        if (typeof args.organizationId === 'string' && args.organizationId.trim()) out.organizationId = args.organizationId.trim();
+        if (typeof args.status === 'string' && args.status) out.status = args.status;
+        if (typeof args.assignee === 'string' && args.assignee.trim()) out.assignee = args.assignee.trim();
+        out.limit = String(typeof args.limit === 'number' ? args.limit : 50);
+        return out;
+      },
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          q: { type: 'string', description: 'Search terms (all whitespace-separated terms must match).' },
+          status: { type: 'string', enum: [...BOARD_STATUSES], description: 'Restrict to one board column.' },
+          assignee: { type: 'string', description: 'Assignee id, staffId or name, with optional @agent:/@human: prefix.' },
+          organizationId: { type: 'string', description: 'Restrict to one organization.' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Maximum cards to return (default 50).' },
+        },
+      },
+    },
+  ),
+  tool(
     'board_create_task',
-    'Create a card on the Apollo delivery board (six-column kanban). Only `title` is required; a card with an assignee lands in todo, otherwise backlog. This tool does not choose a starting status and cannot create a card in `done`; humans settle review. Duplicate calls create new cards — there is no idempotency key on this route.',
+    'Create a card on the Apollo delivery board (six-column kanban). Only `title` is required; a card with an assignee lands in todo, otherwise backlog. This tool does not choose a starting status and cannot create a card in `done`; humans settle review. Pass `clientRef` (unique per organization) to make retries idempotent: replaying the same key returns the existing card with `duplicate: true` instead of creating another card.',
     'POST',
     () => '/api/v1/board/tasks',
     {
-      body: args => pickDefined(args, ['title', 'description', 'acceptance', 'repo', 'assignee', 'origin', 'organizationId', 'dependsOn']),
+      body: args => pickDefined(args, ['title', 'description', 'acceptance', 'repo', 'assignee', 'origin', 'organizationId', 'dependsOn', 'clientRef']),
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -196,6 +225,7 @@ export const MCP_TOOLS: ToolDef[] = [
           origin: { ...participantRefSchema, description: 'Who/what the card came from, e.g. the agent that noticed the work. Describes provenance, not permissions.' },
           organizationId: { type: 'string', description: 'Owning organization.' },
           dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids of cards that must finish first.' },
+          clientRef: { type: 'string', description: 'Optional idempotency key, unique per organization (max 200 chars).' },
         },
         required: ['title'],
       },

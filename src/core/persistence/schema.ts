@@ -47,6 +47,7 @@ export const MIGRATION_0033_SCHEDULED_PROMPT_GROUP_TAGS_HOLIDAYS = '0033_schedul
 export const MIGRATION_0034_CHAT_REQUESTED_RUNTIME = '0034_chat_requested_runtime';
 export const MIGRATION_0035_CHAT_TURNS = '0035_chat_turns';
 export const MIGRATION_0036_CHAT_WORKSPACE = '0036_chat_workspace';
+export const MIGRATION_0037_BOARD_TASK_CLIENT_REF = '0037_board_task_client_ref';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1045,6 +1046,18 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       addColumnIfMissing(db, 'conversations', 'workspace_dir', 'TEXT');
       addColumnIfMissing(db, 'conversations', 'workspace_label', 'TEXT');
       addColumnIfMissing(db, 'conversations', 'permission_mode', "TEXT NOT NULL DEFAULT 'ask'");
+    },
+  },
+  {
+    // MCP board second batch: clientRef is an optional caller-supplied
+    // idempotency key for card creation, unique per organization. Legacy cards
+    // keep NULL; SQLite treats NULL as distinct in the partial unique index.
+    id: MIGRATION_0037_BOARD_TASK_CLIENT_REF,
+    up: (db) => {
+      addColumnIfMissing(db, 'board_tasks', 'client_ref', 'TEXT');
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_board_tasks_client_ref
+        ON board_tasks(COALESCE(organization_id, ''), client_ref)
+        WHERE client_ref IS NOT NULL;`);
     },
   },
 ];
