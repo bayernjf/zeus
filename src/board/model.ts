@@ -97,6 +97,17 @@ export function isBoardStatus(value: string): value is BoardStatus {
   return (BOARD_STATUSES as readonly string[]).includes(value);
 }
 
+/**
+ * Unassigned cards without a run are personal tracking notes, not delivery
+ * executions. Operators may move them between any columns freely (including
+ * reopening done); assigned or executed cards keep the six-state workflow.
+ */
+export function isPersonalBoardTask(
+  task: Pick<BoardTask, 'assignee' | 'execution'>,
+): boolean {
+  return !task.assignee && !task.execution;
+}
+
 /** Throws when the board transition is not legal. */
 export function assertBoardTransition(from: BoardStatus, to: BoardStatus): void {
   if (!BOARD_TRANSITIONS[from].includes(to)) {

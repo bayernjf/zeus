@@ -262,7 +262,7 @@ export const MCP_TOOLS: ToolDef[] = [
   ),
   tool(
     'board_move_task',
-    'Move an Apollo delivery board card between working columns (backlog, todo, in_progress, in_review, blocked). `done` is not accepted here: review settlement is a human gate (operator/admin only). Illegal transition edges return BOARD_CONFLICT.',
+    'Move an Apollo delivery board card between working columns (backlog, todo, in_progress, in_review, blocked). Unassigned cards with no run are personal tracking notes and accept any working-column status; assigned or executed cards follow the strict workflow and illegal edges return BOARD_CONFLICT. `done` is not accepted here: review settlement is a human gate (operator/admin only).',
     'POST',
     args => `/api/v1/board/tasks/${encodeURIComponent(id(args))}/move`,
     {
