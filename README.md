@@ -54,7 +54,7 @@
 
 ### 2.1 前置
 
-要求 **Node.js ≥ 22**（`package.json` 的 `engines` 声明，`.npmrc` 开了 `engine-strict`，越界时装依赖会**直接失败**而不是警告；版本钉在 `.nvmrc`）。CI 与 Docker 基线同为 22 与 24。
+要求 **Node.js ≥ 22**（`package.json` 的 `engines` 声明，`.npmrc` 开了 `engine-strict`，越界时装依赖会**直接失败**而不是警告；版本钉在 `.nvmrc`）。CI 在 22、24、26 三档验证，Docker 镜像基线为 22。
 
 ```bash
 npm install

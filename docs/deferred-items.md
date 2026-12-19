@@ -124,6 +124,7 @@
     - **B 声明与生产对齐（推荐）**：`engines.node: ">=22.0.0"`，矩阵换 **22.x / 24.x**（与 Docker 的 22 同线、并 coverage 到 24），`.nvmrc` 写 22 让"该用哪个版本"机器可读，`engine-strict=true` 让声明可执行。代价：**本机 shell 现在是 20.20.2，需切成 22**（fnm 已装 22.23.1；不切则 `npm ci` 直接失败——这正是它可执行的证据）。
     - **C 全覆盖**：矩阵 **20.x / 22.x / 24.x**，`engines.node: ">=20.6.0"`。代价：CI job 由 2 变 3（时间约 ×1.5），且继续给已停止发布的 20 发通行证。
   - **不在本条内**：v26 何时进矩阵——等它进 LTS 再考虑替换 22，现在不加（当前线 `lts: false`）。runner 镜像归 **#16**（已于同日销项，钉 `ubuntu-24.04`），两条互不重叠。
+  - **进展（2026-12-20，v26 进矩阵）**：v26 首个 LTS 版本是 v26.13.0（2026-10-28），上面写的触发条件已到点。矩阵由 `[22.x, 24.x]` 换为 `[22.x, 24.x, 26.x]`；22 不替换，Docker 基线仍是 `node:22-slim`。动因是一起被双档绿灯掩盖的真实故障：Node 26 内置的 undici 8 以新的 handler 协议调用 dispatcher，npm undici 6 的 Agent 不认，`guardedFetch` 在 26 上每次调用都抛 `UND_ERR_INVALID_ARG`。`tests/outbound-dns.test.ts` 里 5 个经全局 fetch 发真请求的用例在 26.x 上一直是红的（5 failed / 66 passed），此前被当成"undici 假红"切回 22 绕开。升级 undici 到 7.30.5 后同文件在 26.x 上 71/71；22.23.4 与 26.15.1 两档的全套门禁（typecheck、全量 348 文件 3728 项、lint、build 类型检查、clock-skew）均通过。
 
 ### #13 内核状态文件纳入备份清单（非 DataDomain 条目源）✅ 已销项（2026-09-25）
 - **原缺口**：`ZEUS_STATE_FILE` 里现在有执行 Agent 名册（含已吊销）、记忆事实+provenance、部门编制、Skill 目录与加固、带教台账、MCP 连接器声明（**含上游 bearer token**）。备份清单却盖不到它：唯一条目源是 `inventoryFromDataDomain`。**"备份是第一公民"当时只覆盖 DataDomain 目录**，用户最容易丢的恰恰是这份。
