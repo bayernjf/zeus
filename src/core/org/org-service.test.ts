@@ -9,6 +9,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { DecisionService } from '../decision-service/service.js';
 import {
   ExecutorError,
+  InMemoryActionStore,
   MemoryOrgStore,
   OrgService,
   ORG_ERROR_CODES,
@@ -975,5 +976,64 @@ describe('OrgService cancelled state and employee budgets (Phase 2 increment fiv
       employeeId: 'emp-ops-1',
     });
     expect(harness.service.positionBudgetForTask(task.id)).toEqual(budget);
+  });
+});
+
+describe('OrgService rejected-task effect re-run (A-3)', () => {
+  it('a rejected task re-executes its CLI effect on re-run instead of replaying it', async () => {
+    let seq = 0;
+    let currentOrgId = '';
+    const roster = {
+      getEmployee: (id: string) => (id === 'emp-ops-1' ? employee({ organizationId: currentOrgId }) : undefined),
+      listEmployees: (orgId: string) => [employee({ organizationId: orgId })],
+    };
+    const store = new InMemoryActionStore();
+    const service = new OrgService({
+      store: new MemoryOrgStore(),
+      roster,
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: p => `${p}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+      // One shared store for every run of this task, so a re-claim after
+      // rejectTaskReview would replay the cached effect unless it is cleared.
+      actionStoreFactory: () => store,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    currentOrgId = org.id;
+
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '跑 CLI',
+      payload: {},
+      employeeId: 'emp-ops-1',
+      reviewRequired: true,
+    });
+
+    let effectRuns = 0;
+    const executor: OrgTaskExecutor = {
+      run: async ctx => {
+        // A durable CLI effect cached by key: after a reject, the re-claim must
+        // run this body again, not replay the settled result.
+        const effect = await ctx.action('apollo:run:cli', async () => {
+          effectRuns += 1;
+          return { ran: true };
+        });
+        return { outcome: 'complete', result: effect };
+      },
+    };
+
+    const first = await service.dispatch(task.id, executor);
+    expect(first.task.status).toBe('review');
+    expect(effectRuns).toBe(1);
+
+    service.rejectTaskReview(task.id, 'not good');
+    expect(service.getTask(task.id).status).toBe('pending');
+
+    // Re-claim the same task: the effect re-executes (A-3), so the counter
+    // advances. Without the clear it would stay 1 (a replay of the cached run).
+    const second = await service.dispatch(task.id, executor);
+    expect(second.task.status).toBe('review');
+    expect(effectRuns).toBe(2);
   });
 });

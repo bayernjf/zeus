@@ -1216,6 +1216,11 @@ export class OrgService {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
     this.settleWorkspace(task);
+    // A-3: a rejected run is re-claimed on the next dispatch, and the runner
+    // replays its durable action cache. Without clearing it the re-run would
+    // re-play the settled CLI results instead of spawning again. Discard this
+    // task's cached effects so the next run re-executes them.
+    this.actionStoreFor(taskId).clear();
     const {
       workspacePath: _workspacePath,
       decisionId: _decisionId,
@@ -1292,6 +1297,10 @@ export class OrgService {
   }
 
   private reopenForPipeline(task: OrgTask, note: string): OrgTask {
+    // A-3: a retried / re-run pipeline step re-claims the task and replays its
+    // action cache; clear it so the re-run re-spawns rather than re-reading the
+    // settled results of the previous attempt.
+    this.actionStoreFor(task.id).clear();
     const {
       error: _error,
       failedKind: _failedKind,

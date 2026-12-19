@@ -36,4 +36,10 @@ export class SqliteActionStore implements ActionResultStore {
         created_at: this.now(),
       });
   }
+
+  /** A-3: discard this task's cached CLI effects so a rejected/reopened task
+   *  re-runs them instead of replaying the settled results. */
+  clear(): void {
+    this.db.prepare('DELETE FROM org_task_actions WHERE task_id = ?').run(this.taskId);
+  }
 }

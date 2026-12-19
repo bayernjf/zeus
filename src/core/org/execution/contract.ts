@@ -86,6 +86,13 @@ export interface DecisionPort {
 export interface ActionResultStore {
   get(key: string): { ok: true; value: EffectResult } | { ok: false };
   put(key: string, value: EffectResult): void;
+  /**
+   * Forget every result this store has recorded. A store is bound to one task,
+   * so this clears that task's cached CLI effects: a rejected / reopened task
+   * must re-run its effects rather than replay the settled results it left
+   * behind (A-3).
+   */
+  clear(): void;
 }
 
 /** In-memory ActionResultStore used by tests and the synchronous runner. */
@@ -99,6 +106,10 @@ export class InMemoryActionStore implements ActionResultStore {
 
   put(key: string, value: EffectResult): void {
     this.done.set(key, value);
+  }
+
+  clear(): void {
+    this.done.clear();
   }
 }
 
