@@ -64,7 +64,9 @@
     "lint:audit": "npm audit --omit=dev",
     "lint:secrets": "node scripts/scan-secrets.mjs",
     "verify:tui-recognize": "node scripts/verify-tui-recognize.mjs",
-    "bench:gate": "node scripts/bench-gate.mjs"
+    "bench:gate": "node scripts/bench-gate.mjs",
+    "doc:anchors": "node scripts/repin-doc-anchors.mjs",
+    "doc:anchors:write": "node scripts/repin-doc-anchors.mjs --write"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
