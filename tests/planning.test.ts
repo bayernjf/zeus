@@ -13,8 +13,8 @@ import {
   validatePlan,
   type PlanCandidate,
   type PlanGoal,
-} from '../src/orchestrator/planning.js';
-import type { DagNode } from '../src/orchestrator/dag.js';
+} from '../src/core/orchestrator/planning.js';
+import type { DagNode } from '../src/core/orchestrator/dag.js';
 import type { SkillSpec } from '../src/skills/types.js';
 
 function spec(id: string, tags: string[] = [], inputs: Record<string, unknown> = {}, providedBy: string[] = ['a1']): SkillSpec {

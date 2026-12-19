@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Orchestrator, IntentBudgetExceededError, type OrchestratorOptions } from '../src/orchestrator/orchestrator.js';
+import { Orchestrator, IntentBudgetExceededError, type OrchestratorOptions } from '../src/core/orchestrator/orchestrator.js';
 import {
   advanceBudget,
   budgetExceeded,
@@ -7,8 +7,8 @@ import {
   emptyBudget,
   mayDispatch,
   settleBranch,
-} from '../src/orchestrator/termination.js';
-import type { DispatchPort, TargetLookup } from '../src/orchestrator/types.js';
+} from '../src/core/orchestrator/termination.js';
+import type { DispatchPort, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent } from '../src/a2a/types.js';
 

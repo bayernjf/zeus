@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DagRunner, DagIdInUseError } from '../src/orchestrator/dag-runner.js';
+import { DagRunner, DagIdInUseError } from '../src/core/orchestrator/dag-runner.js';
 import {
   criticalPath,
   dependenciesSatisfied,
@@ -10,9 +10,9 @@ import {
   type DagNode,
   type DagNodeState,
   type DagSpec,
-} from '../src/orchestrator/dag.js';
-import type { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DispatchPort, FanOutResult } from '../src/orchestrator/types.js';
+} from '../src/core/orchestrator/dag.js';
+import type { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DispatchPort, FanOutResult } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task } from '../src/a2a/types.js';
 

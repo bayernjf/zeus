@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DispatchPort, FanOutResult, TargetLookup } from '../src/orchestrator/types.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DispatchPort, FanOutResult, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 import type { ChoiceResult } from '../src/decision/types.js';
 import { createScriptedDecisionBackend } from '../src/testing/decision-backend.js';
-import { replayDecision } from '../src/orchestrator/replay.js';
+import { replayDecision } from '../src/core/orchestrator/replay.js';
 
 function statusEvent(taskId: string, state: TaskState): A2AEvent {
   return { kind: 'status-update', taskId, contextId: 'ctx', status: { state }, final: state === 'completed' };

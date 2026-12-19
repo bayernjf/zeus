@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { OversightDesk } from '../src/oversight/oversight.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DagRunner } from '../src/orchestrator/dag-runner.js';
-import type { DispatchPort, TargetLookup } from '../src/orchestrator/types.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DagRunner } from '../src/core/orchestrator/dag-runner.js';
+import type { DispatchPort, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task } from '../src/a2a/types.js';
 import {

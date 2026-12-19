@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
 import { FsDataDomainStore } from '../src/dataDomain/store.js';
 import { DomainGrantRegistry } from '../src/dataDomain/authorization.js';
 import type { DataDomainAuditEntry } from '../src/dataDomain/source.js';
-import type { DispatchPort, TargetLookup } from '../src/orchestrator/types.js';
+import type { DispatchPort, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { Task, TaskState } from '../src/a2a/types.js';
 

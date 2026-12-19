@@ -1,5 +1,5 @@
 import type { DataDomainType } from '../a2a/types.js';
-import type { Conflict } from '../orchestrator/types.js';
+import type { Conflict } from '../core/orchestrator/types.js';
 import type { InterruptLevel } from './interrupt.js';
 
 /** A executor task stopped at input-required and is asking the human operator to decide. */

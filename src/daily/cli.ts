@@ -46,7 +46,7 @@ import { parseRetentionMode } from '../state/archive.js';
 import { recognizeIntent, rankCandidates, MODEL_OPTION_LIMIT, type SkillCatalogEntry } from '../intent/recognize.js';
 import { loadRskSigner } from '../http/rsk.js';
 import { issueOperatorWriteGrant } from '../dataDomain/grant.js';
-import type { BranchOutcome, FanOutResult } from '../orchestrator/types.js';
+import type { BranchOutcome, FanOutResult } from '../core/orchestrator/types.js';
 import { DataDomainError, type DataDomainConnection } from '../dataDomain/types.js';
 import { DuplicateSkillError, type SkillRegistry } from '../skills/registry.js';
 import { skillSpecInputFrom } from '../skills/spec-input.js';

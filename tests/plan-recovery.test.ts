@@ -10,7 +10,7 @@ import {
   type ChainPlan,
   type DispatchCandidate,
   planRecovery,
-} from '../src/orchestrator/discovery.js';
+} from '../src/core/orchestrator/discovery.js';
 
 function candidate(provider: string, mode: 'execute' | 'plan' = 'execute'): DispatchCandidate {
   return { provider, skillId: 'research', mode };

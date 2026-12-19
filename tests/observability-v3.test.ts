@@ -6,7 +6,7 @@ import { bootRuntime } from '../src/state/boot.js';
 import { JsonlTraceExporter } from '../src/observability/exporter.js';
 import { MetricsHistory } from '../src/observability/metrics-history.js';
 import { buildTraceTree, type TraceTree } from '../src/observability/trace.js';
-import type { MetricsSnapshot } from '../src/orchestrator/metrics.js';
+import type { MetricsSnapshot } from '../src/core/orchestrator/metrics.js';
 
 /**
  * S6 V3 (design-observability §5): the local JSONL exporters and the boot

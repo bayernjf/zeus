@@ -11,7 +11,7 @@
 
 import { activeHubModelResolve } from '../decision/hub-backend.js';
 import { guardedFetch } from '../util/outbound-dns.js';
-import type { FanOutResult } from '../orchestrator/types.js';
+import type { FanOutResult } from '../core/orchestrator/types.js';
 
 /** A judge call's outcome. `ok: false` is the fail-soft shape (W4-1): the
  *  reason says why no score exists, and the scorer must not block on it. */

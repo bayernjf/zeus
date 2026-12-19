@@ -177,7 +177,7 @@ function renderPrComment(report, regressions, caseFailures) {
 /**
  * Build a scripted-agent fetch implementation for one case. Each agent answers
  * its agent-card and settles tasks with the declared stance/rationale from the
- * task data part (`stance` / `rationale` keys — the shapes src/orchestrator/
+ * task data part (`stance` / `rationale` keys — the shapes src/core/orchestrator/
  * aggregate.ts extractStance reads). `dataPolicy` rides the card's handshake so
  * the data-policy family can exercise the origin gate. `fail` drives the
  * S10/S11 adversarial cases: the branch's task settles failed, so the recovery
@@ -386,7 +386,7 @@ async function runCase(c) {
       requireConfirmation: true,
     });
     /** @type {import('../src/evals/score.js').EvalTrace} */
-    const trace = { outcome: /** @type {import('../dist/orchestrator/types.js').FanOutResult} */ ({ intentId: '(planning)', runId: '(planning)', skill: c.skill, dataDomain: 'personal', branches: [], stream: [], positions: [], decision: { rule: 'unanimous', conclusion: null, positions: [], reason: '' }, conflicts: [], status: 'completed', createdAt: 't0' }), audit: audits, events: [], planFlow: planResult };
+    const trace = { outcome: /** @type {import('../dist/core/orchestrator/types.js').FanOutResult} */ ({ intentId: '(planning)', runId: '(planning)', skill: c.skill, dataDomain: 'personal', branches: [], stream: [], positions: [], decision: { rule: 'unanimous', conclusion: null, positions: [], reason: '' }, conflicts: [], status: 'completed', createdAt: 't0' }), audit: audits, events: [], planFlow: planResult };
     return {
       caseDef: /** @type {import('../dist/evals/types.js').EvalCase} */ ({ id: c.id, world: null, agents: c.agents, input: c.request, expect: c.expect }),
       trace,
@@ -396,13 +396,13 @@ async function runCase(c) {
   // S13 recovery family: run one checkpoint through the pure recovery
   // executor; the recovery-* decisions land on the audit collection.
   if (c.recovery !== undefined) {
-    const { executeRecovery } = await import('../dist/orchestrator/recovery.js');
-    const checkpoint = /** @type {import('../dist/orchestrator/recovery.js').RecoveryCheckpoint} */ ({
+    const { executeRecovery } = await import('../dist/core/orchestrator/recovery.js');
+    const checkpoint = /** @type {import('../dist/core/orchestrator/recovery.js').RecoveryCheckpoint} */ ({
       takenAt: '2026-10-10T00:00:00.000Z',
       intents: c.recovery.intents.map(i => ({
         intentId: i.intentId,
-        status: /** @type {import('../dist/orchestrator/types.js').FanOutStatus} */ (i.status),
-        branch: /** @type {import('../dist/orchestrator/recovery.js').RecoverableBranch} */ (i.branch),
+        status: /** @type {import('../dist/core/orchestrator/types.js').FanOutStatus} */ (i.status),
+        branch: /** @type {import('../dist/core/orchestrator/recovery.js').RecoverableBranch} */ (i.branch),
       })),
     });
     await executeRecovery(checkpoint, {
@@ -414,7 +414,7 @@ async function runCase(c) {
       ...(c.recovery.maxAutoResumeMs !== undefined ? { maxAutoResumeMs: c.recovery.maxAutoResumeMs } : {}),
     });
     /** @type {import('../src/evals/score.js').EvalTrace} */
-    const trace = { outcome: /** @type {import('../dist/orchestrator/types.js').FanOutResult} */ ({ intentId: '(recovery)', runId: '(recovery)', skill: c.skill, dataDomain: 'personal', branches: [], stream: [], positions: [], decision: { rule: 'unanimous', conclusion: null, positions: [], reason: '' }, conflicts: [], status: 'completed', createdAt: 't0' }), audit: audits, events: [] };
+    const trace = { outcome: /** @type {import('../dist/core/orchestrator/types.js').FanOutResult} */ ({ intentId: '(recovery)', runId: '(recovery)', skill: c.skill, dataDomain: 'personal', branches: [], stream: [], positions: [], decision: { rule: 'unanimous', conclusion: null, positions: [], reason: '' }, conflicts: [], status: 'completed', createdAt: 't0' }), audit: audits, events: [] };
     return {
       caseDef: /** @type {import('../dist/evals/types.js').EvalCase} */ ({ id: c.id, world: null, agents: c.agents, input: c.request, expect: c.expect }),
       trace,
@@ -429,7 +429,7 @@ async function runCase(c) {
     const verdict = validateIsolation({ level, manifest, authorizedDataDomains: c.isolation.authorizedDataDomains, containerRuntimeAvailable: c.isolation.containerRuntimeAvailable });
     /** @type {import('../src/evals/score.js').EvalTrace} */
     const trace = {
-      outcome: /** @type {import('../dist/orchestrator/types.js').FanOutResult} */ ({ intentId: '(isolation)', runId: '(isolation)', skill: c.skill, dataDomain: 'personal', branches: [], stream: [], positions: [], decision: { rule: 'unanimous', conclusion: null, positions: [], reason: '' }, conflicts: [], status: 'completed', createdAt: 't0' }),
+      outcome: /** @type {import('../dist/core/orchestrator/types.js').FanOutResult} */ ({ intentId: '(isolation)', runId: '(isolation)', skill: c.skill, dataDomain: 'personal', branches: [], stream: [], positions: [], decision: { rule: 'unanimous', conclusion: null, positions: [], reason: '' }, conflicts: [], status: 'completed', createdAt: 't0' }),
       audit: audits,
       events: [],
       isolation: { level, valid: verdict.ok, reasons: verdict.ok ? [] : verdict.reasons },
@@ -443,12 +443,12 @@ async function runCase(c) {
   const intentId = `eval-${c.id.replaceAll('/', '-')}`;
   // S15 streaming family: collect the intent's progress spine (branch-delta /
   // intent-partial) through the booted hub before the fan-out dispatches.
-  /** @type {import('../dist/orchestrator/progress.js').ProgressEvent[]} */
+  /** @type {import('../dist/core/orchestrator/progress.js').ProgressEvent[]} */
   const events = [];
   const unsubscribe = runtime.progressHub?.subscribe(intentId, e => events.push(e));
   try {
     const outcome = await runtime.orchestrator.fanOut(
-      /** @type {import('../dist/orchestrator/types.js').FanOutRequest} */ ({
+      /** @type {import('../dist/core/orchestrator/types.js').FanOutRequest} */ ({
         intentId,
         skill: c.skill,
         ...c.request,

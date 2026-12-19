@@ -6,7 +6,7 @@ import {
   WritebackLedger,
 } from '../src/memory/writeback.js';
 import { attributeFailures } from '../src/reflection/failure-attribution.js';
-import { selectCandidates } from '../src/orchestrator/discovery.js';
+import { selectCandidates } from '../src/core/orchestrator/discovery.js';
 import type { AuditEntry } from '../src/dispatch/dispatcher.js';
 import type { WritebackRecord } from '../src/memory/types.js';
 

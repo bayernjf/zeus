@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { emptyRecording, recordFrame, redactRecording, recordingToFetch, withChaos } from '../src/testing/recording.js';
-import type { DispatchPort } from '../src/orchestrator/types.js';
+import type { DispatchPort } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest } from '../src/dispatch/dispatcher.js';
 
 const okResult = (req: DispatchRequest) => ({

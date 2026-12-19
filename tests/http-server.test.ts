@@ -19,7 +19,7 @@ import {
   startServer,
 } from '../src/http/server.js';
 import { DomainError } from '../src/util/domain-error.js';
-import { UnknownIntentError } from '../src/orchestrator/orchestrator.js';
+import { UnknownIntentError } from '../src/core/orchestrator/orchestrator.js';
 import { DuplicateSkillError, SkillNotFoundError } from '../src/skills/registry.js';
 import { ConnectorError } from '../src/mcp/connectors.js';
 import { DiaryBoundaryError, DiaryUnsupportedError } from '../src/diary/types.js';

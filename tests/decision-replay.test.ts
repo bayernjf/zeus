@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Orchestrator, type OrchestratorSnapshot } from '../src/orchestrator/orchestrator.js';
+import { Orchestrator, type OrchestratorSnapshot } from '../src/core/orchestrator/orchestrator.js';
 import type {
   Conflict,
   DispatchPort,
   FanOutRequest,
   FanOutResult,
   TargetLookup,
-} from '../src/orchestrator/types.js';
+} from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 import {
@@ -17,7 +17,7 @@ import {
   renderReplay,
   type DecisionReplay,
   type ReplayStep,
-} from '../src/orchestrator/replay.js';
+} from '../src/core/orchestrator/replay.js';
 
 function statusEvent(taskId: string, state: TaskState, timestamp?: string): A2AEvent {
   return {

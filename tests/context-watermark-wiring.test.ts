@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Orchestrator, type OrchestratorOptions } from '../src/orchestrator/orchestrator.js';
-import type { DispatchPort, FanOutRequest } from '../src/orchestrator/types.js';
+import { Orchestrator, type OrchestratorOptions } from '../src/core/orchestrator/orchestrator.js';
+import type { DispatchPort, FanOutRequest } from '../src/core/orchestrator/types.js';
 import type { AuditEntry } from '../src/dispatch/dispatcher.js';
 import type { RecallHit } from '../src/memory/types.js';
 

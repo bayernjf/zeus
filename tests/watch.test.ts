@@ -11,11 +11,11 @@ import {
   type WatchTickOptions,
 } from '../src/watch/watch.js';
 import { FileRuntimeStateStore, collectRuntimeState, applyRuntimeState } from '../src/state/runtime-state.js';
-import type { MetricsSnapshot } from '../src/orchestrator/metrics.js';
+import type { MetricsSnapshot } from '../src/core/orchestrator/metrics.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { OversightDesk } from '../src/oversight/oversight.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DagRunner } from '../src/orchestrator/dag-runner.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DagRunner } from '../src/core/orchestrator/dag-runner.js';
 
 /**
  * design-self-host-loop §7 step 2: the trigger primitive with the metrics and

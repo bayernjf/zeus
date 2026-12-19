@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTraceTree, createDecisionTraceBuffer } from '../src/observability/trace.js';
 import type { AuditEntry } from '../src/dispatch/dispatcher.js';
 import type { DecisionTrace } from '../src/decision/types.js';
-import type { ProgressEvent } from '../src/orchestrator/progress.js';
+import type { ProgressEvent } from '../src/core/orchestrator/progress.js';
 
 function audit(overrides: Partial<AuditEntry>): AuditEntry {
   return { ts: 't0', executor: 'a1', decision: 'dispatched', ...overrides };

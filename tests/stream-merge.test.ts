@@ -7,8 +7,8 @@
 // never mutated; zero runtime behaviour change (V1 is pure functions only).
 
 import { describe, expect, it } from 'vitest';
-import { appendStreamFrame, emptyStreamView, settledViewMatchesMerge } from '../src/orchestrator/stream-merge.js';
-import type { FanOutResult } from '../src/orchestrator/types.js';
+import { appendStreamFrame, emptyStreamView, settledViewMatchesMerge } from '../src/core/orchestrator/stream-merge.js';
+import type { FanOutResult } from '../src/core/orchestrator/types.js';
 
 const start = (runId: string, executor = 'a1', skill = 'research') =>
   ({ type: 'branch-started', runId, executor, skill, at: 't0' }) as const;

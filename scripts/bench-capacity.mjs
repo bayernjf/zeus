@@ -27,8 +27,8 @@ import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { ExecutorRegistry } from '../dist/registry/registry.js';
 import { Dispatcher } from '../dist/dispatch/dispatcher.js';
-import { Orchestrator } from '../dist/orchestrator/orchestrator.js';
-import { ConcurrencyMetrics } from '../dist/orchestrator/metrics.js';
+import { Orchestrator } from '../dist/core/orchestrator/orchestrator.js';
+import { ConcurrencyMetrics } from '../dist/core/orchestrator/metrics.js';
 import { createHttpServer } from '../dist/http/server.js';
 import { Ed25519MemorySigner } from '../dist/registry/signing.js';
 

@@ -7,10 +7,10 @@
 // Without the option the runner behaves exactly as before (zero regression).
 
 import { describe, expect, it } from 'vitest';
-import { DagRunner, type ChainRecoveryAudit } from '../src/orchestrator/dag-runner.js';
-import { buildChainPlan, type DispatchCandidate } from '../src/orchestrator/discovery.js';
-import type { DagNode, DagSpec } from '../src/orchestrator/dag.js';
-import type { DispatchPort } from '../src/orchestrator/types.js';
+import { DagRunner, type ChainRecoveryAudit } from '../src/core/orchestrator/dag-runner.js';
+import { buildChainPlan, type DispatchCandidate } from '../src/core/orchestrator/discovery.js';
+import type { DagNode, DagSpec } from '../src/core/orchestrator/dag.js';
+import type { DispatchPort } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task } from '../src/a2a/types.js';
 

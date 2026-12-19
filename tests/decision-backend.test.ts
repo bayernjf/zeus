@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createJevBackend } from '../src/decision/decision-model.js';
 import { createLlmBackend } from '../src/decision/llm.js';
 import { arbitrateSplit } from '../src/decision/arbitrate.js';
-import { judgeDecision } from '../src/orchestrator/judge.js';
+import { judgeDecision } from '../src/core/orchestrator/judge.js';
 import { DecisionBackendFailure } from '../src/decision/types.js';
 import type { DecisionBackend, DecisionTrace } from '../src/decision/types.js';
-import type { FanOutResult } from '../src/orchestrator/types.js';
+import type { FanOutResult } from '../src/core/orchestrator/types.js';
 
 const fixedNow = () => new Date('2026-09-22T00:00:00.000Z');
 

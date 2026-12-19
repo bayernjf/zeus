@@ -1,5 +1,5 @@
 import type { DataDomainType } from '../a2a/types.js';
-import type { MetricsSnapshot } from '../orchestrator/metrics.js';
+import type { MetricsSnapshot } from '../core/orchestrator/metrics.js';
 import type { DataDomainStore } from '../dataDomain/types.js';
 import { classifyInterruption, type InterruptLevel } from '../oversight/interrupt.js';
 

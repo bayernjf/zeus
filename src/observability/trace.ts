@@ -15,7 +15,7 @@
 import type { AuditEntry } from '../dispatch/dispatcher.js';
 import type { BackendArbitration, JudgeReview } from '../core/orchestrator/types.js';
 import type { DecisionTrace } from '../decision/types.js';
-import type { ProgressEvent } from '../orchestrator/progress.js';
+import type { ProgressEvent } from '../core/orchestrator/progress.js';
 
 export type TraceSpanKind = 'intent' | 'branch' | 'dag-node' | 'decide' | 'tool' | 'model' | 'decision-step';
 

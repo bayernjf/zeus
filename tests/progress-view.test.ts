@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { settledCounts, streamViewFromProgress } from '../src/orchestrator/progress-view.js';
-import type { ProgressEvent } from '../src/orchestrator/progress.js';
+import { settledCounts, streamViewFromProgress } from '../src/core/orchestrator/progress-view.js';
+import type { ProgressEvent } from '../src/core/orchestrator/progress.js';
 
 const at = '2026-10-12T00:00:00.000Z';
 

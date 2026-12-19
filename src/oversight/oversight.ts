@@ -1,6 +1,6 @@
 import type { A2AEvent } from '../a2a/types.js';
 import type { DispatchRequest, DispatchResult } from '../dispatch/dispatcher.js';
-import type { Conflict } from '../orchestrator/types.js';
+import type { Conflict } from '../core/orchestrator/types.js';
 import { DomainError } from '../util/domain-error.js';
 import type { CancelTaskFn, Escalation, EscalationKind, EscalationStatus, OversightAuditEntry } from './types.js';
 import { classifyInterruption, type InterruptLevel } from './interrupt.js';

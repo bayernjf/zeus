@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import { ExecutionDelegationNonceLedger, issueExecutionDelegation } from '../src/delegation/execution-delegation.js';
 import { DomainError } from '../src/util/domain-error.js';
-import type { DispatchPort, FanOutRequest, TargetLookup } from '../src/orchestrator/types.js';
+import type { DispatchPort, FanOutRequest, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task } from '../src/a2a/types.js';
 

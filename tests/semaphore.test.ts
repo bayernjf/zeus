@@ -4,7 +4,7 @@ import {
   QueueWaitCancelledError,
   QueueWaitTimeoutError,
   Semaphore,
-} from '../src/orchestrator/semaphore.js';
+} from '../src/core/orchestrator/semaphore.js';
 
 /** Resolve the pending acquire callbacks one microtask at a time. */
 async function settle(): Promise<void> {

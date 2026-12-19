@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assembleBranchContext } from '../src/context/assemble.js';
 import { assembleSkillInputs } from '../src/context/skill-inputs.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import {
   ExecutionDelegationNonceLedger,
@@ -11,7 +11,7 @@ import { Dispatcher, type DispatchResult } from '../src/dispatch/dispatcher.js';
 import { memoryAuditSink } from '../src/dispatch/audit.js';
 import { OversightDesk } from '../src/oversight/oversight.js';
 import type { RecallHit } from '../src/memory/types.js';
-import type { DispatchPort, FanOutRequest, TargetLookup } from '../src/orchestrator/types.js';
+import type { DispatchPort, FanOutRequest, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { A2AEvent, Handshake, Task } from '../src/a2a/types.js';
 import type { ExecutorLike } from '../src/dispatch/types.js';
 import type { DataDomainHit } from '../src/dataDomain/types.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bootRuntime } from '../src/state/boot.js';
-import { executeRecovery, type RecoveryCheckpoint } from '../src/orchestrator/recovery.js';
+import { executeRecovery, type RecoveryCheckpoint } from '../src/core/orchestrator/recovery.js';
 import type { AuditEntry } from '../src/dispatch/dispatcher.js';
 
 /**

@@ -9,8 +9,8 @@ import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry, type FetchLike } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
 import { SkillRegistry } from '../src/skills/registry.js';
-import type { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { FanOutRequest } from '../src/orchestrator/types.js';
+import type { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { FanOutRequest } from '../src/core/orchestrator/types.js';
 import type { AgentCard, Handshake } from '../src/a2a/types.js';
 
 /**

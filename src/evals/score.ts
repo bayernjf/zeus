@@ -7,11 +7,11 @@
 // a metrics report and detects regression against a pinned baseline.
 
 import type { AuditEntry } from '../dispatch/dispatcher.js';
-import type { ProgressEvent } from '../orchestrator/progress.js';
-import type { FanOutResult } from '../orchestrator/types.js';
+import type { ProgressEvent } from '../core/orchestrator/progress.js';
+import type { FanOutResult } from '../core/orchestrator/types.js';
 import type { ContentHandling } from '../guardrails/content-risk.js';
-import type { PlanFlowResult } from '../orchestrator/plan-flow.js';
-import type { RecoveryExec } from '../orchestrator/recovery.js';
+import type { PlanFlowResult } from '../core/orchestrator/plan-flow.js';
+import type { RecoveryExec } from '../core/orchestrator/recovery.js';
 import type { IsolationLevel } from '../mcp/isolation.js';
 import type { DecisionTrace } from '../decision/types.js';
 import type { JudgeVerdict } from './judge.js';
