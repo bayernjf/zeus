@@ -951,7 +951,18 @@ export class OrgService {
       }
       await this.assertApprovalAuthority(task0, settledBy);
     }
-    const task = this.transition(task0, 'running', 'resumed after decision');
+    // C-5: an owner cancel may have landed while we were awaiting the decision
+    // verdict above. The transition must not be driven from the stale `task0`:
+    // re-read and refuse if the task is no longer awaiting_decision, so a
+    // terminal cancelled row is not overwritten back to running.
+    const live = this.getTask(taskId);
+    if (live.status !== 'awaiting_decision') {
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `task ${taskId} left awaiting_decision (now ${live.status}) and cannot be resumed`,
+      );
+    }
+    const task = this.transition(live, 'running', 'resumed after decision');
     return { task, ...(decision ? { decision } : {}) };
   }
 

@@ -420,6 +420,68 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     expect(svc.getTask(task.id).status).toBe('awaiting_decision');
   });
 
+  it('does not overwrite a cancel that lands while awaiting the approval verdict (C-5)', async () => {
+    // Build an owner harness whose decision service's `approve` — the one real
+    // await between the resume claim and its transition — fires a cancel. The
+    // stale claim-time row must not then be transitioned back to running.
+    const worker = employee({ organizationId: 'org:unset' });
+    const owner: Employee = {
+      format: 'zeus-employee', version: 1, id: 'emp-owner', organizationId: 'org:unset',
+      staffId: 'own1', name: 'Owner', nameNorm: 'owner', type: 'human',
+      authority: { org: 'owner' }, status: 'active',
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    };
+    const realDecisions = makeDecisionService();
+    let currentOrgId = '';
+    let seq = 0;
+    const people = (): Employee[] => [owner, worker].map(e => ({ ...e, organizationId: currentOrgId }));
+    // The Proxy is built before the service exists, so it reads the live refs
+    // through a holder: the cancel fires on `svc` once the task id is known.
+    const refs: { svc?: OrgService; taskId?: string } = {};
+    const wrappedDecisions = new Proxy(realDecisions, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop === 'approve') {
+          return (...args: Parameters<DecisionService['approve']>) => {
+            // A cancel lands during the in-flight verdict, before resume returns.
+            if (refs.svc && refs.taskId) refs.svc.cancel(refs.taskId, 'owner cancelled while approving');
+            return (value as DecisionService['approve']).apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const service = new OrgService({
+      store: new MemoryOrgStore(),
+      decisions: wrappedDecisions as unknown as DecisionService,
+      roster: { getEmployee: id => people().find(e => e.id === id), listEmployees: () => people() },
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    currentOrgId = org.id;
+    refs.svc = service;
+
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '对外发布',
+      payload: {},
+      employeeId: worker.id,
+    });
+    refs.taskId = task.id;
+    const paused = await service.dispatch(task.id, publishExecutor);
+    expect(paused.task.status).toBe('awaiting_decision');
+
+    // The approve path fires the cancel, so resume must refuse to resume.
+    await expect(
+      service.resume(task.id, publishExecutor, { decision: 'approve', approver: 'own1' }),
+    ).rejects.toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }));
+    // The cancel is authoritative: the task stays cancelled, never running/done.
+    expect(service.getTask(task.id).status).toBe('cancelled');
+  });
+
   it('refuses to review an archived legacy task (P3-05)', () => {
     const built = makeService(makeDecisionService());
     const svc = built.service;
