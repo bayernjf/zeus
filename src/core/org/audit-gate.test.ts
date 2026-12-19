@@ -259,4 +259,31 @@ describe('OrgService audit gate wiring (T0-M2)', () => {
     const gateRecord = (result.task.result as { auditGate?: unknown } | undefined)?.auditGate;
     expect(gateRecord).toBeUndefined();
   });
+
+  it('does not overwrite a cancel that lands during the audit gate (A-7)', async () => {
+    const repo = makeRepo();
+    const manager = new GitWorktreeManager({ root: tempDir('zeus-gate-root-'), allowedRepos: [repo] });
+    let cancelDuringGate: () => void = () => {};
+    // The gate is the one real await after the runner has settled. Cancelling
+    // inside it is the A-7 race: before the fix the settlement continued from
+    // the stale running row and overwrote the cancelled row back to done.
+    const gate = async () => {
+      cancelDuringGate();
+      return { profile: 'fast', status: 'passed' as const, exitCode: 0, durationMs: 5 };
+    };
+    const { service, org } = setupService(manager, gate);
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '门中取消',
+      payload: {},
+      employeeId: OPS_EMPLOYEE_ID,
+      workspace: { baseRepo: repo, policy: 'archive' },
+    });
+    cancelDuringGate = () => service.cancel(task.id, 'owner cancelled mid-gate');
+
+    const result = await service.dispatch(task.id, completeExecutor);
+
+    expect(result.task.status).toBe('cancelled');
+    expect(service.getTask(task.id).status).toBe('cancelled');
+  });
 });

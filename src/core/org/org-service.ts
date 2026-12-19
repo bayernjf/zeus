@@ -1427,6 +1427,17 @@ export class OrgService {
       // gate is a business failure — the same model output would fail it
       // again — and the worktree is archived so the report survives.
       const gate = await this.runAuditGate(task);
+      // A-7: the gate is the one real await after the runner settled. An owner
+      // cancel that lands during it is authoritative: re-read and hand back the
+      // current terminal row instead of driving the settlement from the stale
+      // running task (which would overwrite the cancelled row back to done/failed).
+      // No controller is active here, so a cancel already settled the worktree
+      // itself — do not settle it a second time.
+      const afterGate = this.store.getTask(task.id);
+      if (!afterGate || afterGate.status !== 'running') {
+        settleBranch(afterGate?.status === 'cancelled' ? 'canceled' : 'failed');
+        return { task: afterGate! };
+      }
       const gatedResult = this.withAuditGate(settlement.result, gate);
       if (gate && gate.status === 'failed') {
         const workspaceArtifact = this.settleWorkspace(task);
