@@ -42,10 +42,10 @@ describe('SqliteBoardStore', () => {
     const db = openSqlite(':memory:');
     migrate(db);
     const store = new SqliteBoardStore(db);
-    store.put(sample());
+    store.put(sample({ clientRef: 'chat-turn-1' }));
 
     const loaded = store.get('b-001');
-    expect(loaded).toEqual(sample());
+    expect(loaded).toEqual(sample({ clientRef: 'chat-turn-1' }));
     expect(store.list()).toHaveLength(1);
   });
 
@@ -118,8 +118,27 @@ describe('SqliteBoardStore', () => {
     expect(loaded.assignee).toBeUndefined();
     expect(loaded.dependsOn).toBeUndefined();
     expect(loaded.execution).toBeUndefined();
+    expect(loaded.clientRef).toBeUndefined();
     // SQLite cannot tell "absent" from null; the column reads back as null.
     expect(loaded.evidence).toBeNull();
+  });
+
+  it('round-trips clientRef and enforces uniqueness per organization', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteBoardStore(db);
+    store.put(sample({ id: 'b-001', organizationId: 'org-a', clientRef: 'ref-1' }));
+    store.put(sample({ id: 'b-002', organizationId: 'org-b', clientRef: 'ref-1' }));
+    store.put(sample({ id: 'b-003', organizationId: 'org-a', clientRef: 'ref-2' }));
+    store.put(sample({ id: 'b-004', clientRef: 'ref-1' })); // legacy no-org scope
+
+    expect(store.findByClientRef('org-a', 'ref-1')?.id).toBe('b-001');
+    expect(store.findByClientRef('org-b', 'ref-1')?.id).toBe('b-002');
+    expect(store.findByClientRef('org-a', 'ref-2')?.id).toBe('b-003');
+    expect(store.findByClientRef(undefined, 'ref-1')?.id).toBe('b-004');
+    expect(store.findByClientRef('org-a', 'missing')).toBeUndefined();
+    expect(() => store.put(sample({ id: 'b-005', organizationId: 'org-a', clientRef: 'ref-1' }))).toThrow(/UNIQUE/i);
+    expect(() => store.put(sample({ id: 'b-006', clientRef: 'ref-1' }))).toThrow(/UNIQUE/i);
   });
 
   it('round-trips organization_id and filters the list by org', () => {

@@ -42,6 +42,7 @@ describe('apollo MCP bridge', () => {
   it('advertises the board tools and keeps destructive or human-gated routes out of the tool surface', () => {
     const names = MCP_TOOLS.map(def => def.name);
     expect(names).toContain('board_list_participants');
+    expect(names).toContain('board_search_tasks');
     expect(names).toContain('board_create_task');
     expect(names).toContain('board_get_task');
     expect(names).toContain('board_update_task');
@@ -58,6 +59,14 @@ describe('apollo MCP bridge', () => {
     const byName = new Map(MCP_TOOLS.map(def => [def.name, def]));
     const createProps = (byName.get('board_create_task')!.inputSchema.properties ?? {}) as Record<string, unknown>;
     expect(createProps).not.toHaveProperty('status');
+    expect(createProps).toHaveProperty('clientRef');
+    const searchTool = byName.get('board_search_tasks')!;
+    expect(searchTool.method).toBe('GET');
+    const searchProps = (searchTool.inputSchema.properties ?? {}) as Record<string, unknown>;
+    expect(searchProps).toHaveProperty('q');
+    expect(searchProps).toHaveProperty('status');
+    expect(searchProps).toHaveProperty('assignee');
+    expect(searchProps).toHaveProperty('limit');
     const moveProps = (byName.get('board_move_task')!.inputSchema.properties ?? {}) as Record<string, { enum?: string[] }>;
     expect(moveProps.status?.enum).toEqual(['backlog', 'todo', 'in_progress', 'in_review', 'blocked']);
     expect(moveProps.status?.enum).not.toContain('done');
@@ -73,7 +82,7 @@ describe('apollo MCP bridge', () => {
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'apollo_get_task', arguments: { taskId: 't-1' } } },
     ], { profile: 'board', fetchImpl: async () => new Response('{}') });
     const tools = (responses[0]!.result as { tools: Array<{ name: string }> }).tools;
-    expect(tools.length).toBe(8);
+    expect(tools.length).toBe(9);
     expect(tools.every(tool => tool.name.startsWith('board_'))).toBe(true);
     const result = responses[1]!.result as { isError: boolean; content: Array<{ text: string }> };
     expect(result.isError).toBe(true);
@@ -161,6 +170,7 @@ describe('apollo MCP bridge', () => {
             assignee: '@agent:doubao',
             origin: '@agent:doubao',
             status: 'done',
+            clientRef: 'chat-turn-7',
           },
         },
       },
@@ -175,8 +185,42 @@ describe('apollo MCP bridge', () => {
       assignee: '@agent:doubao',
       origin: '@agent:doubao',
       repo: '/Users/jiangfeng/000mycodes/zeus',
+      clientRef: 'chat-turn-7',
     });
     expect(body).not.toHaveProperty('status');
+  });
+
+  it('searches board cards with query filters and a bounded default limit', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
+    await bridge([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'board_search_tasks',
+          arguments: { q: 'export csv', status: 'todo', assignee: '@agent:doubao', organizationId: 'o-1', limit: 10 },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'board_search_tasks', arguments: {} },
+      },
+    ], { fetchImpl });
+    const calls = fetchImpl.mock.calls as unknown as Array<[URL, RequestInit]>;
+    const firstUrl = calls[0]![0];
+    expect(firstUrl.pathname).toBe('/api/v1/board/tasks');
+    expect(firstUrl.searchParams.get('q')).toBe('export csv');
+    expect(firstUrl.searchParams.get('status')).toBe('todo');
+    expect(firstUrl.searchParams.get('assignee')).toBe('@agent:doubao');
+    expect(firstUrl.searchParams.get('organizationId')).toBe('o-1');
+    expect(firstUrl.searchParams.get('limit')).toBe('10');
+    expect(calls[0]![1].method).toBe('GET');
+    expect(calls[0]![1].body).toBeUndefined();
+    expect(calls[1]![0].searchParams.get('limit')).toBe('50');
+    expect(calls[1]![0].search).toBe('?limit=50');
   });
 
   it('edits a board card through the PATCH route with a JSON body', async () => {

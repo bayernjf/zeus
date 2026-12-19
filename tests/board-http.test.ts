@@ -624,4 +624,102 @@ describe('board HTTP face', () => {
     });
     expect(invalid.statusCode).toBe(401);
   });
+
+  it('replays clientRef idempotently within one organization and rejects malformed keys', async () => {
+    const server = await assemble();
+    const payload = { title: 'Retry-safe card', clientRef: 'chat-turn-42' };
+    const first = await server.inject({ method: 'POST', url: '/api/v1/board/tasks', headers: AUTH, payload });
+    expect(first.statusCode).toBe(201);
+    const firstBody = first.json() as { id: string; clientRef: string; duplicate?: boolean };
+    expect(firstBody.clientRef).toBe('chat-turn-42');
+    expect(firstBody.duplicate).toBeUndefined();
+
+    const replay = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'Retry-safe card (different title)', clientRef: '  chat-turn-42  ' },
+    });
+    expect(replay.statusCode).toBe(201);
+    const replayBody = replay.json() as { id: string; duplicate?: boolean; title: string };
+    expect(replayBody.id).toBe(firstBody.id);
+    expect(replayBody.duplicate).toBe(true);
+    expect(replayBody.title).toBe('Retry-safe card');
+
+    const otherOrg = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'Other org same key', clientRef: 'chat-turn-42', organizationId: 'org-2' },
+    });
+    expect(otherOrg.statusCode).toBe(201);
+    expect((otherOrg.json() as { id: string }).id).not.toBe(firstBody.id);
+
+    const malformed = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'bad key', clientRef: '   ' },
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect((malformed.json() as { code: string }).code).toBe('BOARD_VALIDATION');
+  });
+
+  it('searches board cards with q, status, assignee and limit filters', async () => {
+    const server = await assemble();
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'CSV export', description: 'download report', clientRef: 'csv-1' },
+    });
+    await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: {
+        title: 'Export button',
+        description: 'xlsx download',
+        assignee: '@agent:tst001',
+      },
+    });
+
+    const searched = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks?q=export+csv',
+      headers: AUTH,
+    });
+    expect(searched.statusCode).toBe(200);
+    const searchedTasks = (searched.json() as { tasks: { title: string }[] }).tasks;
+    expect(searchedTasks.map((task) => task.title)).toEqual(['CSV export']);
+
+    const byAssignee = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks?assignee=%40agent%3Atst001&status=todo',
+      headers: AUTH,
+    });
+    expect(byAssignee.statusCode).toBe(200);
+    expect((byAssignee.json() as { tasks: { title: string }[] }).tasks.map((task) => task.title)).toEqual([
+      'Export button',
+    ]);
+
+    const limited = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks?q=export&limit=1',
+      headers: AUTH,
+    });
+    expect(limited.statusCode).toBe(200);
+    expect((limited.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
+
+    for (const url of [
+      '/api/v1/board/tasks?limit=0',
+      '/api/v1/board/tasks?limit=101',
+      '/api/v1/board/tasks?limit=abc',
+      '/api/v1/board/tasks?status=nope',
+    ]) {
+      const bad = await server.inject({ method: 'GET', url, headers: AUTH });
+      expect(bad.statusCode).toBe(400);
+      expect((bad.json() as { code: string }).code).toBe('BOARD_VALIDATION');
+    }
+  });
 });
