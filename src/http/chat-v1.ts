@@ -12,6 +12,7 @@ import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import {
   ChatConcurrencyLimitError,
+  ChatEmployeeUnavailableError,
   ChatTurnInProgressError,
   ChatWorkspaceNotAllowedError,
   type ChatTurnService,
@@ -67,6 +68,26 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
 
 function notFound(reply: FastifyReply, id: string): unknown {
   return reply.code(404).send({ code: 'CONVERSATION_NOT_FOUND', message: `conversation not found: ${id}` });
+}
+
+/**
+ * T0-M9a: only an active agent employee may answer in chat. The roster is the
+ * source of truth; a missing, human or disabled employee is refused here — the
+ * turn service trusts a resolved employee, so a missing one must never reach it.
+ */
+function resolveChatEmployee(deps: ChatDeps, employeeId: string): Employee | undefined {
+  const employee = deps.employees().find(candidate => candidate.id === employeeId);
+  if (!employee) return undefined;
+  if (employee.type !== 'agent' || employee.status !== 'active') return undefined;
+  return employee;
+}
+
+/** T0-M9a: the shared refusal for an employee that cannot answer in chat. */
+function employeeInactiveReply(reply: FastifyReply, employeeId: string): unknown {
+  return reply.code(409).send({
+    code: 'EMPLOYEE_INACTIVE',
+    message: `employee cannot answer in chat: ${employeeId}`,
+  });
 }
 
 /**
@@ -291,9 +312,9 @@ export function createChatConversationRoute(
   if (!employeeId) {
     return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'employeeId is required' });
   }
-  const employee = deps.employees().find(candidate => candidate.id === employeeId);
-  if (!employee || employee.type !== 'agent') {
-    return reply.code(404).send({ code: 'EMPLOYEE_NOT_FOUND', message: `agent employee not found: ${employeeId}` });
+  const employee = resolveChatEmployee(deps, employeeId);
+  if (!employee) {
+    return employeeInactiveReply(reply, employeeId);
   }
   const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
   const requestedRuntime = typeof body.runtimeId === 'string' && body.runtimeId.trim() ? body.runtimeId.trim() : undefined;
@@ -521,7 +542,10 @@ export async function postChatMessageRoute(
     return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
   }
 
-  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const employee = resolveChatEmployee(deps, conversation.employeeId);
+  if (!employee) {
+    return employeeInactiveReply(reply, conversation.employeeId);
+  }
   const requested = Array.isArray(body.skillIds)
     ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
     : [];
@@ -548,6 +572,7 @@ export async function postChatMessageRoute(
     }
     if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
     if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
+    if (error instanceof ChatEmployeeUnavailableError) return employeeInactiveReply(reply, conversation.employeeId);
     throw error;
   }
 }
@@ -672,7 +697,10 @@ export function retryChatTurnRoute(
     return runtimeNotAllowedReply(reply, conversationRuntime);
   }
 
-  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const employee = resolveChatEmployee(deps, conversation.employeeId);
+  if (!employee) {
+    return employeeInactiveReply(reply, conversation.employeeId);
+  }
   let result;
   try {
     result = turnService.retryTurn(turnId, {
@@ -684,6 +712,7 @@ export function retryChatTurnRoute(
     // A retry puts a turn back into `running`, so it answers to the same caps.
     if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
     if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
+    if (error instanceof ChatEmployeeUnavailableError) return employeeInactiveReply(reply, conversation.employeeId);
     throw error;
   }
   if (!result.ok) {
