@@ -513,6 +513,18 @@ function untrustedCallerName(raw: unknown, limit = 64): string {
 export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const log = deps.log ?? (() => {});
+  // Last-chance error handler: Fastify's default echoes an untyped throw's
+  // message (paths, operator text, tokens) in a 500 body. Routes map the errors
+  // they expect through mapRuntimeError & friends; anything that slips through
+  // must still land on the same fixed 500 rather than leak its message. Fastify's
+  // own 4xx errors (JSON parse, validation) keep their default rendering.
+  app.setErrorHandler((error, _request, reply) => {
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (typeof statusCode === 'number' && statusCode < 500) {
+      return reply.send(error);
+    }
+    return mapRuntimeError(reply, error);
+  });
   // Counts live SSE attachments only: a finished intent is replayed inline and
   // never occupies a slot, so a capped process still serves stored replays.
   let liveSseStreams = 0;

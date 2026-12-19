@@ -61,10 +61,10 @@ function deps(
   return { board, org } as unknown as BoardRunDeps;
 }
 
-function reply(): { code: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; result: { status: number } } {
+function reply(): { code: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; result: { status: number }; log: { error: ReturnType<typeof vi.fn> } } {
   const code = vi.fn().mockReturnThis();
   const send = vi.fn();
-  return { code, send, result: { status: 0 } };
+  return { code, send, result: { status: 0 }, log: { error: vi.fn() } };
 }
 
 describe('board review authorization (P3-03)', () => {
@@ -166,5 +166,40 @@ describe('board review authorization (P3-03)', () => {
       message: expect.stringContaining('workspace merge blocked (dirty'),
       details: { workspaceMerge: expect.objectContaining({ status: 'dirty' }) },
     }));
+  });
+
+  it('refuses a card with no linked run as 409, not a TypeError 500 (A-12)', async () => {
+    const accepted = vi.fn();
+    const noExec = {
+      board: {
+        get: () => ({ id: 'b-001', organizationId: 'org-1' }), // no execution
+        findEmployee: async () => undefined,
+        listEmployees: async () => roster,
+      },
+      org: { getTask: vi.fn(), acceptTaskReview: accepted, rejectTaskReview: vi.fn() },
+    } as unknown as BoardRunDeps;
+    const r = reply() as unknown as FastifyReply;
+    await acceptBoardReviewRoute(
+      noExec,
+      { params: { id: 'b-001' }, body: { reviewer: 'own1' } } as unknown as FastifyRequest,
+      r,
+    );
+    expect((r as unknown as { code: ReturnType<typeof vi.fn> }).code).toHaveBeenCalledWith(409);
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it('maps an untyped throw to a fixed 500 without echoing its message', async () => {
+    const accepted = vi.fn(() => {
+      throw new Error('sqlite: no such table: internal_secrets at /srv/db.sqlite');
+    });
+    const r = reply() as unknown as FastifyReply & { code: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; log: { error: ReturnType<typeof vi.fn> } };
+    await acceptBoardReviewRoute(
+      deps(accepted, vi.fn()),
+      { params: { id: 'b-001' }, body: { reviewer: 'own1' } } as unknown as FastifyRequest,
+      r,
+    );
+    expect(r.code).toHaveBeenCalledWith(500);
+    expect(r.send).toHaveBeenCalledWith({ code: 'BOARD_INTERNAL', message: 'internal error' });
+    expect(r.log.error).toHaveBeenCalled();
   });
 })

@@ -221,6 +221,25 @@ describe('HTTP H1 server', () => {
     expect(reply.statusCode).toBe(404);
   });
 
+  it('maps an untyped throw through the global handler to a fixed 500 without echoing it (5.5)', async () => {
+    const registry = await registryWithTwo();
+    app = (await serverWith(registry)).app;
+    app.get('/__test_throw', async () => {
+      throw new Error('sqlite: no such table: internal_secrets at /srv/db.sqlite');
+    });
+    const reply = await app.inject({ method: 'GET', url: '/__test_throw' });
+    expect(reply.statusCode).toBe(500);
+    const body = JSON.parse(reply.body) as Record<string, unknown>;
+    expect(body).toEqual({
+      type: 'about:blank',
+      title: 'Internal Server Error',
+      status: 500,
+      detail: 'internal error',
+      instance: '/__test_throw',
+    });
+    expect(JSON.stringify(body)).not.toContain('internal_secrets');
+  });
+
   it('seals an empty registry into a verifiable snapshot', async () => {
     const { app: server, signer } = await serverWith(new ExecutorRegistry());
     app = server;
