@@ -228,6 +228,8 @@ export interface ChatDeps {
   listSkills?: (() => SkillSourceSpec[]) | undefined;
   /** M10c: root of private conversation workspaces (`<data>/chat-workspaces`). */
   workspacesRoot?: string | undefined;
+  /** M10c: root of per-turn one-shot scratch dirs (`<data>/chat-runs`). */
+  runsRoot?: string | undefined;
   /** M10c: `ZEUS_WORKSPACE_ALLOWED_REPOS` reader — the only repo authority. */
   workspaceAllowedRepos?: (() => readonly string[]) | undefined;
   /** M10c: branch/dirty + active-run warning for a repo-bound conversation. */
@@ -492,6 +494,11 @@ export function deleteChatConversationRoute(
   const workspaceKind = existing.workspaceKind ?? 'private';
   if (workspaceKind === 'private' && deps.workspacesRoot) {
     removePrivateChatWorkspace(deps.workspacesRoot, id);
+  }
+  // One-shot turns write into `<runsRoot>/<conversationId>`; drop it with the
+  // same id guard, regardless of the conversation's workspace kind.
+  if (deps.runsRoot) {
+    removePrivateChatWorkspace(deps.runsRoot, id);
   }
   return reply.send({ deleted: true, id });
 }

@@ -1048,3 +1048,22 @@ describe('chat title bound and list filter (T0-M10a a5)', () => {
     expect((out.r.body as { conversations: unknown[] }).conversations).toHaveLength(2);
   });
 });
+
+describe('chat one-shot runs cleanup (T0-M10c)', () => {
+  it('removes the runs directory when deleting a conversation', () => {
+    const runsRoot = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-runs-del-')));
+    const deps = makeDeps({ runsRoot, turnService: { hasRunningTurn: vi.fn(() => false) } as never });
+
+    const conv = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    // Simulate the one-shot executor's `<runsRoot>/<conversationId>` scratch dir.
+    const runDir = ensurePrivateChatWorkspace(runsRoot, conv.id);
+    writeFileSync(join(runDir, 'prompt.txt'), 'prompt');
+
+    const out = reply();
+    deleteChatConversationRoute(deps, request({ params: { id: conv.id } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect(existsSync(runDir)).toBe(false);
+    expect(existsSync(runsRoot)).toBe(true);
+    rmSync(runsRoot, { recursive: true, force: true });
+  });
+});
