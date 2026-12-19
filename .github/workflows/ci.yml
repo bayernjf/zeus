@@ -26,9 +26,12 @@ jobs:
       fail-fast: false
       matrix:
         # Matches package.json "engines" (>=22.0.0) and the Docker base image
-        # (node:22-slim). Node 20 stopped receiving releases in 2026-03; 26 is
-        # still on the current line (not LTS), so it is not in the matrix yet.
-        node-version: [22.x, 24.x]
+        # (node:22-slim). Node 20 stopped receiving releases in 2026-03. 26 has
+        # been LTS since v26.13.0 (2026-10-28) and is in the matrix because its
+        # built-in undici 8 calls a dispatcher with a different handler contract
+        # than 22's — the gap that let guardedFetch fail on 26 while 22 and 24
+        # stayed green.
+        node-version: [22.x, 24.x, 26.x]
     steps:
       - uses: actions/checkout@v7
         with:
