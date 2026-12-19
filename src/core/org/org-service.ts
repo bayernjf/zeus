@@ -936,9 +936,20 @@ export class OrgService {
     } else if (this.decisions) {
       decision = await this.decisions.get(task0.decisionId);
       // The decision may have been settled straight through the decision face,
-      // bypassing this route's approval argument. Judge whoever signed it.
+      // bypassing this route's approval argument. Judge whoever signed it. A
+      // task parked on a blocking decision is resumed only by an approval
+      // signature: a settled record with no signature (an SLA timeout-close,
+      // or an auto verdict) was never approved by a judgeable approver, so it
+      // must not be replayed as an approval. Fail closed instead of moving the
+      // task to running on an unsigned or missing decision.
       const settledBy = decision?.approvals?.at(-1)?.approver;
-      if (settledBy) await this.assertApprovalAuthority(task0, settledBy);
+      if (settledBy === undefined) {
+        throw new OrgServiceError(
+          EC.TASK_CONFLICT,
+          `decision ${task0.decisionId} carries no approval signature; task ${task0.id} cannot be resumed without one`,
+        );
+      }
+      await this.assertApprovalAuthority(task0, settledBy);
     }
     const task = this.transition(task0, 'running', 'resumed after decision');
     return { task, ...(decision ? { decision } : {}) };
@@ -951,11 +962,23 @@ export class OrgService {
    * tasks (no employee) are untouched — that path is retired with P3-07.
    */
   private async assertApprovalAuthority(task: OrgTask, approver: string): Promise<void> {
+    // No employee (the legacy position path), or no roster/decisions wired: the
+    // escalation walk does not apply, so there is nothing to judge here.
     if (!task.employeeId || !task.decisionId || !this.roster || !this.decisions) return;
     const employee = this.roster.getEmployee(task.employeeId);
-    if (!employee) return;
+    if (!employee) {
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `cannot resume task ${task.id}: employee ${task.employeeId} no longer resolves`,
+      );
+    }
     const record = await this.decisions.get(task.decisionId);
-    if (!record) return;
+    if (!record) {
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `cannot resume task ${task.id}: decision ${task.decisionId} is missing`,
+      );
+    }
     const employees = this.roster.listEmployees?.(employee.organizationId) ?? [];
     const verdict = approvalAuthority(employee, record.grade, approver, employees);
     if (!verdict.allowed) {

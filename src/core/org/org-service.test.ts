@@ -32,6 +32,20 @@ function makeDecisionService(): DecisionService {
   });
 }
 
+/** Same as `makeDecisionService` but exposes the record store so a test can
+ *  seed a settled-but-unsigned decision record (C-2 reproduction). */
+function makeDecisionServiceWithStore(): { service: DecisionService; store: MemoryDecisionStore } {
+  const policyStore = new MemoryPolicyStore();
+  policyStore.put(DEFAULT_POLICY_V1);
+  const store = new MemoryDecisionStore();
+  const service = new DecisionService({
+    policyStore,
+    recordStore: store,
+    audit: new DecisionAuditChain(new Ed25519MemorySigner('org-test-audit')),
+  });
+  return { service, store };
+}
+
 const FAST_RETRY = { maxAttempts: 3, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 } as const;
 
 function makeService(decisions?: DecisionService) {
@@ -355,6 +369,55 @@ describe('OrgService dispatcher (T-M2-03)', () => {
       createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
     });
     await expect(svc.claimResume('task-archived')).rejects.toThrow(/archived/);
+  });
+
+  it('refuses to resume a task whose decision was settled without a signature (C-2)', async () => {
+    const { service: decisions, store: decisionStore } = makeDecisionServiceWithStore();
+    const built = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })], decisions);
+    const svc = built.service;
+    const task = built.service.createTask({
+      organizationId: built.org.id,
+      title: '挂起任务',
+      payload: {},
+      employeeId: 'emp-ops-1',
+    });
+    // Seed the decision record the task is parked on: settled by the SLA
+    // timeout (rejected/timed-out) or auto-decided, so it carries NO approval
+    // signature. Without the guard the read path skips the authority check and
+    // resumes the task as if the decision were approved.
+    decisionStore.put({
+      format: 'zeus-decision',
+      version: 1,
+      id: 'dec-settled',
+      intent: 'publish',
+      domain: `org:${built.org.id}`,
+      impact: 'external',
+      reversibility: 'irreversible',
+      grade: 'D3',
+      mode: 'human-led',
+      status: 'rejected',
+      result: { outcome: 'timed-out', at: '2026-10-22T01:00:00.000Z' },
+      ruleId: 'halt',
+      gradeReason: 'test',
+      policyVersion: 0,
+      createdAt: '2026-10-22T00:00:00.000Z',
+      updatedAt: '2026-10-22T01:00:00.000Z',
+      auditSeq: 1,
+      approvals: [],
+    } as unknown as import('../decision-service/types.js').DecisionRecord);
+    built.store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: task.id, organizationId: built.org.id, title: '挂起任务',
+      payload: {}, employeeId: 'emp-ops-1',
+      status: 'awaiting_decision', decisionId: 'dec-settled',
+      transitions: [{ status: 'awaiting_decision', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    });
+    await expect(svc.claimResume(task.id)).rejects.toThrow(
+      expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
+    );
+    // The task must stay parked, not be transitioned to running.
+    expect(svc.getTask(task.id).status).toBe('awaiting_decision');
   });
 
   it('refuses to review an archived legacy task (P3-05)', () => {
