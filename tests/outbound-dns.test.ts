@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { LookupAddress } from 'node:dns';
 import type { LookupFunction } from 'node:net';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   createGuardedLookup,
   createOutboundDispatcher,
+  guardedFetch,
   refusedReasonForResolved,
   type ResolveAll,
 } from '../src/util/outbound-dns.js';
@@ -371,5 +372,70 @@ describe('guarded dispatcher (loopback integration)', () => {
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
     }
+  });
+});
+
+async function loopbackPeer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer(handler);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>(resolve => server.close(() => resolve())),
+  };
+}
+
+describe('guardedFetch (public entry, loopback integration)', () => {
+  // The cases above hand a guarded dispatcher to the global fetch directly.
+  // These call guardedFetch itself — the function every outbound face imports —
+  // so a rewrite that drops the dispatcher or the caller's init fails here
+  // instead of inside a consumer. It is also the case that goes red when the
+  // runtime's fetch and the installed undici disagree on the dispatcher
+  // contract (Node 26 with undici 6), which no 22.x-only matrix can see.
+  it('completes a request to a loopback service', async () => {
+    const peer = await loopbackPeer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('ok');
+    });
+    try {
+      const res = await guardedFetch(`${peer.url}/healthz`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('ok');
+    } finally {
+      await peer.close();
+    }
+  });
+
+  it('passes the caller init through unchanged (method, headers, body)', async () => {
+    const seen: Array<{ method: string | undefined; probe: string | undefined; body: string }> = [];
+    const peer = await loopbackPeer((req, res) => {
+      let body = '';
+      req.on('data', chunk => (body += chunk));
+      req.on('end', () => {
+        seen.push({ method: req.method, probe: req.headers['x-zeus-probe'] as string | undefined, body });
+        res.writeHead(204);
+        res.end();
+      });
+    });
+    try {
+      const res = await guardedFetch(`${peer.url}/report`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-zeus-probe': 'guarded' },
+        body: JSON.stringify({ attempt: 1 }),
+      });
+      expect(res.status).toBe(204);
+      expect(seen).toEqual([{ method: 'POST', probe: 'guarded', body: '{"attempt":1}' }]);
+    } finally {
+      await peer.close();
+    }
+  });
+
+  it('refuses a link-local literal before any connection opens', async () => {
+    await expect(guardedFetch('http://169.254.169.254/latest/meta-data/')).rejects.toMatchObject({
+      name: 'TypeError',
+      cause: expect.objectContaining({ message: expect.stringMatching(/non-public address \(link-local/) }),
+    });
   });
 });
