@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-19
+> 最近同步：2026-12-20
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -158,6 +158,22 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-20 出站守卫收口：Node 26 根因、两层 fence、门禁与文档修补
+
+> 起因：对 zeus 做了两轮功能与代码评审，唯一的实质问题是设计约束 5（出站一律走 `guardedFetch`）的机器判红只覆盖两种写法。收口时查出它背后一个被掩盖已久的运行时故障，一并处理。本段所有提交都在本地 `dev`，**未 push**。
+
+- **五处裸 fetch 接入守卫**（`fb31fee`）：`a2a/llm-agent.ts` 三处（hub 目录、usage 上报、上游 chat，其中上游地址取自 hub 响应）、`http/hub-auth.ts`（SSO 换 token）、`mcp/service-credential-provider.ts`（service credential 拉取）。drift 测试补 `fetch(` 直接调用一组正则与豁免集（`7b7ccef`）。
+- **根因：undici 6 与 Node 26 的 dispatcher 协议不一致**（`15f2c92`）：Node 26 内置 undici 8 以新的 handler 协议调用 dispatcher，npm undici 6 的 Agent 只认旧协议，`guardedFetch` 在 26 上每次调用都抛 `UND_ERR_INVALID_ARG`。`tests/outbound-dns.test.ts` 里 5 个经全局 fetch 发真请求的用例在 26.x 上一直是红的（5 failed / 66 passed），此前被当作"undici 假红"切回 22 绕开。升级 undici 到 7.30.5（新旧协议都支持）后同文件 71/71；20 / 22 / 24 / 26.0.0 / 26.15.1 上 loopback、link-local 拒绝、302 逐跳拦截、SSE 流均实测通过。`mcp-server.ts` 为此留下的 loopback 原生 fetch 特判随之撤除（`dca1091`）。补 `guardedFetch` 入口自身的真请求契约测试 3 例（`6d51a55`）。
+- **本机常驻服务跑在未受支持的运行时上（未处理，待 owner 决定）**：launchd 的 `data/tier0-serve.sh`（git 外）`exec /opt/homebrew/bin/node`，实测为 **v26.0.0**（2026-05-28 安装后未升级，早于 v26 首个 LTS 版本 v26.13.0）。undici 升级后 `guardedFetch` 在其上可用，所以本次改动不会破坏登录；但该版本不在 CI 矩阵内。建议钉到 fnm 的 22.23.x（与 `.nvmrc`、Docker 基线一致）或把 Homebrew Node 升到 26.15.x，并把这个启动脚本纳入版本控制。本轮**没有**改脚本，也没有重建 `dist/` 或重启服务。
+- **compose 的 llm-agent 放行 hub**（`7e3992f`）：该服务没有 `ZEUS_OUTBOUND_ALLOW_HOSTS`，hub 调用改走守卫后会被拒；image-smoke 只加载 `dist/index.js`，CI 抓不到。
+- **fence 升级为两层**（`e160e3b`、`fdbf03a`、`b6ba2eb`）：`eslint.config.js` 在 `src/**/*.ts` 上加 `no-restricted-globals`（`fetch`；不误报 `typeof fetch`、属性名、对象 key）、`no-restricted-syntax`（`globalThis.fetch`、`globalThis["fetch"]`）与 `no-restricted-imports`（undici 的 `fetch` / `request` / `stream` / `pipeline`），仅 `util/outbound-dns.ts` 豁免。逐写法用临时探针文件验证；现有树 lint 仍为 0 error、warning 数不变。AGENTS.md 约束 5 同步改为按引用描述。
+- **CI 矩阵加 26.x**（`395d572`）：v26 自 2026-10-28 起为 LTS，deferred #15 写的触发条件已到点。隔离副本在 26.15.1 上走完 verify 的 `npm ci` → build → `smoke:core`（50/50）。
+- **门禁自身的修补**：`vitest.clock-skew.config.ts` 改为 `mergeConfig` 继承主配置（`e6336e8`）——此前手抄漏了 `data/**` 排除，本机 52 个遗留 worktree 让时钟门禁报 180 条无关失败；doc-consistency 的 6 个控制锚点改为按校验词定位（`e427e9b`），不再随 `mcp.ts` / `store.ts` 的增删行自己变红；新增 `scripts/repin-doc-anchors.mjs`（`5f43abf`，`npm run doc:anchors[:write]`）重钉漂移的文档锚点。现有 163 个带词锚点里 158 个单行、5 个多行且首行均为校验词，新区间对全部锚点精确。演练：`mcp.ts` 上方插 2 行 → 门禁红 6 处 → 重钉 → 18/18。
+- **清旧**：删除 `src/orchestrator/` 的 23 个重导出 shim（`cc3d33e`）。`src` 33 处、`tests` 140 处、两个脚本 11 处改指 `core/orchestrator`，其中 `eval-run.mjs` 与 `bench-capacity.mjs` 是运行时加载 `dist/orchestrator/…`（CI eval-gate 走的路径）；隔离副本 build 后 `npm run evals` 全族通过。tsc 不清理旧产物，本地已有的 `dist/` 会残留 `dist/orchestrator/`，下次干净重建即消失。
+- **handoff 归档**（`bca8b54`）：按 Tier 0 文档规范与本文「归档惯例」，2026-11 及更早的 18 个日期段与 Recent changes 全表 184 条滚入 `docs/handoff-archive-2026-12-20.md`（原样搬运，冻结只读），本文件只留最新 5 条变更；667 KB → 443 KB。仍是超限文件：待办表与 Project documents 的单行长达数千字，要低于读取上限需要重写而不是搬运，**未做**。
+- **验证**：Node 22.23.4 与 26.15.1 两档上，typecheck、全量 **349 文件 / 3743 项**、lint（0 error）、build 类型检查、clock-skew 全部通过；`npm audit --omit=dev` 0 漏洞；三档运行时 `npm ci --dry-run` 无 EBADENGINE。
+- **留给后续**：① model-kit `auth.js` 的 `opts.fetch ?? fetch` 默认值是跨仓问题（zeus 自己传了 `guardedFetch`，其它消费方未必），未动 model-hub；② 内联页面脚本（supervisor 6970 行、board-page 1997 行、scheduled-page 1169 行）无类型、不在 lint 与 fence 范围内；③ `server.ts` 4480 行与 `task-lifecycle.ts` 2629 行的拆分排在锚点工具之后。
 
 ## 2026-12-17 T0-M10a a1：ACP 客户端落码 + codebuddy/doubao 能力探测 spike
 
