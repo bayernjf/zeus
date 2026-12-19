@@ -74,9 +74,9 @@ export const DEFAULT_MAX_SHIFT = 400;
  * @typedef {{ document: string, line: number, written: string, token: string, from: number, to: number, nextFrom: number, nextTo: number, shift: number }} Repin
  * @typedef {{ document: string, line: number, written: string, token: string, from: number, to: number, reason: string }} Stuck
  * @typedef {{ read: (path: string) => string[], exists: (path: string) => boolean, sources: string[], document?: string, maxShift?: number }} RepinDeps
- * @typedef {{ text: string, repins: Repin[], stuck: Stuck[], anchors: number, singleLine: number, wordOnFirstLine: number, bareName: number }} RepinResult
+ * @typedef {{ text: string, repins: Repin[], stuck: Stuck[], anchors: number, singleLine: number, multiValid: number, multiStartOnWord: number, bareName: number }} RepinResult
  * @typedef {{ write: boolean, maxShift: number }} RunOptions
- * @typedef {{ repins: Repin[], stuck: Stuck[], anchors: number, singleLine: number, wordOnFirstLine: number, bareName: number, changedFiles: number }} RunResult
+ * @typedef {{ repins: Repin[], stuck: Stuck[], anchors: number, singleLine: number, multiValid: number, multiStartOnWord: number, bareName: number, changedFiles: number }} RunResult
  */
 
 /**
@@ -95,7 +95,8 @@ export function repinText(text, deps) {
   const stuck = [];
   let anchors = 0;
   let singleLine = 0;
-  let wordOnFirstLine = 0;
+  let multiValid = 0;
+  let multiStartOnWord = 0;
   let bareName = 0;
 
   /** @param {number} offset @returns {number} */
@@ -140,7 +141,10 @@ export function repinText(text, deps) {
     if (from === to) singleLine += 1;
     const holds = to <= lines.length && lines.slice(from - 1, to).join('\n').includes(token);
     if (holds) {
-      if (lines[from - 1]?.includes(token)) wordOnFirstLine += 1;
+      if (from !== to) {
+        multiValid += 1;
+        if (lines[from - 1]?.includes(token)) multiStartOnWord += 1;
+      }
       return whole;
     }
     /** @type {number[]} */
@@ -164,7 +168,7 @@ export function repinText(text, deps) {
     return `\`${written}:${nextFrom}${toRaw === undefined ? '' : `-${nextTo}`} #${token}\``;
   });
 
-  return { text: next, repins, stuck, anchors, singleLine, wordOnFirstLine, bareName };
+  return { text: next, repins, stuck, anchors, singleLine, multiValid, multiStartOnWord, bareName };
 }
 
 /**
@@ -178,7 +182,7 @@ export function run(options, io) {
   const read = path => readFileSync(path, 'utf8').split('\n');
   const sources = sourceSet();
   /** @type {RunResult} */
-  const totals = { repins: [], stuck: [], anchors: 0, singleLine: 0, wordOnFirstLine: 0, bareName: 0, changedFiles: 0 };
+  const totals = { repins: [], stuck: [], anchors: 0, singleLine: 0, multiValid: 0, multiStartOnWord: 0, bareName: 0, changedFiles: 0 };
   for (const document of documentSet()) {
     const result = repinText(readFileSync(document, 'utf8'), {
       read,
@@ -189,7 +193,8 @@ export function run(options, io) {
     });
     totals.anchors += result.anchors;
     totals.singleLine += result.singleLine;
-    totals.wordOnFirstLine += result.wordOnFirstLine;
+    totals.multiValid += result.multiValid;
+    totals.multiStartOnWord += result.multiStartOnWord;
     totals.bareName += result.bareName;
     totals.repins.push(...result.repins);
     totals.stuck.push(...result.stuck);
@@ -208,7 +213,7 @@ export function run(options, io) {
   }
   const multiLine = totals.anchors - totals.singleLine;
   io.log(
-    `summary: ${totals.anchors} tokened anchors (${totals.singleLine} single-line, ${multiLine} multi-line of which ${totals.wordOnFirstLine - totals.singleLine} start on the word; ${totals.bareName} bare file names skipped); ${totals.repins.length} drifted and repinnable, ${totals.stuck.length} need a person` +
+    `summary: ${totals.anchors} tokened anchors (${totals.singleLine} single-line, ${multiLine} multi-line, ${totals.multiStartOnWord} of the ${totals.multiValid} valid multi-line ones start on their word; ${totals.bareName} bare file names skipped); ${totals.repins.length} drifted and repinnable, ${totals.stuck.length} need a person` +
       (options.write ? `; ${totals.changedFiles} file(s) rewritten` : ' (report only — pass --write to apply)'),
   );
   return totals;
