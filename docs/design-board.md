@@ -32,7 +32,7 @@ failed                   → blocked
 cancelled                → todo
 ```
 
-操作者拖拽仍受六态转移表约束（`src/board/model.ts`）：`backlog→todo`、`todo→in_progress|blocked`、`in_progress→in_review|todo|blocked`、`in_review→done|in_progress|blocked`、`blocked→todo|in_progress`、`done` 终态。运行同步是**投影**，允许跳列（例如 `todo` 直接 `done`），因此走 `setStatus` 而不是 `move`。
+操作者手动 `move` 受六态转移表约束（`src/board/model.ts`）：`backlog→todo`、`todo→in_progress|blocked`、`in_progress→in_review|todo|blocked`、`in_review→done|in_progress|blocked`、`blocked→todo|in_progress`、`done` 终态。**例外：未指派 assignee 且没有运行记录（`execution`）的个人追踪卡**（`isPersonalBoardTask`）允许通过 `move` 在六态之间任意切换（包括从 `done` 改回其他列），页面顶部的状态下拉框全量可选，不显示派发/评审流程按钮；一旦指派负责人或产生过运行记录，就回到严格状态机与评审门禁，之后即使清空 assignee 也不放宽。运行同步是**投影**，允许跳列（例如 `todo` 直接 `done`），因此走 `setStatus` 而不是 `move`。
 
 投影有两条触发路径，缺一条就会「跑完了但卡还停着」：
 
@@ -67,7 +67,7 @@ cancelled                → todo
 | GET | `/api/v1/board/tasks?status=` | 列卡 |
 | POST | `/api/v1/board/tasks` | 建卡（`assignee` 传角色/岗位引用；runtime 引用拒绝；不传 `organizationId` 时按下面的规则解析，不留空） |
 | GET/PATCH | `/api/v1/board/tasks/:id` | 读 / 改标题、描述、验收、负责人 |
-| POST | `/api/v1/board/tasks/:id/move` | 六态转移（非法转移 409） |
+| POST | `/api/v1/board/tasks/:id/move` | 六态转移（非法转移 409）；未指派且无运行记录的个人追踪卡可任意换列 |
 | POST | `/api/v1/board/tasks/:id/run` | 派发运行（`repo` 必填，`baseRef`/`instruction` 可选） |
 | POST | `/api/v1/board/tasks/:id/sync` | 把 org 任务状态投影回卡片 |
 | GET | `/api/v1/board/participants` | 可选负责人（角色 + 岗位） |
@@ -137,7 +137,8 @@ CLI 只走 HTTP，不开第二个 SQLite 写者；默认 `http://127.0.0.1:8787`
 - 单测/契约：`src/board/*.test.ts`、`src/core/persistence/board-store.test.ts`、`tests/board-http.test.ts` 合计 **64 例**（7 文件）；`src/core/org/task-worker.test.ts` **17 例**，其中三条钉 `onSettled`——成功回调、失败仍回调、回调抛错不改变任务终态。文档/可驱动面门禁随批更新。
 - 真实 e2e（2026-12-05）：临时 SQLite + 临时 git 仓 + 岗位绑 `codex`；CLI 建卡 `b-001` → `task run`（`task-mx9j175k-04ge1`）→ 轮询 `sync` 由 `running` 到 `done`；codex 在工作树写入 `BOARD_E2E.md`（`board run ok`）并提交，归档 `task-mx9j175k-04ge1.tar.gz`；卡片 `evidence` 记录 exit 0、worktree、result。
 - 自动回流 e2e（2026-12-15）：`b-048` 建卡**不传 org** → 自动落 `org:tier0-daily`；`POST .../run` 后 **30 秒**自行从 `in_progress` 进 `in_review`，evidence 带 gate `fast 1/1` 与 worktree，全程零手动 sync，`In Progress` 列归零。对照：同批 `b-046`（codebuddy 运行时）在推路径上线前停在 `in_progress`，而它的 org task 26 秒就已 `review`——正是这条 e2e 要防的形态。
-- 已验证的失败路径：缺 worktree 配置 → claim 失败、卡片 `blocked` 并带 `no workspace manager configured`；非法转移 409；无执行臂 503；依赖未完成 409。
+- 已验证的失败路径：缺 worktree 配置 → claim 失败、卡片 `blocked` 并带 `no workspace manager configured`；非法转移 409（已指派/已运行卡）；无执行臂 503；依赖未完成 409。
+- 个人追踪卡（2026-12-19）：隔离 `dist/http/serve.js` + SQLite + Playwright 实测未指派卡详情页 `#d-status` 六个状态全部可用，依次切换 `backlog→in_progress→done→backlog` 均成功，页面提示「未指派：个人追踪卡，可用上方状态下拉任意切换」；已指派卡 `todo→done` 仍经 HTTP 返回 409 `BOARD_CONFLICT`。
 
 ## 九、边界
 

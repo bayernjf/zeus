@@ -1,7 +1,7 @@
 ---
 name: apollo-board
 description: 在 zeus 的 Apollo 看板上建卡、查卡、改卡、流转状态和留言
-version: 0.4.0
+version: 0.5.0
 tags: [apollo, board, task, kanban]
 ---
 # Apollo 看板
@@ -24,7 +24,7 @@ tags: [apollo, board, task, kanban]
 | `board_get_task` | 读单卡详情：状态、负责人、验收标准、证据、诊断 |
 | `board_create_task` | 建卡：`title` 必填；带 `assignee` 默认落 `todo`，否则 `backlog`；不能指定起始列或直接建到 `done`；可带 `clientRef` 作为幂等键 |
 | `board_update_task` | 改标题 / 描述 / 验收标准 / 仓库 / 负责人（传 `null` 清空） |
-| `board_move_task` | 按合法状态机边流转卡片（仅工作列；不能 `move` 到 `done`） |
+| `board_move_task` | 按合法状态机边流转卡片（仅工作列；不能 `move` 到 `done`）；未指派且无运行记录的个人追踪卡可任意切换工作列状态 |
 | `board_add_comment` | 在卡内留言（`authorKind: "agent"` + `authorId` 署名） |
 | `board_run_task` | 派发运行（`repo` 缺省取卡上的仓库），仍受负责人与服务端评审门约束，不能关闭评审 |
 | `board_get_run` | 读运行状态：org task 状态、runtime、worktree、输出尾部、门禁结果与失败诊断 |
@@ -88,7 +88,9 @@ node /Users/jiangfeng/000mycodes/zeus/dist/board/cli.js task status b-001
 - 卡号是 `b-NNN` 形式，建卡成功后 stdout 会打印 `created [todo] b-012 标题 @agent:doubao`。
 - 归属组织：不传时按 assignee 所属组织落，再回退到默认组织；同一组织内的卡才能互相依赖。
 
-### 状态机（只能沿合法边 move，非法会报错）
+### 状态机（已指派/有运行记录的卡只能沿合法边 move，非法会报错）
+
+> **个人追踪卡例外**：未指派 assignee 且没有运行记录（`execution`）的卡可在看板页面或 `move` 中自由切换六种状态（含从 `done` 改回其他列），用于个人自行追踪；指派负责人或产生运行记录后恢复以下严格状态机，即使再清空 assignee 也不放宽。`board_move_task` 仍不接受 `done`，需要人工在页面或 HTTP 由 admin/operator 操作。
 
 - `backlog` → `todo`
 - `todo` → `in_progress` | `blocked`
