@@ -12,7 +12,10 @@
  *
  * 豁免见 CLIENT_SIDE_FETCH：guardedFetch 定义处包装全局 fetch；board /
  * scheduled 两个页面文件里的 `fetch(` 在内联给浏览器的脚本文本里，不经过
- * Node 出站。这是文本匹配，认空格和注释，只是一道轻量防线。
+ * Node 出站。这是文本匹配，认空格和注释，只是一道轻量防线；精确到语法树的
+ * 那一层在 eslint.config.js（no-restricted-globals / no-restricted-syntax /
+ * no-restricted-imports，范围同为 src/）。两层互补：这里抓得到内联脚本文本，
+ * 那里抓得到 `cond ? fetch : x`、`fetch.bind` 和从 undici 导入的请求 API。
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
