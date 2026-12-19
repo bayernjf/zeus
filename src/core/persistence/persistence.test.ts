@@ -418,6 +418,30 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     db.close();
   });
 
+  it('re-records a partially applied 0009 without duplicating its columns (C-7)', async () => {
+    const file = await freshFile();
+    const db = openSqlite(file);
+    // A full migrate lands 0009's columns and records it.
+    migrate(db);
+    const colsOf = (table: string) =>
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+    expect(colsOf('org_goals')).toEqual(expect.arrayContaining(['schedule_json', 'task_template_json']));
+
+    // Simulate a crash between `up` and `record`: the DDL is in place but the
+    // migration row was never written. Before the fix a re-run would execute
+    // the bare ALTER and throw "duplicate column name"; addColumnIfMissing
+    // keeps 0009 idempotent so the re-run skips the landed columns and simply
+    // re-records the migration.
+    db.prepare('DELETE FROM schema_migrations WHERE id = ?').run(MIGRATION_0009_ORG_GOAL_SCHEDULES);
+    expect(appliedMigrations(db)).not.toContain(MIGRATION_0009_ORG_GOAL_SCHEDULES);
+
+    expect(() => migrate(db)).not.toThrow();
+    expect(appliedMigrations(db)).toContain(MIGRATION_0009_ORG_GOAL_SCHEDULES);
+    // The columns are still single copies — no duplicate was created.
+    expect(colsOf('org_goals').filter((c) => c === 'schedule_json')).toHaveLength(1);
+    db.close();
+  });
+
   it('persists and reloads the org/task observability fields (0006)', async () => {
     const file = await freshFile();
     const db = openSqlite(file);

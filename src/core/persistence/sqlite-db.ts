@@ -45,9 +45,10 @@ function tightenDbFilePerms(location: string): void {
 let savepointSeq = 0;
 export function withSavepoint<T>(db: DatabaseSync, name: string, fn: () => T): T {
   // A savepoint name must be a single identifier; `SAVEPOINT roster-employee`
-  // would parse as subtraction. Sanitize the caller's tag (used only as a label
-  // prefix, never data) so dashes and friends cannot break the SQL.
-  const safeName = name.replace(/[^A-Za-z0-9_]/g, '_') || 'savepoint';
+  // would parse as subtraction, and a name starting with a digit (the
+  // migration ids are `0002_...`) is not a valid identifier at all. Prefix
+  // with a letter and strip anything but identifier characters.
+  const safeName = `sp_${name.replace(/[^A-Za-z0-9_]/g, '_')}`;
   const label = `${safeName}_${++savepointSeq}`;
   db.exec(`SAVEPOINT ${label};`);
   try {
