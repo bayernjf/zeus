@@ -95,7 +95,7 @@ cancelled                → todo
    - `payload = {system:'apollo', runtimeId, instruction, roleId}`，`instruction` 由描述 + 验收标准拼成；
    - `workspace = {baseRepo, baseRef?, policy:'archive'}`；
    - `dependsOn` 取依赖卡已落库的 `orgTaskId`；
-   - `idempotencyKey = board:<cardId>:run:<attempt>`。
+   - `idempotencyKey = board:<cardId>:run:<attempt>`；`<attempt>` 是该卡已有 org 任务数（按 idempotencyKey 前缀计数），首次为 0、失败后每次重跑递增，故失败重跑始终拿到全新任务而非重放旧终态；
 5. 有 worker：`claim` + `enqueue`，HTTP 返回 202；无 worker：`dispatch` 同步执行。
 6. 写 `execution`，再按 org 任务当前状态投影卡片；dispatch 抛错时卡片落 `blocked` 并写证据，不把卡留在 `in_progress`。
 7. worker 路径的收尾在 `TaskWorker`：任务离开 worker 时 `onSettled` 回调，把终态推回卡片（见 §二）。投影自身抛错只记 warn，不会把一次成功的跑改判成失败。
