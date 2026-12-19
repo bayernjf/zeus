@@ -39,9 +39,17 @@ export const hostSpawn: ApolloSpawn = (command, opts) =>
     // A Profile may supply environment (a CLI reads its own config from env).
     // Merge before the strip below so hub credentials can never be smuggled in
     // through a Profile.
-    const env = { ...process.env, ...(opts.env ?? {}) };
-    for (const key of ['MODEL_HUB_URL', 'MODEL_HUB_TOKEN', 'MODEL_HUB_BASE_URL', 'MODEL_HUB_API_KEY', 'MODEL_NAME']) {
-      delete env[key];
+    // `envMode: 'replace'` hands the child exactly the caller's environment —
+    // the chat one-shot path builds a buildChatChildEnv allow-list and must not
+    // inherit the host's ZEUS_*TOKEN*, DB paths or cloud credentials.
+    let env: NodeJS.ProcessEnv;
+    if (opts.envMode === 'replace') {
+      env = { ...(opts.env ?? {}) };
+    } else {
+      env = { ...process.env, ...(opts.env ?? {}) };
+      for (const key of ['MODEL_HUB_URL', 'MODEL_HUB_TOKEN', 'MODEL_HUB_BASE_URL', 'MODEL_HUB_API_KEY', 'MODEL_NAME']) {
+        delete env[key];
+      }
     }
     // Detached: the child leads its own process group so a timeout/cancel can
     // take any grandchildren (agent CLIs that spawn helpers) down with it. The

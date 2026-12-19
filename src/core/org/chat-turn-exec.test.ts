@@ -107,9 +107,10 @@ describe('buildChatPrompt', () => {
 })
 
 describe('createChatTurnExecutor', () => {
-  it('answers with the runtime stdout, strips banner and passes board env', async () => {
-    const spawn = vi.fn(async (_argv: string[], _opts: { env?: Record<string, string> }) =>
-      ok('{"type":"session","session_id":"1"}\n好，这就建卡'),
+  it('answers with the runtime stdout, strips banner and passes a restricted child env', async () => {
+    const spawn = vi.fn(
+      async (_argv: string[], _opts: { env?: Record<string, string>; envMode?: string }) =>
+        ok('{"type":"session","session_id":"1"}\n好，这就建卡'),
     );
     const run = await executor(spawn, {
       env: () => ({ ZEUS_BOARD_URL: 'http://127.0.0.1:8787', ZEUS_BOARD_TOKEN: 't' }),
@@ -124,7 +125,13 @@ describe('createChatTurnExecutor', () => {
     expect(run.requestedRuntime).toBe('doubao');
     expect(run.durationMs).toBe(7000);
     const opts = spawn.mock.calls[0]?.[1];
-    expect(opts?.env).toEqual({ ZEUS_BOARD_URL: 'http://127.0.0.1:8787', ZEUS_BOARD_TOKEN: 't' });
+    // The child env is an allow-list handed verbatim, not a merge over the host.
+    expect(opts?.envMode).toBe('replace');
+    // The board URL survives the allow-list; a ZEUS_*TOKEN never does.
+    expect(opts?.env?.ZEUS_BOARD_URL).toBe('http://127.0.0.1:8787');
+    expect(opts?.env?.ZEUS_BOARD_TOKEN).toBeUndefined();
+    // Base keys still reach the child.
+    expect(typeof opts?.env?.HOME).toBe('string');
     const argv = spawn.mock.calls[0]?.[0] ?? [];
     expect(argv[1]).toBe('-p');
     expect(argv[2]).toContain('[本轮]\n你好');

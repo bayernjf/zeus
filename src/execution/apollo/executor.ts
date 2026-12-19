@@ -111,7 +111,14 @@ export type ApolloSpawnResult = {
 
 export type ApolloSpawn = (
   command: string[],
-  opts: { cwd: string; signal: AbortSignal; timeoutMs: number; env?: Record<string, string> },
+  opts: {
+    cwd: string;
+    signal: AbortSignal;
+    timeoutMs: number;
+    env?: Record<string, string>;
+    /** 'replace' hands the child exactly `env`; default 'merge' layers `env` over the host environment. */
+    envMode?: 'merge' | 'replace';
+  },
 ) => Promise<ApolloSpawnResult>;
 
 /** Budget limits for one task; null means no budget is configured. */
