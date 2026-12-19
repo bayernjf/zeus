@@ -3,6 +3,8 @@
 // present a rotating credential to growth-os /mcp instead of the shared static
 // GROWTH_MCP_TOKEN.
 
+import { guardedFetch } from '../util/outbound-dns.js';
+
 const DEFAULT_REFRESH_AHEAD_MS = 60_000;
 
 export interface ServiceCredentialProviderConfig {
@@ -39,7 +41,7 @@ export class ServiceCredentialProvider {
 
   private async pull(): Promise<PullResponse> {
     const url = `${this.config.hubUrl.replace(/\/$/, '')}/pub/v1/service-credentials`;
-    const res = await fetch(url, { headers: { authorization: `Bearer ${this.config.projectToken}` } });
+    const res = await guardedFetch(url, { headers: { authorization: `Bearer ${this.config.projectToken}` } });
     if (!res.ok) {
       throw new Error(`credential pull rejected: ${res.status}`);
     }

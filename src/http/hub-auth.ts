@@ -20,6 +20,7 @@
  * the same trade the hub's own session cookie makes.
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { guardedFetch } from '../util/outbound-dns.js';
 
 /** What the hub tells us about the person behind a code. */
 export interface HubIdentity {
@@ -130,7 +131,7 @@ export class HubAuth {
   async exchangeCode(code: string, redirectUri: string): Promise<HubIdentity> {
     let response: Response;
     try {
-      response = await fetch(`${this.hubBase}/pub/v1/auth/token`, {
+      response = await guardedFetch(`${this.hubBase}/pub/v1/auth/token`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
