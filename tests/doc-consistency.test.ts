@@ -284,6 +284,22 @@ function relativeMdLinks(lines: DocLine[]): { at: number; target: string }[] {
   return out;
 }
 
+/** Line (1-based) of the first occurrence of `token` in `file`. Control anchors are
+ *  built from it instead of typed: a hard-coded line drifts with the file it cites,
+ *  so the control failed as drift itself before it had tested anything (an edit
+ *  above either target turned this file red together with the documents). */
+function lineOfToken(file: string, token: string): number {
+  const index = readFileSync(file, 'utf8').split('\n').findIndex(line => line.includes(token));
+  if (index < 0) throw new Error(`${file} no longer contains ${token}; pick another control target`);
+  return index + 1;
+}
+
+const PROTOCOL_VERSIONS_AT = lineOfToken('src/dataDomain/mcp.ts', 'SUPPORTED_PROTOCOL_VERSIONS');
+const INSIDE_ROOT_RANGE = (() => {
+  const at = lineOfToken('src/dataDomain/store.ts', 'isInsideRoot');
+  return `${at}-${at + 25}`;
+})();
+
 describe('documentation consistency', () => {
   it('scans a non-empty population, so it cannot pass by checking nothing', () => {
     expect(DOC_FILES.length).toBeGreaterThan(15);
@@ -707,8 +723,10 @@ describe('documentation consistency', () => {
     // Controls first: each failure shape is reported, the clean one is not.
     // The clean sample points at SUPPORTED_PROTOCOL_VERSIONS wherever it lives
     // now - adding the write step moved it (Active work 238), and a control that
-    // drifts stops testing the thing it was written for.
-    expect(anchorFindings(cite('src/dataDomain/mcp.ts:58-58 #SUPPORTED_PROTOCOL_VERSIONS'), read), 'a clean anchor must pass').toEqual([]);
+    // drifts stops testing the thing it was written for. The line is looked up,
+    // not typed, for the same reason.
+    const supported = `${PROTOCOL_VERSIONS_AT}-${PROTOCOL_VERSIONS_AT}`;
+    expect(anchorFindings(cite(`src/dataDomain/mcp.ts:${supported} #SUPPORTED_PROTOCOL_VERSIONS`), read), 'a clean anchor must pass').toEqual([]);
     expect(anchorFindings(cite('src/dataDomain/mcp.ts:47-48 #NOT_IN_RANGE'), read)).toEqual([expect.stringContaining('没有校验词')]);
     expect(anchorFindings(cite('src/dataDomain/mcp.ts:47-99999 #SUPPORTED_PROTOCOL_VERSIONS'), read)).toEqual([expect.stringContaining('超出文件长度')]);
     expect(anchorFindings(cite('src/dataDomain/nope.ts:1-2 #anything'), read)).toEqual([expect.stringContaining('锚点文件不存在')]);
@@ -734,17 +752,18 @@ describe('documentation consistency', () => {
 
     // Controls first, on the same code path the real run uses: each failure shape is
     // reported, and the clean ones - including the short form, which has to resolve for
-    // real rather than merely look like a path - are not.
-    expect(scan('docs/terminology.md', cite('src/dataDomain/store.ts:199-224 #isInsideRoot')).findings, 'a clean citation must pass').toEqual([]);
-    expect(scan('docs/terminology.md', cite('dataDomain/store.ts:199-224')).findings, 'a resolvable short form must pass').toEqual([]);
+    // real rather than merely look like a path - are not. The range is located by its
+    // word (INSIDE_ROOT_RANGE) so an edit above it does not turn these controls red.
+    expect(scan('docs/terminology.md', cite(`src/dataDomain/store.ts:${INSIDE_ROOT_RANGE} #isInsideRoot`)).findings, 'a clean citation must pass').toEqual([]);
+    expect(scan('docs/terminology.md', cite(`dataDomain/store.ts:${INSIDE_ROOT_RANGE}`)).findings, 'a resolvable short form must pass').toEqual([]);
     expect(scan('docs/terminology.md', cite('src/dataDomain/gone.ts:12 #anything')).findings).toEqual([expect.stringContaining('解析不到文件')]);
     expect(scan('docs/terminology.md', cite('dataDomain/storre.ts:199-224')).findings).toEqual([expect.stringContaining('解析不到文件')]);
     expect(scan('docs/terminology.md', cite('src/dataDomain/store.ts:1-99999 #x')).findings).toEqual([expect.stringContaining('越界')]);
-    expect(scan('docs/terminology.md', cite('src/dataDomain/store.ts:199-224 #NoSuchWord')).findings).toEqual([expect.stringContaining('没有校验词')]);
-    expect(scan('docs/terminology.md', [cite('src/dataDomain/store.ts:199-224 #isInsideRoot'), cite('src/dataDomain/store.ts:199-224')].join(' 与 ')).findings).toEqual([
+    expect(scan('docs/terminology.md', cite(`src/dataDomain/store.ts:${INSIDE_ROOT_RANGE} #NoSuchWord`)).findings).toEqual([expect.stringContaining('没有校验词')]);
+    expect(scan('docs/terminology.md', [cite(`src/dataDomain/store.ts:${INSIDE_ROOT_RANGE} #isInsideRoot`), cite(`dataDomain/store.ts:${INSIDE_ROOT_RANGE}`)].join(' 与 ')).findings).toEqual([
       expect.stringContaining('契约只守了一半'),
     ]);
-    expect(scan('docs/terminology.md', cite('src/dataDomain/store.ts:199-224 #isInsideRoot') + '、' + cite(':91')).findings).toEqual([expect.stringContaining('续写形式')]);
+    expect(scan('docs/terminology.md', cite(`src/dataDomain/store.ts:${INSIDE_ROOT_RANGE} #isInsideRoot`) + '、' + cite(':91')).findings).toEqual([expect.stringContaining('续写形式')]);
     expect(scan('docs/terminology.md', cite('registry.ts:210')).findings).toEqual([expect.stringContaining('只写了文件名')]);
     // A ledger is held to resolving only, not to the all-or-nothing rules.
     expect(scan('handoff.md', cite('src/dataDomain/store.ts:199-224')).findings).toEqual([]);
