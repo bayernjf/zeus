@@ -25,7 +25,12 @@
  *      is visible there; the base repo is untouched.
  *   5. review settlement: the run parks in `review`, the card projects to
  *      `in_review`, and the transition note names `employee <staffId> · <runtime>`.
- *   6. fail-closed: `positionId` on createTask is 404 POSITION_NOT_FOUND and the
+ *   6. review accept loop: a dirty base checkout blocks acceptance with 409
+ *      TASK_CONFLICT + `details.workspaceMerge`; the card/task stay in review
+ *      across a real process restart and the worktree is kept; after cleaning
+ *      the base, a retry accepts, merges the worktree commit into the base
+ *      branch, and lands both task and card in `done`.
+ *   7. fail-closed: `positionId` on createTask is 404 POSITION_NOT_FOUND and the
  *      removed position routes are 404 (not silently alive).
  *
  * Run: `npm run e2e:employee` (after `npm run build`; node 24 recommended).
@@ -253,7 +258,7 @@ async function main() {
   delete env.ZEUS_AUDIT_GATE_CONFIG;
   delete env.ZEUS_APOLLO_ARM;
 
-  const server = startServer({ env, logFile });
+  let server = startServer({ env, logFile });
   try {
     await waitHealth(baseUrl);
     const api = makeApi(baseUrl);
@@ -272,6 +277,19 @@ async function main() {
       expect: 201,
     })).body;
     check('team created', Boolean(team.id));
+
+    const owner = (await api('/api/v1/org/employees', {
+      method: 'POST',
+      body: {
+        organizationId: org.id,
+        teamId: team.id,
+        name: '验证负责人',
+        type: 'human',
+        authority: { org: 'owner' },
+      },
+      expect: 201,
+    })).body;
+    check('human owner created', owner.authority?.org === 'owner', JSON.stringify(owner.authority));
 
     // 2 ── skill catalog guards
     const ghost = await api('/api/v1/org/employees', {
@@ -398,6 +416,67 @@ async function main() {
     }
     const baseHead = git(['log', '-1', '--pretty=%s'], repo);
     check('base repo untouched', baseHead === 'base', baseHead);
+
+    // 8 ── review accept closed loop + merge-blocked persistence
+    // A dirty tracked change in the base checkout must block acceptance; the
+    // card and task stay in review across a real process restart, and a clean
+    // retry merges the worktree commit back into the base branch.
+    writeFileSync(join(repo, 'README.md'), '# e2e base repo\nlocal uncommitted change\n');
+    const dirtyAccept = await api(`/api/v1/board/tasks/${card.id}/review/accept`, {
+      method: 'POST',
+      body: { reviewer: owner.staffId },
+    });
+    check(
+      'dirty base blocks accept with 409 TASK_CONFLICT',
+      dirtyAccept.status === 409 && dirtyAccept.body?.code === 'TASK_CONFLICT',
+      `${dirtyAccept.status} ${JSON.stringify(dirtyAccept.body)}`,
+    );
+    check(
+      'blocked accept reports workspaceMerge=dirty',
+      dirtyAccept.body?.details?.workspaceMerge?.status === 'dirty',
+      JSON.stringify(dirtyAccept.body?.details),
+    );
+    const blockedCard = (await api(`/api/v1/board/tasks/${card.id}`, { expect: 200 })).body;
+    check('blocked accept keeps card in_review', blockedCard.status === 'in_review', blockedCard.status);
+    const blockedTask = (await api(`/api/v1/org/tasks/${orgTaskId}`, { expect: 200 })).body;
+    check('blocked accept keeps org task in review', blockedTask.status === 'review', blockedTask.status);
+    check(
+      'blocked accept keeps the worktree',
+      typeof workspacePath === 'string' && existsSync(workspacePath),
+      String(workspacePath),
+    );
+
+    await stopServer(server);
+    server = startServer({ env, logFile });
+    await waitHealth(baseUrl);
+    const persistedCard = (await api(`/api/v1/board/tasks/${card.id}`, { expect: 200 })).body;
+    check('blocked card stays in_review after restart', persistedCard.status === 'in_review', persistedCard.status);
+    check(
+      'blocked card keeps its execution link after restart',
+      persistedCard.execution?.orgTaskId === orgTaskId,
+      JSON.stringify(persistedCard.execution),
+    );
+    const persistedTask = (await api(`/api/v1/org/tasks/${orgTaskId}`, { expect: 200 })).body;
+    check('blocked org task stays in review after restart', persistedTask.status === 'review', persistedTask.status);
+
+    writeFileSync(join(repo, 'README.md'), '# e2e base repo\n');
+    const accepted = await api(`/api/v1/board/tasks/${card.id}/review/accept`, {
+      method: 'POST',
+      body: { reviewer: owner.staffId },
+    });
+    check('clean retry accepts the review', accepted.status === 200, `${accepted.status} ${JSON.stringify(accepted.body)}`);
+    const acceptedCard = accepted.body?.task ?? accepted.body;
+    check('card reaches done after accept', acceptedCard?.status === 'done', acceptedCard?.status);
+    const acceptedTask = (await api(`/api/v1/org/tasks/${orgTaskId}`, { expect: 200 })).body;
+    check('org task reaches done after accept', acceptedTask.status === 'done', acceptedTask.status);
+    check(
+      'org task records workspaceMerge=merged',
+      acceptedTask.result?.workspaceMerge?.status === 'merged',
+      JSON.stringify(acceptedTask.result?.workspaceMerge),
+    );
+    check('merged run file is present on the base branch', existsSync(join(repo, 'e2e-employee-proof.txt')));
+    const mergedBaseHead = git(['log', '-1', '--pretty=%s'], repo);
+    check('base branch head moved to a merge commit', mergedBaseHead.startsWith('Merge '), mergedBaseHead);
 
     // 7 ── fail-closed
     const legacy = await api('/api/v1/org/tasks', {
