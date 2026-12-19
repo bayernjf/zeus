@@ -9,6 +9,7 @@ import {
   BOARD_CLIENT_REF_MAX_CHARS,
   assertBoardTransition,
   isBoardStatus,
+  isPersonalBoardTask,
   type BoardExecution,
   type BoardStatus,
   type BoardTask,
@@ -314,13 +315,20 @@ export class BoardService {
     return this.store.put(next);
   }
 
-  /** Operator-initiated move across the six columns; transitions are strict. */
+  /**
+   * Operator-initiated move across the six columns. Assigned/executed cards
+   * follow strict workflow edges; unassigned cards with no execution are
+   * personal tracking notes and may move freely between any columns.
+   */
   move(id: string, to: BoardStatus): BoardTask {
     if (!isBoardStatus(to)) {
       throw new BoardError(`unknown board status: ${to}`, 'BOARD_VALIDATION');
     }
     const task = this.get(id);
     if (task.status === to) return task;
+    if (isPersonalBoardTask(task)) {
+      return this.store.put({ ...task, status: to, updatedAt: this.now() });
+    }
     try {
       assertBoardTransition(task.status, to);
     } catch (error) {

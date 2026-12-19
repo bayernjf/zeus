@@ -415,7 +415,7 @@ ${ZEUS_FAVICON_LINK}
 <div id="create" class="overlay hidden">
   <div class="modal">
     <h2>新建任务</h2>
-    <p class="hint">卡片先落在 Backlog；指派 Agent 员工后进入 Todo。填好仓库并勾选「创建后立即派发」即可建卡即开工；也可以只建卡稍后再派发。</p>
+    <p class="hint">未指派时可作为个人追踪卡，随时自由切换状态；指派 Agent 员工并填好仓库后进入 Todo，可勾选「创建后立即派发」建卡即开工，也可以只建卡稍后再派发。</p>
     <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加上时间本地化"></div>
     <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
@@ -1302,6 +1302,10 @@ ${ZEUS_FAVICON_LINK}
     return list;
   }
 
+  function isPersonalBoardTask(task) {
+    return !!(task && !task.assignee && !task.execution);
+  }
+
   function readableBoardError(error) {
     var msg = (error && error.message) || '未知错误';
     if (/repo is required/i.test(msg)) return '缺少仓库：请填写仓库路径后再派发';
@@ -1420,7 +1424,14 @@ ${ZEUS_FAVICON_LINK}
       }).join('') + '</ul>';
     }
 
-    if (status === 'backlog') {
+    var personal = isPersonalBoardTask(task);
+    if (personal) {
+      nextStatus.textContent = '未指派：个人追踪卡，可用上方状态下拉任意切换';
+      addRow('负责人', who);
+      addRow('仓库', repo);
+      addRow('运行时', rt);
+      detail.innerHTML = rows.join('');
+    } else if (status === 'backlog') {
       nextStatus.textContent = '等待整理：补全信息后移到 Todo';
       addRow('负责人', who);
       addRow('仓库', repo);
@@ -1519,7 +1530,7 @@ ${ZEUS_FAVICON_LINK}
       }
     }
 
-    if (status !== 'done') {
+    if (!personal && status !== 'done') {
       var moves = MOVE_LABELS[status] || {};
       Object.keys(moves).forEach(function (to) {
         var btn = document.createElement('button');
@@ -1565,8 +1576,10 @@ ${ZEUS_FAVICON_LINK}
     var dot = document.getElementById('d-swatch');
     for (var c = 0; c < COLS.length; c++) if (COLS[c][0] === task.status) dot.style.background = COLS[c][2];
     var statusSelect = document.getElementById('d-status');
+    var personal = isPersonalBoardTask(task);
+    statusSelect.title = personal ? '个人追踪卡：可任意切换状态' : '';
     statusSelect.innerHTML = COLS.map(function (col) {
-      var disabled = col[0] !== task.status && TRANS[task.status].indexOf(col[0]) < 0;
+      var disabled = !personal && col[0] !== task.status && TRANS[task.status].indexOf(col[0]) < 0;
       return '<option value="' + col[0] + '"' + (disabled ? ' disabled' : '') + '>' + col[1] + '</option>';
     }).join('');
     statusSelect.value = task.status;

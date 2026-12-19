@@ -93,7 +93,7 @@ describe('board page M10e P2 polish', () => {
     expect(next).toContain('合并被阻塞：');
     expect(next).toContain('已运行');
     expect(next).toContain('syncBtn.classList.remove');
-    expect(next).toContain("if (status !== 'done')");
+    expect(next).toContain('if (!personal && status !== \'done\')');
     expect(next).toContain('gateHtml(gate');
     expect(next).toContain('原始输出 / 证据');
     expect(next).toContain('运行输出摘要（末尾）');
@@ -125,6 +125,18 @@ describe('board page M10e P2 polish', () => {
     expect(open).toContain('loadDetailExtras(id)');
     expect(open).toContain('loadArtifacts(id)');
     expect(BOARD_PAGE_HTML).toContain('function renderDetailArtifacts()');
+  });
+
+  it('lets unassigned personal cards switch to any status from the detail select', () => {
+    expect(BOARD_PAGE_HTML).toContain('function isPersonalBoardTask(task)');
+    const open = between('function openDetail(id, silent)', 'function closeDetail()');
+    expect(open).toContain('var personal = isPersonalBoardTask(task);');
+    expect(open).toContain('!personal && col[0] !== task.status');
+    expect(open).toContain('个人追踪卡：可任意切换状态');
+    const next = between('function renderDetailNext(task, diag)', 'function loadDetailExtras(id)');
+    expect(next).toContain('if (personal)');
+    expect(next).toContain('个人追踪卡，可用上方状态下拉任意切换');
+    expect(next).toContain("if (!personal && status !== 'done')");
   });
 
   it('explains merge blocks, keeps the dialog open and maps dispatch errors to human words', () => {
