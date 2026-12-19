@@ -13,6 +13,8 @@
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
+  DecisionError,
+  DecisionRecordNotFoundError,
   OrgService,
   OrgServiceError,
   RosterService,
@@ -42,6 +44,15 @@ export function statusForOrgError(code: string): number {
   return 400;
 }
 
+/** Map a core DecisionError to its HTTP status (mirrors decision-v1); a
+ *  rejected / timed-out decision re-entered through task resume is a 409
+ *  state conflict, not a service outage (C-6). */
+function statusForDecisionError(code: string): number {
+  if (code === 'POLICY_NOT_FOUND') return 500;
+  if (code === 'GRADE_REQUIRES_APPROVAL' || code === 'IDEMPOTENCY_CONFLICT' || code === 'APPROVAL_TIMEOUT') return 409;
+  return 400;
+}
+
 export function sendOrgError(reply: FastifyReply, thrown: unknown): FastifyReply {
   if (thrown instanceof OrgServiceError) {
     return reply.code(statusForOrgError(thrown.code)).send({
@@ -51,6 +62,28 @@ export function sendOrgError(reply: FastifyReply, thrown: unknown): FastifyReply
       ...(thrown.details !== undefined ? { details: thrown.details } : {}),
     });
   }
+  // C-6: a resumed task re-enters the decision service. A decision already
+  // settled (rejected / timed out / auto-closed) throws a typed DecisionError
+  // or a missing-record error — an expected state, mapped to its real status
+  // instead of a blanket 500 that reads like the service is down.
+  if (thrown instanceof DecisionRecordNotFoundError) {
+    return reply.code(404).send({
+      code: 'DECISION_NOT_FOUND',
+      message: thrown.message,
+      retryable: false,
+    });
+  }
+  if (thrown instanceof DecisionError) {
+    return reply.code(statusForDecisionError(thrown.code)).send({
+      code: thrown.code,
+      message: thrown.message,
+      retryable: thrown.retryable,
+      ...(thrown.details !== undefined ? { details: thrown.details } : {}),
+    });
+  }
+  // C-6: any other throw is an unexpected server bug. Surface a fixed 500
+  // without echoing its message (paths, operator text) and log it server-side.
+  reply.log.error({ err: thrown }, 'unhandled org error');
   return reply.code(500).send({
     code: 'INTERNAL_ERROR',
     message: 'org service failed',
@@ -177,14 +210,24 @@ export async function resumeTaskRoute(
   try {
     const id = (request.params as { id: string }).id;
     const body = request.body as { decision?: string; approver?: string; comment?: string } | undefined;
-    const approval: ApprovalRequest | undefined =
-      body && body.decision && body.approver
-        ? {
-            decision: body.decision as 'approve' | 'reject',
-            approver: body.approver,
-            ...(body.comment !== undefined ? { comment: body.comment } : {}),
-          }
-        : undefined;
+    let approval: ApprovalRequest | undefined;
+    if (body && body.decision && body.approver) {
+      // C-6: validate the verdict before it reaches the decision service; an
+      // unknown value must be a 400, not a pass-through that surfaces later
+      // as an opaque 500.
+      if (body.decision !== 'approve' && body.decision !== 'reject') {
+        return reply.code(400).send({
+          code: 'VALIDATION_FAILED',
+          message: `decision must be "approve" or "reject", got "${body.decision}"`,
+          retryable: false,
+        });
+      }
+      approval = {
+        decision: body.decision as 'approve' | 'reject',
+        approver: body.approver,
+        ...(body.comment !== undefined ? { comment: body.comment } : {}),
+      };
+    }
     if (worker) {
       // Async: approve + claim synchronously, then run on the worker.
       const { task } = await org.claimResume(id, approval);
