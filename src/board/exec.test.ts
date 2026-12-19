@@ -313,6 +313,30 @@ describe('runBoardTask', () => {
     // counter silently dropped).
     expect(enqueued.enqueued).toHaveLength(3);
   });
+
+  it('re-claims a run rejected back to pending instead of blocking the card (A-2)', async () => {
+    const fake = fakeOrg();
+    const cards = board();
+    const card = await cards.create({
+      title: 'reject + re-run',
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
+    });
+    const enqueued = worker();
+    const deps = { board: cards, org: fake.org, executor, worker: enqueued };
+
+    const first = await runBoardTask(deps, card.id, { repo: '/tmp/repo' });
+    const orgTaskId = first.execution!.orgTaskId;
+    // A reviewer rejects the run: it is put back to pending (the card stays
+    // re-runnable). Before A-2 a re-run saw a non-terminal linked task and threw
+    // "active run" — a rejected card had no way to run again.
+    fake.tasks.get(orgTaskId)!.status = 'pending';
+
+    const second = await runBoardTask(deps, card.id, { repo: '/tmp/repo' });
+    // The same run is re-claimed (not a fresh task) and re-queued.
+    expect(second.execution!.orgTaskId).toBe(orgTaskId);
+    expect(enqueued.enqueued).toContain(orgTaskId);
+    expect(fake.created).toHaveLength(1);
+  });
 });
 
 describe('syncBoardTask', () => {
