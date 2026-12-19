@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-16
+> 最近同步：2026-12-19
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -27,7 +27,7 @@
 | P3-06 | team pipeline 决策 + 第二批清旧（apollo roles/profiles 面） | planned | p2 | owner | 决策：**冻结，不删不迁**。实测活库 `GET /api/v1/apollo/roles · teams · profiles` 全为 `[]`，唯一 apollo 任务 `pipeline:null, roleId:null, teamId:null`——这套 2629 行 DAG/审批内核一次没被真实用过，但它是「每步不同 Profile 的串行流水线」唯一现成实现，删无收益、迁要 3–5 天且给新模型硬塞「步骤」概念 | 不投入、不修 bug（除非挡住员工链）；文档已标 dormant；真要做流水线时再回来评估 | 2026-12-14 |
 | P3-07 | 缩窄版：下线 position 路由（已做）／drop 旧表（转 P3-07b） | done | p1 | self | P3-07b 已完成 | 五条 v1 路由与 handler 已删，路由普查 221；契约测试改 employee 口径 | 2026-12-14 |
 | P3-07b | drop 旧 schema 与执行分支 | done | p2 | self | 已落码：迁移 0025（legacy runtime snapshot）+ 0026（drop `positions`/`departments`/`position_id`）；`positionPlan`/`matchPosition` 及 `getPosition`/`listPositions`/`putPosition`/`assignAgent` 已从 OrgService 删；`createTask` 保留 positionId fail-closed（404 `POSITION_NOT_FOUND`）；14 个测试文件 32 处岗位夹具全改 employee 口径；真实库 0025/0026 已执行 | 全量 **3401/3401**（node 24 复跑全绿；期间一次 `agent-dev-adapter` 并发超时抖动，单跑 8/8 绿，非回归）、typecheck/build 过、doc-consistency 18/18；真实库 `positions`/`departments` 表与 `position_id` 列已 drop，31 条归档卡带 `legacyPositionRuntime` 仍按 id 可读 | 2026-12-14 |
-| P3-08 | employee 执行面 E2E（apollo + 假 CLI） | done | p1 | self | - | `npm run e2e:employee`（`scripts/e2e-employee.mjs`）真 serve + SQLite + worktree，26 条断言全过；`e2e:m7` 退役后的执行面空白由此补上 | 2026-12-14 |
+| P3-08 | employee 执行面 E2E（apollo + 假 CLI） | done | p1 | self | - | `npm run e2e:employee`（`scripts/e2e-employee.mjs`）真 serve + SQLite + worktree，**41 条断言**全过（含 review accept 成功合并闭环 + dirty base 409/重启持久化/清理后重试合并）；`e2e:m7` 退役后的执行面空白由此补上 | 2026-12-19 |
 | P3-09 | 退役旧 `/api/org/*` 面 + 组织页改读 v1 | done | p1 | self | - | 13 条路由整块删（chart/accountability/部门建编·成员·lead/seatGrants×4/briefing/first-task），路由 221 → **208**（6 公开 + 202 bearer）；监督台组织页改只读消费 v1 organizations/teams/employees + 员工档案展开；作战室责任链面板删除（读空部门表恒 unassigned）；删 3 个旧测试文件（3378/3378） | 2026-12-14 |
 | P3-10 | 清 onboarding 模块与 seatGrant 装配 | done | p3 | self | - | 删 `src/onboarding/`（3 文件 728 行）+ `tests/onboarding.test.ts`；拆掉 boot/serve/server/runtime-state/stats 的 seatGrantLedger 接线与快照字段；`src/index.ts` 撤 6 条导出（148 → 142），历史审计引用改写；全量 3358/3358 | 2026-12-14 |
 | P3-11 | 清 `OrgRegistry` 部门模型（`src/org/` 313 行） | done | p3 | self | - | 删 `src/org/`（department/registry/chart/accountability/types 5 文件）+ `tests/org.test.ts`、`tests/org-registry.test.ts`；`classifyOrgError`/`mapOrgError`（与 runtime 版重复的纯别名）一并删；`/api/state` 去 departments 计数、快照去 `org` 段、serve 去注入、`src/index.ts` 撤 7 条导出（142 → 135）；全量 3333/3333 | 2026-12-14 |
@@ -53,9 +53,13 @@
 | P4-20 | nudge 建卡 403 csrf_required（浏览器已登录 model-hub） | done | p1 | self | hub 会话 cookie 在写请求上先于 `Authorization: Bearer` 被判成 csrf_required，nudge 等机器客户端被误伤。`requireBearer`/`requireServiceScope` 改为先校验显式 bearer：有效直接放行，无效 401；没有 bearer 时才走 hub cookie + x-zeus-csrf。补 `tests/hub-auth.test.ts` 用例（带 cookie 的写请求加正确 bearer 放行、错误 bearer 401）；nudge 侧 3 处 fetch 加 `credentials: 'omit'`（ND-48）。验证：hub-auth 14/14，已重启 launchd | `src/http/server.ts`、`tests/hub-auth.test.ts` | 2026-12-17 |
 | T0-M8 | daily 卡自动 accept（09:00 无人值守自闭环） | done | p2 | owner | P4-04 | 脚本加 `TIER0_DAILY_ACCEPT`（默认关，launchd 包装 `data/tier0-daily.sh` 里开 `1`）；命中 `in_review` 时调 `POST /review/accept`，成功记 `[accepted]`、失败记 `[accept-failed]` 并保留 in_review 交人工，绝不把审失败当跑失败；`already` 分支也补审，覆盖「前一天的卡停在 in_review」；新增 `--selftest-accept`（假 id 验请求形状与错误处理：404 `BOARD_NOT_FOUND`、exit 0）。按 launchd 环境复跑今日：`[already-done] {"status":"done","accepted":false}`，不误动已 done 卡。首跑在 12-16 09:00 | 2026-12-15 |
 | ND-20 | 看板「新建任务」弹窗加 nudge 引导 | done | p3 | owner | T0-M7 | 分发定为「未打包、只给本机」，理由与升级路径写进 `nudge/README.md` 的「分发（Tier 0：只给本机）」；引导只落一句 hint（建卡弹窗顶部），不做扩展探测、不加首屏横幅；顺带把 README 里 zeus 地址默认 `8787` 与本机 `8790` 的偏差写清 | 2026-12-15 |
-| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | planned | p0 | self | a5 可选项仅剩会话重命名/删除与空态展示 role 与技能；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制），全量 335 files / 3540 tests 绿、build 过 | 2026-12-18 |
+| T0-M10a | 第一部分 MVP 体验打磨 M10a：流式最小闭环（fake ACP server + ACP 客户端 + SSE + 聊天壳） | done | p0 | self | a5 可选项（会话重命名/删除与空态 role/技能/建议开场）已于 2026-12-18 落地；发送中「停止」已随 M10b b1 落地；M10b b1–b5 已全部完成；a0–a4、a6 与 a5 全部主项已完成，见下方 §M10a | a0 fake ACP server `beeddae`（4 场景 + 8 例）；a1 `src/core/org/acp-client.ts` + 8 例 + 两 runtime 能力探测表已落；a2 迁移 0035 四层基数模型 + 事务删除已落；a3 turn 状态机 + 消息行生命周期 + 启动收口已落（`cb84e62`/`242d976`/`c20f26d`）；a4 真流式 SSE + 快照重连 + 写库节流；a6 允许清单三态 + `acp` 能力位（`937985e` 等 4 个 commit）；a5 权限应答通路（`f224a88`/`89e3d33`/`b3d0935`）+ 前端流式渲染（`1981513`）+ 布局 V1（`9006588`/`437a20c`/`2ad57ea`/`8ad4014`/`de16e60`）+ 输入区收口（技能白名单/多行自适应/代码块复制）+ a5 尾巴（会话 hover 重命名/删除 + 空态 role/技能/建议开场 + DELETE 会话路由与私有工作区清理），全量 346 files / 3678 tests 绿、build 过 | 2026-12-18 |
+| T0-M10b | 第一部分 MVP 体验打磨 M10b：停止 / 取消 / 重试 / 幂等 / 并发限制 | done | p0 | self | 设计稿 §2.6 停止五步、重试新 attempt、clientRequestId 幂等与并发限制已落码并经真机验收；见下方 §T0-M10b 与 §T0-M10b 真机验收 | 停止五步 + 前端停止按钮；POST /api/v1/chat/turns/:turnId/retry 新 attempt 保留历史；clientRequestId 唯一索引幂等；全局/每员工并发上限 409 文案收口；可读失败卡与 raw detail 折叠；`e9eaa30`/`47a10ec`；验收时全量 339 files / 3603 tests 绿 | 2026-12-18 |
 | T0-M10c | 第一部分 MVP 体验打磨 M10c：工作区绑定与权限卡 | done | p0 | self | 设计稿 §2.6 第 15、18–21、26、27 条已全部落码并有测试覆盖；见下方 §T0-M10c | 私有工作区（`<data>/chat-workspaces/<conversationId>/` 0700）+ 迁移 0036（会话工作区字段/权限模式/`chat_session_generations`）+ realpath 防逃逸 + 子进程 env allowlist + 权限策略（ask：区内读/写允许、命令与区外询问、敏感与破坏性直接拒）+ TTL 默认 5 分钟落 `expired` + 首答获胜条件更新 + 切换工作区路由（仅空闲、白名单仓库、generation 重开、授权清空、系统消息）+ 监督台 chip/确认弹窗/三选一权限卡；全量 343 files / 3643 tests 绿 | 2026-12-18 |
 | T0-M10d | 第一部分 MVP 体验打磨 M10d：会话续接与重启恢复 | done | p0 | self | 设计稿 §2.6 第 16、23–25 条已全部落码并有测试覆盖；见下方 §T0-M10d | generation 四层落库（`updateSessionGeneration` 回填 acp_session_id/快照）+ 跨轮与重启 `session/load`/`session/resume` 续接（load 优先、fail 重开重建历史+系统消息）+ profile 快照跨重启生效 + systemPrompt 协议字段（探测 `sessionCapabilities.systemPrompt`，不支持走首轮身份上下文块；load/resume 重发快照身份）+ `profile.skills` 白名单 fail-closed（前端/后端/技能目录三处同口径，去掉 `/skillId` 文本 hack）+ ACP 限流 fallback（仅无正文/工具副作用前，新 generation+新 attempt，重建最近 12 条/32000 上下文+系统消息；有半截内容只失败保留） | 2026-12-18 |
+| T0-M10e | 第一部分 MVP 体验打磨 M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发） | done | p0 | self | 设计稿 §3.4 四条验收已落码并经真机验收；见下方 §T0-M10e（M10f 已完成，见 T0-M10f 行） | 卡面信息层级与来源/运行时/状态点、详情首屏「现在该做什么」六态动作（评审通过/驳回不依赖 Tab）、只读诊断 `insight.ts` + detail 路由 `diagnostics`（失败人话/门禁/证据/nudge 来源）、过滤搜索、时间本地化、去拖拽；新建弹窗字段顺序与 autorun 勾选；`eslint.config.js` 忽略 `data/` 后全仓 lint 0 error；全量 348 files / 3700 tests 绿 | 2026-12-18 |
+| T0-M10f | 第一部分 MVP 体验打磨 M10f：Nudge P3（卡片显式自动派发 · 编辑器一致性 · 看板来源回显） | done | p0 | self | 设计稿 §4.3 四条验收已落码并经 Playwright 扩展 + mock zeus 真机验收；见 nudge/handoff.md ND-49 | 页内卡与 editor 显式「建卡后立即派发」勾选（默认随设置、无指派禁用并说明）；字段顺序 note→acceptance→assignee→repo→autorun；创建中禁用+文案、失败保留原始错误与草稿可重试、成功显示 b-0xx + 在看板打开链接；`shouldAutorun` 不进建卡 body；描述结构被 zeus M10e parseNudgeCapture 中英解析；nudge 55/55 | 2026-12-18 |
+| MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -512,6 +516,118 @@
 - `npm run typecheck`、`npm run build` 过；改动文件 eslint 0 错；页面内联脚本 `node --check` 过。
 - 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**345 files / 3666 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿（`serve.ts` 一行位移把 `docs/deferred-items.md` 的 `serve.ts:1201` 重钉为 `1202`）。
 - 提交：见下方 git log（feat + docs 两个原子提交）。
+
+## 2026-12-18 T0-M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发）
+
+对应设计稿 §3 与验收 §3.4 四条、任务书 M10e。未新增/删改路由（看板仍走既有 `/api/v1/board/*`，列表接口 payload 不变）。
+
+### 交付判定 ↔ 验收落点
+
+- **§3.4-1（todo→派发→in_progress 耗时→in_review 门禁/产物→通过合并 done，每步都有状态与下一步）**：详情首屏 `renderDetailNext` 覆盖 backlog/todo/in_progress/in_review/blocked/done 六态；`setDetailTab` 只切 Tab 与保存按钮，评审/派发/同步动作全部留在首屏、不依赖当前 Tab；in_review 展示 Run/负责人/运行时/耗时/门禁 `passed/total`/输出摘要/可下载产物，merge-blocked 显示中文阻塞提示并保留弹窗；done 隐藏动作按钮与流转按钮。真实库副本的 b-051(todo)、b-053(in_review)、b-054(done)、b-052(blocked) 在隔离实例逐张开卡验证。
+- **§3.4-2（门禁失败/缺配置/超时人话 + 重试；blocked 可重新派发）**：新增 `src/board/insight.ts` 只读诊断模块，`GET /api/v1/board/tasks/:id` 增 `diagnostics`（`source/nudge/gate/failure/run`），失败归因覆盖 `gate|config|timeout|exit|dispatch|cancelled|unknown`，附 title/detail/hint/raw；详情首屏在 blocked 渲染失败卡、原始输出折叠与「重新派发」，todo/blocked 缺仓库/负责人/运行时禁用按钮并列出缺项。实测活库 b-052：真实原因是 worktree 缺 `audit.config.json`（`auditGate.outputTail` 有 ENOENT），此前被 agent 输出里的 `#setTimeout` 误判成「门禁运行超时」——已改为门禁输出优先、分类不扫 agent 正文。
+- **§3.4-3（1440/1280 不挤压标题、列可横向滚动、本地时间）**：`.board` 保持 `repeat(6, minmax(244px, 1fr))` + `overflow-x:auto` + scroll-snap；Playwright 实测 1440 与 1280 下 `scrollWidth=1578 > clientWidth` 可滚动、卡标题两行截断；时间由 `fmtDateTime/fmtShort/fmtElapsed` 本地化（UTC 16:41 显示为本地 12-17 00:41）。该验收中修复切换卡片时上一张卡的仓库/baseRef/指令残留问题（会误满足「缺仓库」并派发到错误目录），现在 `openDetail` 切卡即清空并回填本卡仓库。
+- **§3.4-4（nudge 来源徽标 + 描述结构/截图路径只读保留）**：卡面显示 `nudge` 来源 chip；详情「来源」框显示页面/元素/文本/视口/仓库/截图（截图用只读 code-path），`origin` 未写入时按描述中的定位/证据结构识别并明确标注只读；真实库 b-052（nudge 卡）真机验证。
+
+### 主要改动
+
+- `src/board/insight.ts`（新）+ `src/board/insight.test.ts`（14 例）：nudge 描述中英识别/解析、来源识别、门禁与失败归因、run 摘要拼装；`boardDiagnosticsForTask` 只读，不写库。
+- `src/http/board-v1.ts`：`getBoardTaskRoute(..., deps?)` 在详情响应附加 `diagnostics`；列表接口保持原样。`src/http/server.ts` 仅把 `boardDeps` 传入该路由。
+- `src/http/board-page.ts`：卡面层级（来源/runtime/状态点、两行标题、更新时间与停留）、工具栏 runtime/repository 过滤 + 关键字搜索（含描述与来源）、去拖拽改显式点击/键盘开卡；详情首屏六态引导、门禁/产物/nudge 来源、merge blocked 提示与错误人话映射；新建弹窗字段顺序（标题→描述→验收→仓库→负责人→自动派发勾选）与 `autorunAfterCreate` 同口径：默认勾选，未选负责人/非 Agent 员工/未选仓库时禁用并说明，创建成功后才清草稿，自动派发失败保留卡片并 toast。
+- `tests/board-http.test.ts` +1 例（详情 diagnostics、列表无 diagnostics）；`tests/board-page-m10e.test.ts` 7 例（卡面/过滤/首屏/Tab 独立/六态/诊断来源/merge-blocked/建卡自动派发契约）。
+- `eslint.config.js`：ignores 增 `data/`（运行时状态与任务隔离工作区，非源码）；全仓 `npx eslint .` 从 5 个历史 error 回到 **0 error**（1365 warnings）。
+
+### 真机验收（2026-12-18，隔离实例 8793 + 活库副本）
+
+Playwright Chromium 1440×950 真点（复制 `data/zeus.sqlite` 到 `/tmp/zeus-board-verify`，`ZEUS_WORKSPACE_ALLOWED_REPOS=zeus,bayjf`，页面脚本与 `create` 的 `POST /run` 用 route 拦截避免触发真实 worker）：
+
+- 看板 14 卡、0 个 draggable；筛选 runtime=codebuddy 剩 3 卡；搜索「运行时」命中 1 卡；b-052 显示 `nudge` 与 `codebuddy` chip、失败状态、两行标题。
+- b-053 in_review：首屏显示耗时 22 秒、门禁 `fast · passed · 1/1 · 退出码 0`、产物 report.json/md/sarif；「通过并合并/驳回退回」可见，切到运行 Tab 仍可见。
+- b-052 blocked：首屏显示「缺少 audit.config.json」+ ENOENT 细节 + 修复提示、原始输出折叠、重新派发/移回 Todo/移到进行中；来源框显示页面/元素/文本/视口/仓库/截图只读。
+- b-051 todo：缺仓库提示 + 派发按钮禁用（修复切卡残留后复验）；b-054 done：动作按钮与流转按钮均为 0。
+- 新建弹窗：默认选中 doubao；未选仓库时勾选框禁用并提示「未选择仓库」；选 Michael（人）禁用并提示「负责人不是 Agent 员工」；切回 doubao + 选 zeus 仓库后自动勾选，提交后创建 b-055 并发出 `POST /api/v1/board/tasks/b-055/run`、toast「已创建 b-055 并开始执行」（请求被拦截，未真跑）。
+- 拦截 accept 返回 409 `BOARD_MERGE_BLOCKED`：详情不关闭、首屏显示合并阻塞说明、卡片状态变「合并阻塞」、toast 同步；`pageerror` 0。
+- 限制：完整的「建卡→真跑→门禁→通过合并」闭环未在隔离实例真触发（避免真实 worker/仓库副作用），状态流转后端由既有测试与本轮 HTTP 契约测试覆盖。
+
+### 门禁 / 提交
+
+- `npm run typecheck`、`npm run build` 过；改动文件 eslint 0 错；全仓 `npx eslint .` 0 error；渲染后内联脚本 `node --check` 通过。
+- 全量 vitest（Node 24，`--pool=forks --no-file-parallelism`）**348 files / 3700 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿。
+- 提交：`db26eb4` feat(board): add M10e next-step detail and diagnostics → `d95e1a8` chore(lint): ignore runtime data directory → 本节 docs 提交。
+
+## 2026-12-18 T0-M10a a5 尾巴：会话重命名/删除 + 空态 role/技能/建议开场
+
+对应设计稿 §2.2（会话项 hover 重命名/删除、空态展示 `profile.role`/技能与建议开场；§2.5 会话管理：沿用 PATCH 重命名、新增 DELETE 清理、运行中拒绝删除、私有工作区按策略清理、仓库目录绝不删除）。
+
+### 已落地
+
+- **后端 DELETE**：新增 `DELETE /api/v1/chat/conversations/:id`（`deleteChatConversationRoute`，`src/http/server.ts` 挂载，bearer `zeus:board:write`）：不存在 404 `CONVERSATION_NOT_FOUND`；store 中有 queued/running turn 或内存 `turnService.hasRunningTurn` 为真 → 409 `CHAT_CONVERSATION_RUNNING`（不删任何行）；空闲时走 store 应用层事务级联删除（`chat_events → attempts → messages → turns → session_generations → conversations`），成功后 `removePrivateChatWorkspace` 仅清理 `<workspacesRoot>/<conversationId>`（id 安全校验 + 单段限制，仓库绑定目录绝不触碰）。
+- **PATCH 重命名校验**：`PATCH /api/v1/chat/conversations/:id` 的 title trim 并折叠空白为单行、非空、≤120 字符，否则 400 `CHAT_TITLE_INVALID`（`CHAT_TITLE_MAX_CHARS`）。
+- **监督台会话项**（`web/supervisor/index.html`）：会话项改为 `.chat-conv` 容器 + `.chat-conv-main` 主按钮 + hover/focus-within 显示的 `.chat-conv-actions`（重命名/删除；触屏 `@media (hover: none)` 常显）；重命名对话框 `chatConversationRenameDialog`（单行 input，Enter 确认/Esc 取消，maxlength 120）→ PATCH；删除先 `confirmDialog` 二次确认（危险按钮，说明会清理聊天记录、轮次与私有临时工作区且仓库不受影响）→ DELETE；本地发送中直接拒绝并提示，服务端 409 `CHAT_CONVERSATION_RUNNING` 映射同一提示；删当前会话后自动切到下一条或新建一条。
+- **空态** `renderChatEmptyState`：显示员工头像/名字/`role · team`、`profile.skills` 白名单技能 chips（空则「该员工未配置技能」）、3 条建议开场按钮（点击填入输入框并聚焦）；保留原私有工作区提示与「选择项目」入口。
+- **i18n**：zh-CN/en 各新增 18 键（`chat.rename*`、`chat.delete*`、`chat.noSkills`、`chat.skillsLabel`、`chat.suggest1–3`）。
+
+### 测试
+
+- `src/http/chat-v1.test.ts` 新增 3 例：PATCH 标题 trim/折叠/拒空/拒超长（不改库）；DELETE 空闲私有会话清行+删私有目录且仓库目录保留；运行中（store 与内存两路）409 且不删行/不删目录 + 未知 404。
+- `src/core/org/chat-workspace.test.ts` 新增 3 例：`removePrivateChatWorkspace` 只删子目录、拒绝越界/非单段 id、已不存在幂等。
+- `tests/web-supervisor-chat-conv-management.test.ts` 新建 6 例：会话行结构与 hover/focus 样式、重命名 PATCH 契约与对话框、删除确认/运行态拒绝/删后切换或新建、事件委托顺序（重命名/删除优先于选择）、空态 role/技能/建议开场与点击填入输入框、18 个新键中英占位符对齐。
+- 文档：`docs/feature-inventory.md` 路由普查 **237（10 公开 + 227 bearer）**，§2.1 标题、办公室对话分组 13→14 并补 DELETE 说明；`server.ts` 增行位移重钉 `docs/mcp-integration.md` 222→223、`docs/design-self-host-loop.md` 与 `docs/verify-self-host-pilot.md` 4419→4424。
+
+### 门禁
+
+- `typecheck`、`build` 过；改动文件 eslint 0 错；内联脚本 `node --check` 过；全量 vitest **346 files / 3678 tests 全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10、`web-supervisor-i18n` 39/39 绿。
+
+### 浏览器真机验收（2026-12-18）
+
+在隔离实例 8792（复制活库 `zeus.sqlite`，`ZEUS_CHAT_WORKSPACES_DIR`/`ZEUS_CHAT_RUNS_DIR` 指向临时目录，预置 doubao 的 `role=文档助手`、`skills=["docs","apollo-board"]`）上用 Playwright Chromium 真点：
+
+- **空态**：名字/角色·team/技能 chips `/docs` `/apollo-board`/3 条建议开场/私有工作区提示与「选择项目」全部渲染；点建议开场「你能做什么？」→ 输入框值一致。
+- **hover**：动作条 opacity `0 → 1`；点「改」弹重命名对话框，填「验收会话」回车 → 列表与 PATCH 后的 API 标题一致、toast「已重命名」。
+- **删除**：新建 → 重命名「待删会话」→ 点「删」弹 `alertdialog`（含会话标题与清理范围）；点取消仍在；确认后行消失、API 列表无此会话、自动切回上一条（空态与工作区 chip 正常）、toast「已删除会话」。
+- **运行中拒绝**：在复制库给另一会话插入 running turn → UI 删除 → toast「会话正在运行，先停止再删除」，行仍在。
+- `pageerror` 0；唯一 console error 为预期 409（运行中拒绝用例）。
+
+### 边界
+
+- 未做会话归档/分页（设计稿 §2.2 定为本地自用全量，不做）。
+
+## 2026-12-19 Apollo 看板嵌入监督台 `#/board`（不再跳新标签）
+
+- **宿主侧（`web/supervisor/index.html`）**：`VIEWS` 增 `board`；侧栏与「全部功能」里的 Apollo 看板都改成 `data-view="board" href="#/board"`，去掉 `target="_blank"`、`rel="noopener"`、`↗` 与 `data-board-link` 点击时拼 `?from=` 的逻辑。新增 `<section id="view-board"><iframe id="boardFrame">`，首次进入 `#/board` 时加载 `state.conn.base + '/board?embed=1'`，切走不销毁，筛选/详情/滚动状态保留；route 时 `setConn(true)`。
+- **服务端（`src/http/server.ts`）**：`/board?embed=1` 注入 `window.__ZEUS_PAGE_TOKEN__`（进程 operator token），不再注入 hubAuth 登录跳转脚本；独立 `/board` 仍走原 `boardAuthScript` 与 `?from=` 返回链路，nudge 跳转不受影响。
+- **看板嵌入态（`src/http/board-page.ts`）**：检测 `embed=1` 给 `body` 加 `embedded`；仅收起品牌/导航/`← 监督台`/设置令牌，保留组织选择、搜索、负责人/运行时/仓库筛选与「＋ 新建任务」工具栏（不能整段隐藏 `header.top`，否则工具栏一起没了）。
+- **验证**：新增/更新 `tests/web-supervisor-chat-layout.test.ts`（+1 例）、`tests/board-http.test.ts`（+1 例）、`tests/board-page-m10e.test.ts`（+1 例）；`npm run typecheck`、`npm run build` 过；eslint 0 errors（2 条既有 warning）；全量 **348 文件 / 3703 测试全绿**；doc-consistency 18/18（`server.ts` 行号漂移 4424→4436 已重钉）。
+- **真机（8787，内置浏览器）**：重启服务加载新 dist（`launchctl kickstart -k`）后，从 `#/scheduled` 点「Apollo 看板」→ URL 变 `/supervisor#/board`、标签页数量不变（无新标签）；iframe 加载 `/board?embed=1`，工具栏与 6 列卡片全部可用；点开 b-051 详情、切到对话再切回看板详情仍在（frame 保活）；关闭详情后无 pageerror。提交 `f0ae728`。
+
+## 2026-12-19 清掉 Zeus 剩余新标签页入口
+
+- **Zeus（`src/http/board-page.ts`）**：看板详情 → nudge 来源的「页面」链接从 `target="_blank"` 改 `target="_top"`，保证在监督台 `#/board` iframe 里点击也会在当前标签顶层打开来源页，而不是新开标签；独立 `/board` 同样生效。`tests/board-page-m10e.test.ts` 增回归断言：来源链接含 `_top`，且整页无 `_blank`。
+- **审计结果**：Zeus `src/` + `web/` 全仓 `_blank` / `window.open` = 0。`docs/ui-surfaces.md` §6 增第 4 条约定：「不要用新标签页做站内跳转，iframe 里需要离开到顶层时用 `_top`，不用 `_blank`」。其他仓库/扩展不在本次范围，未改。
+- **验证**：`npm run typecheck`、`npm run build`、eslint 0 errors；全量 **348 文件 / 3703 测试全绿**；`/board` 实读 `target="_top"`=1、`target="_blank"`=0；已重启 8787 加载新构建。提交 `a6d83cc`（代码/测试），本条 docs 提交。
+
+## 2026-12-19 Zeus Board MCP 工具层落地：8 tools · scoped credential · ACP 接线
+
+- **方案落地**：按 review 后的 8 工具方案落 `zeus mcp --profile board`：`board_list_participants` / `board_create_task` / `board_get_task` / `board_update_task` / `board_move_task` / `board_add_comment` / `board_run_task` / `board_get_run`（`board_get_run` 是 `board_get_task` 的别名，运行状态在卡详情 `diagnostics.run/gate/failure`）。`board_search_tasks`、`clientRef` 幂等、删卡、评审 accept/reject、强制 sync 不进 MCP。
+- **契约硬化**：`board_create_task` schema 不含 `status` 且 body 只透传白名单字段；服务层对 scoped 凭据拒绝创建为非 backlog/todo 的卡（含 `done`）；`board_move_task` schema 排除 `done`，move→done 需要 admin；`board_update_task` 的 `assignee` 允许 `null`，body 不透传 `taskId`；`board_run_task` 移除 `review` 开关（服务端保留默认评审门）；`board_add_comment` 只透传评论字段。`--profile board` / `ZEUS_MCP_PROFILE=board` 隐藏全部旧 `apollo_*` 工具，避免与 `board_*` 撞名。
+- **权限边界**：`zeus:board:read`（查询/诊断）、`zeus:board:write`（建卡/改卡/普通留言/派发/非 done 流转）、`zeus:board:admin`（删卡/评审 accept·reject/强制 sync/创建或流转到 `done`）；chat、scheduled 分别独立为 `zeus:chat:read|write`、`zeus:scheduled:read|write`。serve 读 `ZEUS_BOARD_AGENT_TOKEN`（本地 scoped 凭据，只满足 board read/write）并作为 ACP MCP server 的 `ZEUS_MCP_TOKEN` 下发；ACP 子进程 env 不再注入任何 board token。缺 scope 的有效服务 JWT 返回 403 `INSUFFICIENT_SCOPE`，无效凭据仍是 401。
+- **ACP 接线**：`ChatTurnService` 新增 `mcpServers` provider，`session/new`、`session/load`、`session/resume` 都带 `zeus-board` stdio MCP server（`node bin/zeus.mjs mcp --profile board --base-url ...`）；turn 级 session grant 在续轮复用，权限卡只首次出现。
+- **真机验收（活服务 8787，CodeBuddy 员工）**：① 首轮通过 board MCP 完成 `board_list_participants` → `board_create_task` 建出 `b-057`（backlog）；② 第二轮续接（`session/load`）完成 `board_add_comment` → `board_move_task` backlog→todo→in_progress → `board_get_task`，全程零 shell/CLI；③ 直接 MCP stdio 验 `tools/list` 恰 8 个 `board_*`，scoped token 建 `status:done` 403、move→done 403、DELETE 403、operator DELETE 204。临时卡 `b-057`、临时会话与测试卡片均清理；活 `.env` 已写入随机 `ZEUS_BOARD_AGENT_TOKEN`（未展示、未入库），服务已重启并 `/healthz` 200。
+- **顺带修复的真实缺陷**：① `AcpClient` 应答 `session/request_permission` 时把数字 JSON-RPC id 转成字符串，CodeBuddy 不匹配导致权限应答后卡住；现保留原始 id 类型并加回归测试。② MCP 桥对 loopback base URL 改用原生 `fetch`：`guardedFetch` 的 undici dispatcher 与 Node 26 原生 fetch 不兼容（`UND_ERR_INVALID_ARG`），真实 Chat 调用曾全报 `fetch failed`；非 loopback 仍走 `guardedFetch`。
+- **门禁**：`npm run typecheck`、`npm run build` 过；`npm run lint` 0 error（1370 条既有 warning）；全量 vitest **348 文件 / 3713 测试全绿**；`tests/doc-consistency.test.ts` 18/18。提交：`5afef86`（ACP 数字权限 id）、`5876d19`（MCP board tools/profile）、`120535b`（scope 拆分与 agent token）、`ece6199`（ACP 接线）、`8013b62`（env 模板）、`d2f3a78`（skill）、`870b623`（board scope 测试）、`fc2cd2e`（MCP 契约测试）、`263371e`（ACP 测试），本节 docs 提交；未 push。
+
+## 2026-12-19 第一部分 MVP 残余验证：`e2e:employee` 补齐 review accept 闭环与 merge-blocked 持久化
+
+- **背景**：第一部分 MVP 的主项已完成，`T0-M10e` 留有一条验证边界——「完整真跑闭环与 merge-blocked 持久化未在隔离实例触发」。本轮不改业务代码，把这两条纳入既有 `npm run e2e:employee`（真实 `dist/http/serve.js` + 真 SQLite + 真 git worktree，仅用 PATH 上的假 `codebuddy` 替代模型调用）。
+- **新增断言（26 → 41）**：① 创建 human owner 并以其 staffId 作为显式 reviewer；② 在基仓制造已跟踪文件未提交改动，`POST /review/accept` 返回 409 `TASK_CONFLICT` + `details.workspaceMerge.status=dirty`；③ 卡与 org task 均留在 review、worktree 保留；④ **停进程并用同一 SQLite 重启**后，卡仍 `in_review`、execution 链接仍在、org task 仍 `review`；⑤ 清理基仓脏改动后重试 accept 返回 200，卡与任务均到 `done`、`workspaceMerge.status=merged`、合并文件进入基仓、base HEAD 前进到 merge commit。
+- **验证**：`npm run e2e:employee` 41/41 PASS；`scripts/e2e-employee.mjs` 头部覆盖说明同步；未改 src，全量 vitest 不受影响。
+
+## 2026-12-19 MCP 第二批：board_search_tasks + 建卡 clientRef 幂等
+
+- **搜索**：`GET /api/v1/board/tasks` 支持 `q`（id/title/description/acceptance/repo/clientRef/evidence 大小写不敏感多词 AND）、`status`、`assignee`（id/staffId/name，可带 `@type:` 前缀）、`organizationId`、`limit`（1–100）；有 `q` 时按 `updatedAt` 倒序，无 `q` 保留原创建顺序。MCP 新增 `board_search_tasks`（`limit` 缺省 50），board profile 从 8 → **9** 个工具。
+- **幂等**：`POST /api/v1/board/tasks` 与 `board_create_task` 接受可选 `clientRef`（trim 后 1–200 字）。同组织重复 `clientRef` 返回原卡并带 `duplicate: true`，不新建、不消耗新卡号；不同组织可使用相同 `clientRef`。新增迁移 `0037_board_task_client_ref`：`board_tasks.client_ref` + 表达式唯一索引 `(COALESCE(organization_id, ''), client_ref) WHERE client_ref IS NOT NULL`，SQLite 冲突兜底回读已存在卡（`SqliteBoardStore.findByClientRef` / `MemoryBoardStore.findByClientRef`）。
+- **测试**：`service.test.ts` 新增 clientRef 幂等/非法值 + 搜索多词/过滤/排序；`board-store.test.ts` 新增持久化与唯一约束；`persistence.test.ts` 迁移清单补 0037；`board-http.test.ts` 新增幂等重放、跨组织、搜索与非法参数；`mcp-server.test.ts` 更新 9 工具 + 搜索参数/默认 limit + clientRef 透传。
+- **真机**：重启 8787 后迁移 0037 已应用；直连 MCP stdio（board profile + `ZEUS_BOARD_AGENT_TOKEN`）验 `tools/list` 9 个、`board_create_task` 带 `clientRef` 建卡 `b-058`、同 `clientRef` 重放返回同 id + `duplicate: true`、`board_search_tasks` 命中该卡；临时卡已清理。前一次清理因 DELETE 带 `content-type` 返回 400，去掉该头后 204——`DELETE` 路由不接受带 content-type 的空 body，仍符合既有约定。
+- **门禁**：`npm run typecheck`、`npm run build` 过；改动文件 eslint 0 error；全量 vitest **348 文件 / 3720 测试全绿**；`doc-consistency` 18/18、`operator-surface-coverage` 10/10。文档同步 `docs/design-board.md` §十、`data/skills/apollo-board/SKILL.md` v0.4.0。提交 `d10bdfe`（feature）、`74ebe56`（tests）、本条 docs 提交。
 
 ## 2026-12-18 T0-M10b 真机验收：停止 / 重试 / 幂等 / 失败卡 / 并发 409
 

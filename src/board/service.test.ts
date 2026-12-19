@@ -305,3 +305,80 @@ describe('BoardService org fallback (unowned cards are invisible)', () => {
     ).rejects.toThrow(/belongs to another organization|not in organization/i);
   });
 });
+
+describe('BoardService clientRef idempotency', () => {
+  it('returns the existing card when the same clientRef is replayed in one org', async () => {
+    const board = orgAwareService([]);
+    const first = await board.createOrGet({
+      title: 'First',
+      organizationId: 'org-a',
+      clientRef: 'chat-1',
+    });
+    expect(first.duplicate).toBe(false);
+    expect(first.task.clientRef).toBe('chat-1');
+
+    const replay = await board.createOrGet({
+      title: 'Different title',
+      organizationId: 'org-a',
+      clientRef: '  chat-1  ',
+    });
+    expect(replay.duplicate).toBe(true);
+    expect(replay.task.id).toBe(first.task.id);
+    expect(replay.task.title).toBe('First');
+    expect(board.list({}, 'org-a')).toHaveLength(1);
+
+    const otherOrg = await board.createOrGet({
+      title: 'Other org',
+      organizationId: 'org-b',
+      clientRef: 'chat-1',
+    });
+    expect(otherOrg.duplicate).toBe(false);
+    expect(otherOrg.task.id).not.toBe(first.task.id);
+  });
+
+  it('still creates new cards without a clientRef and rejects malformed refs', async () => {
+    const board = orgAwareService([]);
+    await board.create({ title: 'one' });
+    await board.create({ title: 'two' });
+    expect(board.list()).toHaveLength(2);
+
+    await expect(board.create({ title: 'x', clientRef: '   ' })).rejects.toThrow(/clientRef/);
+    await expect(board.create({ title: 'x', clientRef: 'x'.repeat(201) })).rejects.toThrow(/clientRef/);
+    await expect(board.create({ title: 'x', clientRef: 42 as unknown as string })).rejects.toThrow(/clientRef/);
+  });
+});
+
+describe('BoardService search filters', () => {
+  it('matches terms across fields, combines filters and sorts search hits by updatedAt desc', async () => {
+    let tick = 0;
+    const board = new BoardService({
+      store: new MemoryBoardStore(),
+      agents: () => ['codex'],
+      employees: async () => [employee()],
+      now: () => `2026-12-05T00:00:0${tick++}.000Z`,
+    });
+    const first = await board.create({
+      title: 'CSV export',
+      description: 'download report',
+      organizationId: 'org-a',
+      clientRef: 'csv-1',
+    });
+    const second = await board.create({
+      title: 'Export button',
+      description: 'xlsx download',
+      organizationId: 'org-a',
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
+    });
+    await board.create({ title: 'Unrelated', organizationId: 'org-b' });
+
+    expect(board.list({ q: 'EXPORT' }).map((t) => t.id)).toEqual([second.id, first.id]);
+    expect(board.list({ q: 'export csv' }).map((t) => t.id)).toEqual([first.id]);
+    expect(board.list({ q: 'csv-1' }).map((t) => t.id)).toEqual([first.id]);
+    expect(board.list({ q: 'download', status: 'todo' }).map((t) => t.id)).toEqual([second.id]);
+    expect(board.list({ assignee: '@agent:tst001' }).map((t) => t.id)).toEqual([second.id]);
+    expect(board.list({ assignee: 'coder' }).map((t) => t.id)).toEqual([second.id]);
+    expect(board.list({ q: 'export', limit: 1 }).map((t) => t.id)).toEqual([second.id]);
+    // The unfiltered board keeps stable creation order.
+    expect(board.list({}, 'org-a').map((t) => t.id)).toEqual([first.id, second.id]);
+  });
+});

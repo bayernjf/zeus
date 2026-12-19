@@ -76,6 +76,17 @@ ${ZEUS_FAVICON_LINK}
   .nav a:hover { color: var(--text); background: rgba(96,165,250,.08); }
   .nav a.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* Embedded inside the supervisor's #/board view: the host already supplies
+     the page title and navigation, so board drops its own header chrome but
+     keeps the toolbar (org/search/filters/new task) — hiding header.top whole
+     would take those controls with it. */
+  body.embedded .top { padding: 10px 14px; }
+  body.embedded .top .brand,
+  body.embedded .top .nav,
+  body.embedded .top #back,
+  body.embedded .top #token-btn { display: none; }
+  body.embedded .tools { width: 100%; }
+  body.embedded .tools #search { flex: 1; min-width: 160px; width: auto !important; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
     background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
@@ -136,9 +147,7 @@ ${ZEUS_FAVICON_LINK}
     background: rgba(15,22,38,.72); border: 1px solid rgba(34,48,74,.75);
     border-radius: 14px; min-height: 140px; display: flex; flex-direction: column;
     scroll-snap-align: start;
-    transition: border-color .15s, background .15s;
   }
-  .col.drop-target { border-color: #3b82f6; background: rgba(37,99,235,.10); }
   .col-head {
     display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px;
     border-bottom: 1px solid rgba(34,48,74,.6);
@@ -153,15 +162,15 @@ ${ZEUS_FAVICON_LINK}
   .card {
     background: linear-gradient(180deg, #131d31, #101828);
     border: 1px solid #22304a; border-radius: 11px; padding: 10px 11px;
-    cursor: grab; transition: border-color .15s, transform .12s, box-shadow .15s;
+    cursor: pointer; transition: border-color .15s, transform .12s, box-shadow .15s;
+    display: flex; flex-direction: column; gap: 7px; outline: none;
   }
-  .card:hover {
+  .card:hover, .card:focus-visible {
     border-color: #35507a; transform: translateY(-1px);
     box-shadow: 0 8px 24px rgba(0,0,0,.28);
   }
-  .card:active { cursor: grabbing; }
-  .card.dragging { opacity: .4; }
-  .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .card:focus-visible { box-shadow: 0 0 0 3px rgba(96,165,250,.22); }
+  .card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; row-gap: 4px; }
   .tid { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #6f84a6; }
   .chip {
     font-size: 10px; padding: 1px 6px; border-radius: 999px;
@@ -170,17 +179,23 @@ ${ZEUS_FAVICON_LINK}
   }
   .chip.agent { color: #bae6fd; border-color: #1e4b66; background: rgba(56,189,248,.10); }
   .chip.role { color: #ddd6fe; border-color: #3b2f66; background: rgba(167,139,250,.10); }
-  .card h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; line-height: 1.35; }
-  .card .desc {
-    margin: 0; color: #93a6c4; font-size: 12px; display: -webkit-box;
-    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  .chip.source.nudge { color: #fde68a; border-color: #6b4a1e; background: rgba(245,158,11,.14); }
+  .chip.runtime { color: #c7d2fe; border-color: #343f72; background: rgba(99,102,241,.14); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .card-status { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: #9db0cd; white-space: nowrap; }
+  .card-status .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; flex: none; }
+  .card-status.running .dot { background: #60a5fa; box-shadow: 0 0 0 3px rgba(96,165,250,.16); }
+  .card-status.review .dot { background: #fbbf24; }
+  .card-status.failed .dot { background: #fb7185; }
+  .card-status.merge .dot { background: #fb7185; }
+  .card h3 {
+    margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; word-break: break-word;
   }
-  .card-foot {
-    display: flex; align-items: center; gap: 6px; margin-top: 8px;
-    color: #6f84a6; font-size: 11px;
-  }
-  .card-foot .run { margin-left: auto; color: #60a5fa; }
-  .card-foot .run.linked { color: #34d399; }
+  .card-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; row-gap: 3px; color: #6f84a6; font-size: 10.5px; }
+  .card-foot .card-assignee { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-foot .card-assignee.muted { color: #657896; }
+  .card-foot .card-time { margin-left: auto; white-space: nowrap; color: #6f84a6; }
   .empty { color: #55688a; font-size: 12px; text-align: center; padding: 18px 0; }
   .overlay {
     position: fixed; inset: 0; background: rgba(3,6,14,.72); backdrop-filter: blur(6px);
@@ -198,11 +213,70 @@ ${ZEUS_FAVICON_LINK}
   .field { margin-bottom: 12px; }
   .field label { display: block; font-size: 12px; color: #9db0cd; margin-bottom: 5px; }
   .field input, .field select, .field textarea { width: 100%; }
+  .field input[type="checkbox"] { width: auto; }
+  .field label.check-field { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #dbe6f8; cursor: pointer; margin-bottom: 0; }
+  .field label.check-field input { margin-top: 3px; flex: none; }
+  .field .hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
   .field textarea { min-height: 76px; resize: vertical; }
   .row { display: flex; gap: 10px; }
   .row .field { flex: 1; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-  .status-line { display: flex; align-items: center; gap: 8px; margin: 10px 0 14px; }
+  .status-line { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
+  .next-step {
+    border: 1px solid #24344f; border-radius: 12px; padding: 12px; margin: 0 0 14px;
+    background: linear-gradient(180deg, rgba(23,35,58,.86), rgba(13,20,36,.86));
+  }
+  .next-title { font-size: 11px; letter-spacing: .08em; color: #7d93b5; margin-bottom: 4px; }
+  .next-status { font-size: 14px; font-weight: 600; line-height: 1.45; }
+  .next-detail { margin-top: 6px; font-size: 12.5px; color: #b6c5de; display: flex; flex-direction: column; gap: 5px; }
+  .next-detail .kv { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+  .next-detail .kv b { color: #8ea0bf; font-weight: 500; flex: none; }
+  .next-line { font-size: 12.5px; color: #b6c5de; }
+  .code-path {
+    font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: #070c17; border: 1px solid #1c2940; border-radius: 6px;
+    padding: 1px 5px; color: #c4d4ee; word-break: break-all;
+  }
+  .next-field { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .next-field label { font-size: 11.5px; color: #8ea0bf; margin: 0; }
+  .next-field input { width: 100%; }
+  .next-list { margin: 8px 0 0; padding-left: 18px; color: #fbbf24; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+  .next-list li.ok { color: #86efac; list-style: none; margin-left: -16px; }
+  .next-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  .next-actions button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+  .next-moves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .next-moves button { padding: 4px 9px; font-size: 12px; border-radius: 7px; color: #b6c5de; background: transparent; }
+  .next-alert {
+    border: 1px solid #6b2836; background: rgba(127,29,29,.22); color: #fecdd3;
+    border-radius: 9px; padding: 9px 10px; margin-top: 8px; font-size: 12.5px; line-height: 1.5;
+  }
+  .next-alert.warn { border-color: #6b4a1e; background: rgba(120,71,15,.2); color: #fde68a; }
+  .next-failure {
+    border: 1px solid #4c2230; background: rgba(76,16,30,.28);
+    border-radius: 10px; padding: 10px; margin-top: 8px;
+  }
+  .next-failure .ftitle { font-weight: 600; color: #ffd7dd; font-size: 13px; }
+  .next-failure .fdetail { margin-top: 3px; color: #f3c3ca; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+  .next-failure .fhint { margin-top: 5px; color: #cbd5e1; font-size: 12px; }
+  .next-output { margin-top: 8px; }
+  .next-output summary { cursor: pointer; color: #9db0cd; font-size: 12px; }
+  .next-output .pre { margin-top: 6px; max-height: 200px; }
+  .next-gate { margin-top: 8px; padding: 8px 10px; border: 1px solid #24344f; border-radius: 8px; background: rgba(8,13,24,.5); font-size: 12.5px; color: #b6c5de; }
+  .next-gate.passed { border-color: #1e5c46; color: #a7f3d0; }
+  .next-gate.failed { border-color: #6b2836; color: #fecdd3; }
+  .next-artifacts { margin-top: 6px; font-size: 12.5px; color: #b6c5de; }
+  .next-artifacts a { color: #7dd3fc; }
+  .source-box {
+    border: 1px solid #24344f; border-radius: 10px; padding: 10px 11px;
+    margin-bottom: 12px; background: rgba(15,22,38,.65);
+  }
+  .source-box .source-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; margin-bottom: 6px; color: #dbe6f8; }
+  .source-box .source-grid { display: grid; grid-template-columns: 72px 1fr; gap: 5px 10px; font-size: 12px; color: #b6c5de; margin: 0; }
+  .source-box .source-grid dt { color: #7d93b5; }
+  .source-box .source-grid dd { margin: 0; word-break: break-word; }
+  .source-note { font-size: 11.5px; color: #7d93b5; }
+  .source-box .source-head .source-note { margin: 0; }
+  #runtime-filter, #repo-filter { width: 128px; }
   .detail-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
   .detail-tab {
     border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
@@ -315,8 +389,10 @@ ${ZEUS_FAVICON_LINK}
   </nav>
   <div class="tools">
     <select id="org-select" title="组织" hidden></select>
-    <input id="search" placeholder="搜索标题 / ID" style="width: 180px">
+    <input id="search" placeholder="搜索标题 / ID / 描述 / 来源" style="width: 200px">
     <div id="assignee-filter" class="assignee filter-assignee"></div>
+    <select id="runtime-filter" title="按运行时过滤"><option value="">全部运行时</option></select>
+    <select id="repo-filter" title="按仓库过滤"><option value="">全部仓库</option></select>
     <button id="new-btn" class="primary">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌">设置令牌</button>
   </div>
@@ -339,15 +415,19 @@ ${ZEUS_FAVICON_LINK}
 <div id="create" class="overlay hidden">
   <div class="modal">
     <h2>新建任务</h2>
-    <p class="hint">卡片先落在 Backlog；指派负责人后进入 Todo。不想切窗口时可以用 nudge 对着页面建卡：它是本地未打包的扩展，加载步骤见 nudge 仓 README 的「分发」一节。</p>
-    <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加拖拽排序"></div>
+    <p class="hint">卡片先落在 Backlog；指派 Agent 员工后进入 Todo。填好仓库并勾选「创建后立即派发」即可建卡即开工；也可以只建卡稍后再派发。</p>
+    <div class="field"><label>标题</label><input id="c-title" placeholder="例如：给看板加上时间本地化"></div>
     <div class="field"><label>描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
     <div class="field"><label>验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
-    <div class="field"><label>负责人</label><div id="c-assignee" class="assignee"></div></div>
     <div class="field">
       <label>仓库</label>
       <select id="c-repo"></select>
-      <p class="hint" id="c-repo-hint" style="margin:6px 0 0;font-size:12px"></p>
+      <p class="hint" id="c-repo-hint"></p>
+    </div>
+    <div class="field"><label>负责人</label><div id="c-assignee" class="assignee"></div></div>
+    <div class="field">
+      <label class="check-field"><input id="c-autorun" type="checkbox" checked> 创建后立即派发（建卡即进入执行）</label>
+      <p class="hint" id="c-autorun-hint"></p>
     </div>
     <div class="actions">
       <button id="c-cancel" class="ghost">取消</button>
@@ -365,6 +445,25 @@ ${ZEUS_FAVICON_LINK}
       <select id="d-status" style="width:auto"></select>
       <span id="d-run-chip" class="chip" style="margin-left:auto"></span>
     </div>
+
+    <section class="next-step" id="d-next" aria-live="polite">
+      <div class="next-title">现在该做什么</div>
+      <div class="next-status" id="d-next-status">—</div>
+      <div class="next-detail" id="d-next-detail"></div>
+      <div id="d-next-pre"></div>
+      <div id="d-next-merge" class="next-alert hidden"></div>
+      <div id="d-next-gate"></div>
+      <div id="d-next-output"></div>
+      <div id="d-next-artifacts" class="next-artifacts"></div>
+      <div class="next-actions">
+        <button type="button" id="d-run" class="primary hidden">派发运行</button>
+        <button type="button" id="d-sync" class="hidden">同步运行状态</button>
+        <button type="button" id="d-accept-review" class="primary hidden">通过并合并</button>
+        <button type="button" id="d-reject-review" class="ghost hidden">驳回退回</button>
+      </div>
+      <div class="next-moves" id="d-next-moves"></div>
+    </section>
+
     <div class="detail-tabs" role="tablist" aria-label="卡片详情分区">
       <button type="button" class="detail-tab" id="d-tab-detail" role="tab" aria-controls="d-panel-detail" data-tab="detail">详情</button>
       <button type="button" class="detail-tab" id="d-tab-comments" role="tab" aria-controls="d-panel-comments" data-tab="comments">留言</button>
@@ -372,6 +471,7 @@ ${ZEUS_FAVICON_LINK}
     </div>
 
     <section class="tab-panel" id="d-panel-detail" role="tabpanel" aria-labelledby="d-tab-detail">
+      <div id="d-source" class="source-box hidden"></div>
       <div class="field"><label for="d-title">标题</label><input id="d-title"></div>
       <div class="field"><label for="d-desc">描述</label><textarea id="d-desc"></textarea></div>
       <div class="field"><label for="d-accept">验收标准</label><textarea id="d-accept"></textarea></div>
@@ -403,17 +503,18 @@ ${ZEUS_FAVICON_LINK}
     <div class="actions">
       <button id="d-close" class="ghost">关闭</button>
       <span style="flex:1"></span>
-      <button id="d-accept-review" class="hidden">通过审查</button>
-      <button id="d-reject-review" class="ghost hidden">打回</button>
-      <button id="d-sync" class="hidden">同步运行状态</button>
       <button id="d-save">保存</button>
-      <button id="d-run" class="primary hidden">派发运行</button>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
+  /* Embedded in the supervisor's #/board view: keep the board's own toolbar
+     but drop its title/nav/back-link so there are not two shells. */
+  var embedded = new URLSearchParams(location.search).get('embed') === '1';
+  if (embedded) document.body.classList.add('embedded');
+
   /* 视图切换：定时任务是这个面板里的一个菜单，点开在面板内展开，
      不整页跳走；看板的 DOM、筛选与滚动位都留在内存里。 */
   var VIEWS = {
@@ -465,12 +566,23 @@ ${ZEUS_FAVICON_LINK}
     done: []
   };
   var state = {
-    tasks: [], participants: [], search: '', assignee: '', detailId: null,
-    detailTab: 'detail', detailReviewable: false,
+    tasks: [], participants: [], search: '', assignee: '', runtime: '', repo: '',
+    detailId: null, detailTab: 'detail', detailReviewable: false,
+    detailTask: null, detailDiagnostics: null, detailArtifacts: null, detailMergeBlocked: null,
+    mergeBlocked: {},
     // Organizations are injected by the server; the page always talks to one
     // org at a time so cards from different orgs never share a column.
     orgs: Array.isArray(window.__ZEUS_BOARD_ORGS__) ? window.__ZEUS_BOARD_ORGS__ : [],
     orgId: ''
+  };
+  var COL_LABEL = {};
+  COLS.forEach(function (col) { COL_LABEL[col[0]] = col[1]; });
+  var MOVE_LABELS = {
+    backlog: { todo: '移到 Todo' },
+    todo: { blocked: '标记阻塞' },
+    in_progress: { in_review: '提交评审', todo: '移回 Todo', blocked: '标记阻塞' },
+    in_review: { in_progress: '退回进行中', blocked: '标记阻塞' },
+    blocked: { todo: '移回 Todo', in_progress: '移到进行中' }
   };
   var boardEl = document.getElementById('board');
   var toastTimer = null;
@@ -549,10 +661,34 @@ ${ZEUS_FAVICON_LINK}
   function fmtDateTime(iso) {
     if (!iso) return '—';
     var d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return esc(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
     var p = function (n) { return String(n).padStart(2, '0'); };
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
       + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtShort(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtElapsed(iso) {
+    if (!iso) return '—';
+    var t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return '—';
+    var seconds = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (seconds < 60) return '刚刚';
+    if (seconds < 3600) return Math.floor(seconds / 60) + ' 分钟';
+    if (seconds < 86400) return Math.floor(seconds / 3600) + ' 小时';
+    return Math.floor(seconds / 86400) + ' 天';
+  }
+  function fmtDuration(ms) {
+    if (typeof ms !== 'number' || Number.isNaN(ms)) return '';
+    var seconds = Math.max(0, Math.round(ms / 1000));
+    if (seconds < 60) return seconds + ' 秒';
+    if (seconds < 3600) return Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
+    return Math.floor(seconds / 3600) + ' 小时 ' + Math.floor((seconds % 3600) / 60) + ' 分';
   }
   function toast(message, isError) {
     var el = document.getElementById('toast');
@@ -589,7 +725,13 @@ ${ZEUS_FAVICON_LINK}
         showAuth(); throw new Error('unauthorized');
       }
       return res.json().catch(function () { return {}; }).then(function (body) {
-        if (!res.ok) throw new Error(body.message || ('HTTP ' + res.status));
+        if (!res.ok) {
+          var error = new Error(body.message || ('HTTP ' + res.status));
+          error.status = res.status;
+          error.code = body.code || '';
+          error.details = body.details || null;
+          throw error;
+        }
         return body;
       });
     });
@@ -603,37 +745,145 @@ ${ZEUS_FAVICON_LINK}
     return ref.baseAgentId ? label + ' · ' + ref.baseAgentId : label;
   }
 
+  function runtimeOf(task) {
+    return (task.execution && task.execution.runtimeId) || (task.assignee && task.assignee.baseAgentId) || '';
+  }
+  function repoOf(task) {
+    return task.repo || (task.execution && task.execution.repo) || '';
+  }
+  function shortRepo(path) {
+    var parts = String(path || '').split(/[\\/]+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : String(path || '');
+  }
+  function shortAssignee(ref) {
+    if (!ref) return '';
+    var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? '岗位 ' : '';
+    return prefix + (ref.name || ref.id);
+  }
+  function localSource(task) {
+    var origin = task.origin;
+    if (origin) {
+      if (/nudge/i.test(origin.id || '') || /nudge/i.test(origin.name || '')) return { kind: 'nudge', label: 'nudge' };
+      return { kind: 'origin', label: origin.name || origin.id };
+    }
+    var d = task.description || '';
+    if (/只修改 zeus 当前隔离 worktree|Change only the current isolated zeus worktree/i.test(d)
+      || (/^##\\s+(定位|Where)\\s*$/m.test(d) && /^##\\s+(证据|Evidence)\\s*$/m.test(d))) {
+      return { kind: 'nudge', label: 'nudge' };
+    }
+    return { kind: 'none', label: '' };
+  }
+  function failureBrief(task) {
+    var ev = task.evidence || '';
+    if (/audit gate failed/i.test(ev)) {
+      var m = /audit gate failed[^\\n]*/i.exec(ev);
+      return '门禁失败' + (m ? '：' + m[0].slice(0, 80) : '');
+    }
+    if (/dispatch failed/i.test(ev)) return '派发失败';
+    if (/timed out|timeout/i.test(ev)) return '运行超时';
+    var exit = /exited with code\\s+(\\d+)/i.exec(ev);
+    if (exit) return 'CLI 退出码 ' + exit[1];
+    return '运行失败';
+  }
+  function cardStatus(task) {
+    if (task.status === 'in_review' && state.mergeBlocked[task.id]) {
+      return { cls: 'merge', label: '合并阻塞', title: '合并被阻塞：打开卡片查看原因' };
+    }
+    if (task.status === 'in_progress') return { cls: 'running', label: '运行中', title: '运行中' };
+    if (task.status === 'in_review') return { cls: 'review', label: '待审', title: '等待评审' };
+    if (task.status === 'blocked') {
+      var brief = failureBrief(task);
+      return { cls: 'failed', label: '失败', title: brief };
+    }
+    return null;
+  }
+  function fillFilterSelect(id, blankLabel, values, labeler) {
+    var select = document.getElementById(id);
+    if (!select) return '';
+    var previous = state[id === 'runtime-filter' ? 'runtime' : 'repo'];
+    select.textContent = '';
+    var blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = blankLabel;
+    select.append(blank);
+    values.forEach(function (value) {
+      var option = document.createElement('option');
+      option.value = value;
+      option.textContent = labeler ? labeler(value) : value;
+      option.title = value;
+      select.append(option);
+    });
+    select.value = values.indexOf(previous) >= 0 ? previous : '';
+    return select.value;
+  }
+  function renderFilterOptions() {
+    var runtimes = [];
+    var repos = [];
+    state.tasks.forEach(function (task) {
+      var rt = runtimeOf(task);
+      if (rt && runtimes.indexOf(rt) < 0) runtimes.push(rt);
+      var repo = repoOf(task);
+      if (repo && repos.indexOf(repo) < 0) repos.push(repo);
+    });
+    runtimes.sort();
+    repos.sort();
+    state.runtime = fillFilterSelect('runtime-filter', '全部运行时', runtimes);
+    state.repo = fillFilterSelect('repo-filter', '全部仓库', repos, shortRepo);
+  }
+  function matchesFilters(task, query) {
+    if (state.assignee && (!task.assignee || task.assignee.id !== state.assignee)) return false;
+    if (state.runtime && runtimeOf(task) !== state.runtime) return false;
+    if (state.repo && repoOf(task) !== state.repo) return false;
+    if (!query) return true;
+    var src = localSource(task);
+    var hay = [
+      task.title, task.id, task.description || '', src.label,
+      runtimeOf(task), repoOf(task), shortRepo(repoOf(task))
+    ].join(' ').toLowerCase();
+    return hay.indexOf(query) >= 0;
+  }
+  function cardHtml(task) {
+    if (state.mergeBlocked[task.id] && task.status !== 'in_review') delete state.mergeBlocked[task.id];
+    var src = localSource(task);
+    var rt = runtimeOf(task);
+    var dot = cardStatus(task);
+    var top = '<span class="tid">' + esc(task.id) + '</span>';
+    if (src.kind === 'nudge') {
+      top += '<span class="chip source nudge" title="来自 nudge 页面标注">nudge</span>';
+    } else if (src.kind === 'origin') {
+      top += '<span class="chip source" title="来源">' + esc(src.label) + '</span>';
+    }
+    if (rt) top += '<span class="chip runtime" title="运行时">' + esc(rt) + '</span>';
+    if (dot) {
+      top += '<span class="card-status ' + dot.cls + '" title="' + esc(dot.title) + '"><i class="dot"></i>' + esc(dot.label) + '</span>';
+    }
+    var assignee = task.assignee
+      ? '<span class="chip ' + esc(task.assignee.type) + '">' + esc(shortAssignee(task.assignee)) + '</span>'
+      : '<span class="card-assignee muted">未指派</span>';
+    var time = '<span class="card-time" title="更新于 ' + esc(fmtDateTime(task.updatedAt)) + '">'
+      + esc(fmtShort(task.updatedAt)) + ' · 停留 ' + esc(fmtElapsed(task.updatedAt)) + '</span>';
+    return '<article class="card" tabindex="0" role="button" data-id="' + esc(task.id) + '">'
+      + '<div class="card-top">' + top + '</div>'
+      + '<h3 title="' + esc(task.title) + '">' + esc(task.title) + '</h3>'
+      + '<div class="card-foot">' + assignee + time + '</div>'
+      + '</article>';
+  }
   function render() {
+    renderFilterOptions();
     var query = state.search.trim().toLowerCase();
+    var activeFilter = !!(query || state.assignee || state.runtime || state.repo);
     boardEl.innerHTML = COLS.map(function (col) {
       var key = col[0];
       var tasks = state.tasks.filter(function (task) {
-        if (task.status !== key) return false;
-        if (state.assignee && (!task.assignee || task.assignee.id !== state.assignee)) return false;
-        if (!query) return true;
-        return (task.title + ' ' + task.id + ' ' + (task.description || '')).toLowerCase().indexOf(query) >= 0;
+        return task.status === key && matchesFilters(task, query);
       });
-      var cards = tasks.map(function (task) {
-        var chip = task.assignee
-          ? '<span class="chip ' + esc(task.assignee.type) + '">' + esc(participantLabel(task.assignee)) + '</span>'
-          : '';
-        var run = task.execution
-          ? '<span class="run linked">↗ ' + esc(task.execution.runtimeId) + '</span>'
-          : '<span class="run">未运行</span>';
-        return '<article class="card" draggable="true" data-id="' + esc(task.id) + '">'
-          + '<div class="card-top"><span class="tid">' + esc(task.id) + '</span>' + chip + '</div>'
-          + '<h3>' + esc(task.title) + '</h3>'
-          + (task.description ? '<p class="desc">' + esc(task.description) + '</p>' : '')
-          + '<div class="card-foot"><span>' + (task.execution ? esc(task.execution.baseRef) : '') + '</span>' + run + '</div>'
-          + '</article>';
-      }).join('');
+      var cards = tasks.map(cardHtml).join('');
       return '<section class="col" data-status="' + key + '">'
         + '<div class="col-head"><span class="swatch" style="background:' + col[2] + '"></span>'
         + '<span class="name">' + col[1] + '</span><span class="count">' + tasks.length + '</span></div>'
-        + '<div class="col-body">' + (cards || '<div class="empty">暂无任务</div>') + '</div>'
+        + '<div class="col-body">' + (cards || '<div class="empty">' + (activeFilter ? '没有匹配的任务' : '暂无任务') + '</div>') + '</div>'
         + '</section>';
     }).join('');
-    bindDrag();
   }
 
   /**
@@ -874,7 +1124,11 @@ ${ZEUS_FAVICON_LINK}
   // are shown; the create dialog picks an assignee up front. Same widget, so the
   // three can never drift apart again.
   var assigneeCombo = createAssigneeCombo({ hostId: 'd-assignee', emptyLabel: '未分配' });
-  var createCombo = createAssigneeCombo({ hostId: 'c-assignee', emptyLabel: '未分配' });
+  var createCombo = createAssigneeCombo({
+    hostId: 'c-assignee',
+    emptyLabel: '未分配',
+    onChange: function () { syncAutorunHint(); },
+  });
   var filterCombo = createAssigneeCombo({
     hostId: 'assignee-filter',
     emptyLabel: '全部负责人',
@@ -944,33 +1198,6 @@ ${ZEUS_FAVICON_LINK}
     });
   }
 
-  function bindDrag() {
-    var cards = boardEl.querySelectorAll('.card');
-    for (var i = 0; i < cards.length; i++) {
-      cards[i].addEventListener('dragstart', function (event) {
-        event.dataTransfer.setData('text/plain', this.getAttribute('data-id'));
-        this.classList.add('dragging');
-      });
-      cards[i].addEventListener('dragend', function () { this.classList.remove('dragging'); });
-      cards[i].addEventListener('click', function () { openDetail(this.getAttribute('data-id')); });
-    }
-    var cols = boardEl.querySelectorAll('.col');
-    for (var j = 0; j < cols.length; j++) {
-      cols[j].addEventListener('dragover', function (event) {
-        event.preventDefault();
-        this.classList.add('drop-target');
-      });
-      cols[j].addEventListener('dragleave', function () { this.classList.remove('drop-target'); });
-      cols[j].addEventListener('drop', function (event) {
-        event.preventDefault();
-        this.classList.remove('drop-target');
-        var id = event.dataTransfer.getData('text/plain');
-        var to = this.getAttribute('data-status');
-        moveTask(id, to);
-      });
-    }
-  }
-
   function moveTask(id, to) {
     api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/move', { method: 'POST', body: { status: to } })
       .then(function () { toast('已移动到 ' + to); return loadAll(); })
@@ -981,7 +1208,10 @@ ${ZEUS_FAVICON_LINK}
     var el = document.getElementById('d-artifacts');
     el.textContent = '加载中…';
     api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/artifacts').then(function (res) {
+      if (state.detailId !== id) return;
       var items = (res && res.artifacts) || [];
+      state.detailArtifacts = items;
+      renderDetailArtifacts();
       if (!items.length) { el.textContent = '暂无（该 run 未产生门报告）'; return; }
       el.innerHTML = items.map(function (a) {
         var size = a.bytes ? ' · ' + Math.max(1, Math.round(a.bytes / 1024)) + ' KB' : '';
@@ -1033,17 +1263,300 @@ ${ZEUS_FAVICON_LINK}
       if (trigger) trigger.setAttribute('aria-selected', selected ? 'true' : 'false');
     });
     document.getElementById('d-save').classList.toggle('hidden', tab !== 'detail');
-    document.getElementById('d-sync').classList.toggle('hidden', tab !== 'runs');
-    document.getElementById('d-run').classList.toggle('hidden', tab !== 'runs');
-    document.getElementById('d-accept-review').classList.toggle('hidden', !(tab === 'runs' && state.detailReviewable));
-    document.getElementById('d-reject-review').classList.toggle('hidden', !(tab === 'runs' && state.detailReviewable));
+    // T0-M10e: run/sync/review actions live in the first-screen「现在该做什么」
+    // card and deliberately do NOT depend on which tab is open.
+  }
+
+  function gateHtml(gate, label) {
+    if (!gate) return '';
+    var text = (label || '门禁') + '：' + gate.profile + ' · ' + gate.status;
+    if (typeof gate.total === 'number') {
+      var passed = typeof gate.passed === 'number'
+        ? gate.passed
+        : Math.max(0, gate.total - (typeof gate.failed === 'number' ? gate.failed : 0));
+      text += ' · ' + passed + '/' + gate.total + ' 通过';
+      if (typeof gate.failed === 'number') text += ' · ' + gate.failed + ' 失败';
+    }
+    if (gate.exitCode !== undefined && gate.exitCode !== null) text += ' · 退出码 ' + gate.exitCode;
+    if (gate.error) text += ' · ' + gate.error;
+    var cls = gate.status === 'passed' ? ' passed' : gate.status === 'failed' ? ' failed' : '';
+    return '<div class="next-gate' + cls + '">' + esc(text) + '</div>';
+  }
+
+  function effectiveRepo(task) {
+    var repo = repoOf(task);
+    if (!repo && task && state.detailId === task.id) {
+      var input = document.getElementById('d-repo');
+      if (input && input.value.trim()) repo = input.value.trim();
+    }
+    return repo;
+  }
+
+  function missingPrereqs(task) {
+    var list = [];
+    var who = task && task.assignee;
+    if (!who) list.push('缺负责人：在「详情」Tab 选择 Agent 员工并保存');
+    else if (who.type !== 'agent') list.push('负责人不是 Agent 员工（当前：' + shortAssignee(who) + '），无法派发运行');
+    else if (!runtimeOf(task)) list.push('缺运行时：请确认该员工绑定了 Agent 运行时');
+    if (!effectiveRepo(task)) list.push('缺仓库：在「运行」Tab 填写仓库路径，或新建任务时选择仓库');
+    return list;
+  }
+
+  function readableBoardError(error) {
+    var msg = (error && error.message) || '未知错误';
+    if (/repo is required/i.test(msg)) return '缺少仓库：请填写仓库路径后再派发';
+    if (/card has no assignee/i.test(msg)) return '缺负责人：先选择 Agent 员工并保存';
+    if (/cannot run/i.test(msg) || /is human; assign an agent/i.test(msg)) return '负责人不是 Agent 员工：请改派 Agent 后再派发';
+    if (/is not a roster employee/i.test(msg)) return '负责人已不在员工名册：请重新选择负责人';
+    if (/is disabled/i.test(msg)) return '负责人已停用：请启用或改派其他 Agent';
+    if (/no profile\.runtimeId/i.test(msg)) return '该员工没有绑定 Agent 运行时：先补 runtimeId';
+    if (/repo path|allow-list|not allowed/i.test(msg)) return '仓库不在允许列表或路径不可用：请重新选择仓库';
+    return msg;
+  }
+
+  function renderDetailArtifacts() {
+    var el = document.getElementById('d-next-artifacts');
+    if (!el) return;
+    var items = state.detailArtifacts;
+    if (!items) { el.textContent = ''; return; }
+    if (!items.length) { el.textContent = '产物：暂无（该 run 未产生门报告）'; return; }
+    el.innerHTML = '<b>产物：</b>' + items.map(function (a) {
+      var size = a.bytes ? '（' + Math.max(1, Math.round(a.bytes / 1024)) + ' KB）' : '';
+      var href = '/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/artifacts/' + encodeURIComponent(a.name);
+      return '<a href="' + esc(href) + '" download="' + esc(a.name) + '">' + esc(a.name) + '</a>' + esc(size);
+    }).join(' · ');
+  }
+
+  function renderDetailSource(task, diag) {
+    var box = document.getElementById('d-source');
+    if (!box) return;
+    var info = (diag && diag.source) || (task ? localSource(task) : null);
+    if (!info || info.kind === 'none') {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    var nudge = diag && diag.nudge;
+    var rows = [];
+    function addRow(label, value, asCode) {
+      if (!value) return;
+      var html = asCode ? '<span class="code-path">' + esc(value) + '</span>' : esc(value);
+      rows.push('<dt>' + esc(label) + '</dt><dd>' + html + '</dd>');
+    }
+    if (nudge) {
+      if (nudge.pageUrl) {
+        var safeUrl = /^https?:\\/\\//i.test(nudge.pageUrl) ? nudge.pageUrl : '';
+        var pageHtml = safeUrl
+          ? '<a href="' + esc(safeUrl) + '" target="_top" rel="noopener noreferrer">' + esc(nudge.pageUrl) + '</a>'
+          : esc(nudge.pageUrl);
+        rows.push('<dt>页面</dt><dd>' + pageHtml + '</dd>');
+      }
+      addRow('元素', nudge.element, true);
+      addRow('文本', nudge.text, false);
+      addRow('视口', nudge.viewport, false);
+      addRow('仓库', nudge.repo, true);
+      addRow('截图', nudge.screenshot, true);
+    }
+    var originName = task && task.origin ? (task.origin.name || task.origin.id) : '';
+    var head = '<div class="source-head"><span class="chip source' + (info.kind === 'nudge' ? ' nudge' : '') + '">来源：'
+      + esc(info.label || info.kind) + '</span>'
+      + (info.kind === 'nudge' && originName && !/nudge/i.test(originName) ? '<span>origin ' + esc(originName) + '</span>' : '')
+      + (info.implicit ? '<span class="source-note">origin 未写入，按描述中的定位/证据结构识别（只读）</span>' : '')
+      + (info.kind === 'nudge' && !nudge ? '<span class="source-note">卡片描述未包含可解析的定位字段</span>' : '')
+      + '</div>';
+    box.innerHTML = head + (rows.length ? '<dl class="source-grid">' + rows.join('') + '</dl>' : '');
+    box.classList.remove('hidden');
+  }
+
+  function renderDetailNext(task, diag) {
+    if (!task) return;
+    diag = diag || null;
+    var nextStatus = document.getElementById('d-next-status');
+    var detail = document.getElementById('d-next-detail');
+    var pre = document.getElementById('d-next-pre');
+    var mergeEl = document.getElementById('d-next-merge');
+    var gateEl = document.getElementById('d-next-gate');
+    var outputEl = document.getElementById('d-next-output');
+    var movesEl = document.getElementById('d-next-moves');
+    var runBtn = document.getElementById('d-run');
+    var syncBtn = document.getElementById('d-sync');
+    var acceptBtn = document.getElementById('d-accept-review');
+    var rejectBtn = document.getElementById('d-reject-review');
+    if (!nextStatus || !detail) return;
+
+    pre.innerHTML = '';
+    mergeEl.classList.add('hidden');
+    mergeEl.textContent = '';
+    gateEl.innerHTML = '';
+    outputEl.innerHTML = '';
+    movesEl.innerHTML = '';
+
+    runBtn.classList.add('hidden');
+    runBtn.disabled = false;
+    runBtn.textContent = '派发运行';
+    runBtn.title = '';
+    syncBtn.classList.add('hidden');
+    acceptBtn.classList.add('hidden');
+    rejectBtn.classList.add('hidden');
+
+    var status = task.status;
+    var execution = task.execution;
+    var gate = diag && diag.gate;
+    var failure = diag && diag.failure;
+    var run = diag && diag.run;
+    var missing = missingPrereqs(task);
+    var who = task.assignee ? participantLabel(task.assignee) : '未指派';
+    var rt = runtimeOf(task) || '未设置';
+    var repo = repoOf(task) || '未设置';
+    var rows = [];
+    function addRow(label, value) {
+      if (!value) return;
+      rows.push('<div class="kv"><b>' + esc(label) + '</b><span>' + esc(value) + '</span></div>');
+    }
+    function missingHtml() {
+      if (!missing.length) return '';
+      return '<ul class="next-list">' + missing.map(function (item) {
+        return '<li>' + esc(item) + '</li>';
+      }).join('') + '</ul>';
+    }
+
+    if (status === 'backlog') {
+      nextStatus.textContent = '等待整理：补全信息后移到 Todo';
+      addRow('负责人', who);
+      addRow('仓库', repo);
+      addRow('运行时', rt);
+      detail.innerHTML = rows.join('');
+    } else if (status === 'todo') {
+      nextStatus.textContent = missing.length ? '下一步：先补齐派发前置条件' : '下一步：派发运行';
+      addRow('负责人', who);
+      addRow('仓库', repo);
+      addRow('运行时', rt);
+      if (execution) addRow('上次运行', execution.orgTaskId + ' · ' + execution.runtimeId);
+      detail.innerHTML = rows.join('') + missingHtml();
+      runBtn.classList.remove('hidden');
+      runBtn.textContent = '派发运行';
+      runBtn.disabled = missing.length > 0;
+      runBtn.title = missing.join('；');
+    } else if (status === 'in_progress') {
+      nextStatus.textContent = '正在运行：可同步状态，或提交评审 / 移回待办';
+      if (execution) addRow('Run', execution.orgTaskId);
+      addRow('负责人', who);
+      addRow('运行时', rt);
+      var started = run && run.startedAt ? run.startedAt : '';
+      addRow('已运行', started ? fmtElapsed(started) : '—');
+      if (execution) addRow('Base ref', execution.baseRef);
+      detail.innerHTML = rows.join('');
+      var wt = run && run.worktree ? run.worktree : '';
+      if (wt) {
+        detail.innerHTML += '<div class="kv"><b>Worktree</b><span class="code-path">' + esc(wt) + '</span></div>';
+      }
+      syncBtn.classList.remove('hidden');
+    } else if (status === 'in_review') {
+      nextStatus.textContent = state.detailReviewable
+        ? '等待评审：通过并合并，或驳回退回'
+        : '等待评审（缺少运行记录，无法通过/驳回）';
+      if (execution) addRow('Run', execution.orgTaskId);
+      addRow('负责人', who);
+      addRow('运行时', rt);
+      if (run && typeof run.durationMs === 'number') addRow('运行耗时', fmtDuration(run.durationMs));
+      detail.innerHTML = rows.join('');
+      gateEl.innerHTML = gateHtml(gate, '门禁结果');
+      var blockedMsg = state.mergeBlocked[task.id] || state.detailMergeBlocked;
+      if (blockedMsg) {
+        mergeEl.textContent = '合并被阻塞：' + blockedMsg
+          + '。处理方式：worktree 已保留，解决冲突后再次点「通过并合并」，或先驳回退回 / 退回进行中重新运行。';
+        mergeEl.classList.remove('hidden');
+      }
+      if (gate && gate.status === 'failed') {
+        gateEl.innerHTML += '<div class="next-alert">门禁未通过：'
+          + esc(failure ? failure.detail : '查看运行输出或产物中的门禁报告，修复后重新派发。') + '</div>';
+      }
+      if (state.detailReviewable) {
+        acceptBtn.classList.remove('hidden');
+        rejectBtn.classList.remove('hidden');
+        acceptBtn.textContent = '通过并合并';
+        rejectBtn.textContent = '驳回退回';
+      }
+      var tail = run && run.outputTail ? run.outputTail : '';
+      if (tail) {
+        outputEl.innerHTML = '<details class="next-output"><summary>运行输出摘要（末尾）</summary>'
+          + '<pre class="pre">' + esc(tail) + '</pre></details>';
+      }
+    } else if (status === 'blocked') {
+      nextStatus.textContent = '已阻塞：查看原因，处理后重新派发';
+      if (failure) {
+        var raw = failure.raw || (run && run.outputTail) || '';
+        pre.innerHTML = '<div class="next-failure"><div class="ftitle">' + esc(failure.title || '运行失败') + '</div>'
+          + (failure.detail ? '<div class="fdetail">' + esc(failure.detail) + '</div>' : '')
+          + (failure.hint ? '<div class="fhint">' + esc(failure.hint) + '</div>' : '')
+          + '</div>'
+          + (raw ? '<details class="next-output"><summary>原始输出 / 证据</summary><pre class="pre">' + esc(raw) + '</pre></details>' : '');
+      } else {
+        pre.innerHTML = '<div class="next-failure"><div class="ftitle">卡片被阻塞</div>'
+          + '<div class="fdetail">' + esc(task.evidence || '暂无运行失败记录。') + '</div>'
+          + '<div class="fhint">补充负责人与仓库后可重新派发。</div></div>';
+      }
+      addRow('负责人', who);
+      addRow('仓库', repo);
+      if (run && typeof run.attempts === 'number') addRow('尝试次数', String(run.attempts));
+      detail.innerHTML = rows.join('') + missingHtml();
+      gateEl.innerHTML = gateHtml(gate, '上次门禁结果');
+      runBtn.classList.remove('hidden');
+      runBtn.textContent = '重新派发';
+      runBtn.disabled = missing.length > 0;
+      runBtn.title = missing.join('；');
+    } else if (status === 'done') {
+      nextStatus.textContent = '已完成：结果、证据与产物';
+      if (execution) addRow('Run', execution.orgTaskId);
+      addRow('负责人', who);
+      addRow('运行时', rt);
+      if (run && typeof run.durationMs === 'number') addRow('运行耗时', fmtDuration(run.durationMs));
+      detail.innerHTML = rows.join('');
+      gateEl.innerHTML = gateHtml(gate, '门禁结果');
+      if (task.evidence) {
+        outputEl.innerHTML = '<details class="next-output"><summary>证据 / 运行摘要</summary>'
+          + '<pre class="pre">' + esc(task.evidence) + '</pre></details>';
+      }
+    }
+
+    if (status !== 'done') {
+      var moves = MOVE_LABELS[status] || {};
+      Object.keys(moves).forEach(function (to) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = moves[to];
+        btn.addEventListener('click', function () { moveTask(task.id, to); });
+        movesEl.append(btn);
+      });
+    }
+    renderDetailArtifacts();
+  }
+
+  function loadDetailExtras(id) {
+    return api('/api/v1/board/tasks/' + encodeURIComponent(id)).then(function (detail) {
+      if (state.detailId !== id) return;
+      state.detailDiagnostics = (detail && detail.diagnostics) || null;
+      if (detail) state.detailTask = detail;
+      var current = detail || state.detailTask;
+      renderDetailNext(current, state.detailDiagnostics);
+      renderDetailSource(current, state.detailDiagnostics);
+    }).catch(function () {
+      if (state.detailId === id && state.detailTask) {
+        renderDetailNext(state.detailTask, state.detailDiagnostics);
+      }
+    });
   }
 
   function openDetail(id, silent) {
     var task = null;
     for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) task = state.tasks[i];
     if (!task) return;
+    var switching = state.detailId !== id;
     state.detailId = id;
+    state.detailTask = task;
+    state.detailDiagnostics = null;
+    state.detailArtifacts = null;
+    state.detailMergeBlocked = state.mergeBlocked[id] || null;
     document.getElementById('d-heading').textContent = id + ' · ' + task.title;
     document.getElementById('d-meta').textContent = '创建 ' + fmtDateTime(task.createdAt) + ' · 更新 ' + fmtDateTime(task.updatedAt);
     document.getElementById('d-title').value = task.title;
@@ -1079,14 +1592,25 @@ ${ZEUS_FAVICON_LINK}
       chip.style.display = 'none';
     }
     var repo = document.getElementById('d-repo');
-    if (!repo.value) {
+    if (switching) {
+      // Never let the previous card's repo / base ref / instruction leak into
+      // this card's run form: a stale repo would satisfy the "repo missing"
+      // prerequisite and dispatch against the wrong directory.
+      repo.value = '';
+      document.getElementById('d-ref').value = '';
+      document.getElementById('d-ins').value = '';
+    }
+    if (switching || !repo.value) {
       repo.value = task.repo || localStorage.getItem('zeus_board_repo') || (task.execution ? task.execution.repo : '');
     }
-    if (task.execution && !document.getElementById('d-ref').value) {
+    if (task.execution && (switching || !document.getElementById('d-ref').value)) {
       document.getElementById('d-ref').value = task.execution.baseRef;
     }
+    renderDetailNext(task, null);
+    renderDetailSource(task, null);
+    loadDetailExtras(id);
     if (!silent) {
-      state.detailTab = reviewable ? 'runs' : 'detail';
+      state.detailTab = 'detail';
       document.getElementById('detail').classList.remove('hidden');
     }
     setDetailTab(state.detailTab);
@@ -1094,6 +1618,10 @@ ${ZEUS_FAVICON_LINK}
 
   function closeDetail() {
     state.detailId = null;
+    state.detailTask = null;
+    state.detailDiagnostics = null;
+    state.detailArtifacts = null;
+    state.detailMergeBlocked = null;
     state.detailReviewable = false;
     state.detailTab = 'detail';
     assigneeCombo.close();
@@ -1118,8 +1646,19 @@ ${ZEUS_FAVICON_LINK}
 
   function runDetail() {
     if (!state.detailId) return;
-    var repo = document.getElementById('d-repo').value.trim();
+    var task = state.detailTask || state.tasks.filter(function (item) { return item.id === state.detailId; })[0];
+    var missing = task ? missingPrereqs(task) : [];
+    if (missing.length) { toast(missing[0], true); return; }
+    var repo = repoOf(task) || document.getElementById('d-repo').value.trim();
     if (!repo) { toast('先填仓库路径', true); return; }
+    var detailRepo = document.getElementById('d-repo').value.trim();
+    if (detailRepo) repo = detailRepo;
+    // Remember what the operator ran with so the card can default the next run.
+    if (detailRepo && task && detailRepo !== repoOf(task)) {
+      api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId), {
+        method: 'PATCH', body: { repo: detailRepo }
+      }).catch(function () {});
+    }
     localStorage.setItem('zeus_board_repo', repo);
     api('/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/run', {
       method: 'POST',
@@ -1129,26 +1668,48 @@ ${ZEUS_FAVICON_LINK}
         instruction: document.getElementById('d-ins').value.trim() || undefined,
         review: document.getElementById('d-review').checked
       }
-    }).then(function (task) {
-      toast('已派发 ' + (task.execution ? task.execution.orgTaskId : ''));
+    }).then(function (dispatched) {
+      delete state.mergeBlocked[state.detailId];
+      state.detailMergeBlocked = null;
+      toast('已派发 ' + (dispatched.execution ? dispatched.execution.orgTaskId : ''));
       return loadAll();
-    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+    }).catch(function (error) {
+      if (error.message !== 'unauthorized') toast('派发失败：' + readableBoardError(error), true);
+      loadAll().catch(function () {});
+    });
+  }
+
+  function isMergeBlocked(error) {
+    return !!(error && ((error.details && error.details.workspaceMerge) || /merge blocked/i.test(error.message || '')));
   }
 
   function reviewDetail(kind) {
     if (!state.detailId) return;
+    var id = state.detailId;
     var body = kind === 'reject' ? { note: 'board review rejected' } : {};
     var url = kind === 'reject'
-      ? '/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/review/reject'
-      : '/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/review/accept';
+      ? '/api/v1/board/tasks/' + encodeURIComponent(id) + '/review/reject'
+      : '/api/v1/board/tasks/' + encodeURIComponent(id) + '/review/accept';
     api(url, {
       method: 'POST',
       body: body
-    }).then(function (res) {
-      toast(kind === 'accept' ? '已通过审查' : '已打回，运行回到待办');
-      document.getElementById('detail').classList.add('hidden');
+    }).then(function () {
+      delete state.mergeBlocked[id];
+      toast(kind === 'accept' ? '已通过审查并合并到主分支' : '已驳回，卡片回到 Todo');
+      closeDetail();
       return loadAll();
-    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+    }).catch(function (error) {
+      if (error.message === 'unauthorized') return;
+      if (kind === 'accept' && isMergeBlocked(error)) {
+        state.mergeBlocked[id] = error.message || 'merge blocked';
+        if (state.detailId === id) state.detailMergeBlocked = state.mergeBlocked[id];
+        render();
+        renderDetailNext(state.detailTask, state.detailDiagnostics);
+        toast('合并被阻塞：' + state.mergeBlocked[id], true);
+        return;
+      }
+      toast(error.message, true);
+    });
   }
 
   function syncDetail() {
@@ -1198,6 +1759,33 @@ ${ZEUS_FAVICON_LINK}
     hint.textContent = repo && repo.dirty
       ? '该仓有未提交改动，worktree 从 ' + (repo.branch || 'HEAD') + ' 的 HEAD 拉出，这些改动不会带进去。'
       : '';
+    syncAutorunHint();
+  }
+
+  var createAutorunIntent = true;
+
+  function createCanAutorun() {
+    var picked = createCombo.selected();
+    var repo = document.getElementById('c-repo').value;
+    return !!(picked && picked.type === 'agent' && repo);
+  }
+
+  function syncAutorunHint() {
+    var box = document.getElementById('c-autorun');
+    var hint = document.getElementById('c-autorun-hint');
+    if (!box || !hint) return;
+    var picked = createCombo.selected();
+    var repo = document.getElementById('c-repo').value;
+    var can = createCanAutorun();
+    var reason = '';
+    if (!picked) reason = '未选择负责人：当前只建卡，卡片先落 Backlog';
+    else if (picked.type !== 'agent') reason = '负责人不是 Agent 员工：当前只建卡，无法派发运行';
+    else if (!repo) reason = '未选择仓库：当前只建卡，卡片进入 Todo 等待派发';
+    box.disabled = !can;
+    box.checked = can && createAutorunIntent;
+    hint.textContent = reason || (box.checked
+      ? '创建成功后会自动调用派发运行，卡片进入 In Progress。'
+      : '已关闭自动派发：只建卡，之后可在卡片详情里手动派发。');
   }
 
   function loadRepoCatalogue() {
@@ -1217,32 +1805,52 @@ ${ZEUS_FAVICON_LINK}
     var title = document.getElementById('c-title').value.trim();
     var repo = document.getElementById('c-repo').value;
     if (!title) { toast('标题不能为空', true); return; }
+    var picked = createCombo.selected();
+    var autorun = document.getElementById('c-autorun').checked && picked && picked.type === 'agent' && !!repo;
     var body = {
       title: title,
       description: document.getElementById('c-desc').value.trim() || undefined,
       acceptance: document.getElementById('c-accept').value.trim() || undefined,
-      assignee: createCombo.selected()
-        ? '@' + createCombo.selected().type + ':' + createCombo.selected().id
-        : undefined
+      assignee: picked ? '@' + picked.type + ':' + picked.id : undefined
     };
     if (state.orgId) body.organizationId = state.orgId;
     if (repo) body.repo = repo;
-    api('/api/v1/board/tasks', { method: 'POST', body: body }).then(function () {
+    var submit = document.getElementById('c-submit');
+    submit.disabled = true;
+    api('/api/v1/board/tasks', { method: 'POST', body: body }).then(function (created) {
       if (repo) localStorage.setItem('zeus_board_repo', repo);
       document.getElementById('create').classList.add('hidden');
       document.getElementById('c-title').value = '';
       document.getElementById('c-desc').value = '';
       document.getElementById('c-accept').value = '';
+      createAutorunIntent = true;
       createCombo.reset();
       createCombo.close();
-      toast('已创建');
-      return loadAll();
-    }).catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+      if (!autorun || !created || !created.id) {
+        toast(created && created.id ? '已创建 ' + created.id : '已创建');
+        return loadAll();
+      }
+      return api('/api/v1/board/tasks/' + encodeURIComponent(created.id) + '/run', {
+        method: 'POST', body: {}
+      }).then(function () {
+        toast('已创建 ' + created.id + ' 并开始执行');
+        return loadAll();
+      }).catch(function (startError) {
+        if (startError.message !== 'unauthorized') {
+          toast('已创建 ' + created.id + '，但自动派发失败：' + readableBoardError(startError), true);
+        }
+        return loadAll();
+      });
+    }).catch(function (error) {
+      if (error.message !== 'unauthorized') toast(readableBoardError(error), true);
+    }).then(function () { submit.disabled = false; });
   }
 
   document.getElementById('new-btn').addEventListener('click', function () {
+    createAutorunIntent = true;
     createCombo.reset();
     createCombo.prefer('doubao');
+    syncAutorunHint();
     document.getElementById('create').classList.remove('hidden');
     document.getElementById('c-title').focus();
     // Refreshed on every open: a repo added to the allow-list since the page
@@ -1250,6 +1858,32 @@ ${ZEUS_FAVICON_LINK}
     loadRepoCatalogue();
   });
   document.getElementById('c-repo').addEventListener('change', syncRepoHint);
+  document.getElementById('c-autorun').addEventListener('change', function () {
+    if (!this.disabled) createAutorunIntent = this.checked;
+    syncAutorunHint();
+  });
+  document.getElementById('d-repo').addEventListener('input', function () {
+    if (state.detailId && state.detailTask) renderDetailNext(state.detailTask, state.detailDiagnostics);
+  });
+  boardEl.addEventListener('click', function (event) {
+    var card = event.target && event.target.closest ? event.target.closest('.card') : null;
+    if (card) openDetail(card.getAttribute('data-id'));
+  });
+  boardEl.addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    var card = event.target && event.target.closest ? event.target.closest('.card') : null;
+    if (!card) return;
+    event.preventDefault();
+    openDetail(card.getAttribute('data-id'));
+  });
+  document.getElementById('runtime-filter').addEventListener('change', function () {
+    state.runtime = this.value;
+    render();
+  });
+  document.getElementById('repo-filter').addEventListener('change', function () {
+    state.repo = this.value;
+    render();
+  });
   document.getElementById('c-cancel').addEventListener('click', function () {
     createCombo.close();
     document.getElementById('create').classList.add('hidden');

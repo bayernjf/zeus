@@ -314,7 +314,8 @@ describe('Decision API v1 accepts service-identity credentials (M3)', () => {
       headers: { authorization: `Bearer ${serviceJwt(['zeus:decision:read'])}` },
       payload: { intent: 'note', domain: 'self', impact: 'self', reversibility: 'reversible' },
     });
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(403);
+    expect(res.headers['www-authenticate']).toContain('insufficient_scope');
   });
 
   it('rejects a credential on an operator-only route', async () => {
@@ -324,7 +325,8 @@ describe('Decision API v1 accepts service-identity credentials (M3)', () => {
       url: '/api/roster',
       headers: { authorization: `Bearer ${serviceJwt(['zeus:decision:write'])}` },
     });
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(403);
+    expect(res.headers['www-authenticate']).toContain('insufficient_scope');
   });
 
   it('rejects a credential with an invalid signature', async () => {

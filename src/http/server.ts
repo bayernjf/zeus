@@ -121,6 +121,7 @@ import {
   answerChatPermissionRoute,
   cancelChatTurnRoute,
   createChatConversationRoute,
+  deleteChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
   listChatEmployeesRoute,
@@ -281,6 +282,13 @@ export type HttpDeps = {
    * model-hub. When set, H2 routes additionally accept a service credential
    * scoped to that route. */
   serviceIdentityVerifyKey?: string;
+  /**
+   * Local scoped bearer for chat/MCP board tools. It satisfies only
+   * `zeus:board:read` and `zeus:board:write`; destructive/human-gated routes
+   * require `zeus:board:admin` (or the operator credential). Never pass the
+   * operator token into an agent process.
+   */
+  boardAgentToken?: string;
   now?: () => Date;
   version?: string;
   sealMaxAgeSeconds?: number;
@@ -680,6 +688,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
 
   if (deps.internalToken) {
     const expected = deps.internalToken;
+    const boardAgentToken = deps.boardAgentToken?.trim() || '';
+    const BOARD_AGENT_SCOPES = new Set(['zeus:board:read', 'zeus:board:write']);
+    const forbiddenScope = async (reply: FastifyReply, requiredScope: string): Promise<void> => {
+      await reply
+        .code(403)
+        .header('WWW-Authenticate', 'Bearer error="insufficient_scope"')
+        .send({ error: 'forbidden', code: 'INSUFFICIENT_SCOPE', requiredScope });
+    };
     /**
      * The hub session cookie, evaluated before any bearer checks.
      *
@@ -750,17 +766,24 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         const presented = bearerFrom(request);
         if (presented) {
           if (constantTimeEqual(presented, expected)) return;
+          if (boardAgentToken && constantTimeEqual(presented, boardAgentToken)) {
+            if (BOARD_AGENT_SCOPES.has(requiredScope)) return;
+            await forbiddenScope(reply, requiredScope);
+            return;
+          }
           if (deps.serviceIdentityVerifyKey) {
             const claims = verifyServiceCredential(deps.serviceIdentityVerifyKey, presented);
-            if (
-              claims &&
-              authorizeServiceCredential(
-                claims,
-                'zeus',
-                requiredScope,
-                Math.floor(Date.now() / 1000),
-              )
-            ) {
+            const active =
+              claims !== null &&
+              claims.aud.includes('zeus') &&
+              Math.floor(Date.now() / 1000) < claims.exp;
+            if (active) {
+              if (authorizeServiceCredential(claims, 'zeus', requiredScope, Math.floor(Date.now() / 1000))) {
+                return;
+              }
+              // The credential is authentic and active but lacks this scope:
+              // 403 is a permission fact, not a bad token.
+              await forbiddenScope(reply, requiredScope);
               return;
             }
           }
@@ -3436,8 +3459,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         }
         return reply.type('text/css; charset=utf-8').send(css);
       });
-      app.get('/board', async (_request: FastifyRequest, reply: FastifyReply) => {
-        const html = BOARD_PAGE_HTML.replace('</head>', `${boardAuthScript}${orgListScript()}</head>`);
+      app.get('/board', async (request: FastifyRequest, reply: FastifyReply) => {
+        // Embedded in the supervisor's #/board view (`?embed=1`): hand the
+        // frame the host's operator token instead of starting a hub sign-in,
+        // which inside the iframe would replace the board with a login form.
+        const embedded = (request.query as Record<string, unknown>).embed === '1';
+        const embeddedToken =
+          embedded && deps.internalToken
+            ? `<script>window.__ZEUS_PAGE_TOKEN__=${JSON.stringify(deps.internalToken).replace(
+                /</g,
+                '\\u003c',
+              )};</script>`
+            : '';
+        const authScript = embedded && deps.internalToken ? embeddedToken : boardAuthScript;
+        const html = BOARD_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
       // The scheduled-prompt console: same credentials as the board, different
@@ -3460,23 +3495,36 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         const html = SCHEDULED_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
         return reply.type('text/html; charset=utf-8').send(html);
       });
+      // A scoped write credential may create cards in backlog/todo and move
+      // cards along normal work edges. Human-gated outcomes (review settle and
+      // moving in_review -> done) require admin/operator authority so an agent
+      // cannot bypass the review gate by choosing a different route.
+      const requireBoardTaskCreate = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+        const raw = (request.body as { status?: unknown } | undefined)?.status;
+        const elevated = typeof raw === 'string' && raw !== '' && raw !== 'backlog' && raw !== 'todo';
+        await requireServiceScope(elevated ? 'zeus:board:admin' : 'zeus:board:write')(request, reply);
+      };
+      const requireBoardTaskMove = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+        const raw = (request.body as { status?: unknown } | undefined)?.status;
+        await requireServiceScope(raw === 'done' ? 'zeus:board:admin' : 'zeus:board:write')(request, reply);
+      };
       app.get('/api/v1/board/participants', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardParticipantsRoute(board, request, reply));
       app.get('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listBoardTasksRoute(board, request, reply));
-      app.post('/api/v1/board/tasks', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/board/tasks', { preHandler: requireBoardTaskCreate }, (request: FastifyRequest, reply: FastifyReply) =>
         createBoardTaskRoute(board, request, reply));
       app.get('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        getBoardTaskRoute(board, request, reply));
+        getBoardTaskRoute(board, request, reply, boardDeps));
       app.patch('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         patchBoardTaskRoute(board, request, reply));
-      app.delete('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.delete('/api/v1/board/tasks/:id', { preHandler: requireServiceScope('zeus:board:admin') }, (request: FastifyRequest, reply: FastifyReply) =>
         deleteBoardTaskRoute(board, request, reply));
-      app.post('/api/v1/board/tasks/:id/move', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/board/tasks/:id/move', { preHandler: requireBoardTaskMove }, (request: FastifyRequest, reply: FastifyReply) =>
         moveBoardTaskRoute(board, request, reply));
       app.post('/api/v1/board/tasks/:id/run', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         runBoardTaskRoute(boardDeps, request, reply));
-      app.post('/api/v1/board/tasks/:id/sync', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/board/tasks/:id/sync', { preHandler: requireServiceScope('zeus:board:admin') }, (request: FastifyRequest, reply: FastifyReply) =>
         syncBoardTaskRoute(boardDeps, request, reply));
       // Gate reports retained by the audit gate: list them on the card, then
       // download one by name (report.json / report.md / report.sarif).
@@ -3484,9 +3532,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listBoardArtifactsRoute(boardDeps, request, reply));
       app.get('/api/v1/board/tasks/:id/artifacts/:name', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getBoardArtifactRoute(boardDeps, request, reply));
-      app.post('/api/v1/board/tasks/:id/review/accept', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/board/tasks/:id/review/accept', { preHandler: requireServiceScope('zeus:board:admin') }, (request: FastifyRequest, reply: FastifyReply) =>
         acceptBoardReviewRoute(boardDeps, request, reply));
-      app.post('/api/v1/board/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/board/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:board:admin') }, (request: FastifyRequest, reply: FastifyReply) =>
         rejectBoardReviewRoute(boardDeps, request, reply));
       // T0-M9e: the card's own thread — humans and agent employees comment alike.
       if (deps.boardComments) {
@@ -3502,23 +3550,23 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // answer lands on the board and still needs a human accept.
       if (deps.scheduledPrompts) {
         const scheduledDeps = deps.scheduledPrompts;
-        app.get('/api/v1/scheduled-prompts', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.get('/api/v1/scheduled-prompts', { preHandler: requireServiceScope('zeus:scheduled:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           listScheduledPromptsRoute(scheduledDeps, request, reply));
-        app.post('/api/v1/scheduled-prompts', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.post('/api/v1/scheduled-prompts', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           createScheduledPromptRoute(scheduledDeps, request, reply));
-        app.get('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.get('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:scheduled:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           getScheduledPromptRoute(scheduledDeps, request, reply));
-        app.patch('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.patch('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           patchScheduledPromptRoute(scheduledDeps, request, reply));
-        app.delete('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.delete('/api/v1/scheduled-prompts/:id', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           deleteScheduledPromptRoute(scheduledDeps, request, reply));
-        app.post('/api/v1/scheduled-prompts/:id/run', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.post('/api/v1/scheduled-prompts/:id/run', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           runScheduledPromptRoute(scheduledDeps, request, reply));
-        app.get('/api/v1/scheduled-prompts/:id/runs', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.get('/api/v1/scheduled-prompts/:id/runs', { preHandler: requireServiceScope('zeus:scheduled:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           listScheduledPromptRunsRoute(scheduledDeps, request, reply));
-        app.get('/api/v1/scheduled-prompts/:id/runs/:runId/export', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.get('/api/v1/scheduled-prompts/:id/runs/:runId/export', { preHandler: requireServiceScope('zeus:scheduled:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           exportScheduledPromptRunRoute(scheduledDeps, request, reply));
-        app.post('/api/v1/scheduled-prompts/parse', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        app.post('/api/v1/scheduled-prompts/parse', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           parseScheduledPromptTextRoute(scheduledDeps, request, reply));
       }
     }
@@ -3527,44 +3575,48 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // scopes as the board; mounted when the chat store is assembled.
     if (deps.chat) {
       const chat = deps.chat;
-      app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatEmployeesRoute(chat, request, reply));
-      app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatSkillsRoute(chat, request, reply));
-      app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         createChatConversationRoute(chat, request, reply));
-      app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatConversationsRoute(chat, request, reply));
-      app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getChatConversationRoute(chat, request, reply));
-      app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatMessagesRoute(chat, request, reply));
-      app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         patchChatConversationRoute(chat, request, reply));
-      app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      // T0-M10a a5: delete an idle conversation (409 while a turn runs; the
+      // private workspace is removed, a repo-bound directory is never touched).
+      app.delete('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        deleteChatConversationRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
       // T0-M10c: switch a conversation's workspace (idle only; repos from
       // ZEUS_WORKSPACE_ALLOWED_REPOS; new session generation + cleared grants).
-      app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         switchChatWorkspaceRoute(chat, request, reply));
       // M10a a5 / M10c: answer a pending permission card on a running turn
       // (first answer wins; scope='session' records a session grant).
-      app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         answerChatPermissionRoute(chat, request, reply));
       // M10b b1: stop a running turn (cancel_requested → pending permissions
       // cancelled → session/cancel → process-group kill after a grace period).
-      app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         cancelChatTurnRoute(chat, request, reply));
       // M10b b2: run a settled turn again (failed/cancelled/interrupted). The
       // turn keeps its question; the new attempt answers on a fresh agent row.
-      app.post('/api/v1/chat/turns/:turnId/retry', { preHandler: requireServiceScope('zeus:board:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/turns/:turnId/retry', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         retryChatTurnRoute(chat, request, reply));
       // M10a a4: SSE for one turn. A terminal turn is replayed inline (snapshot +
       // done/error) and never occupies a live-stream slot; a running turn holds
       // the socket open and counts against `liveSseStreams`. The raw socket is
       // hijacked so the CORS headers are re-applied by hand, matching the intent
       // events endpoint above.
-      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) => {
+      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) => {
         const { turnId } = request.params as { turnId: string };
         const turn = chat.store.getTurn(turnId);
         if (!turn) return error(reply, 404, 'not_found', `unknown turn: ${turnId}`);

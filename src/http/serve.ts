@@ -25,6 +25,7 @@ import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   bootRuntime,
   concurrencyBootOptions,
@@ -223,6 +224,8 @@ function parseOtlpHeaders(raw: string | undefined, log: (msg: string) => void): 
 }
 
 async function main(): Promise<void> {
+  // Scoped local credential for chat/MCP board tools; never the operator token.
+  const boardAgentToken = process.env.ZEUS_BOARD_AGENT_TOKEN?.trim() || '';
   // T-C: build the decision backend (Jev preferred, LLM fallback) and the
   // opt-in E1.3 judge from process env. No keys => null => rules-only runtime,
   // identical to the pre-backend behaviour (deployment keys are operator-owned).
@@ -1047,7 +1050,20 @@ async function main(): Promise<void> {
         process.env.ZEUS_CHAT_MAX_RUNNING_TURNS_PER_EMPLOYEE,
       );
       const boardBaseUrl = `http://127.0.0.1:${process.env.ZEUS_PORT?.trim() || '8787'}`;
-      const boardToken = process.env.ZEUS_BOARD_TOKEN ?? process.env.ZEUS_INTERNAL_TOKEN ?? '';
+      const mcpBin = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'zeus.mjs');
+      const boardMcpServers = (): unknown[] => {
+        if (!boardAgentToken) return [];
+        return [{
+          type: 'stdio',
+          name: 'zeus-board',
+          command: process.execPath,
+          args: [mcpBin, 'mcp', '--profile', 'board', '--base-url', boardBaseUrl],
+          env: [{ name: 'ZEUS_MCP_TOKEN', value: boardAgentToken }],
+        }];
+      };
+      if (!boardAgentToken) {
+        log.warn('chat', 'ZEUS_BOARD_AGENT_TOKEN is unset; board MCP tools are not attached to ACP sessions');
+      }
       const turnExecutor = createChatTurnExecutor({
         spawn: hostSpawn,
         resolveAdapter: id => runtimeRegistry.get(id),
@@ -1055,10 +1071,7 @@ async function main(): Promise<void> {
         defaultRuntime: chatDefaultRuntime,
         fallbackRuntime: chatFallbackAllowed,
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
-        env: () => ({
-          ZEUS_BOARD_URL: boardBaseUrl,
-          ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
-        }),
+        env: () => ({ ZEUS_BOARD_URL: boardBaseUrl }),
       });
       // One store instance shared by the HTTP routes and the turn service, so the
       // rows the turn service writes are the rows the routes read back.
@@ -1076,13 +1089,11 @@ async function main(): Promise<void> {
         defaultRuntime: chatDefaultRuntime,
         fallbackRuntime: chatFallbackAllowed,
         oneShotExecutor: turnExecutor,
+        mcpServers: boardMcpServers,
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
         ...(chatMaxRunningTurns > 0 ? { maxRunningTurns: chatMaxRunningTurns } : {}),
         ...(chatMaxRunningTurnsPerEmployee > 0 ? { maxRunningTurnsPerEmployee: chatMaxRunningTurnsPerEmployee } : {}),
-        env: () => ({
-          ZEUS_BOARD_URL: boardBaseUrl,
-          ...(boardToken ? { ZEUS_BOARD_TOKEN: boardToken } : {}),
-        }),
+        env: () => ({ ZEUS_BOARD_URL: boardBaseUrl }),
       });
       // M10c: repo binding status for a repo-mode conversation — branch/dirty
       // from the same describe the picker uses, plus a same-repo active-run
@@ -1204,6 +1215,7 @@ async function main(): Promise<void> {
     ...(process.env.SERVICE_IDENTITY_VERIFY_KEY
       ? { serviceIdentityVerifyKey: process.env.SERVICE_IDENTITY_VERIFY_KEY }
       : {}),
+    ...(boardAgentToken ? { boardAgentToken } : {}),
     ...(process.env.ZEUS_CORS_ORIGINS
       ? { corsOrigins: process.env.ZEUS_CORS_ORIGINS.split(',').map(s => s.trim()).filter(s => s.length > 0) }
       : {}),

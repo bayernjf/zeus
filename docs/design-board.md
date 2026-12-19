@@ -82,7 +82,7 @@ cancelled                → todo
 
 页面是深色六列看板：列头色条与计数、搜索、负责人过滤、新建弹窗、详情弹窗（改字段/换列/填仓库与 base ref/派发/同步/看证据）、拖拽换列、8 秒轮询。卡片展示两层：负责人（角色/岗位）与其 base runtime（绿色 `↗ <runtime>`）；runtime 是执行属性，不是可选负责人。页面自身不带登录态：首次打开要求输入 operator token，存 `localStorage`，所有请求带 `Authorization: Bearer`。
 
-鉴权：页面与 API 只在 `deps.boardService` 与 `orgService` 同时装配时挂载；`requireServiceScope('zeus:board:read|write')` 对 operator token 直接放行（常量时间比较），服务 JWT 需带对应 scope。
+鉴权：页面与 API 只在 `deps.boardService` 与 `orgService` 同时装配时挂载；operator token / hub cookie 直接放行（常量时间比较）。服务 JWT 按路由要求 scope：`zeus:board:read`（查卡/参与者/诊断）、`zeus:board:write`（建卡、改卡、普通留言、派发、非 done 流转）、`zeus:board:admin`（删卡、评审 accept/reject、强制 sync、创建或流转到 `done`）。缺 scope 的有效凭据返回 403 `INSUFFICIENT_SCOPE` + `WWW-Authenticate: Bearer error="insufficient_scope"`；无效凭据仍是 401。Chat / Scheduled 路由分别使用 `zeus:chat:read|write` / `zeus:scheduled:read|write`，不再与看板共用写权限。
 
 ## 五、执行接线
 
@@ -145,3 +145,12 @@ CLI 只走 HTTP，不开第二个 SQLite 写者；默认 `http://127.0.0.1:8787`
 - `awaiting_decision` 映射到 `in_review` 只是状态投影，不提供审批按钮；D2 审批仍走既有 decision API。
 - 看板不建模 team/step/handoff，也不承担 Blueprint/Apply/Release。
 - 页面 token 存 `localStorage`；共享机器上应由操作者自行清理。
+
+## 十、MCP 工具面（2026-12-19）
+
+- `zeus mcp [--profile all|board]` 是零依赖 stdio JSON-RPC 桥；`board` profile 只暴露 9 个 `board_*` 工具（participants / search / create / get / update / move / add_comment / run / get_run），旧 `apollo_*` 不进入 Chat 的 tools/list，避免与 `board_get_task` 撞名。
+- Chat 的 ACP `session/new`、`session/load`、`session/resume` 都会带上 `zeus-board` stdio MCP server（`bin/zeus.mjs mcp --profile board --base-url ...`），env 只放 `ZEUS_MCP_TOKEN=ZEUS_BOARD_AGENT_TOKEN`。该本地凭据只满足 `zeus:board:read|write`，删卡/评审/sync/`done` 相关路径一律 403；不再把 operator token 注入 ACP 子进程。
+- 契约护栏：`board_create_task` 不接收 `status`（服务层拒绝非 backlog/todo 的写凭据）；`board_move_task` 的 schema 不含 `done` 且服务端对 move→done 要求 admin；`board_update_task.assignee` 允许 `null`；`board_run_task` 不暴露 `review` 开关（服务端默认评审门）；`board_get_run` 是 `board_get_task` 的别名（运行诊断在卡详情 `diagnostics.run/gate/failure`）。
+- 第二批（2026-12-19）：`board_search_tasks` 走 `GET /api/v1/board/tasks?q=…&status=…&assignee=…&organizationId=…&limit=…`，`q` 在 id/title/description/acceptance/repo/clientRef/evidence 中做大小写不敏感的多词 AND 匹配，结果按 `updatedAt` 倒序，`limit` 1–100（MCP 缺省 50）；`POST /api/v1/board/tasks` 新增可选 `clientRef`（≤200 字，每组织唯一），重复提交同一 `clientRef` 返回原卡并带 `duplicate: true`，不新增卡、不消耗新卡号。持久化由迁移 `0037_board_task_client_ref` 的 `client_ref` 列 + 表达式唯一索引 `(COALESCE(organization_id, ''), client_ref) WHERE client_ref IS NOT NULL` 保证。
+- 循环依赖修复：MCP 桥对 loopback base URL 使用原生 `fetch`（`guardedFetch` 的 undici dispatcher 与 Node 26 原生 fetch 不兼容，会让真实 Chat 调用报 `fetch failed`）；非 loopback 仍走 `guardedFetch`。
+- 真实验收：活服务上 CodeBuddy 经 MCP 完成 participants → create（b-057）→ add_comment → move backlog→todo→in_progress → get（未用 shell/CLI），随后测试卡与会话已清理；同时修复了 ACP 权限应答丢失数字 JSON-RPC id 类型的问题（CodeBuddy 的 `session/request_permission` 使用 number id）。

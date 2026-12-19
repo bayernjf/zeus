@@ -20,7 +20,8 @@
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/', 'packages/zeus-client/dist/', 'node_modules/'] },
+  // `data/` holds runtime state and per-task isolated worktrees, not source.
+  { ignores: ['dist/', 'packages/zeus-client/dist/', 'node_modules/', 'data/'] },
   ...tseslint.configs.recommended,
   {
     rules: {

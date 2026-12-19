@@ -174,6 +174,7 @@ function makeHarness(options: {
   store?: ChatStore;
   fallbackRuntime?: string;
   workspacesRoot?: string;
+  mcpServers?: () => unknown[];
 }): Harness {
   const store = options.store ?? new MemoryChatStore();
   const hub = new ChatTurnEventHub();
@@ -187,6 +188,7 @@ function makeHarness(options: {
     workspacesRoot,
     defaultRuntime: 'doubao',
     ...(options.fallbackRuntime ? { fallbackRuntime: options.fallbackRuntime } : {}),
+    ...(options.mcpServers ? { mcpServers: options.mcpServers } : {}),
     spawnImpl: scriptedSpawn(options.behaviors, records),
   });
   return { store, hub, service, workspacesRoot, records };
@@ -257,6 +259,46 @@ describe('ChatTurnService session generations (T0-M10d)', () => {
     expect(blocks[0]).toContain('可用技能：docs');
     expect(blocks.join('\n')).toContain('[技能: docs]\nDOCS-MANUAL');
     expect(blocks[blocks.length - 1]).toBe('你好');
+  });
+
+  it('forwards configured MCP servers on session/new and session/load', async () => {
+    const mcpServers = [{
+      type: 'stdio',
+      name: 'zeus-board',
+      command: '/usr/bin/node',
+      args: ['bin/zeus.mjs', 'mcp', '--profile', 'board'],
+      env: [{ name: 'ZEUS_MCP_TOKEN', value: 'scoped-token' }],
+    }];
+    const h = makeHarness({
+      behaviors: [
+        { capabilities: { loadSession: true }, promptChunks: ['答-1'] },
+        { capabilities: { loadSession: true }, promptChunks: ['答-2'] },
+      ],
+      mcpServers: () => mcpServers,
+    });
+    const conversation = h.store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const employee = agentEmployee();
+    const first = h.service.startTurn({
+      conversation,
+      employee,
+      systemPrompt: employee.profile!.systemPrompt,
+      skills: [],
+      history: [],
+      userText: '第一问',
+    });
+    expect((await settle(h.hub, first.turn.id)).type).toBe('done');
+    expect(h.records.newSessions[0]?.mcpServers).toEqual(mcpServers);
+
+    const second = h.service.startTurn({
+      conversation: h.store.getConversation(conversation.id)!,
+      employee,
+      systemPrompt: employee.profile!.systemPrompt,
+      skills: [],
+      history: h.store.listMessages(conversation.id),
+      userText: '第二问',
+    });
+    expect((await settle(h.hub, second.turn.id)).type).toBe('done');
+    expect(h.records.loads[0]?.mcpServers).toEqual(mcpServers);
   });
 
   it('resumes the second turn via session/load, re-sends the snapshot systemPrompt and does not replay history', async () => {

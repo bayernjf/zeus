@@ -14,7 +14,7 @@
  *   - the ACP child process gets an explicit env allow-list, never the full
  *     `process.env` (no `ZEUS_*TOKEN*`, DB paths or cloud credentials).
  */
-import { chmodSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 
@@ -53,6 +53,25 @@ export function ensurePrivateChatWorkspace(workspacesRoot: string, conversationI
     // Best effort: some filesystems refuse chmod; the directory is still usable.
   }
   return dir;
+}
+
+/**
+ * T0-M10a a5: remove the Zeus-owned private workspace of a deleted conversation.
+ * Only the direct child `<workspacesRoot>/<conversationId>` is eligible (the id
+ * is validated and the join is re-checked); repo-bound directories never go
+ * through here. Returns false for an unsafe id or a remove failure.
+ */
+export function removePrivateChatWorkspace(workspacesRoot: string, conversationId: string): boolean {
+  if (!SAFE_CONVERSATION_ID.test(conversationId)) return false;
+  const root = resolve(workspacesRoot);
+  const dir = join(root, conversationId);
+  if (dirname(dir) !== root) return false;
+  try {
+    rmSync(dir, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

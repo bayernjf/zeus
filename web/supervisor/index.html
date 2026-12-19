@@ -253,11 +253,30 @@
   .chat-presence { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: none; }
   .chat-presence.online { background: var(--ok); }
   .chat-presence.running { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent); }
-  .chat-conv { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; }
+  .chat-conv { position: relative; display: flex; width: 100%; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--text); }
   .chat-conv:hover { background: var(--panel-2); }
   .chat-conv.active { background: var(--panel-2); border-color: var(--line); }
-  .chat-conv span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-  .chat-conv small { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
+  .chat-conv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; }
+  .chat-conv-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .chat-conv-main small { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
+  .chat-conv-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; padding: 1px; border-radius: 5px; background: var(--panel-2); opacity: 0; pointer-events: none; }
+  .chat-conv:hover .chat-conv-actions, .chat-conv:focus-within .chat-conv-actions { opacity: 1; pointer-events: auto; }
+  .chat-conv-act { border: 0; background: none; color: var(--text-3); font-size: 10.5px; line-height: 1.4; padding: 3px 5px; border-radius: 4px; cursor: pointer; }
+  .chat-conv-act:hover, .chat-conv-act:focus-visible { color: var(--text); background: var(--panel); }
+  .chat-conv-act.danger:hover, .chat-conv-act.danger:focus-visible { color: var(--bad); }
+  @media (hover: none) { .chat-conv-actions { opacity: 1; pointer-events: auto; } }
+  /* T0-M10a a5: empty state shows the employee profile (role / skills) and openers. */
+  .chat-empty-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 30px 16px; color: var(--text-2); font-size: 13px; text-align: center; }
+  .chat-empty-head { display: flex; align-items: center; gap: 10px; text-align: left; }
+  .chat-empty-avatar { width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--panel-2); border: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--text); }
+  .chat-empty-name { font-size: 14px; font-weight: 600; color: var(--text); }
+  .chat-empty-role { font-size: 12px; color: var(--text-3); }
+  .chat-empty-skills { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; font-size: 12px; color: var(--text-3); }
+  .chat-empty-skill { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font-family: var(--mono); font-size: 11px; }
+  .chat-empty-noskill { color: var(--text-3); font-style: italic; }
+  .chat-empty-suggests { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 520px; }
+  .chat-suggest { border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text-2); padding: 6px 11px; font-size: 12px; cursor: pointer; }
+  .chat-suggest:hover, .chat-suggest:focus-visible { border-color: var(--accent); color: var(--text); }
   .chat-sidebar-foot { padding: 10px 14px 14px; border-top: 1px solid var(--line-soft); }
   .chat-all-features { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--text); cursor: pointer; }
   .chat-all-features:hover { border-color: var(--text-3); }
@@ -355,7 +374,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
       <span class="rail-label" data-i18n="nav.org">组织</span>
     </a>
-    <a class="rail-item" id="navBoard" data-board-link target="_blank" rel="noopener" href="#" data-i18n-title="nav.board" aria-label="Apollo 看板">
+    <a class="rail-item" id="navBoard" data-view="board" href="#/board" data-i18n-title="nav.board" aria-label="Apollo 看板">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
       <span class="rail-label" data-i18n="nav.board">Apollo 看板</span>
     </a>
@@ -394,7 +413,7 @@
         <section class="feature-menu-group">
           <h3 data-i18n="nav.groupWork">日常工作</h3>
           <a class="nav-item" data-view="chat" href="#/chat"><span data-i18n="nav.chat">对话</span></a>
-          <a class="nav-item" data-board-link id="featureBoard" target="_blank" rel="noopener" href="#"><span data-i18n="nav.board">Apollo 看板</span><span aria-hidden="true">↗</span></a>
+          <a class="nav-item" data-view="board" href="#/board" id="featureBoard"><span data-i18n="nav.board">Apollo 看板</span></a>
           <a class="nav-item" data-view="scheduled" href="#/scheduled"><span data-i18n="nav.scheduled">定时任务</span></a>
         </section>
         <section class="feature-menu-group">
@@ -425,6 +444,9 @@
     <!-- ===== 视图：监控 ===== -->
     <section id="view-scheduled" hidden>
       <iframe id="scheduledFrame" title="定时任务" style="width:100%;min-height:74vh;border:0;display:block"></iframe>
+    </section>
+    <section id="view-board" hidden>
+      <iframe id="boardFrame" title="Apollo 看板" style="width:100%;height:calc(100vh - 130px);min-height:560px;border:0;display:block"></iframe>
     </section>
     <section id="view-monitor">
       <div class="panel" style="margin-bottom:14px">
@@ -1112,6 +1134,24 @@
       "chat.conversations": "历史会话",
       "chat.convEmpty": "暂无历史会话",
       "chat.untitled": "新对话",
+      "chat.rename": "重命名",
+      "chat.renameShort": "改",
+      "chat.renameTitle": "重命名会话",
+      "chat.renameHint": "输入新的会话标题",
+      "chat.renameDone": "已重命名",
+      "chat.renameFail": "重命名失败：{msg}",
+      "chat.delete": "删除",
+      "chat.deleteShort": "删",
+      "chat.deleteTitle": "删除会话",
+      "chat.deleteConfirm": "删除会话「{title}」？聊天记录、轮次与私有临时工作区会一并清理，仓库目录不受影响。",
+      "chat.deleteDone": "已删除会话",
+      "chat.deleteFail": "删除失败：{msg}",
+      "chat.deleteRunning": "会话正在运行，先停止再删除",
+      "chat.skillsLabel": "技能",
+      "chat.noSkills": "该员工未配置技能",
+      "chat.suggest1": "你能做什么？",
+      "chat.suggest2": "帮我梳理一下当前工作区的文件",
+      "chat.suggest3": "给我一个今天的工作建议",
       "chat.runtimeUnavailable": "运行时不可用",
       "chat.pickEmployee": "在左边选一名员工开始对话",
       "chat.empty": "还没有消息，说点什么吧",
@@ -1955,6 +1995,24 @@
       "chat.conversations": "Conversations",
       "chat.convEmpty": "No conversations yet",
       "chat.untitled": "New conversation",
+      "chat.rename": "Rename",
+      "chat.renameShort": "Edit",
+      "chat.renameTitle": "Rename conversation",
+      "chat.renameHint": "Enter a new conversation title",
+      "chat.renameDone": "Renamed",
+      "chat.renameFail": "Rename failed: {msg}",
+      "chat.delete": "Delete",
+      "chat.deleteShort": "Del",
+      "chat.deleteTitle": "Delete conversation",
+      "chat.deleteConfirm": "Delete \"{title}\"? Messages, turns and the private temporary workspace will be removed; repository directories are untouched.",
+      "chat.deleteDone": "Conversation deleted",
+      "chat.deleteFail": "Delete failed: {msg}",
+      "chat.deleteRunning": "This conversation is running — stop it before deleting",
+      "chat.skillsLabel": "Skills",
+      "chat.noSkills": "This employee has no skills configured",
+      "chat.suggest1": "What can you do?",
+      "chat.suggest2": "Summarize the files in this workspace",
+      "chat.suggest3": "Suggest a plan for today",
       "chat.runtimeUnavailable": "runtime unavailable",
       "chat.pickEmployee": "Pick an employee on the left to start",
       "chat.empty": "No messages yet — say something",
@@ -3046,7 +3104,7 @@
     return fetch(url, { headers: sseHeaders, signal });
   }
 
-  const VIEWS = { scheduled: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, board: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
     // 旧「名册」独立页已并入组织页的执行器接入分区，保留旧链接可达。
@@ -3085,19 +3143,20 @@
       // refreshView would ever flip the badge to connected on a cold load.
       setConn(true);
     }
+    if (state.view === 'board') {
+      // Apollo board is a kernel-served page too. Load it inside the host so
+      // the sidebar stays put; keep the frame alive so filters, open detail
+      // and scroll position survive a menu round-trip.
+      const frame = $('boardFrame');
+      if (state.conn.base && !frame.getAttribute('src')) {
+        frame.setAttribute('src', state.conn.base.replace(/\/+$/, '') + '/board?embed=1');
+      }
+      setConn(true);
+    }
     stopSse();
     if (state.view !== 'connect' && state.conn.base) refreshView();
   }
   window.addEventListener('hashchange', route);
-
-  // The delivery board is a page the kernel serves itself (/board), not a view
-  // of this static shell. Resolve both the rail and grouped-menu entries on click.
-  function resolveBoardLink(event) {
-    if (!state.conn.base) { event.preventDefault(); toast(t('board.needConn'), 'bad'); return; }
-    event.currentTarget.href =
-      state.conn.base.replace(/\/+$/, '') + '/board?from=' + encodeURIComponent(location.href);
-  }
-  document.querySelectorAll('[data-board-link]').forEach(link => link.addEventListener('click', resolveBoardLink));
 
   function openFeatureMenu() {
     const mask = $('featureMenu');
@@ -5657,9 +5716,115 @@
     el.innerHTML = list.map(c => {
       const active = c.id === state.chatConversationId ? ' active' : '';
       const when = c.updatedAt ? fmtTime(c.updatedAt) : '';
-      return `<button type="button" class="chat-conv${active}" data-conv-id="${esc(c.id)}" title="${esc(chatConversationTitle(c))}">`
-        + `<span>${esc(chatConversationTitle(c))}</span><small>${esc(when)}</small></button>`;
+      const title = chatConversationTitle(c);
+      return `<div class="chat-conv${active}" data-conv-row="${esc(c.id)}">`
+        + `<button type="button" class="chat-conv-main" data-conv-id="${esc(c.id)}" title="${esc(title)}">`
+        + `<span>${esc(title)}</span><small>${esc(when)}</small></button>`
+        + `<span class="chat-conv-actions">`
+        + `<button type="button" class="chat-conv-act" data-conv-rename="${esc(c.id)}" title="${esc(t('chat.rename'))}" aria-label="${esc(t('chat.rename'))}">${esc(t('chat.renameShort'))}</button>`
+        + `<button type="button" class="chat-conv-act danger" data-conv-delete="${esc(c.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`
+        + `</span></div>`;
     }).join('');
+  }
+
+  // ===== T0-M10a a5: conversation rename / delete =====
+  function chatConversationRenameDialog(currentTitle) {
+    return new Promise(resolve => {
+      const mask = document.createElement('div');
+      mask.className = 'dlg-mask';
+      mask.innerHTML = '<div class="dlg" role="dialog" aria-modal="true">'
+        + '<div class="dlg-title"></div>'
+        + '<div class="dlg-body"></div>'
+        + '<input class="dlg-input" type="text" maxlength="120" autocomplete="off">'
+        + '<div class="dlg-actions"><button class="btn" type="button" data-act="no"></button>'
+        + '<button class="btn primary" type="button" data-act="yes"></button></div></div>';
+      mask.querySelector('.dlg-title').textContent = t('chat.renameTitle');
+      mask.querySelector('.dlg-body').textContent = t('chat.renameHint');
+      const input = mask.querySelector('.dlg-input');
+      input.value = currentTitle || '';
+      mask.querySelector('[data-act="no"]').textContent = t('dlg.cancel');
+      mask.querySelector('[data-act="yes"]').textContent = t('dlg.ok');
+      const done = v => { window.removeEventListener('keydown', onKey, true); mask.remove(); resolve(v); };
+      const submit = () => {
+        const value = String(input.value || '').trim().replace(/\s+/g, ' ');
+        if (!value) { input.focus(); return; }
+        done(value);
+      };
+      const onKey = ev => {
+        if (ev.key === 'Escape') { ev.stopPropagation(); done(null); }
+        if (ev.key === 'Enter') { ev.preventDefault(); submit(); }
+      };
+      window.addEventListener('keydown', onKey, true);
+      mask.addEventListener('click', ev => {
+        if (ev.target === mask) { done(null); return; }
+        const act = ev.target && ev.target.dataset ? ev.target.dataset.act : '';
+        if (act === 'yes') submit();
+        if (act === 'no') done(null);
+      });
+      $('dlgRoot').appendChild(mask);
+      input.focus();
+      input.select();
+    });
+  }
+
+  async function renameChatConversation(conversationId) {
+    const conv = (state.chatConversations || []).find(c => c.id === conversationId);
+    if (!conv) return;
+    const next = await chatConversationRenameDialog(chatConversationTitle(conv));
+    if (!next) return;
+    try {
+      const res = await api('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`, { title: next });
+      const updated = res && res.conversation;
+      const idx = state.chatConversations.findIndex(c => c.id === conversationId);
+      if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...(updated || { title: next }) };
+      if (state.chatConversation && state.chatConversation.id === conversationId) {
+        state.chatConversation = { ...state.chatConversation, ...(updated || { title: next }) };
+      }
+      renderChatConversations();
+      toast(t('chat.renameDone'), 'ok');
+    } catch (e) {
+      toast(t('chat.renameFail', { msg: e.message }), 'bad');
+    }
+  }
+
+  async function deleteChatConversation(conversationId) {
+    const conv = (state.chatConversations || []).find(c => c.id === conversationId);
+    if (!conv) return;
+    if (chatConversationSending(state.chatSendingByConversation, conversationId)) {
+      toast(t('chat.deleteRunning'), 'bad');
+      return;
+    }
+    const ok = await confirmDialog({
+      title: t('chat.deleteTitle'),
+      body: t('chat.deleteConfirm', { title: chatConversationTitle(conv) }),
+      confirmLabel: t('chat.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api('DELETE', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`);
+    } catch (e) {
+      const running = e && e.code === 'CHAT_CONVERSATION_RUNNING';
+      toast(t(running ? 'chat.deleteRunning' : 'chat.deleteFail', { msg: e.message }), 'bad');
+      return;
+    }
+    const wasCurrent = state.chatConversationId === conversationId;
+    state.chatConversations = (state.chatConversations || []).filter(c => c.id !== conversationId);
+    if (!wasCurrent) {
+      renderChatConversations();
+      toast(t('chat.deleteDone'), 'ok');
+      return;
+    }
+    stopChatStream();
+    state.chatConversationId = null;
+    state.chatConversation = null;
+    state.chatWorkspaceInfo = null;
+    state.chatMessages = [];
+    renderChatConversations();
+    toast(t('chat.deleteDone'), 'ok');
+    const next = state.chatConversations[0];
+    if (next) await selectChatConversation(next.id);
+    else await newChatConversation();
   }
 
   function renderChatWho() {
@@ -5797,20 +5962,60 @@
     return `<div class="chat-msg agent streaming">${parts.join('')}<div class="chat-stream-body">${body}</div>${meta}</div>`;
   }
 
+  // ===== T0-M10a a5: chat empty state (profile role / skills / suggested openers) =====
+  function chatSuggestionText(idx) {
+    if (idx === 0) return t('chat.suggest1');
+    if (idx === 1) return t('chat.suggest2');
+    if (idx === 2) return t('chat.suggest3');
+    return '';
+  }
+
+  function renderChatEmptyState() {
+    const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
+    if (!emp) return emptyRow(t('chat.pickEmployee'));
+    const skills = Array.isArray(emp.skills)
+      ? emp.skills.filter(id => typeof id === 'string' && id.trim() !== '')
+      : [];
+    const role = emp.role || t('chat.noRole');
+    const team = emp.teamName || emp.teamId || '';
+    const roleLine = [role, team].filter(Boolean).join(' · ');
+    const skillsHtml = skills.length
+      ? `<span>${esc(t('chat.skillsLabel'))}</span>` + skills.map(id => `<span class="chat-empty-skill">/${esc(id)}</span>`).join('')
+      : `<span class="chat-empty-noskill">${esc(t('chat.noSkills'))}</span>`;
+    const suggestHtml = [0, 1, 2].map(i =>
+      `<button type="button" class="chat-suggest" data-chat-suggest="${i}">${esc(chatSuggestionText(i))}</button>`
+    ).join('');
+    const privateHint = chatWorkspaceKind(state.chatConversation) === 'private'
+      ? `<div class="chat-empty-workspace"><span>${esc(t('chat.workspaceHint'))}</span>`
+        + `<button type="button" class="btn small" data-open-workspace>${esc(t('chat.workspacePick'))}</button></div>`
+      : '';
+    return `<div class="empty chat-empty-state">`
+      + `<div class="chat-empty-head"><span class="chat-empty-avatar" aria-hidden="true">${esc(chatEmployeeInitial(emp.name))}</span>`
+      + `<div><div class="chat-empty-name">${esc(emp.name)}</div><div class="chat-empty-role">${esc(roleLine)}</div></div></div>`
+      + `<div class="chat-empty-skills">${skillsHtml}</div>`
+      + `<div class="chat-empty-suggests">${suggestHtml}</div>`
+      + privateHint
+      + `</div>`;
+  }
+
+  function applyChatSuggestion(idx) {
+    const el = $('chatInput');
+    if (!el) return;
+    const text = chatSuggestionText(idx);
+    if (!text) return;
+    el.value = text;
+    autosizeChatInput();
+    el.focus();
+  }
+
   function renderChatThread() {
     const log = $('chatLog');
     if (!log) return;
-    if (!state.chatConversationId) { log.innerHTML = emptyRow(t('chat.pickEmployee')); renderChatWorkspace(); return; }
+    if (!state.chatConversationId) { log.innerHTML = renderChatEmptyState(); renderChatWorkspace(); return; }
     const msgs = state.chatMessages || [];
     const stream = state.chatStream && state.chatStream.conversationId === state.chatConversationId ? state.chatStream : null;
     if (!msgs.length && !stream) {
-      // T0-M10c: first-screen hint for the default private workspace.
-      if (chatWorkspaceKind(state.chatConversation) === 'private') {
-        log.innerHTML = `<div class="empty chat-empty-workspace"><span>${esc(t('chat.workspaceHint'))}</span>`
-          + `<button type="button" class="btn small" data-open-workspace>${esc(t('chat.workspacePick'))}</button></div>`;
-      } else {
-        log.innerHTML = emptyRow(t('chat.empty'));
-      }
+      log.innerHTML = renderChatEmptyState();
       renderChatWorkspace();
       return;
     }
@@ -6702,7 +6907,13 @@
     openChatEmployee(btn.dataset.employeeId);
   });
   $('chatConvs').addEventListener('click', function (ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-conv') : null;
+    const tgt = ev.target && ev.target.closest ? ev.target : null;
+    if (!tgt) return;
+    const renameBtn = tgt.closest('[data-conv-rename]');
+    if (renameBtn) { ev.stopPropagation(); renameChatConversation(renameBtn.dataset.convRename); return; }
+    const deleteBtn = tgt.closest('[data-conv-delete]');
+    if (deleteBtn) { ev.stopPropagation(); deleteChatConversation(deleteBtn.dataset.convDelete); return; }
+    const btn = tgt.closest('.chat-conv-main');
     if (!btn) return;
     selectChatConversation(btn.dataset.convId);
   });
@@ -6717,6 +6928,8 @@
     if (retryBtn) { retryChatTurn(retryBtn.dataset.retryTurn); return; }
     const openWs = target.closest('[data-open-workspace]');
     if (openWs) { openChatWorkspaceDialog(); return; }
+    const suggestBtn = target.closest('[data-chat-suggest]');
+    if (suggestBtn) { applyChatSuggestion(Number(suggestBtn.dataset.chatSuggest)); return; }
     const stream = state.chatStream;
     if (!stream) return;
     const card = target.closest('[data-perm-id]');

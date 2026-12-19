@@ -19,6 +19,7 @@ import {
 import {
   PRIVATE_WORKSPACE_LABEL,
   ensurePrivateChatWorkspace,
+  removePrivateChatWorkspace,
   resolveAllowedRepo,
   workspaceLabelFor,
 } from '../core/org/chat-workspace.js';
@@ -26,6 +27,8 @@ import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import type { Employee, Team } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
+/** T0-M10a a5: renamed conversation titles are single-line and bounded. */
+export const CHAT_TITLE_MAX_CHARS = 120;
 
 /** M10b b3: an idempotency key is a short opaque token, not a payload. */
 export const CHAT_CLIENT_REQUEST_ID_MAX_CHARS = 128;
@@ -405,7 +408,19 @@ export function patchChatConversationRoute(
   if (!existing) return notFound(reply, id);
   const body = bodyOf(request);
   const patch: { title?: string; runtimeId?: string } = {};
-  if (typeof body.title === 'string') patch.title = body.title;
+  if (typeof body.title === 'string') {
+    // T0-M10a a5: a rename is a non-empty single line within the size bound.
+    const title = body.title.trim().replace(/\s+/g, ' ');
+    if (!title) {
+      return reply.code(400).send({ code: 'CHAT_TITLE_INVALID', message: 'title must not be empty' });
+    }
+    if (title.length > CHAT_TITLE_MAX_CHARS) {
+      return reply
+        .code(400)
+        .send({ code: 'CHAT_TITLE_INVALID', message: `title must be at most ${CHAT_TITLE_MAX_CHARS} characters` });
+    }
+    patch.title = title;
+  }
   if (typeof body.runtimeId === 'string') {
     const runtimeId = body.runtimeId.trim();
     if (!deps.runtimes().includes(runtimeId)) {
@@ -418,6 +433,38 @@ export function patchChatConversationRoute(
   }
   const conversation: Conversation | undefined = deps.store.updateConversation(id, patch);
   return reply.send({ conversation });
+}
+
+/**
+ * T0-M10a a5: delete a conversation and its four-tier rows (application-level
+ * cascade in the store). A queued/running turn blocks deletion with 409
+ * `CHAT_CONVERSATION_RUNNING` — never cascade-delete under a live process. The
+ * private workspace directory is removed after a successful delete; a
+ * repo-bound directory is never touched.
+ */
+export function deleteChatConversationRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  const existing = deps.store.getConversation(id);
+  if (!existing) return notFound(reply, id);
+  const activeInStore = deps.store.listTurns(id).some(turn => turn.status === 'running' || turn.status === 'queued');
+  const activeInMemory = typeof deps.turnService?.hasRunningTurn === 'function' && deps.turnService.hasRunningTurn(id);
+  if (activeInStore || activeInMemory) {
+    return reply.code(409).send({
+      code: 'CHAT_CONVERSATION_RUNNING',
+      message: 'conversation has a running turn; stop it before deleting',
+    });
+  }
+  const deleted = deps.store.deleteConversation(id);
+  if (!deleted) return notFound(reply, id);
+  const workspaceKind = existing.workspaceKind ?? 'private';
+  if (workspaceKind === 'private' && deps.workspacesRoot) {
+    removePrivateChatWorkspace(deps.workspacesRoot, id);
+  }
+  return reply.send({ deleted: true, id });
 }
 /**
  * One turn, accepted asynchronously: record the human line, create the turn and

@@ -18,7 +18,7 @@ import {
   type ConnectorPreflightReport,
 } from './execution/apollo/policy/connectors.js';
 
-export const USAGE = 'usage: zeus <doctor|serve|export|mcp|board> [options]\n\n  doctor [--summary]        environment + connector preflight (JSON by default)\n  serve                     start the built HTTP server\n  export <taskId> [--summary] [--out <file>]\n  mcp [--base-url <url>]     stdio MCP bridge for migrated apollo tools\n  board <command> [options]  Apollo board CLI (task/message/participants/ui)';
+export const USAGE = 'usage: zeus <doctor|serve|export|mcp|board> [options]\n\n  doctor [--summary]        environment + connector preflight (JSON by default)\n  serve                     start the built HTTP server\n  export <taskId> [--summary] [--out <file>]\n  mcp [--base-url <url>] [--profile <all|board>]  stdio MCP bridge (apollo tools or board-only profile)\n  board <command> [options]  Apollo board CLI (task/message/participants/ui)';
 
 export type CliTotals = {
   runs?: number;
@@ -146,15 +146,36 @@ async function runExportCommand(
 }
 
 async function runMcpCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
-  const index = argv.indexOf('--base-url');
-  const baseUrl = index >= 0 ? argv[index + 1] : undefined;
-  if (index >= 0 && !baseUrl) {
-    console.error('Usage: zeus mcp [--base-url <url>]');
+  let baseUrl: string | undefined;
+  let profile: 'all' | 'board' | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--base-url') {
+      baseUrl = argv[index + 1];
+      if (!baseUrl) {
+        console.error('Usage: zeus mcp [--base-url <url>] [--profile <all|board>]');
+        return 1;
+      }
+      index += 1;
+      continue;
+    }
+    if (arg === '--profile') {
+      const value = argv[index + 1];
+      if (value !== 'all' && value !== 'board') {
+        console.error('Usage: zeus mcp [--base-url <url>] [--profile <all|board>]');
+        return 1;
+      }
+      profile = value;
+      index += 1;
+      continue;
+    }
+    console.error(`unknown option: ${String(arg)}\nUsage: zeus mcp [--base-url <url>] [--profile <all|board>]`);
     return 1;
   }
   await runMcpServer({
     input: process.stdin,
     output: process.stdout,
+    ...(profile ? { profile } : {}),
     env: baseUrl ? { ...env, ZEUS_MCP_BASE_URL: baseUrl } : env,
   });
   return 0;

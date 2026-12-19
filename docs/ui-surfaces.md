@@ -15,7 +15,7 @@
 
 **门**：`GET /` 302 到 `/supervisor`（页面缺失的部署保持原来的 404，仍是一个纯 API 进程）。早年内核不服务界面，`/` 一直是 Fastify 的 `Route GET:/ not found`，打开地址看到的是一段 JSON 而不是 zeus。
 
-侧栏菜单（`web/supervisor/index.html` 的 `nav.side`）：Apollo 看板↗ / **定时任务** / 监控 / 裁决 / 授权 / 组织 / 运行时 / 目录 / 记忆 / 名册 / 审计 / 连接。
+侧栏菜单（`web/supervisor/index.html` 的 `nav.side`）：Apollo 看板 / **定时任务** / 监控 / 裁决 / 授权 / 组织 / 运行时 / 目录 / 记忆 / 名册 / 审计 / 连接。
 
 视图机制：hash 路由。新增一个视图要在三处登记——`VIEWS` 表加键、加 `<section id="view-<name>" hidden>` 容器、`route()` 接上；取数由 `refreshView()` 按视图名分发。
 
@@ -23,7 +23,7 @@
 
 | 面 | 地址 | 在宿主里怎么进 |
 | --- | --- | --- |
-| 交付看板 | `GET /board` | 侧栏「Apollo 看板」，`target="_blank"` 新标签（`navBoard` 的既有约定）；**待收成 `#/board` 视图** |
+| 交付看板 | `GET /board` | 侧栏「Apollo 看板」，`/board?embed=1` 嵌进 `#/board` 的 iframe（不跳新标签）；嵌入时收掉自己的品牌/导航/返回/令牌按钮，保留组织/搜索/筛选/新建任务工具栏；独立地址保留给 nudge 跳转和直接打开 |
 | 定时任务 | `GET /scheduled` | 侧栏「定时任务」，`/scheduled?embed=1` 嵌进 `#/scheduled` 的 iframe；切到才装 `src`，切走不销毁 |
 | 对外只读门户 | `web/portal/index.html` | 不属于宿主，独立静态页（零写路径，只读名册与公钥） |
 
@@ -35,6 +35,7 @@
 
 - `<header class="top">` 用 `display:none` **隐藏，不能 `remove()`**——页面脚本按 id 取按钮（如 `#new-btn`），删了会拿到 null，直接抛 `Cannot read properties of null (reading 'addEventListener')`。
 - 嵌入模式不注入 hubAuth 脚本：它 401 时会 `location.href` 到 model-hub 登录页，在 iframe 里就是「内容区变成一张登录表单」。改为注入 `window.__ZEUS_PAGE_TOKEN__`。
+- 交付看板只有标题/导航/返回/令牌按钮这类壳层控件随 `body.embedded` 收起；组织选择、搜索、筛选和「新建任务」工具栏保留在内容区，不能把整个 `header.top` 隐藏掉。
 - `/board` 与 `/scheduled` 的 `token()` 都按「`__ZEUS_PAGE_TOKEN__` → localStorage `zeus_board_token`」的顺序取凭据。
 
 ## 5. 反例（2026-12-15，已撤）
@@ -50,6 +51,7 @@
 1. **需要一个菜单项**（人要在面板里点它）→ 进宿主侧栏：`VIEWS` 加键、加 `<section id="view-x" hidden>`、`route()` 接上。自身不发请求的视图要顺手 `setConn(true)`，否则冷启动状态灯不会亮（`#connText` 若挂 `data-i18n`，还会被 `applyI18n` 覆盖回初始文案，已去掉该属性）。
 2. **还需要独立地址**（分享、从 nudge 跳转、被外部链接）→ 保留自己的页面路由，同时提供 `?embed=1` 供宿主嵌入。
 3. **不需要被人在浏览器里看**（纯 API / MCP / CLI）→ 不进 UI 层，按 `tests/operator-surface-coverage.test.ts` 的规则登记为页面壳或 API-only。
+4. **不要用新标签页做站内跳转**：宿主菜单、功能面详情里的来源链接都用同一标签；在 iframe 里需要离开到顶层时用 `target="_top"`，不用 `target="_blank"`。
 
 ## 7. 从静态站搬到内核托管时，静态资源要一起搬
 

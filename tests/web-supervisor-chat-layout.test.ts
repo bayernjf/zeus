@@ -20,10 +20,21 @@ describe('supervisor chat layout V1', () => {
     const start = HTML.indexOf('<div class="feature-menu-mask"');
     const end = HTML.indexOf('</main>', start);
     const menu = HTML.slice(start, end);
-    const routes = ['chat', 'scheduled', 'monitor', 'oversight', 'grants', 'org', 'runtimes', 'catalog', 'memory', 'audit', 'connect'];
+    const routes = ['board', 'chat', 'scheduled', 'monitor', 'oversight', 'grants', 'org', 'runtimes', 'catalog', 'memory', 'audit', 'connect'];
     for (const route of routes) expect(menu).toContain(`data-view="${route}" href="#/${route}"`);
     expect(menu).toContain('id="featureBoard"');
     expect((menu.match(/class="nav-item"/g) || []).length).toBe(12);
+  });
+
+  it('embeds Apollo board inside the supervisor instead of opening a new tab', () => {
+    expect(HTML).toContain('const VIEWS = { scheduled: 1, board: 1, chat: 1,');
+    expect(HTML).toContain('<section id="view-board" hidden>');
+    expect(HTML).toContain('id="boardFrame"');
+    expect(HTML).toContain("frame.setAttribute('src', state.conn.base.replace(/\\/+$/, '') + '/board?embed=1')");
+    expect(HTML).toContain('<a class="rail-item" id="navBoard" data-view="board" href="#/board"');
+    expect(HTML).not.toContain('data-board-link');
+    expect(HTML).not.toContain('id="navBoard" data-view="board" href="#/board" target="_blank"');
+    expect(HTML).not.toContain('id="featureBoard" target="_blank"');
   });
 
   it('closes the feature menu with Escape, outside click or route selection', () => {

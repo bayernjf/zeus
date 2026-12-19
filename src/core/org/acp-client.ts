@@ -266,8 +266,8 @@ export class AcpClient {
   private child: ChildProcessWithoutNullStreams | undefined;
   private readonly pending = new Map<string, Pending>();
   private readonly listeners = new Set<AcpEventListener>();
-  /** permission request id → its session, tracked so cancel can answer them all. */
-  private readonly permissions = new Map<string, { sessionId?: string }>();
+  /** permission request id (string key) → raw JSON-RPC id + session, so cancel/answer preserve the wire id type. */
+  private readonly permissions = new Map<string, { id: AcpWireMessage['id']; sessionId?: string }>();
   private startError: Error | null = null;
   private stderrTail = '';
   private wallTimer: NodeJS.Timeout | undefined;
@@ -442,7 +442,7 @@ export class AcpClient {
       const toolCall = params.toolCall as
         | { toolCallId?: string; title?: unknown; kind?: unknown; rawInput?: unknown; _meta?: unknown }
         | undefined;
-      this.permissions.set(permissionId, { ...(sessionId === undefined ? {} : { sessionId }) });
+      this.permissions.set(permissionId, { id: message.id, ...(sessionId === undefined ? {} : { sessionId }) });
       const meta = toolCall?._meta && typeof toolCall._meta === 'object'
         ? (toolCall._meta as Record<string, unknown>)
         : undefined;
@@ -657,9 +657,11 @@ export class AcpClient {
   /** Answer a `session/request_permission`; `optionId` is required for `selected`. */
   answerPermission(permissionId: string, outcome: AcpPermissionOutcome, optionId?: string): void {
     if (this.closed || !this.child) return;
+    const pending = this.permissions.get(permissionId);
     this.permissions.delete(permissionId);
+    const wireId = pending?.id ?? permissionId;
     const result = { outcome: { outcome, ...(optionId === undefined ? {} : { optionId }) } };
-    void this.writeLine(this.child, `${JSON.stringify({ jsonrpc: JSONRPC, id: permissionId, result })}\n`).catch(() => {
+    void this.writeLine(this.child, `${JSON.stringify({ jsonrpc: JSONRPC, id: wireId, result })}\n`).catch(() => {
       // The channel listener already fails in-flight calls on a broken pipe.
     });
   }

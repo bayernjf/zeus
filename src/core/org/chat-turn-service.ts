@@ -121,8 +121,10 @@ export interface ChatTurnServiceDeps {
   oneShotExecutor?: ChatTurnExecutor | undefined;
   timeoutMs?: number | undefined;
   now?: (() => Date) | undefined;
-  /** Extra env handed to the ACP process (board URL + token for the board skill). */
+  /** Extra env handed to the ACP process (board URL only; no operator token). */
   env?: (() => Record<string, string>) | undefined;
+  /** ACP MCP servers attached to session/new and session/load|resume (board tools). */
+  mcpServers?: (() => unknown[]) | undefined;
   /** Injection seam for tests; forwarded to the ACP client. */
   spawnImpl?: typeof spawn;
   /** M10b b1: grace period before a cancelled turn's process group is killed. */
@@ -1314,13 +1316,14 @@ export class ChatTurnService {
         return { mode: 'append', content: [{ type: 'text', text: identity }] };
       };
 
+      const mcpServers = this.deps.mcpServers?.() ?? [];
       if (plan.resume && generation.acpSessionId) {
         const existingId = generation.acpSessionId;
         const systemPrompt = protocolSystemPrompt();
         const resumeParams: AcpResumeParams = {
           sessionId: existingId,
           cwd: workspaceRoot,
-          mcpServers: [],
+          mcpServers,
           ...(systemPrompt ? { systemPrompt } : {}),
         };
         try {
@@ -1353,7 +1356,7 @@ export class ChatTurnService {
         const systemPrompt = protocolSystemPrompt();
         const session = await client.newSession({
           cwd: workspaceRoot,
-          mcpServers: [],
+          mcpServers,
           ...(systemPrompt ? { systemPrompt } : {}),
         });
         sessionId = session.sessionId;
