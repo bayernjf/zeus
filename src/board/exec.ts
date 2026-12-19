@@ -160,7 +160,16 @@ export async function runBoardTask(
     .map((depId) => deps.board.get(depId).execution?.orgTaskId)
     .filter((value): value is string => Boolean(value));
 
-  const previousAttempts = task.execution ? 1 : 0;
+  // A-1: the card's runs are numbered by how many it already owns, not by a
+  // binary 0/1. A binary counter capped the idempotency key at `run:1`, so a
+  // card that failed twice replayed its own stale run on every further attempt
+  // and could never execute again. Count the runs by idempotency-key prefix so
+  // each re-run after a failure claims a fresh, unique key.
+  const runPrefix = `board:${task.id}:run:`;
+  const previousAttempts = deps.org
+    .listTasks()
+    .filter(t => t.idempotencyKey?.startsWith(runPrefix))
+    .length;
   let orgTask: OrgTask;
   try {
     orgTask = deps.org.createTask({
@@ -187,8 +196,22 @@ export async function runBoardTask(
     });
 
     if (deps.worker) {
+      // Capture freshness before the claim: `claim` mutates a pending task to
+      // running in place, so the replay check must read the status it had when
+      // `createTask` returned, not after the claim rewrote it.
+      const wasFresh = orgTask.status === 'pending';
       const claimed = deps.org.claim(orgTask.id);
-      if (claimed.status === 'running') deps.worker.enqueue(orgTask.id);
+      if (claimed.status === 'running') {
+        deps.worker.enqueue(orgTask.id);
+      } else if (!wasFresh) {
+        // A-1: `createTask` replayed an existing run (a terminal / in-flight
+        // task, not a fresh pending one) and the claim did not start it. Rather
+        // than hand back a 202/200 that never ran, surface the conflict.
+        throw new BoardExecutionError(
+          `run ${orgTask.id} is ${claimed.status}, not a fresh run; it cannot be re-run`,
+          'BOARD_EXEC_CONFLICT',
+        );
+      }
     } else {
       await deps.org.dispatch(orgTask.id, deps.executor!);
     }
