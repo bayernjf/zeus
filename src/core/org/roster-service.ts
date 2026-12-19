@@ -129,6 +129,7 @@ export class RosterService {
     this.assertEmployeeNameUnique(org.id, nameNorm);
     const authority = this.validateAuthority(input.authority);
     if (authority?.org === 'owner') this.assertOwnerUnique(org.id, undefined);
+    this.assertTeamValid(org.id, input.teamId);
     const profile = this.validateProfile(type, input.profile, input.teamId);
 
     const id = input.id?.trim() || this.newId('emp');
@@ -180,6 +181,7 @@ export class RosterService {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid status: ${status}`);
     }
     const teamId = patch.teamId ?? existing.teamId;
+    this.assertTeamValid(existing.organizationId, teamId);
     const mergedProfile =
       patch.profile === undefined ? existing.profile : { ...existing.profile, ...patch.profile };
     const profile = this.validateProfile(existing.type, mergedProfile, teamId);
@@ -237,6 +239,26 @@ export class RosterService {
       .listEmployees(organizationId)
       .find(e => e.nameNorm === nameNorm && e.id !== excludeId);
     if (clash) throw new OrgServiceError(EC.EMPLOYEE_NAME_CONFLICT, `employee name already exists in organization: ${nameNorm}`);
+  }
+
+  /**
+   * C-4: a teamId on an employee must name a real team in the same
+   * organization. An unknown id no longer writes silently (and, on update,
+   * consumed a staffId sequence number); a team from another organization is
+   * refused outright. No teamId (a human employee) is a no-op.
+   */
+  private assertTeamValid(organizationId: string, teamId: string | undefined): void {
+    if (!teamId) return;
+    const team = this.store.getTeam(teamId);
+    if (!team) {
+      throw new OrgServiceError(EC.TEAM_NOT_FOUND, `team not found: ${teamId}`);
+    }
+    if (team.organizationId !== organizationId) {
+      throw new OrgServiceError(
+        EC.VALIDATION_FAILED,
+        `team ${teamId} belongs to another organization and cannot be used in ${organizationId}`,
+      );
+    }
   }
 
   private validateAuthority(authority: EmployeeAuthority | undefined): EmployeeAuthority | undefined {
