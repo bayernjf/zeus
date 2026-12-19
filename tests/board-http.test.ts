@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { BoardService } from '../src/board/service.js';
@@ -50,9 +51,29 @@ const org = {
   ],
 } as unknown as OrgService;
 
+const AGENT_TOKEN = 'board-agent-secret';
+const AGENT_AUTH = { authorization: `Bearer ${AGENT_TOKEN}` };
+const SERVICE_VERIFY_KEY = 'board-test-service-verify-key-0123456789';
+
+function serviceJwt(scope: string[]): string {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    iss: 'model-hub',
+    sub: 'board-test',
+    aud: ['zeus'],
+    scope,
+    iat: now,
+    exp: now + 900,
+    jti: 'board-test-jti',
+  })).toString('base64url');
+  const sig = createHmac('sha256', SERVICE_VERIFY_KEY).update(`${header}.${payload}`).digest().toString('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
 let app: FastifyInstance | undefined;
 
-async function assemble(): Promise<FastifyInstance> {
+async function assemble(options: { boardAgentToken?: string; serviceIdentityVerifyKey?: string } = {}): Promise<FastifyInstance> {
   const board = new BoardService({
     store: new MemoryBoardStore(),
     agents: () => ['codex'],
@@ -63,6 +84,8 @@ async function assemble(): Promise<FastifyInstance> {
     registry: new ExecutorRegistry(),
     signer: new Ed25519MemorySigner('zeus-rsk-test'),
     internalToken: TOKEN,
+    ...(options.boardAgentToken ? { boardAgentToken: options.boardAgentToken } : {}),
+    ...(options.serviceIdentityVerifyKey ? { serviceIdentityVerifyKey: options.serviceIdentityVerifyKey } : {}),
     orgService: org,
     boardService: board,
   });
@@ -476,5 +499,129 @@ describe('board HTTP face', () => {
     } finally {
       await server.close();
     }
+  });
+
+  it('limits the local board agent token to safe board writes and blocks human-gated routes', async () => {
+    const server = await assemble({ boardAgentToken: AGENT_TOKEN });
+
+    const list = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: AGENT_AUTH });
+    expect(list.statusCode).toBe(200);
+
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AGENT_AUTH,
+      payload: { title: 'agent-created card' },
+    });
+    expect(created.statusCode).toBe(201);
+    const card = created.json() as { id: string };
+    expect(card.id).toBeTruthy();
+
+    const patched = await server.inject({
+      method: 'PATCH',
+      url: `/api/v1/board/tasks/${card.id}`,
+      headers: AGENT_AUTH,
+      payload: { acceptance: 'checked by agent' },
+    });
+    expect(patched.statusCode).toBe(200);
+
+    const createDone = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AGENT_AUTH,
+      payload: { title: 'sneak into done', status: 'done' },
+    });
+    expect(createDone.statusCode).toBe(403);
+    expect((createDone.json() as { code: string }).code).toBe('INSUFFICIENT_SCOPE');
+    expect(createDone.headers['www-authenticate']).toContain('insufficient_scope');
+
+    const reviewCard = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'waiting review', status: 'in_review' },
+    });
+    expect(reviewCard.statusCode).toBe(201);
+    const reviewId = (reviewCard.json() as { id: string }).id;
+
+    const moveDone = await server.inject({
+      method: 'POST',
+      url: `/api/v1/board/tasks/${reviewId}/move`,
+      headers: AGENT_AUTH,
+      payload: { status: 'done' },
+    });
+    expect(moveDone.statusCode).toBe(403);
+    expect((moveDone.json() as { code: string }).code).toBe('INSUFFICIENT_SCOPE');
+
+    const accept = await server.inject({
+      method: 'POST',
+      url: `/api/v1/board/tasks/${reviewId}/review/accept`,
+      headers: AGENT_AUTH,
+    });
+    expect(accept.statusCode).toBe(403);
+
+    const deleted = await server.inject({
+      method: 'DELETE',
+      url: `/api/v1/board/tasks/${card.id}`,
+      headers: AGENT_AUTH,
+    });
+    expect(deleted.statusCode).toBe(403);
+  });
+
+  it('distinguishes missing scope (403) from invalid service credentials (401) and reserves admin actions', async () => {
+    const server = await assemble({ serviceIdentityVerifyKey: SERVICE_VERIFY_KEY });
+    const readAuth = { authorization: `Bearer ${serviceJwt(['zeus:board:read'])}` };
+    const writeAuth = { authorization: `Bearer ${serviceJwt(['zeus:board:write'])}` };
+    const adminAuth = { authorization: `Bearer ${serviceJwt(['zeus:board:admin'])}` };
+
+    const read = await server.inject({ method: 'GET', url: '/api/v1/board/tasks', headers: readAuth });
+    expect(read.statusCode).toBe(200);
+
+    const writeWithoutScope = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: readAuth,
+      payload: { title: 'should be forbidden' },
+    });
+    expect(writeWithoutScope.statusCode).toBe(403);
+    expect(writeWithoutScope.headers['www-authenticate']).toContain('insufficient_scope');
+
+    const createDone = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: writeAuth,
+      payload: { title: 'write cannot set done', status: 'done' },
+    });
+    expect(createDone.statusCode).toBe(403);
+
+    const blocked = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'settled for admin delete', status: 'blocked' },
+    });
+    expect(blocked.statusCode).toBe(201);
+    const id = (blocked.json() as { id: string }).id;
+
+    const writeDelete = await server.inject({
+      method: 'DELETE',
+      url: `/api/v1/board/tasks/${id}`,
+      headers: writeAuth,
+    });
+    expect(writeDelete.statusCode).toBe(403);
+
+    const adminDelete = await server.inject({
+      method: 'DELETE',
+      url: `/api/v1/board/tasks/${id}`,
+      headers: adminAuth,
+    });
+    expect(adminDelete.statusCode).toBe(204);
+
+    const invalid = await server.inject({
+      method: 'GET',
+      url: '/api/v1/board/tasks',
+      headers: { authorization: 'Bearer not-a-valid-jwt' },
+    });
+    expect(invalid.statusCode).toBe(401);
   });
 });
