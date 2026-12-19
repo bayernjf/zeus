@@ -1601,9 +1601,7 @@ export class ChatTurnService {
         status,
       );
     };
-    const allowOnce = chooseAllowOnceOption(event.options)
-      ?? event.options.find(option => /allow/i.test(option.kind))
-      ?? event.options[0];
+    const allowOnce = chooseAllowOnceOption(event.options);
 
     if (evaluation.action === 'deny') {
       recordAuto('cancelled', 'denied');
@@ -1612,14 +1610,14 @@ export class ChatTurnService {
       else client.answerPermission(event.permissionId, 'cancelled');
       return;
     }
-    if (evaluation.action === 'allow') {
-      recordAuto('answered', 'allowed');
-      client.answerPermission(event.permissionId, 'selected', allowOnce?.optionId);
-      return;
-    }
-    if (this.hasGrant(turn.conversationId, grantKey)) {
-      recordAuto('answered', 'session-grant');
-      client.answerPermission(event.permissionId, 'selected', allowOnce?.optionId);
+    // Auto-allow and session grants mean "allow once" and nothing else. An
+    // option list without a once option used to fall through to any `allow*`
+    // option — `allow_always` lets the agent stop asking for the rest of the
+    // session — or even to the first option, which may be the reject one.
+    // Those lists go to the operator instead.
+    if (allowOnce && (evaluation.action === 'allow' || this.hasGrant(turn.conversationId, grantKey))) {
+      recordAuto('answered', evaluation.action === 'allow' ? 'allowed' : 'session-grant');
+      client.answerPermission(event.permissionId, 'selected', allowOnce.optionId);
       return;
     }
     void attempt;

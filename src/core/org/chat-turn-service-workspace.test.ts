@@ -340,6 +340,53 @@ describe('ChatTurnService workspace (M10c)', () => {
     expect(store.listEvents(turn.id).some(e => e.kind === 'permission')).toBe(false);
   });
 
+  it('answers an auto-allowed request with allow-once when the option list has it', async () => {
+    const script: PermissionScript = { permissionId: 'perm-edit', toolCall: {}, options: CODEBUDDY_OPTIONS };
+    const fake = makeFakeSpawn({ permissions: [script] });
+    const { store, hub, service, workspacesRoot } = makeService({ spawnImpl: fake.spawnImpl });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    script.toolCall = { kind: 'edit', title: 'Edit', rawInput: { path: join(workspacesRoot, conversation.id, 'notes.md') } };
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'edit notes' });
+    expect((await settle(hub, turn.id)).type).toBe('done');
+
+    expect(fake.state.answers).toEqual([
+      { permissionId: 'perm-edit', result: { outcome: { outcome: 'selected', optionId: 'allow' } } },
+    ]);
+    const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
+    expect(permission?.status).toBe('answered');
+    expect(JSON.parse(permission!.payloadJson).detail.auto).toBe('allowed');
+  });
+
+  it.each([
+    ['only allow-always and reject', [
+      { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
+      { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+    ]],
+    ['only a reject option', [{ optionId: 'reject', name: 'Reject', kind: 'reject_once' }]],
+  ])('asks the operator when an auto-allowed request offers %s', async (_label, options) => {
+    const script: PermissionScript = { permissionId: 'perm-no-once', toolCall: {}, options };
+    const fake = makeFakeSpawn({ permissions: [script] });
+    const { store, hub, service, workspacesRoot } = makeService({ spawnImpl: fake.spawnImpl });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    script.toolCall = { kind: 'edit', title: 'Edit', rawInput: { path: join(workspacesRoot, conversation.id, 'notes.md') } };
+
+    const { turn } = service.startTurn({ conversation, skills: [], history: [], userText: 'edit notes' });
+    await until(() => store.listEvents(turn.id).some(e => e.kind === 'permission'));
+
+    // Nothing was answered on the agent's behalf: "allow always" would let it
+    // stop asking for the rest of the session, and the reject option would
+    // silently refuse a workspace edit.
+    expect(fake.state.answers).toEqual([]);
+    const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
+    expect(permission?.status).toBe('pending');
+    expect(JSON.parse(permission!.payloadJson).detail.auto).toBeUndefined();
+
+    const done = settle(hub, turn.id);
+    expect(service.answerPermission(turn.id, 'perm-no-once', 'selected', 'reject')).toBe(true);
+    expect((await done).type).toBe('done');
+  });
+
   it('denies sensitive paths outright (no pending card)', async () => {
     const fake = makeFakeSpawn({
       permissions: [{
