@@ -1027,3 +1027,24 @@ describe('chat employee availability guard (T0-M9a)', () => {
     expect((r.body as { code: string }).code).toBe('EMPLOYEE_INACTIVE');
   });
 });
+
+describe('chat title bound and list filter (T0-M10a a5)', () => {
+  it('rejects a create-time title over the size bound', () => {
+    const deps = makeDeps();
+    const out = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', title: '标'.repeat(121) } }), out.f);
+    expect(out.r.statusCode).toBe(400);
+    expect((out.r.body as { code: string }).code).toBe('CHAT_TITLE_INVALID');
+  });
+
+  it('ignores a non-string (repeated) employeeId query filter', () => {
+    const deps = makeDeps();
+    deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    deps.store.createConversation({ employeeId: 'codebuddy', runtimeId: 'codebuddy' });
+
+    const out = reply();
+    listChatConversationsRoute(deps, request({ query: { employeeId: ['doubao', 'codebuddy'] } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect((out.r.body as { conversations: unknown[] }).conversations).toHaveLength(2);
+  });
+});

@@ -343,6 +343,12 @@ export function createChatConversationRoute(
     workspaceDir = canonical;
     workspaceLabel = workspaceLabelFor('repo', canonical);
   }
+  // T0-M10a a5: a create-time title obeys the same size bound as a rename.
+  if (typeof body.title === 'string' && body.title.trim().length > CHAT_TITLE_MAX_CHARS) {
+    return reply
+      .code(400)
+      .send({ code: 'CHAT_TITLE_INVALID', message: `title must be at most ${CHAT_TITLE_MAX_CHARS} characters` });
+  }
   const created = deps.store.createConversation({
     employeeId,
     organizationId: employee.organizationId || deps.defaultOrganizationId?.(),
@@ -373,8 +379,10 @@ export function listChatConversationsRoute(
   request: FastifyRequest,
   reply: FastifyReply,
 ): unknown {
-  const { employeeId } = (request.query ?? {}) as { employeeId?: string };
-  const conversations = deps.store.listConversations(employeeId ? { employeeId } : {});
+  // A repeated `employeeId` query param arrives as an array; only a single string
+  // is a meaningful filter (an array would silently match nothing in the store).
+  const employeeId = ((request.query ?? {}) as { employeeId?: unknown }).employeeId;
+  const conversations = deps.store.listConversations(typeof employeeId === 'string' ? { employeeId } : {});
   return reply.send({ conversations });
 }
 
