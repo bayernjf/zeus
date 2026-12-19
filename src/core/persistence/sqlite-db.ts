@@ -31,6 +31,36 @@ function tightenDbFilePerms(location: string): void {
   }
 }
 
+/**
+ * Multi-statement write guard (C-3): run `fn` inside a SAVEPOINT so a failure
+ * partway through an atomic unit rolls the whole unit back.
+ *
+ * SAVEPOINT is chosen over a bare BEGIN/COMMIT because it is re-entrant: it
+ * nests cleanly inside the `BEGIN IMMEDIATE` block the migration scripts already
+ * hold (a nested BEGIN would throw) and also opens an implicit transaction when
+ * called on its own. The savepoint label is uniqued per call so re-entrant
+ * callers never clobber one another; on error we roll back to the label and
+ * release it, leaving any outer transaction/savepoint untouched.
+ */
+let savepointSeq = 0;
+export function withSavepoint<T>(db: DatabaseSync, name: string, fn: () => T): T {
+  // A savepoint name must be a single identifier; `SAVEPOINT roster-employee`
+  // would parse as subtraction. Sanitize the caller's tag (used only as a label
+  // prefix, never data) so dashes and friends cannot break the SQL.
+  const safeName = name.replace(/[^A-Za-z0-9_]/g, '_') || 'savepoint';
+  const label = `${safeName}_${++savepointSeq}`;
+  db.exec(`SAVEPOINT ${label};`);
+  try {
+    const out = fn();
+    db.exec(`RELEASE SAVEPOINT ${label};`);
+    return out;
+  } catch (error) {
+    db.exec(`ROLLBACK TO SAVEPOINT ${label};`);
+    db.exec(`RELEASE SAVEPOINT ${label};`);
+    throw error;
+  }
+}
+
 export function openSqlite(location: string): DatabaseSync {
   if (location !== ':memory:') {
     mkdirSync(dirname(location), { recursive: true, mode: DB_DIR_MODE });
