@@ -392,24 +392,14 @@ async function callTool(def: ToolDef, args: ToolArgs, baseUrl: string, token: st
   }
 }
 
-function isLoopbackBaseUrl(raw: string): boolean {
-  try {
-    const hostname = new URL(raw).hostname.replace(/^\[|\]$/g, '');
-    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
-  } catch {
-    return false;
-  }
-}
-
 export async function runMcpServer(options: McpBridgeOptions): Promise<void> {
   const env = options.env ?? process.env;
   const timeoutMs = options.timeoutMs ?? 30_000;
   const baseUrl = env.ZEUS_MCP_BASE_URL ?? env.ZEUS_BASE_URL ?? `http://127.0.0.1:${env.ZEUS_PORT ?? '8787'}`;
-  // The bridge targets Zeus itself. A loopback base (the default, and what
-  // chat attaches) is not outbound traffic and should use the runtime's plain
-  // fetch; guardedFetch's undici dispatcher is incompatible with Node 26's
-  // native fetch (UND_ERR_INVALID_ARG), which broke real CodeBuddy MCP calls.
-  const fetchImpl = options.fetchImpl ?? (isLoopbackBaseUrl(baseUrl) ? fetch : guardedFetch);
+  // The bridge targets Zeus itself. The outbound guard keeps loopback
+  // reachable (local-first), so a loopback base goes through guardedFetch
+  // like any other target.
+  const fetchImpl = options.fetchImpl ?? guardedFetch;
   const token = env.ZEUS_MCP_TOKEN ?? env.ZEUS_INTERNAL_TOKEN ?? '';
   const profile: McpProfile = options.profile ?? (env.ZEUS_MCP_PROFILE === 'board' ? 'board' : 'all');
   const exposedTools = mcpToolsForProfile(profile);
