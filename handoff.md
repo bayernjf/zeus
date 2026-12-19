@@ -1231,6 +1231,8 @@ State of Zeus as of 2026-10-17.
 
 * [handoff-archive.md](handoff-archive.md) — 历史批次归档（Active work 1–212，2026-09-21 – 2026-10-10）：逐批原始记录与溯源，冻结只读、不再追加；当前实施进度以本文件 Active work 区（213 起）为准
 * [handoff-archive-2.md](handoff-archive-2.md) — 历史批次归档第二卷（Active work 213–276，2026-10-11 – 2026-10-27；274 留主文件）：逐批原始记录与溯源，冻结只读、不再追加；当前实施进度以本文件 Active work 区（274、277、278）为准
+* [docs/architecture-chat-org-apollo.md](docs/architecture-chat-org-apollo.md) — **聊天、组织结构、Apollo 任务管理模块地图（现行 v1.0，2026-12-20）**：三个模块的文件清单、规则与执行点、一轮对话与一张卡从运行到合并的路径、依赖方向与边界、测试覆盖；接手或跨模块排查时先读
+* [docs/reviews/2026-12-20-chat-org-apollo-review.md](docs/reviews/2026-12-20-chat-org-apollo-review.md) — 三模块代码审查（2026-12-20，审查加修复）：审查重点、九条起始线索、按严重度排列的发现与处置记录
 * [handoff-archive-2026-12-20.md](docs/handoff-archive-2026-12-20.md) — 历史批次归档第三卷（2026-12-20 滚出：2026-11 的 18 个日期段，以及本文件「Recent changes」全表 184 条，2026-12-14 – 2026-10-01）：原样搬运、冻结只读、不再追加；本文件只保留最新 5 条变更
 * [docs/design-dataDomain.md](docs/design-dataDomain.md) — 数据域（dataDomain）设计稿
 * [docs/design-meeting.md](docs/design-meeting.md) — 会议（Meeting）设计 v0.7（2026-11-15）：有界轮次的多 Agent 提案与交叉质疑，人类在收敛点做唯一决策，以主张图留痕；S1 模型/协议/store/CLI、S2 `convene`、S3 `challenge`、S4 ops-console 回放 + 写入（经 zeus `/api/v1/meetings`）、S5 决策写回 memory（`settle.ts` + CLI `settle`）与会议指标（`stats.ts` + CLI `stats`）已落库，Markdown 纪要导出（`export.ts` + CLI `export` + `GET .../markdown`）也已落库，console 触发 `convene` 的 proposals 路由同样落库（S1-S5 全部完成）
