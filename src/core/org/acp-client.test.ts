@@ -26,7 +26,7 @@ interface FakeAcpChild {
   spawnOptions: Record<string, unknown>;
 }
 
-type Scenario = 'streaming' | 'permission-cancel';
+type Scenario = 'streaming' | 'permission-cancel' | 'permission-numeric';
 
 function fakeAcpSpawn(
   options: { scenario?: Scenario; rejectInitialize?: boolean } = {},
@@ -42,6 +42,7 @@ function fakeAcpSpawn(
     const kills: string[] = [];
     // The prompt response deferred until the client answers the permission.
     let pendingPermissionPromptId: number | string | undefined;
+    let pendingPermissionId: number | string | undefined;
 
     const push = (message: unknown): void => {
       stdout.push(`${JSON.stringify(message)}\n`);
@@ -61,6 +62,24 @@ function fakeAcpSpawn(
         return;
       }
       if (request.method === 'session/prompt') {
+        if (scenario === 'permission-numeric') {
+          push({
+            jsonrpc: '2.0',
+            id: 7,
+            method: 'session/request_permission',
+            params: {
+              sessionId: 'fake-session-1',
+              toolCall: { toolCallId: 'call_num' },
+              options: [
+                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' },
+              ],
+            },
+          });
+          pendingPermissionPromptId = request.id;
+          pendingPermissionId = 7;
+          return;
+        }
         if (scenario === 'permission-cancel') {
           push({
             jsonrpc: '2.0',
@@ -76,6 +95,7 @@ function fakeAcpSpawn(
             },
           });
           pendingPermissionPromptId = request.id;
+          pendingPermissionId = 'perm-1';
           return;
         }
         pushUpdate('fake-session-1', textChunk('agent_thought_chunk', 'thinking'));
@@ -112,10 +132,11 @@ function fakeAcpSpawn(
         sent.push(text);
         try {
           const parsed = JSON.parse(text) as { id?: number | string; method?: string; result?: unknown };
-          if (pendingPermissionPromptId !== undefined && parsed.id === 'perm-1' && parsed.result !== undefined) {
+          if (pendingPermissionPromptId !== undefined && pendingPermissionId !== undefined && parsed.id === pendingPermissionId && parsed.result !== undefined) {
             const promptId = pendingPermissionPromptId;
             pendingPermissionPromptId = undefined;
-            push({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
+            pendingPermissionId = undefined;
+            push({ jsonrpc: '2.0', id: promptId, result: { stopReason: scenario === 'permission-numeric' ? 'end_turn' : 'cancelled' } });
           } else {
             respond(parsed);
           }
@@ -284,6 +305,23 @@ describe('AcpClient', () => {
     const answer = lines.find(line => line.id === 'perm-1');
     expect(answer?.result?.outcome?.outcome).toBe('cancelled');
     expect(lines.some(line => line.method === 'session/cancel' && line.id === undefined)).toBe(true);
+    client.close();
+  });
+
+  it('answers a numeric permission request id with the same JSON-RPC id type', async () => {
+    const { spawnImpl, take } = fakeAcpSpawn({ scenario: 'permission-numeric' });
+    const client = new AcpClient({ command: 'codebuddy', spawnImpl });
+    const { permission } = collect(client);
+    const resultPromise = client.prompt('fake-session-1', [{ type: 'text', text: 'run tool' }]);
+    const event = await permission;
+    expect(event.kind === 'permission_request' ? event.permissionId : '').toBe('7');
+    client.answerPermission('7', 'selected', 'allow_once');
+    expect((await resultPromise).stopReason).toBe('end_turn');
+    const lines = take().sent.map(line => JSON.parse(line) as { id?: number | string; method?: string; result?: { outcome?: { outcome: string; optionId?: string } } });
+    const answer = lines.find(line => line.method === undefined && line.result?.outcome?.outcome === 'selected');
+    expect(answer?.id).toBe(7);
+    expect(typeof answer?.id).toBe('number');
+    expect(answer?.result?.outcome?.optionId).toBe('allow_once');
     client.close();
   });
 
