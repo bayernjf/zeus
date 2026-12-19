@@ -37,7 +37,7 @@ Zeus 项目的 AI 协作规范。写任何代码或文档前先读本节。
 2. **每个概念必须可执行**：文档里的任何抽象都要对应一个可运行的工程原语（可调用、可验证、可恢复），否则不写进文档与代码。
 3. **能力接入只有三条通道**：MCP（连接外部系统）、Skill（能力与权限声明）、A2A（跨 Agent 协作）。任何新能力必须落到这三条通道之一，不允许私有旁路。
 4. **个人数据域与企业数据域不互通**：默认单向隔离，跨域读写需要显式、签名、一次性的授权，且企业域数据不得回流到个人域。
-5. **所有出站 HTTP 默认走 `guardedFetch`**（`src/util/outbound-dns.ts`）：新出局面禁止把裸全局 `fetch` 写成默认值或回退（`?? fetch` / `?? globalThis.fetch` / `= fetch`），DNS 重绑定守卫需在 connect 期钉住已检地址；内网对端走 `ZEUS_OUTBOUND_ALLOW_HOSTS` 放行。该约定由 `tests/outbound-guard-drift.test.ts` 机器判红。
+5. **所有出站 HTTP 默认走 `guardedFetch`**（`src/util/outbound-dns.ts`）：`src/` 下禁止直接调用或引用裸全局 `fetch`——包括 `fetch(`、`?? fetch`、`?? globalThis.fetch`、`= fetch`、`cond ? fetch : …`、`fetch.bind`；也不要从 `undici` 导入 `fetch` / `request` / `stream` / `pipeline`。仅 `src/util/outbound-dns.ts` 自身豁免，浏览器侧内联脚本文本不受此限。DNS 重绑定守卫需在 connect 期钉住已检地址；内网对端走 `ZEUS_OUTBOUND_ALLOW_HOSTS` 放行。该约定由两层机器判红：`eslint.config.js` 的 `no-restricted-globals` / `no-restricted-syntax` / `no-restricted-imports`（语法树，随 `npm run lint` 执行）与 `tests/outbound-guard-drift.test.ts`（文本，另覆盖内联脚本文本）。
 
 ## 写作语言：只用专业术语
 
