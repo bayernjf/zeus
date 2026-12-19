@@ -183,7 +183,7 @@ export class SqliteRosterStore implements RosterStore {
            @authority_json, @report_to, @status, @created_at, @updated_at
          )
          ON CONFLICT(id) DO UPDATE SET
-           organization_id=@organization_id, team_id=@team_id, staff_id=@staff_id,
+           team_id=@team_id,
            name=@name, name_norm=@name_norm, type=@type, authority_json=@authority_json,
            report_to=@report_to, status=@status, updated_at=@updated_at`,
       )

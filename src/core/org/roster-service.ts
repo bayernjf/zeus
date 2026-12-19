@@ -70,11 +70,17 @@ export class RosterService {
     const name = requireString(input.name, 'name');
     const nameNorm = normalizeName(name);
     this.assertTeamNameUnique(org.id, nameNorm);
+    const id = input.id?.trim() || this.newId('team');
+    // C-1: a create call must never silently overwrite an existing row (and
+    // with it the team's organization) — reject the id instead.
+    if (this.store.getTeam(id)) {
+      throw new OrgServiceError(EC.TEAM_CONFLICT, `team already exists: ${id}`);
+    }
     const now = this.clock();
     const team: Team = {
       format: 'zeus-team',
       version: 1,
-      id: input.id?.trim() || this.newId('team'),
+      id,
       organizationId: org.id,
       name,
       nameNorm,
@@ -126,6 +132,11 @@ export class RosterService {
     const profile = this.validateProfile(type, input.profile, input.teamId);
 
     const id = input.id?.trim() || this.newId('emp');
+    // C-1: a create call must never silently overwrite an existing row —
+    // reject a taken id instead of rewriting (and re-homing) it.
+    if (this.store.getEmployee(id)) {
+      throw new OrgServiceError(EC.EMPLOYEE_CONFLICT, `employee already exists: ${id}`);
+    }
     this.assertReportToValid(org.id, id, input.reportTo, this.store.listEmployees(org.id));
 
     if (!org.code) {

@@ -65,6 +65,14 @@ describe('RosterService teams', () => {
       expect.objectContaining({ code: EC.TEAM_NAME_CONFLICT }),
     );
   });
+
+  it('refuses to create a team whose id already exists', () => {
+    const { service } = setup();
+    const existing = makeTeam(service, 'Engineering');
+    expect(() =>
+      service.createTeam({ organizationId: 'org-1', id: existing.id, name: 'Renamed' }),
+    ).toThrow(expect.objectContaining({ code: EC.TEAM_CONFLICT }));
+  });
 });
 
 describe('RosterService employees', () => {
@@ -102,6 +110,44 @@ describe('RosterService employees', () => {
     expect(() =>
       service.createEmployee({ organizationId: 'org-1', name: 'jordan', type: 'human' }),
     ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_NAME_CONFLICT }));
+  });
+
+  it('refuses to create an employee whose id already exists in the same org', () => {
+    const { service } = setup();
+    const existing = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Alice',
+      type: 'human',
+    });
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-1', id: existing.id, name: 'Alice Renamed', type: 'human' }),
+    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_CONFLICT }));
+    expect(service.getEmployee(existing.id)?.name).toBe('Alice');
+  });
+
+  it('refuses to create an employee whose id already exists in another org', () => {
+    const { service, orgs } = setup();
+    const existing = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Alice',
+      type: 'human',
+    });
+    orgs.putOrganization({
+      format: 'zeus-organization',
+      version: 1,
+      id: 'org-2',
+      name: 'Other Org',
+      scaleTier: 'small',
+      code: 'oth',
+      createdAt: AT,
+    });
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-2', id: existing.id, name: 'Bob', type: 'human' }),
+    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_CONFLICT }));
+    // The stolen row must stay in its original org with its original name.
+    const stolen = service.getEmployee(existing.id)!;
+    expect(stolen.organizationId).toBe('org-1');
+    expect(stolen.name).toBe('Alice');
   });
 
   it('requires a teamId and runtimeId for an agent employee', () => {

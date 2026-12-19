@@ -331,8 +331,12 @@ export const ORG_ERROR_CODES = {
   TEAM_NOT_FOUND: 'TEAM_NOT_FOUND',
   /** Phase-2: a team name already exists in the org (normalized). */
   TEAM_NAME_CONFLICT: 'TEAM_NAME_CONFLICT',
+  /** C-1: a create call carried an id that already exists on a team. */
+  TEAM_CONFLICT: 'TEAM_CONFLICT',
   /** Phase-2: an employee name already exists in the org (normalized). */
   EMPLOYEE_NAME_CONFLICT: 'EMPLOYEE_NAME_CONFLICT',
+  /** C-1: a create call carried an id that already exists on an employee. */
+  EMPLOYEE_CONFLICT: 'EMPLOYEE_CONFLICT',
   /** Phase-2: reportTo would self-reference or close a cycle. */
   REPORT_TO_CYCLE: 'REPORT_TO_CYCLE',
   /** Phase-2: a second owner would violate one-owner-per-org. */
