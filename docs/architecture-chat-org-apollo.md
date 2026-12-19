@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.0**（2026-12-20，依据 `dev` 分支提交 `168a7c1` 的代码梳理）
+> 状态：**现行 v1.1**（2026-12-20，依据 `dev` 分支提交 `35ede2e` 的代码梳理；审查修复后校正 §4–§7 的函数、行数与路径）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -60,15 +60,15 @@ SQLite（src/core/persistence/*，node:sqlite）
 |---|---|---|
 | `src/core/org/roster.ts` | 169 | `Team`、`Employee`、`EmployeeProfile` 类型；`normalizeName`、`isValidOrgCode`、`decisionScopeForEmployee` |
 | `src/core/org/roster-store.ts` | 64 | `RosterStore` 端口与内存实现（不做校验） |
-| `src/core/org/roster-service.ts` | 380 | `RosterService`：团队与员工的增改查、staffId 签发、全部写入校验 |
+| `src/core/org/roster-service.ts` | 413 | `RosterService`：团队与员工的增改查、staffId 签发、全部写入校验；含 `assertTeamValid`（团队存在且同组织）与重复 id 拒绝 |
 | `src/core/org/authority.ts` | 138 | `reviewPermission`、`defaultReviewer`、`escalateForDecision`、`approvalAuthority` |
-| `src/core/org/types.ts` | 340 | `Organization`、`OrgTask`、`OrgGoal` 类型；`OrgServiceError` 与错误码 |
-| `src/core/org/org-service.ts` | 1780 | `OrgService`：建组织；任务的创建、认领、恢复、派发、取消；review accept/reject；`runClaimed` |
+| `src/core/org/types.ts` | 344 | `Organization`、`OrgTask`、`OrgGoal` 类型；`OrgServiceError` 与错误码 |
+| `src/core/org/org-service.ts` | 1834 | `OrgService`：建组织；任务的创建、认领、恢复、派发、取消；review accept/reject（reject/reopen 调 `clear()` 清动作缓存）；`claimResume` 签名与取消竞态守卫；`runClaimed` |
 | `src/core/org/task-worker.ts` | 294 | `TaskWorker`：按员工的先进先出桶、并发上限、启动时恢复、`onSettled` 回调 |
 | `src/core/org/skill-catalog.ts` | 253 | 启动时扫描 `ZEUS_SKILLS_DIR` 下的 SKILL.md，写入 `skill_registry` |
-| `src/core/persistence/sqlite-roster-store.ts` | 257 | 花名册的 SQLite 实现 |
+| `src/core/persistence/sqlite-roster-store.ts` | 264 | 花名册的 SQLite 实现；`putEmployee` 用 `withSavepoint` 包住员工行与 profile 行 |
 | `src/core/persistence/sqlite-org-store.ts` | 303 | 组织、任务、目标的 SQLite 实现 |
-| `src/http/org-v1.ts` | 360 | `/api/v1/org/*` 的处理函数与错误映射 |
+| `src/http/org-v1.ts` | 403 | `/api/v1/org/*` 的处理函数与错误映射；`statusForDecisionError` 映射 `DecisionError`，恢复请求先校验 verdict |
 | `src/board/participants.ts` | 77 | `participantsFromEmployees`：把员工投影成看板可指派的参与者 |
 
 ### 4.2 规则与执行点
@@ -76,6 +76,8 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 规则 | 在哪里执行 |
 |---|---|
 | 名称在组织内唯一（团队、员工） | `assertTeamNameUnique`、`assertEmployeeNameUnique`，另有数据库唯一索引 |
+| 调用方传入的 team/employee id 已存在时拒绝创建 | `createTeam`/`createEmployee` 抛 `TEAM_CONFLICT`/`EMPLOYEE_CONFLICT`；SQLite upsert 不改 `organization_id`、`staff_id`、`created_at` |
+| 员工引用的团队必须存在且同组织 | `assertTeamValid`（`TEAM_NOT_FOUND` / `VALIDATION_FAILED`），创建与更新路径共用 |
 | staffId 为 `<组织代码><序号>`，签发后不改 | `createEmployee` 调 `nextStaffId`（`UPDATE … RETURNING` 原子自增） |
 | 组织代码为三个小写字母、全局唯一 | `isValidOrgCode`；`OrgService.createOrganization` |
 | `reportTo` 不得自指或成环 | `assertReportToValid` |
@@ -83,19 +85,22 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 每个组织至多一个 owner | `assertOwnerUnique` |
 | agent 员工必须有团队与运行时，并发 1–5；human 只收角色、联系方式、简介 | `validateProfile` |
 | 技能必须是在册的 active 条目 | 写入时 `validateSkills`；运行时 `resolveSkillInstructions`，漂移则认领失败 |
-| 停用员工不能执行 | `employeePlan`、`runClaimed` 重新解析、`requireAgentEmployee`、`participantsFromEmployees`、`authority.ts` 各函数 |
+| 停用员工不能执行 | `employeePlan`、`runClaimed` 重新解析、`requireAgentEmployee`、`participantsFromEmployees`、`authority.ts` 各函数；chat 服务层与路由层另行拒绝停用/human/缺失员工 |
 | 决策范围：owner/admin 为 D3，其余 D2 | `decisionScopeForEmployee`，在 `employeePlan` 应用 |
-| 决策等级高于员工上限时须由升级链上的 owner/admin 签 | `claimResume` → `assertApprovalAuthority` → `approvalAuthority` |
+| 决策高于员工上限时须由升级链上的 owner/admin 签；恢复必须带审批签名 | `claimResume` → `assertApprovalAuthority` → `approvalAuthority`；无签名/员工或决策记录缺失抛 `TASK_CONFLICT` |
+| 取消在等待审批或审计门期间保持权威 | `claimResume` 与 `runClaimed` 在 `await` 后重读任务，离开等待态或不再 running 时不驱动旧状态转换 |
+| 多语句写入与迁移原子性 | `withSavepoint`（`sqlite-db.ts`）包住 `putEmployee`、`SqliteDecisionStore.put` 与每个迁移的 up+记录写入 |
 | 审卡权限 | `authorizeReview` → `reviewPermission` / `defaultReviewer` |
+| 执行动作幂等缓存按任务清空 | `rejectTaskReview`、`reopenForPipeline` 调 `ActionResultStore.clear()`；重跑时重新执行副作用 |
 
 ### 4.3 任务状态转换
 
 - **`claim`**：非 pending 的任务原样返回；依赖未完成报 `TASK_BLOCKED`；工作区创建失败则任务转 `failed`；否则派发并转 running。
 - **`dispatch` / `resume`**：先 `claim` 或 `claimResume`，再 `runClaimed`。
-- **`claimResume`**：已归档，或任务不在等待决策的状态，报 `TASK_CONFLICT`。
+- **`claimResume`**：已归档、不在 `awaiting_decision`、或决策无审批签名时，报 `TASK_CONFLICT`；等待决策后若任务被取消，也拒绝恢复。
 - **`cancel`**：已归档或已 done/failed 报 `TASK_CONFLICT`；已取消则幂等返回；运行中的任务先标记再中止，`runClaimed` 丢弃迟到的结算。
-- **`rejectTaskReview`**：归档并移除 worktree，清空结果，任务回到 `pending`。
-- **`acceptTaskReview`**：`GitWorktreeManager.merge` 的结果不是 merged 或 up-to-date 时抛 `TASK_CONFLICT`，任务留在 review、worktree 保留；成功则归档 worktree，任务转 `done`。
+- **`rejectTaskReview`**：归档并移除 worktree，清空结果与 `ActionResultStore` 缓存，任务回到 `pending`。
+- **`acceptTaskReview`**：`GitWorktreeManager.merge` 的结果不是 merged 或 up-to-date 时抛 `TASK_CONFLICT`，任务留在 review、worktree 保留；成功则归档 worktree，任务转 `done`。注意：merge 的脏检查忽略未跟踪文件且无提交时判 `up-to-date`，遗留语义见 deferred #48。
 
 ### 4.4 边界
 
@@ -111,30 +116,30 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 层 | 文件 | 行数 | 职责 |
 |---|---|---|---|
 | 看板 | `src/board/service.ts` | 512 | 卡规则、负责人解析、`clientRef` 幂等、`move`、`setStatus`、`linkExecution` |
-| 看板 | `src/board/exec.ts` | 271 | `runBoardTask`（卡 → org task）、`syncBoardTask`、证据摘要 |
+| 看板 | `src/board/exec.ts` | 321 | `runBoardTask`（卡 → org task，`reclaimTask` 重认领 pending 关联任务，按已有任务数编号 run）、`syncBoardTask`、证据摘要 |
 | 看板 | `src/board/model.ts` | 159 | 六列、`BOARD_TRANSITIONS`、`mapOrgTaskStatus` |
 | 看板 | `src/board/insight.ts` | 444 | 只读的卡片诊断、nudge 来源识别、失败归因 |
 | 看板 | `src/board/cli.ts` | 390 | `zeus board …`，一个 HTTP 客户端 |
-| 看板 | `src/http/board-v1.ts` | 534 | 路由，含审卡授权与产物下载 |
+| 看板 | `src/http/board-v1.ts` | 539 | 路由，含审卡授权、产物下载与错误映射 |
 | 看板 | `src/http/board-page.ts` | 1997 | `/board` 单文件页面 |
-| 执行臂 | `src/execution/apollo/executor.ts` | 475 | `ApolloOrgTaskExecutor.run`：提示词拼装、预算、等级关卡、spawn、证据、限流识别 |
+| 执行臂 | `src/execution/apollo/executor.ts` | 482 | `ApolloOrgTaskExecutor.run`：提示词拼装、预算、等级关卡、spawn、证据、限流识别 |
 | 执行臂 | `src/execution/apollo/invoker.ts` | 135 | `planApolloRun`：提示词 → argv |
-| 执行臂 | `src/execution/apollo/host-spawn.ts` | 75 | 执行臂唯一的 `child_process` 出口 |
+| 执行臂 | `src/execution/apollo/host-spawn.ts` | 147 | 执行臂唯一的 `child_process` 出口：`merge`/`replace` 环境模式、独立进程组、超时回收进程组 |
 | 执行臂 | `src/execution/apollo/agent-runtime/runtime-registry.ts` | 343 | 10 个运行时适配器与 `buildCommand` |
 | 执行臂 | `src/execution/apollo/agent-runtime/catalog.ts` | 394 | CLI 发现、版本探测、PATH 之外的目录回退 |
 | 执行臂 | `src/execution/apollo/agent-runtime/execution-preset.ts` | 61 | 运行时 → 适配器，叠加 profile 提示词前缀、env、命令覆盖 |
 | 执行臂 | `src/execution/apollo/agent-runtime/rate-limit.ts` | 73 | `detectRateLimit`：429 / 配额用尽的输出识别 |
-| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle.ts` | 2629 | apollo 任务投影、指标、预算、导出、`acceptRun` / `rejectRun`、DAG 与流水线 |
+| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle.ts` | 2629 | apollo 任务投影、指标、预算、导出、`acceptRun` / `rejectRun`（`acceptRun` 先结算 org task 再写 run/audit）、DAG 与流水线 |
 | 执行臂 | `src/execution/apollo/store/run-evidence.ts` | 325 | `ApolloRunStore` 端口、SQLite 实现、预算评估 |
-| 共享 | `src/core/org/audit-gate.ts` | 208 | `createAuditGate`：在 worktree 里运行 themis，保留报告 |
+| 共享 | `src/core/org/audit-gate.ts` | 232 | `createAuditGate`：在 worktree 里运行 themis，保留报告；超时回收整组进程 |
 | 共享 | `src/core/org/workspace/git-worktree.ts` | 252 | worktree 的获取、归档、释放、合并 |
 | 共享 | `src/core/org/execution/runner.ts` | 302 | `runTask`：工具守卫、等级守卫、截止时间、重试、动作幂等 |
 
 ### 5.2 一张卡从运行到合并
 
-1. `POST /api/v1/board/tasks/:id/run` 进入 `runBoardTask`。卡是 `done`、关联的 org task 不是终态、或 `dependsOn` 里的卡没有完成，都会被拒绝。
+1. `POST /api/v1/board/tasks/:id/run` 进入 `runBoardTask`。卡是 `done`、`dependsOn` 里的卡没有完成，或关联的 org task 处于活跃非终态（`running` / `awaiting` / `review`）时拒绝；关联任务为 `pending`（驳回或重开后）时记入 `reclaimTask`，允许重认领。
 2. `requireAgentEmployee` 要求负责人是花名册上在职的 agent 员工且有 `runtimeId`。
-3. `OrgService.createTask` 建 org task，幂等键为 `board:<卡号>:run:<0|1>`，载荷带 `workspace` 策略、依赖映射和 `reviewRequired: true`。
+3. 无 `reclaimTask` 时 `OrgService.createTask` 建 org task，幂等键为 `board:<卡号>:run:<n>`，其中 `n` 为卡片已拥有的 `board:<卡号>:run:` 前缀任务数；载荷带 `workspace` 策略、依赖映射和 `reviewRequired: true`。有 `reclaimTask` 时复用该任务并重新 `claim`/`dispatch`。
 4. `claim` 过依赖门，`employeePlan` 算出工具清单与决策范围，校验 SOP。
 5. `GitWorktreeManager.acquire` 校验仓库白名单后 `git worktree add --detach`。失败则任务在认领阶段转 `failed`。
 6. `TaskWorker` 按员工排队，`runTask` 执行，`ApolloOrgTaskExecutor.run` 拼出指令：员工 `systemPrompt`、技能指令、profile 前缀、卡片说明与验收标准。
@@ -143,8 +148,8 @@ SQLite（src/core/persistence/*，node:sqlite）
 9. `runClaimed` 在 `complete` 结算前先跑审计门。门失败则任务转 `failed` 并归档 worktree；门通过且需要评审，任务停在 review、worktree 保留。未配置审计门则走原路径。
 10. 卡片列由 `mapOrgTaskStatus` 从 org task 投影。推送靠 `TaskWorker` 的 `onSettled`，拉取靠页面每 8 秒对进行中的卡调 `POST /sync`。
 11. 审卡权限：`authorizeReview` 取显式 `reviewer`，否则取组织里唯一的在职 owner/admin；都解析不到则保持评审开放。
-12. accept：`GitWorktreeManager.merge` 做 `git merge --no-ff`，脏或冲突时抛 `TASK_CONFLICT`（HTTP 409），任务留在 review；成功则 worktree 归档为 tar.gz，任务转 `done`，卡片跟随。
-13. reject：归档并移除 worktree，任务回到 `pending`，卡片回到 todo。
+12. accept：看板路径 `acceptTaskReview` 调 `GitWorktreeManager.merge` 做 `git merge --no-ff`，冲突或基仓/worktree 有已跟踪未提交更改时抛 `TASK_CONFLICT`（HTTP 409），任务留在 review；成功则 worktree 归档为 tar.gz，任务转 `done`，卡片跟随。apollo 路径 `acceptRun` 先 `commitWorktree`，再调用 `acceptTaskReview` 合并，成功后才 `pinRunCommit`、`recordRun`、`appendEvent`、`syncFinalLaneCommit`、`recordAudit`。
+13. reject：归档并移除 worktree，清空结果与动作缓存，任务回到 `pending`，卡片回到 todo；下次 run 走 `reclaimTask` 重认领。
 
 定时任务是同一条执行面的简化分支：`ScheduledPromptRunner` 每 30 秒扫描，到点后在临时目录直接 spawn 运行时，10 分钟超时，遇限流换备用运行时重试一次；不建卡、不建 org task、不过门、不评审。
 
@@ -161,11 +166,11 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/core/org/chat-turn-service.ts` | 1749 | `ChatTurnService`：`startTurn`、ACP 会话规划、权限卡、停止、重试、限流兜底、并发上限 |
+| `src/core/org/chat-turn-service.ts` | 1839 | `ChatTurnService`：`startTurn`（启动失败结算、员工在职校验）、ACP 会话规划、权限卡（仅 allow-once 自动应答）、停止、重试、限流处理、并发上限 |
 | `src/core/org/chat-turn-lifecycle.ts` | 396 | turn 状态机、`TurnRegistry`（单飞与取消钩子）、`reconcileInterruptedTurns` |
-| `src/core/org/acp-client.ts` | 683 | ACP v1 stdio JSON-RPC 客户端：初始化、开/载/续会话、prompt、取消、权限应答、进程组终止 |
+| `src/core/org/acp-client.ts` | 707 | ACP v1 stdio JSON-RPC 客户端：初始化、开/载/续会话、prompt、取消、权限应答、进程组终止 |
 | `src/core/org/acp-runtime.ts` | 29 | ACP 启动命令表（`codebuddy --acp`、`doubao acp serve`）与 `isAcpRuntime` |
-| `src/core/org/chat-turn-exec.ts` | 278 | 非 ACP 运行时的一次性执行器、提示词拼装、`ChatRateLimited` |
+| `src/core/org/chat-turn-exec.ts` | 288 | 非 ACP 运行时的一次性执行器、提示词拼装、`ChatRateLimited`；子进程使用 `buildChatChildEnv` + `envMode: 'replace'` |
 | `src/core/org/chat-workspace.ts` | 318 | 私有目录与仓库工作区、realpath 包含判定、敏感路径规则、子进程 env 白名单 |
 | `src/core/org/chat-permission-policy.ts` | 200 | `evaluatePermissionRequest`：allow / deny / ask |
 | `src/core/org/chat-runtime-policy.ts` | 59 | `resolveChatAllowedRuntimes`：`ZEUS_CHAT_ALLOWED_RUNTIMES` 三态，未配置时 fail-closed |
@@ -173,7 +178,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 | `src/core/org/chat-stream.ts` | 376 | `ChatTurnEventHub` 与 `streamChatTurnEvents`（SSE） |
 | `src/core/org/chat-store.ts` | 712 | 领域类型、`ChatStore` 端口、内存实现 |
 | `src/core/persistence/sqlite-chat-store.ts` | 708 | SQLite 实现 |
-| `src/http/chat-v1.ts` | 755 | `ChatDeps` 与 14 个路由处理函数 |
+| `src/http/chat-v1.ts` | 799 | `ChatDeps` 与 14 个路由处理函数（员工在职校验、标题限长、重复参数处理、删除会话清理 runs 目录） |
 
 装配在 `src/http/serve.ts` 的 chat 段，注册在 `src/http/server.ts` 的 `if (deps.chat)` 块内。前端在 `web/supervisor/index.html` 的对话视图。`src/chat/cli.ts` 是 `npm run chat` 的本地 REPL，与这个模块无关。
 
@@ -207,19 +212,20 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 - **与组织结构**：只依赖 `roster.ts` 的 `Employee`、`Team` 类型和 `skill-catalog.ts` 的类型，数据经 `ChatDeps` 闭包注入，不调用 `RosterService` 或 `OrgService`。
 - **与运行时**：运行时列表与 `acp` 能力位来自注册表；ACP 启动命令却写死在 `acp-runtime.ts`，两处需要人工保持一致。
-- **与看板**：每次 ACP 会话都挂一个 `zeus-board` stdio MCP，令牌是 `ZEUS_BOARD_AGENT_TOKEN`。对话里的 agent 因此能读看板、建卡、留言、移动、触发运行，但不能删卡、评审或调用对话与定时任务接口。MCP 里没有任何 chat 工具。
+- **与看板**：每次 ACP 会话都挂一个 `zeus-board` stdio MCP，令牌是 `ZEUS_BOARD_AGENT_TOKEN`（经 per-session `mcpServers` 的 `ZEUS_MCP_TOKEN` 注入，不进子进程环境）。对话里的 agent 因此能读看板、建卡、留言、移动、触发运行，但不能删卡、评审或调用对话与定时任务接口。MCP 里没有任何 chat 工具。一次性（非 ACP）路径不挂 MCP，只携带 `ZEUS_BOARD_URL`，不能调用看板工具。
 - **与定时任务**：互不导入，只借用 `scheduled-prompt-exec.ts` 的输出上限与横幅剥离两个工具。
 
 ## 七、把三者连起来的模块
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/http/server.ts` | 4480 | 全部路由注册；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT |
-| `src/http/serve.ts` | 1438 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store |
+| `src/http/server.ts` | 4492 | 全部路由注册；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/serve.ts` | 1439 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store；chat 注入 `runsRoot` 与 ACP MCP 配置 |
 | `src/state/boot.ts` | 1733 | 内核装配：决策后端、名册、连接器、记忆、监督 |
-| `src/core/persistence/schema.ts` | 1102 | 基线 DDL 与迁移 0001–0037 |
+| `src/core/persistence/schema.ts` | 1112 | 基线 DDL 与迁移 0001–0037；每个迁移在保存点内执行 up 与记录 |
+| `src/core/persistence/sqlite-db.ts` | 81 | `openSqlite` 与共享的 `withSavepoint`（可重入保存点，多语句写入与迁移的原子边界） |
 | `src/execution/apollo/agent-runtime/runtime-registry.ts` | 343 | 对话与执行臂共用的运行时目录 |
-| `src/execution/apollo/host-spawn.ts` | 75 | 两条执行路径共用的子进程出口 |
+| `src/execution/apollo/host-spawn.ts` | 147 | 两条执行路径共用的子进程出口（支持 `merge`/`replace` 环境模式与进程组回收） |
 | `src/mcp-server.ts` | 455 | `zeus mcp`：stdio JSON-RPC 桥，`board` profile 只暴露 `board_*` |
 
 装配是条件化的：未设置 `ZEUS_INTERNAL_TOKEN` 时整组 bearer 路由不挂载；未设置 `ZEUS_DB_FILE` 时没有花名册路由；`apolloTaskLifecycle` 与 `apolloControlPlane` 只在持久化模式下存在。
@@ -229,8 +235,8 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 模块 | 主要测试文件 |
 |---|---|
 | 组织结构 | `roster-service.test.ts`、`authority.test.ts`、`employee-execution.test.ts`、`org-service.test.ts`、`task-worker.test.ts`、`skill-catalog.test.ts`、`sqlite-roster-store.test.ts`、`tests/org-contract-v1.test.ts`、`tests/board-review-auth.test.ts` |
-| Apollo 与看板 | `tests/board-http.test.ts`、`src/board/*.test.ts`、`tests/apollo-integration.test.ts`、`tests/apollo-task-lifecycle.test.ts`、`tests/apollo/**`、`execution/runner.test.ts`、`workspace/git-worktree.test.ts`、`accept-merge.test.ts`、`audit-gate.test.ts`、`tests/e2e` 脚本 `scripts/e2e-employee.mjs` |
-| 聊天 | `chat-turn-service*.test.ts`、`chat-turn-lifecycle.test.ts`、`acp-client.test.ts`、`chat-workspace.test.ts`、`chat-permission-policy.test.ts`、`chat-stream.test.ts`、`sqlite-chat-store.test.ts`、`src/http/chat-v1.test.ts`、`tests/web-supervisor-chat-*.test.ts`，夹具 `tests/fixtures/fake-acp-server.ts` |
+| Apollo 与看板 | `tests/board-http.test.ts`、`src/board/*.test.ts`、`tests/apollo-integration.test.ts`、`tests/apollo-task-lifecycle.test.ts`、`tests/apollo-review.test.ts`、`tests/apollo/**`、`execution/runner.test.ts`、`workspace/git-worktree.test.ts`、`accept-merge.test.ts`、`audit-gate.test.ts`、`tests/e2e` 脚本 `scripts/e2e-employee.mjs` |
+| 聊天 | `chat-turn-service*.test.ts`、`chat-turn-lifecycle.test.ts`、`acp-client.test.ts`、`chat-turn-exec.test.ts`、`chat-workspace.test.ts`、`chat-permission-policy.test.ts`、`chat-stream.test.ts`、`sqlite-chat-store.test.ts`、`src/http/chat-v1.test.ts`、`tests/web-supervisor-chat-*.test.ts`，夹具 `tests/fixtures/fake-acp-server.ts` |
 | 定时任务 | `scheduled-prompts.test.ts`、`scheduled-prompt-exec.test.ts`、`scheduled-prompt-runner.test.ts`、`tests/scheduled-prompts-http.test.ts` |
 | MCP | `tests/mcp-server.test.ts` |
 
