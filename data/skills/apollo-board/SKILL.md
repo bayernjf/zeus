@@ -1,7 +1,7 @@
 ---
 name: apollo-board
 description: 在 zeus 的 Apollo 看板上建卡、查卡、改卡、流转状态和留言
-version: 0.3.0
+version: 0.4.0
 tags: [apollo, board, task, kanban]
 ---
 # Apollo 看板
@@ -20,8 +20,9 @@ tags: [apollo, board, task, kanban]
 | 工具 | 作用 |
 |---|---|
 | `board_list_participants` | 查可指派的人 / agent 员工，拿 `@ref`（建卡前先调这个） |
+| `board_search_tasks` | 搜索卡片：`q` 按标题/描述/验收/仓库/clientRef/证据做多词 AND 匹配，可按 `status` / `assignee` / `organizationId` 过滤，`limit` 默认 50（上限 100） |
 | `board_get_task` | 读单卡详情：状态、负责人、验收标准、证据、诊断 |
-| `board_create_task` | 建卡：`title` 必填；带 `assignee` 默认落 `todo`，否则 `backlog`；不能指定起始列或直接建到 `done` |
+| `board_create_task` | 建卡：`title` 必填；带 `assignee` 默认落 `todo`，否则 `backlog`；不能指定起始列或直接建到 `done`；可带 `clientRef` 作为幂等键 |
 | `board_update_task` | 改标题 / 描述 / 验收标准 / 仓库 / 负责人（传 `null` 清空） |
 | `board_move_task` | 按合法状态机边流转卡片（仅工作列；不能 `move` 到 `done`） |
 | `board_add_comment` | 在卡内留言（`authorKind: "agent"` + `authorId` 署名） |
@@ -31,7 +32,7 @@ tags: [apollo, board, task, kanban]
 注意：
 
 - 建卡/改卡字段以工具 schema 为准，含义与下面 CLI 一节列出的字段一致。
-- `board_create_task` 没有幂等键：重复调用会创建新卡；结果不明确时先查卡再决定是否重试。
+- `board_create_task` 支持可选 `clientRef`（每组织唯一，≤200 字）：重试或结果不确定时用同一个 `clientRef` 再调一次，会返回原卡并带 `duplicate: true`，不会建出第二张卡；不传则每次都是新卡。先搜索旧卡可用 `board_search_tasks`（或 `GET /api/v1/board/tasks?q=…`）。
 - **删卡、评审 accept/reject、强制 sync、把卡移到 `done` 都没有 MCP 工具**，也不应尝试绕道调用：服务端只给它们 `zeus:board:admin` / operator 权限，Chat 使用的 scoped 凭据调用会得到 403。
 - 这些工具与旧 Apollo 控制面的 `apollo_*` 是两回事：`board_get_task` 读看板卡，`apollo_get_task` 读旧编排任务；Chat 的 board profile 已隐藏旧 `apollo_*`，别调错。
 
