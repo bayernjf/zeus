@@ -137,6 +137,11 @@ services:
       MODEL_HUB_URL: http://model-hub:8791
       MODEL_HUB_TOKEN: ${MODEL_HUB_TOKEN:-}
       ZEUS_AGENT_ALIAS: choice
+      # The agent talks to the hub by its service name, which resolves on the
+      # private compose network. The outbound guard refuses RFC1918 unless the
+      # host is named here, so this mirrors the main service's allowlist; its
+      # hub calls are guarded like every other outbound face.
+      ZEUS_OUTBOUND_ALLOW_HOSTS: model-hub
     command:
       - -e
       - "import('./dist/a2a/llm-agent.js').then(m=>m.startLlmAgent({port:8091,host:'0.0.0.0',publicHost:'zeus-llm-agent',skill:'research',name:'llm-agent'})).then(h=>console.log('card url: '+h.cardUrl))"
