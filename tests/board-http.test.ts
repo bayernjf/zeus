@@ -225,6 +225,47 @@ describe('board HTTP face', () => {
     expect((moved.json() as { status: string }).status).toBe('in_progress');
   });
 
+  it('lets unassigned personal cards move freely while assigned cards keep strict moves', async () => {
+    const server = await assemble();
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'Personal tracking note' },
+    });
+    expect(created.statusCode).toBe(201);
+    const personal = created.json() as { id: string; status: string };
+    expect(personal.status).toBe('backlog');
+
+    for (const status of ['in_progress', 'done', 'blocked', 'todo', 'backlog', 'in_review']) {
+      const moved = await server.inject({
+        method: 'POST',
+        url: `/api/v1/board/tasks/${personal.id}/move`,
+        headers: AUTH,
+        payload: { status },
+      });
+      expect(moved.statusCode, status).toBe(200);
+      expect((moved.json() as { status: string }).status).toBe(status);
+    }
+
+    const assigned = await server.inject({
+      method: 'POST',
+      url: '/api/v1/board/tasks',
+      headers: AUTH,
+      payload: { title: 'Agent work', assignee: '@agent:tst001' },
+    });
+    const card = assigned.json() as { id: string; status: string };
+    expect(card.status).toBe('todo');
+    const illegal = await server.inject({
+      method: 'POST',
+      url: `/api/v1/board/tasks/${card.id}/move`,
+      headers: AUTH,
+      payload: { status: 'done' },
+    });
+    expect(illegal.statusCode).toBe(409);
+    expect((illegal.json() as { code: string }).code).toBe('BOARD_CONFLICT');
+  });
+
   it('keeps a repo on the card and patches it', async () => {
     const server = await assemble();
     const created = await server.inject({

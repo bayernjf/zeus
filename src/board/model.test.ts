@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BOARD_TRANSITIONS,
   assertBoardTransition,
+  isPersonalBoardTask,
   mapOrgTaskStatus,
   nextBoardTaskId,
   type BoardTask,
@@ -27,6 +28,16 @@ describe('board model', () => {
     expect(() => assertBoardTransition('todo', 'done')).toThrow(/illegal/);
     expect(() => assertBoardTransition('in_review', 'done')).not.toThrow();
     expect(() => assertBoardTransition('done', 'todo')).toThrow(/illegal/);
+  });
+
+  it('treats only unassigned cards without a run as free-form personal tasks', () => {
+    const personal = task('p-1');
+    expect(isPersonalBoardTask(personal)).toBe(true);
+    expect(isPersonalBoardTask({ ...personal, assignee: { type: 'agent', id: 'codex', name: 'Codex' } })).toBe(false);
+    expect(isPersonalBoardTask({
+      ...personal,
+      execution: { orgTaskId: 't-1', repo: '/repo', baseRef: 'HEAD', runtimeId: 'codex' },
+    })).toBe(false);
   });
 
   it('maps org task states without inventing a shared machine', () => {

@@ -74,9 +74,11 @@ describe('BoardService', () => {
 
   it('enforces the six-state transitions on move but lets sync jump', async () => {
     const board = service();
-    const task = await board.create({ title: 'Do it' });
-    expect(() => board.move(task.id, 'in_progress')).toThrow(/illegal board transition/);
-    board.move(task.id, 'todo');
+    const task = await board.create({
+      title: 'Do it',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    expect(() => board.move(task.id, 'done')).toThrow(/illegal board transition/);
     board.move(task.id, 'in_progress');
     board.move(task.id, 'in_review');
     board.move(task.id, 'done');
@@ -85,6 +87,33 @@ describe('BoardService', () => {
     const other = await board.create({ title: 'Sync me' });
     board.setStatus(other.id, 'done');
     expect(board.get(other.id).status).toBe('done');
+  });
+
+  it('lets unassigned cards without a run move freely, but keeps assigned/executed cards strict', async () => {
+    const board = service();
+    const personal = await board.create({ title: 'Track myself' });
+    for (const status of ['in_progress', 'done', 'backlog', 'blocked', 'todo', 'in_review'] as const) {
+      expect(board.move(personal.id, status).status).toBe(status);
+    }
+
+    const assigned = await board.create({
+      title: 'Assigned work',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    expect(() => board.move(assigned.id, 'done')).toThrow(/illegal board transition/);
+
+    const executed = await board.create({
+      title: 'Ran before unassignment',
+      assignee: { type: 'agent', id: 'codex', name: 'codex' },
+    });
+    board.update(executed.id, { assignee: null });
+    board.linkExecution(executed.id, {
+      orgTaskId: 'org-1',
+      repo: '/repo',
+      baseRef: 'HEAD',
+      runtimeId: 'codex',
+    });
+    expect(() => board.move(executed.id, 'done')).toThrow(/illegal board transition/);
   });
 
   it('patches metadata and clears fields with null', async () => {
