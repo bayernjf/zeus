@@ -73,32 +73,18 @@ ${ZEUS_FAVICON_LINK}
   body.embedded .tools #search { flex: 1; min-width: 160px; width: auto !important; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
-    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md);
+    background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-md);
     padding: 8px 10px; outline: none; transition: border-color .15s, box-shadow .15s;
   }
   input:focus, select:focus, textarea:focus {
     border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset);
+  }
   input::placeholder, textarea::placeholder { color: var(--text-3); }
-  /* Scrollbars: the UA default is a light slab that reads as a seam on the
-     dark board. Keep a slim translucent thumb, but leave the track width as hit
-     area so dragging stays easy; the thumb only firms up on hover.
-     The standard properties sit behind a Firefox-only guard: in Blink they win
-     over ::-webkit-scrollbar and collapse the bar into a 2px overlay sliver. */
-  @supports (-moz-appearance: none) {
-    * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 35%, transparent) transparent; }
-  }
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--text-3) 30%, transparent);
-    border: 3px solid transparent; border-radius: 999px; background-clip: padding-box;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--text-3) 42%, transparent); background-clip: padding-box;
-  }
   button {
-    border: 1px solid var(--line); background: var(--panel-2);
+    border: 1px solid var(--control-border); background: var(--panel-2);
     padding: 8px 12px; border-radius: var(--radius-md); cursor: pointer;
     transition: transform .12s, border-color .15s, background .15s;
   }
@@ -179,6 +165,9 @@ ${ZEUS_FAVICON_LINK}
   .card-foot .card-assignee { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card-foot .card-assignee.muted { color: var(--text-3); }
   .card-foot .card-time { margin-left: auto; white-space: nowrap; color: var(--text-3); }
+  .chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .chip-runtime, .chip-assignee { display: inline-flex; align-items: center; gap: 4px; }
+  .chip-runtime > span, .chip-assignee > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: var(--text-3); font-size: 12px; text-align: center; padding: 18px 0; }
   .overlay {
     position: fixed; inset: 0; background: var(--mask-bg); backdrop-filter: blur(6px);
@@ -191,6 +180,7 @@ ${ZEUS_FAVICON_LINK}
     box-shadow: 0 24px 64px var(--shadow); padding: 20px;
   }
   .modal.wide { width: min(720px, 100%); }
+  .modal:focus { outline: none; }
   .modal h2 { margin: 0 0 4px; font-size: 17px; }
   .modal .hint { margin: 0 0 16px; color: var(--text-2); font-size: 12px; }
   .field { margin-bottom: 12px; }
@@ -260,6 +250,32 @@ ${ZEUS_FAVICON_LINK}
   .source-note { font-size: 12px; color: var(--text-3); }
   .source-box .source-head .source-note { margin: 0; }
   #runtime-filter, #repo-filter { width: 128px; }
+  #filters-toggle { display: none; }
+  .board-filters { display: contents; }
+  .view-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--panel-2); }
+  .view-switch button { border: 0; background: transparent; padding: 5px 9px; font-size: 12px; border-radius: 6px; color: var(--text-2); }
+  .view-switch button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px var(--shadow); }
+  #saved-filter-select { width: 118px; }
+  .filter-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--bg); font: 12px/1 var(--mono); }
+  .task-table-wrap { padding: 16px 22px 24px; overflow-x: auto; }
+  .task-table { width: 100%; min-width: 760px; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .task-table th { text-align: left; font-size: 12px; color: var(--text-3); font-weight: 500; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .task-table td { padding: 10px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; vertical-align: top; }
+  .task-table tr:last-child td { border-bottom: 0; }
+  .task-table tbody tr { cursor: pointer; }
+  .task-table tbody tr:hover, .task-table tbody tr:focus-visible { background: var(--panel-2); outline: none; }
+  .task-table .tt-title { font-weight: 600; min-width: 220px; }
+  .task-table td:nth-child(1), .task-table td:nth-child(2), .task-table td:nth-child(4), .task-table td:nth-child(7) { white-space: nowrap; }
+  .task-table th:nth-child(1), .task-table td:nth-child(1) { width: 76px; }
+  .task-table th:nth-child(2), .task-table td:nth-child(2) { width: 78px; }
+  .task-table th:nth-child(4), .task-table td:nth-child(4) { width: 108px; }
+  .task-table th:nth-child(5), .task-table td:nth-child(5) { width: 96px; }
+  .task-table th:nth-child(6), .task-table td:nth-child(6) { width: 128px; }
+  .task-table th:nth-child(7), .task-table td:nth-child(7) { width: 100px; }
+  .task-table .tt-meta { color: var(--text-3); font-size: 12px; }
+  .task-table .empty-row { text-align: center; color: var(--text-3); padding: 24px; }
+  .task-table-wrap[hidden], .board[hidden] { display: none; }
+
   .detail-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
   .detail-tab {
     border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
@@ -301,12 +317,12 @@ ${ZEUS_FAVICON_LINK}
   .assignee-btn {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     width: 100%; padding: 8px 10px;
-    border: 1px solid var(--line); border-radius: 8px;
+    border: 1px solid var(--control-border); border-radius: 8px;
     background: var(--panel-2); color: var(--text);
     font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer;
   }
   .assignee-btn:hover { border-color: var(--line); }
-  .assignee-btn:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); outline: none; }
+  .assignee-btn:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
   .assignee-btn[aria-expanded="true"] { border-color: var(--accent); }
   .assignee-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .assignee-caret { flex: none; color: var(--muted); font-size: 12px; line-height: 1; }
@@ -319,7 +335,7 @@ ${ZEUS_FAVICON_LINK}
   .filter-assignee { width: 170px; flex: none; }
   .assignee-search {
     flex: 0 0 auto; width: 100%; padding: 6px 9px;
-    border: 1px solid var(--line); border-radius: 7px;
+    border: 1px solid var(--control-border); border-radius: 7px;
     background: var(--bg); color: var(--text); font: inherit; font-size: 12px; outline: none;
   }
   .assignee-search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
@@ -350,13 +366,23 @@ ${ZEUS_FAVICON_LINK}
   #board[hidden] { display: none; }
   .tools[hidden] { display: none; }
   #scheduled-frame { flex: 1; width: 100%; border: 0; min-height: 72vh; }
-  .col-nav { display: none; }
-  .col-nav[hidden] { display: none; }
+  .col-nav-wrap { display: none; }
+  .col-nav-wrap[hidden] { display: none; }
+  .col-nav { display: flex; gap: 6px; padding: 2px 4px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .col-nav::-webkit-scrollbar { display: none; }
+  .col-nav button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 10px; border-radius: 999px; background: var(--panel); font-size: 12px; white-space: nowrap; flex: none; scroll-snap-align: start; }
+  .col-nav button.active { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  .col-nav .count { color: var(--text-3); font: 12px/1 var(--mono); }
   @media (max-width: 640px) {
-    .col-nav { display: flex; gap: 6px; padding: 8px 12px 2px; overflow-x: auto; flex: none; border-bottom: 1px solid var(--line); }
-    .col-nav button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 10px; border-radius: 999px; background: var(--panel); font-size: 12px; white-space: nowrap; flex: none; }
-    .col-nav button.active { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-    .col-nav .count { color: var(--text-3); font: 12px/1 var(--mono); }
+    .col-nav-wrap { display: flex; align-items: center; gap: 2px; padding: 7px 2px 5px; border-bottom: 1px solid var(--line); background: var(--panel); position: relative; flex: none; }
+    .col-nav-arrow { flex: none; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-size: 22px; line-height: 1; cursor: pointer; }
+    .col-nav-arrow:hover:not(:disabled) { background: var(--panel-2); }
+    .col-nav-arrow:disabled { opacity: .28; cursor: default; }
+  }
+  /* 1366px laptops: 6 columns of 200px + gaps + padding overflowed by 42px.
+     Shrink the column floor while keeping the six-column board intact. */
+  @media (max-width: 1400px) and (min-width: 901px) {
+    .board { grid-template-columns: repeat(6, minmax(168px, 1fr)); }
   }
   @media (max-width: 900px) {
     .top { flex-direction: column; align-items: flex-start; }
@@ -366,16 +392,26 @@ ${ZEUS_FAVICON_LINK}
   @media (max-width: 640px) {
     .board { grid-template-columns: repeat(6, minmax(240px, 82vw)); padding: 12px 12px 22px; scroll-padding-inline: 12px; }
     body.embedded .top { padding: 8px 10px; }
-    body.embedded .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    body.embedded .tools #search { grid-column: 1 / -1; min-width: 0; width: 100% !important; }
-    body.embedded .tools .filter-assignee,
-    body.embedded .tools #runtime-filter,
-    body.embedded .tools #repo-filter { width: auto; min-width: 0; }
-    body.embedded .tools #new-btn { grid-column: 1 / -1; min-height: 44px; }
-    .tools #search { width: 100% !important; }
-    input, select, textarea, button { min-height: 40px; }
+    .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "org new" "search toggle" "filters filters" "view saved"; gap: 6px; width: 100%; }
+    body.embedded .tools { display: grid; width: 100%; }
+    #org-select { grid-area: org; width: 100% !important; min-width: 0; }
+    #new-btn { grid-area: new; min-height: 44px; white-space: nowrap; padding: 8px 12px; }
+    #search { grid-area: search; min-width: 0; width: 100% !important; }
+    #filters-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; grid-area: toggle; min-height: 44px; white-space: nowrap; }
+    .board-filters { grid-area: filters; display: none; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .board-filters.open { display: grid; }
+    .board-filters .filter-assignee { grid-column: 1 / -1; width: auto; min-width: 0; }
+    .board-filters #runtime-filter, .board-filters #repo-filter { width: auto; min-width: 0; }
+    .view-switch { grid-area: view; justify-self: start; }
+    .view-switch button { min-width: 44px; min-height: 44px; }
+    #saved-filter-select { grid-area: saved; width: 100%; min-width: 0; max-width: 190px; justify-self: end; }
+    #token-btn { display: none; }
+    input, select, textarea, button, .assignee-btn { min-height: 44px; }
+    input, select, textarea { font-size: 16px; }
+    .assignee-option { min-height: 40px; }
     .modal { padding: 16px; }
     .detail-tabs { overflow-x: auto; }
+    .task-table-wrap { padding: 12px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -399,15 +435,28 @@ ${ZEUS_FAVICON_LINK}
   <div class="tools">
     <select id="org-select" title="组织" data-en-title="Organization" hidden></select>
     <input id="search" placeholder="搜索标题 / ID / 描述 / 来源" data-en-ph="Search title / ID / description / source" data-en-aria="Search tasks" aria-label="搜索任务" style="width: 200px">
-    <div id="assignee-filter" class="assignee filter-assignee"></div>
-    <select id="runtime-filter" title="按运行时过滤" data-en-title="Filter by runtime"><option value="" data-en="All runtimes">全部运行时</option></select>
-    <select id="repo-filter" title="按仓库过滤" data-en-title="Filter by repository"><option value="" data-en="All repositories">全部仓库</option></select>
+    <button type="button" id="filters-toggle" aria-expanded="false" aria-controls="board-filters" data-en="Filters">筛选 <span id="filters-count" class="filter-count" hidden></span></button>
+    <div id="board-filters" class="board-filters">
+      <div id="assignee-filter" class="assignee filter-assignee"></div>
+      <select id="runtime-filter" title="按运行时过滤" data-en-title="Filter by runtime"><option value="" data-en="All runtimes">全部运行时</option></select>
+      <select id="repo-filter" title="按仓库过滤" data-en-title="Filter by repository"><option value="" data-en="All repositories">全部仓库</option></select>
+    </div>
+    <div class="view-switch" role="group" aria-label="视图" data-en-aria="View">
+      <button type="button" id="view-board-btn" data-view-btn="board" aria-pressed="true" data-en="Board">看板</button>
+      <button type="button" id="view-table-btn" data-view-btn="table" aria-pressed="false" data-en="Table">表格</button>
+    </div>
+    <select id="saved-filter-select" title="保存的筛选" data-en-title="Saved filters"></select>
     <button id="new-btn" class="primary" data-en="＋ New task">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌" data-en-title="Set access token" data-en="Set token">设置令牌</button>
   </div>
 </header>
-<nav id="col-nav" class="col-nav" aria-label="看板列"></nav>
+<div id="col-nav-wrap" class="col-nav-wrap">
+  <button type="button" class="col-nav-arrow" id="col-nav-prev" aria-label="向左查看更多列" data-en-aria="Scroll columns left">‹</button>
+  <nav id="col-nav" class="col-nav" aria-label="看板列" data-en-aria="Board columns"></nav>
+  <button type="button" class="col-nav-arrow" id="col-nav-next" aria-label="向右查看更多列" data-en-aria="Scroll columns right">›</button>
+</div>
 <main id="board" class="board"></main>
+<div id="table-wrap" class="task-table-wrap" hidden></div>
 <section id="view-scheduled" hidden>
   <iframe id="scheduled-frame" title="定时任务" data-en-title="Scheduled"></iframe>
 </section>
@@ -447,7 +496,7 @@ ${ZEUS_FAVICON_LINK}
 </div>
 
 <div id="detail" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="d-heading">
-  <div class="modal wide">
+  <div class="modal wide" tabindex="-1">
     <h2 id="d-heading">任务</h2>
     <p class="hint" id="d-meta"></p>
     <div class="status-line">
@@ -534,6 +583,16 @@ ${ZEUS_FAVICON_LINK}
     if (ev.data.type === 'zeus-theme') applyTheme(ev.data.theme);
     if (ev.data.type === 'zeus-lang') setPageLang(ev.data.lang);
     if (ev.data.type === 'zeus-refresh') window.dispatchEvent(new Event('zeus-refresh'));
+    if (ev.data.type === 'zeus-board-new') {
+      var newBtn = document.getElementById('new-btn');
+      if (newBtn) newBtn.click();
+    }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.metaKey || ev.ctrlKey) && String(ev.key).toLowerCase() === 'k' && window.parent && window.parent !== window) {
+      ev.preventDefault();
+      window.parent.postMessage({ type: 'zeus-command-open' }, location.origin);
+    }
   });
   try {
     if (window.parent && window.parent !== window) {
@@ -560,9 +619,14 @@ ${ZEUS_FAVICON_LINK}
   function showView(name) {
     var sched = name === 'scheduled';
     var v = viewLabels(sched ? 'scheduled' : 'board');
-    document.getElementById('board').hidden = sched;
+    var tableMode = !sched && state.viewMode === 'table';
+    document.getElementById('board').hidden = sched || tableMode;
+    var tableWrap = document.getElementById('table-wrap');
+    if (tableWrap) tableWrap.hidden = sched || !tableMode;
     var colNav = document.getElementById('col-nav');
-    if (colNav) colNav.hidden = sched;
+    if (colNav) colNav.hidden = sched || tableMode;
+    var colNavWrap = document.getElementById('col-nav-wrap');
+    if (colNavWrap) colNavWrap.hidden = sched || tableMode;
     document.querySelector('.tools').hidden = sched;
     document.getElementById('view-scheduled').hidden = !sched;
     document.getElementById('nav-board').classList.toggle('active', !sched);
@@ -605,6 +669,7 @@ ${ZEUS_FAVICON_LINK}
   };
   var state = {
     tasks: [], participants: [], search: '', assignee: '', runtime: '', repo: '',
+    viewMode: 'board', savedFilters: [], activeSavedFilter: '',
     detailId: null, detailTab: 'detail', detailReviewable: false,
     detailTask: null, detailDiagnostics: null, detailArtifacts: null, detailMergeBlocked: null,
     mergeBlocked: {},
@@ -666,6 +731,7 @@ ${ZEUS_FAVICON_LINK}
     translateStatic();
     showView(location.hash === '#scheduled' ? 'scheduled' : 'board');
     if (state.tasks.length) render();
+    if (typeof renderSavedFilters === 'function') renderSavedFilters();
     if (state.detailId) openDetail(state.detailId, true);
     if (state.participants.length) {
       var filterPick = filterCombo.selected();
@@ -944,6 +1010,16 @@ ${ZEUS_FAVICON_LINK}
     ].join(' ').toLowerCase();
     return hay.indexOf(query) >= 0;
   }
+  var ICON_RUNTIME = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9l3 3-3 3M13 15h3"/></svg>';
+  var ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+  function displayTitle(title) {
+    // Keep cards scannable: long ISO timestamps embedded in seeded titles wrap
+    // mid-token. Trim the year/seconds in the visible copy; the full title stays
+    // in the tooltip and detail dialog.
+    return String(title || '').replace(/(?:^|\\s)(?:20\\d{2})-(\\d{2})-(\\d{2})T(\\d{2}:\\d{2})(?::\\d{2})?(?:\\.\\d+)?Z?/g, function (m, mo, d, hm) {
+      return m.charAt(0).trim() ? ' ' + mo + '-' + d + ' ' + hm : mo + '-' + d + ' ' + hm;
+    });
+  }
   function cardHtml(task) {
     if (state.mergeBlocked[task.id] && task.status !== 'in_review') delete state.mergeBlocked[task.id];
     var src = localSource(task);
@@ -957,19 +1033,19 @@ ${ZEUS_FAVICON_LINK}
     }
     if (rt) {
       var rtTitle = src && src.label === rt ? T('运行时 / 来源', 'Runtime / source') : T('运行时', 'Runtime');
-      top += '<span class="chip runtime" title="' + rtTitle + '">' + esc(rt) + '</span>';
+      top += '<span class="chip runtime chip-runtime" title="' + esc(rtTitle) + '：' + esc(rt) + '">' + ICON_RUNTIME + '<span>' + esc(rt) + '</span></span>';
     }
     if (dot) {
       top += '<span class="card-status ' + dot.cls + '" title="' + esc(dot.title) + '"><i class="dot"></i>' + esc(dot.label) + '</span>';
     }
     var assignee = task.assignee
-      ? '<span class="chip ' + esc(task.assignee.type) + '">' + esc(shortAssignee(task.assignee)) + '</span>'
+      ? '<span class="chip ' + esc(task.assignee.type) + ' chip-assignee" title="' + T('负责人', 'Assignee') + '：' + esc(shortAssignee(task.assignee)) + '">' + ICON_USER + '<span>' + esc(shortAssignee(task.assignee)) + '</span></span>'
       : '<span class="card-assignee muted">' + T('未指派', 'Unassigned') + '</span>';
     var time = '<span class="card-time" title="' + T('更新于 ', 'Updated ') + esc(fmtDateTime(task.updatedAt)) + '">'
       + esc(fmtShort(task.updatedAt)) + T(' · 停留 ', ' · idle ') + esc(fmtElapsed(task.updatedAt)) + '</span>';
     return '<article class="card" tabindex="0" role="button" data-id="' + esc(task.id) + '">'
       + '<div class="card-top">' + top + '</div>'
-      + '<h3 title="' + esc(task.title) + '">' + esc(task.title) + '</h3>'
+      + '<h3 title="' + esc(task.title) + '">' + esc(displayTitle(task.title)) + '</h3>'
       + '<div class="card-foot">' + assignee + time + '</div>'
       + '</article>';
   }
@@ -982,6 +1058,21 @@ ${ZEUS_FAVICON_LINK}
         + '<span class="count">' + (counts && counts[key] != null ? counts[key] : 0) + '</span></button>';
     }).join('');
     nav.removeAttribute('data-active-col');
+    updateColNavArrows();
+  }
+  function updateColNavArrows() {
+    var nav = document.getElementById('col-nav');
+    var wrap = document.getElementById('col-nav-wrap');
+    if (!nav || !wrap) return;
+    var max = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    var canLeft = nav.scrollLeft > 8;
+    var canRight = max - nav.scrollLeft > 8;
+    wrap.classList.toggle('can-left', canLeft);
+    wrap.classList.toggle('can-right', canRight);
+    var prev = document.getElementById('col-nav-prev');
+    var next = document.getElementById('col-nav-next');
+    if (prev) prev.disabled = !canLeft;
+    if (next) next.disabled = !canRight;
   }
   function syncColNav(key) {
     var nav = document.getElementById('col-nav');
@@ -1002,16 +1093,43 @@ ${ZEUS_FAVICON_LINK}
       else if (left + activeBtn.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = left + activeBtn.offsetWidth - nav.clientWidth;
     }
   }
+  function renderTable(tasks) {
+    var wrap = document.getElementById('table-wrap');
+    if (!wrap) return;
+    if (!tasks.length) {
+      wrap.innerHTML = '<table class="task-table"><thead><tr><th>' + T('ID', 'ID') + '</th><th>' + T('状态', 'Status') + '</th><th>' + T('标题', 'Title') + '</th><th>' + T('负责人', 'Assignee') + '</th><th>' + T('运行时', 'Runtime') + '</th><th>' + T('仓库', 'Repository') + '</th><th>' + T('更新', 'Updated') + '</th></tr></thead><tbody><tr><td colspan="7" class="empty-row">' + (hasAnyFilter(currentFilter()) ? T('没有匹配的任务', 'No matching tasks') : T('暂无任务', 'No tasks')) + '</td></tr></tbody></table>';
+      return;
+    }
+    var rows = tasks.map(function (task) {
+      var repo = repoOf(task);
+      return '<tr tabindex="0" role="button" data-id="' + esc(task.id) + '">'
+        + '<td class="mono">' + esc(task.id) + '</td>'
+        + '<td>' + esc(colLabel(task.status)) + '</td>'
+        + '<td class="tt-title">' + esc(displayTitle(task.title)) + '</td>'
+        + '<td>' + esc(task.assignee ? shortAssignee(task.assignee) : '—') + '</td>'
+        + '<td>' + esc(runtimeOf(task) || '—') + '</td>'
+        + '<td class="tt-meta">' + esc(repo ? shortRepo(repo) : '—') + '</td>'
+        + '<td class="tt-meta">' + esc(fmtShort(task.updatedAt)) + '</td>'
+        + '</tr>';
+    }).join('');
+    wrap.innerHTML = '<table class="task-table"><thead><tr><th>' + T('ID', 'ID') + '</th><th>' + T('状态', 'Status') + '</th><th>' + T('标题', 'Title') + '</th><th>' + T('负责人', 'Assignee') + '</th><th>' + T('运行时', 'Runtime') + '</th><th>' + T('仓库', 'Repository') + '</th><th>' + T('更新', 'Updated') + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+  function updateFilterBadge() {
+    var badge = document.getElementById('filters-count');
+    if (!badge) return;
+    var count = (state.assignee ? 1 : 0) + (state.runtime ? 1 : 0) + (state.repo ? 1 : 0);
+    badge.hidden = count === 0;
+    badge.textContent = String(count);
+  }
   function render() {
     renderFilterOptions();
     var query = state.search.trim().toLowerCase();
     var activeFilter = !!(query || state.assignee || state.runtime || state.repo);
+    var visible = state.tasks.filter(function (task) { return matchesFilters(task, query); });
     var counts = {};
     boardEl.innerHTML = COLS.map(function (col) {
       var key = col[0];
-      var tasks = state.tasks.filter(function (task) {
-        return task.status === key && matchesFilters(task, query);
-      });
+      var tasks = visible.filter(function (task) { return task.status === key; });
       counts[key] = tasks.length;
       var cards = tasks.map(cardHtml).join('');
       return '<section class="col" data-status="' + key + '">'
@@ -1021,6 +1139,8 @@ ${ZEUS_FAVICON_LINK}
         + '</section>';
     }).join('');
     renderColNav(counts);
+    renderTable(visible);
+    updateFilterBadge();
     updateActiveColNav();
   }
   function updateActiveColNav() {
@@ -1037,7 +1157,132 @@ ${ZEUS_FAVICON_LINK}
     if (!best) return;
     syncColNav(best.getAttribute('data-status'));
   }
+  // ===== Saved filters + board/table view switch =====
+  function currentFilter() {
+    return { search: state.search.trim(), assignee: state.assignee || '', runtime: state.runtime || '', repo: state.repo || '' };
+  }
+  function hasAnyFilter(f) {
+    return !!(f && (f.search || f.assignee || f.runtime || f.repo));
+  }
+  function loadSavedFilters() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('zeus_board_saved_filters') || '[]');
+      return Array.isArray(raw) ? raw.filter(function (item) { return item && item.id && item.name; }).slice(0, 5) : [];
+    } catch (e) { return []; }
+  }
+  function persistSavedFilters() {
+    try { localStorage.setItem('zeus_board_saved_filters', JSON.stringify(state.savedFilters)); } catch (e) { /* private mode */ }
+  }
+  function renderSavedFilters() {
+    var sel = document.getElementById('saved-filter-select');
+    if (!sel) return;
+    var html = '<option value="">' + esc(T('保存的筛选…', 'Saved filters…')) + '</option>'
+      + '<option value="__save">' + esc(T('＋ 保存当前筛选', '＋ Save current filter')) + '</option>';
+    state.savedFilters.forEach(function (item) {
+      html += '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>';
+    });
+    sel.innerHTML = html;
+    sel.value = state.activeSavedFilter || '';
+  }
+  function clearActiveSavedFilter() {
+    state.activeSavedFilter = '';
+    var sel = document.getElementById('saved-filter-select');
+    if (sel && sel.value !== '__save') sel.value = '';
+  }
+  function saveCurrentFilter() {
+    var f = currentFilter();
+    if (!hasAnyFilter(f)) {
+      toast(T('先设置筛选条件再保存', 'Set a filter first'), true);
+      renderSavedFilters();
+      return;
+    }
+    var parts = [];
+    if (f.assignee) parts.push('@' + f.assignee);
+    if (f.runtime) parts.push(f.runtime);
+    if (f.repo) parts.push(shortRepo(f.repo));
+    if (f.search) parts.push('“' + f.search.slice(0, 18) + '”');
+    var item = { id: 'f' + Date.now().toString(36), name: parts.join(' · ') || T('我的筛选', 'My filter'), search: f.search, assignee: f.assignee, runtime: f.runtime, repo: f.repo };
+    state.savedFilters.unshift(item);
+    state.savedFilters = state.savedFilters.slice(0, 5);
+    state.activeSavedFilter = item.id;
+    persistSavedFilters();
+    renderSavedFilters();
+    toast(T('已保存筛选', 'Filter saved'));
+  }
+  function applySavedFilter(id) {
+    var f = null;
+    for (var i = 0; i < state.savedFilters.length; i++) if (state.savedFilters[i].id === id) { f = state.savedFilters[i]; break; }
+    if (!f) return;
+    state.search = f.search || '';
+    state.runtime = f.runtime || '';
+    state.repo = f.repo || '';
+    state.assignee = f.assignee || '';
+    var searchEl = document.getElementById('search');
+    if (searchEl) searchEl.value = state.search;
+    var person = null;
+    if (state.assignee) {
+      for (var j = 0; j < state.participants.length; j++) {
+        if (state.participants[j].id === state.assignee) { person = state.participants[j]; break; }
+      }
+    }
+    if (person) filterCombo.select(person, true); else filterCombo.reset();
+    state.activeSavedFilter = id;
+    renderSavedFilters();
+    render();
+  }
+  function applyViewMode(mode, silent) {
+    state.viewMode = mode === 'table' ? 'table' : 'board';
+    document.querySelectorAll('[data-view-btn]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-view-btn') === state.viewMode));
+    });
+    if (!silent) {
+      try { localStorage.setItem('zeus_board_view', state.viewMode); } catch (e) { /* private mode */ }
+    }
+    showView(location.hash === '#scheduled' ? 'scheduled' : 'board');
+    if (state.tasks.length) render();
+  }
+  function initBoardUi() {
+    try {
+      var savedMode = localStorage.getItem('zeus_board_view');
+      if (savedMode === 'table' || savedMode === 'board') state.viewMode = savedMode;
+    } catch (e) { /* private mode */ }
+    state.savedFilters = loadSavedFilters();
+    applyViewMode(state.viewMode, true);
+    renderSavedFilters();
+    var toggle = document.getElementById('filters-toggle');
+    var panel = document.getElementById('board-filters');
+    if (toggle && panel) toggle.addEventListener('click', function () {
+      var open = !panel.classList.contains('open');
+      panel.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+    document.querySelectorAll('[data-view-btn]').forEach(function (btn) {
+      btn.addEventListener('click', function () { applyViewMode(btn.getAttribute('data-view-btn')); });
+    });
+    var savedSel = document.getElementById('saved-filter-select');
+    if (savedSel) savedSel.addEventListener('change', function () {
+      var value = this.value;
+      if (!value) return;
+      if (value === '__save') { saveCurrentFilter(); return; }
+      applySavedFilter(value);
+    });
+    var tableWrap = document.getElementById('table-wrap');
+    if (tableWrap) {
+      tableWrap.addEventListener('click', function (event) {
+        var row = event.target && event.target.closest ? event.target.closest('tr[data-id]') : null;
+        if (row) openDetail(row.getAttribute('data-id'));
+      });
+      tableWrap.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        var row = event.target && event.target.closest ? event.target.closest('tr[data-id]') : null;
+        if (!row) return;
+        event.preventDefault();
+        openDetail(row.getAttribute('data-id'));
+      });
+    }
+  }
   var colScrollQueued = false;
+  var colNavArrowQueued = false;
   boardEl.addEventListener('scroll', function () {
     if (colScrollQueued) return;
     colScrollQueued = true;
@@ -1052,6 +1297,21 @@ ${ZEUS_FAVICON_LINK}
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     col.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', inline: 'start', block: 'nearest' });
   });
+  document.getElementById('col-nav').addEventListener('scroll', function () {
+    if (colNavArrowQueued) return;
+    colNavArrowQueued = true;
+    requestAnimationFrame(function () { colNavArrowQueued = false; updateColNavArrows(); });
+  }, { passive: true });
+  function scrollColNav(direction) {
+    var nav = document.getElementById('col-nav');
+    if (!nav) return;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    nav.scrollBy({ left: direction * Math.max(120, nav.clientWidth * 0.72), behavior: reduce ? 'auto' : 'smooth' });
+    setTimeout(updateColNavArrows, 320);
+  }
+  document.getElementById('col-nav-prev').addEventListener('click', function () { scrollColNav(-1); });
+  document.getElementById('col-nav-next').addEventListener('click', function () { scrollColNav(1); });
+  window.addEventListener('resize', function () { updateColNavArrows(); });
 
   /**
    * Assignee picker: a searchable list instead of a native select. The roster
@@ -1302,6 +1562,7 @@ ${ZEUS_FAVICON_LINK}
     emptyLabel: function () { return T('全部负责人', 'All assignees'); },
     onChange: function (participant) {
       state.assignee = participant ? participant.id : '';
+      clearActiveSavedFilter();
       render();
     },
   });
@@ -1798,9 +2059,16 @@ ${ZEUS_FAVICON_LINK}
     loadDetailExtras(id);
     if (!silent) {
       state.detailTab = 'detail';
-      document.getElementById('detail').classList.remove('hidden');
-      var closeBtn = document.getElementById('d-close');
-      if (closeBtn && switching) closeBtn.focus();
+      var detailEl = document.getElementById('detail');
+      detailEl.classList.remove('hidden');
+      var modalEl = detailEl.querySelector('.modal');
+      if (modalEl) {
+        // Focus the dialog itself at scrollTop 0. Focusing the footer close
+        // button scrolled the whole dialog to the bottom and hid the title.
+        modalEl.scrollTop = 0;
+        try { modalEl.focus({ preventScroll: true }); } catch (e) { modalEl.focus(); }
+        modalEl.scrollTop = 0;
+      }
     }
     setDetailTab(state.detailTab);
   }
@@ -2067,10 +2335,12 @@ ${ZEUS_FAVICON_LINK}
   });
   document.getElementById('runtime-filter').addEventListener('change', function () {
     state.runtime = this.value;
+    clearActiveSavedFilter();
     render();
   });
   document.getElementById('repo-filter').addEventListener('change', function () {
     state.repo = this.value;
+    clearActiveSavedFilter();
     render();
   });
   document.getElementById('c-cancel').addEventListener('click', function () {
@@ -2102,6 +2372,7 @@ ${ZEUS_FAVICON_LINK}
   });
   document.getElementById('search').addEventListener('input', function () {
     state.search = this.value;
+    clearActiveSavedFilter();
     render();
   });
   // Escape closes the topmost panel. The detail panel goes through closeDetail
@@ -2157,6 +2428,7 @@ ${ZEUS_FAVICON_LINK}
   }, 8000);
 
   initOrgScope();
+  initBoardUi();
   wireBackLink();
   applyPageLanguage(window.__ZEUS_PAGE_LANG__ || (document.documentElement.lang === 'en' ? 'en' : 'zh-CN'));
 
