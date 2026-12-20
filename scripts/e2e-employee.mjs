@@ -32,6 +32,11 @@
  *      branch, and lands both task and card in `done`.
  *   7. fail-closed: `positionId` on createTask is 404 POSITION_NOT_FOUND and the
  *      removed position routes are 404 (not silently alive).
+ *   8. deferred #48 accept semantics: an agent that leaves untracked work but
+ *      makes no commit is refused with 409 TASK_CONFLICT and
+ *      `workspaceMerge.status=no-commit`; a clean no-op run still settles as
+ *      `up-to-date` and does not move the base branch. The committed case is
+ *      the merge loop in group 6.
  *
  * Run: `npm run e2e:employee` (after `npm run build`; node 24 recommended).
  * Evidence stays in a temp dir; pass `--keep` to print and keep it.
@@ -136,8 +141,18 @@ function makeFakeCli(root, runtimeId) {
     bin,
     [
       '#!/bin/sh',
-      '# deterministic stand-in for the real CLI: records argv, writes a file, commits',
+      '# deterministic stand-in for the real CLI: records argv, writes a file, commits.',
+      '# E2E-NO-OP leaves the worktree untouched (a clean no-op); E2E-NO-COMMIT',
+      '# writes a deliverable but never commits it (deferred #48).',
       'set -e',
+      'case "$*" in',
+      '  *E2E-NO-OP*) echo "fake CLI no-op"; exit 0 ;;',
+      '  *E2E-NO-COMMIT*)',
+      '    printf "uncommitted employee work\\n" > e2e-uncommitted-proof.txt',
+      '    echo "fake CLI left the deliverable uncommitted"',
+      '    exit 0',
+      '    ;;',
+      'esac',
       '{',
       '  echo "cwd=$(pwd)"',
       '  for arg in "$@"; do echo "arg=$arg"; done',
@@ -220,6 +235,20 @@ function makeApi(baseUrl) {
     }
     return { status: res.status, body: parsed };
   };
+}
+
+/** Poll the card's sync endpoint until the run leaves todo/in_progress. */
+async function waitForCardReview(api, cardId, timeoutMs = 90_000) {
+  let synced = null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await api(`/api/v1/board/tasks/${cardId}/sync`, { method: 'POST' });
+    synced = res.body?.task ?? res.body;
+    const status = synced?.status;
+    if (status && status !== 'in_progress' && status !== 'todo') break;
+    await sleep(500);
+  }
+  return synced;
 }
 
 // ── main ─────────────────────────────────────────────────────────────────────
@@ -359,15 +388,7 @@ async function main() {
     });
 
     // 5 ── wait for settlement
-    let synced = null;
-    const deadline = Date.now() + 90_000;
-    while (Date.now() < deadline) {
-      const res = await api(`/api/v1/board/tasks/${card.id}/sync`, { method: 'POST' });
-      synced = res.body?.task ?? res.body;
-      const status = synced?.status;
-      if (status && status !== 'in_progress' && status !== 'todo') break;
-      await sleep(500);
-    }
+    const synced = await waitForCardReview(api, card.id);
     check('card reaches in_review', synced?.status === 'in_review', `status=${synced?.status}`);
     check('card links a run', Boolean(synced?.execution?.orgTaskId), JSON.stringify(synced?.execution));
 
@@ -477,6 +498,134 @@ async function main() {
     check('merged run file is present on the base branch', existsSync(join(repo, 'e2e-employee-proof.txt')));
     const mergedBaseHead = git(['log', '-1', '--pretty=%s'], repo);
     check('base branch head moved to a merge commit', mergedBaseHead.startsWith('Merge '), mergedBaseHead);
+
+    // 8 ── deferred #48: no-commit / clean no-op accept semantics
+    // The committed case just settled above. Now exercise the two cases the
+    // HEAD==base test alone cannot tell apart: untracked deliverables without
+    // a commit must block accept; a clean no-op may settle up-to-date.
+    const uncommittedCard = (await api('/api/v1/board/tasks', {
+      method: 'POST',
+      body: {
+        title: 'E2E no-commit run',
+        description: 'leave a deliverable uncommitted so accept must block',
+        repo,
+        organizationId: org.id,
+        assignee: `@agent:${employee.staffId}`,
+      },
+      expect: 201,
+    })).body;
+    await api(`/api/v1/board/tasks/${uncommittedCard.id}/run`, {
+      method: 'POST',
+      body: { instruction: 'E2E-NO-COMMIT: write the deliverable but do not commit it.', review: true },
+      expect: 202,
+    });
+    const uncommittedSynced = await waitForCardReview(api, uncommittedCard.id);
+    check(
+      'no-commit run reaches in_review',
+      uncommittedSynced?.status === 'in_review',
+      `status=${uncommittedSynced?.status}`,
+    );
+    const uncommittedTaskId = uncommittedSynced?.execution?.orgTaskId;
+    const uncommittedTask = (await api(`/api/v1/org/tasks/${uncommittedTaskId}`, { expect: 200 })).body;
+    const uncommittedWorkspace = uncommittedTask.workspacePath;
+    check(
+      'no-commit run leaves the deliverable untracked in its worktree',
+      typeof uncommittedWorkspace === 'string'
+        && existsSync(join(uncommittedWorkspace, 'e2e-uncommitted-proof.txt')),
+      String(uncommittedWorkspace),
+    );
+    check(
+      'no-commit worktree HEAD still equals the base ref',
+      typeof uncommittedWorkspace === 'string'
+        && git(['rev-parse', 'HEAD'], uncommittedWorkspace) === git(['rev-parse', 'HEAD'], repo),
+    );
+    const blockedNoCommit = await api(`/api/v1/board/tasks/${uncommittedCard.id}/review/accept`, {
+      method: 'POST',
+      body: { reviewer: owner.staffId },
+    });
+    check(
+      'no-commit blocks accept with 409 TASK_CONFLICT',
+      blockedNoCommit.status === 409 && blockedNoCommit.body?.code === 'TASK_CONFLICT',
+      `${blockedNoCommit.status} ${JSON.stringify(blockedNoCommit.body)}`,
+    );
+    check(
+      'blocked no-commit reports workspaceMerge=no-commit',
+      blockedNoCommit.body?.details?.workspaceMerge?.status === 'no-commit',
+      JSON.stringify(blockedNoCommit.body?.details),
+    );
+    check(
+      'blocked no-commit explains the untracked-only case',
+      String(blockedNoCommit.body?.message ?? '').includes(
+        'workspace merge blocked (no-commit: worktree has untracked files but no commit beyond the base ref)',
+      ),
+      String(blockedNoCommit.body?.message ?? ''),
+    );
+    const blockedNoCommitCard = (await api(`/api/v1/board/tasks/${uncommittedCard.id}`, { expect: 200 })).body;
+    check(
+      'blocked no-commit keeps the card in_review',
+      blockedNoCommitCard.status === 'in_review',
+      blockedNoCommitCard.status,
+    );
+    const blockedNoCommitTask = (await api(`/api/v1/org/tasks/${uncommittedTaskId}`, { expect: 200 })).body;
+    check(
+      'blocked no-commit keeps the org task in review',
+      blockedNoCommitTask.status === 'review',
+      blockedNoCommitTask.status,
+    );
+    check(
+      'blocked no-commit keeps the worktree',
+      typeof uncommittedWorkspace === 'string' && existsSync(uncommittedWorkspace),
+      String(uncommittedWorkspace),
+    );
+    check('blocked no-commit never reached the base branch', !existsSync(join(repo, 'e2e-uncommitted-proof.txt')));
+
+    const noopCard = (await api('/api/v1/board/tasks', {
+      method: 'POST',
+      body: {
+        title: 'E2E clean no-op run',
+        description: 'produce nothing so the worktree equals the base ref',
+        repo,
+        organizationId: org.id,
+        assignee: `@agent:${employee.staffId}`,
+      },
+      expect: 201,
+    })).body;
+    await api(`/api/v1/board/tasks/${noopCard.id}/run`, {
+      method: 'POST',
+      body: { instruction: 'E2E-NO-OP: do nothing and exit cleanly.', review: true },
+      expect: 202,
+    });
+    const noopSynced = await waitForCardReview(api, noopCard.id);
+    check('clean no-op run reaches in_review', noopSynced?.status === 'in_review', `status=${noopSynced?.status}`);
+    const noopTaskId = noopSynced?.execution?.orgTaskId;
+    const noopTask = (await api(`/api/v1/org/tasks/${noopTaskId}`, { expect: 200 })).body;
+    check(
+      'clean no-op worktree is clean',
+      typeof noopTask.workspacePath === 'string' && git(['status', '--porcelain'], noopTask.workspacePath) === '',
+      String(noopTask.workspacePath),
+    );
+    const baseHeadBeforeNoop = git(['rev-parse', 'HEAD'], repo);
+    const noopAccepted = await api(`/api/v1/board/tasks/${noopCard.id}/review/accept`, {
+      method: 'POST',
+      body: { reviewer: owner.staffId },
+    });
+    check(
+      'clean no-op accept succeeds',
+      noopAccepted.status === 200,
+      `${noopAccepted.status} ${JSON.stringify(noopAccepted.body)}`,
+    );
+    const noopAcceptedCard = noopAccepted.body?.task ?? noopAccepted.body;
+    check('clean no-op card reaches done', noopAcceptedCard?.status === 'done', noopAcceptedCard?.status);
+    const noopAcceptedTask = (await api(`/api/v1/org/tasks/${noopTaskId}`, { expect: 200 })).body;
+    check(
+      'clean no-op records workspaceMerge=up-to-date',
+      noopAcceptedTask.result?.workspaceMerge?.status === 'up-to-date',
+      JSON.stringify(noopAcceptedTask.result?.workspaceMerge),
+    );
+    check(
+      'clean no-op leaves the base branch where it was',
+      git(['rev-parse', 'HEAD'], repo) === baseHeadBeforeNoop,
+    );
 
     // 7 ── fail-closed
     const legacy = await api('/api/v1/org/tasks', {
