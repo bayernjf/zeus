@@ -109,6 +109,18 @@
   .form label { font-size: 12px; color: var(--text-2); }
   .form input, .form select, .form textarea { font-size: 13px; padding: 6px 10px; }
   .form .actions { display: flex; gap: 8px; margin-top: 2px; }
+  .body > .row.inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+  .body > .row.inline > .row { display: grid; gap: 4px; min-width: 0; flex: 1 1 160px; }
+  .body > .row.inline > .row label { font-size: 12px; color: var(--text-2); }
+  .body > .row.inline input, .body > .row.inline select { width: 100%; min-width: 0; }
+  .decl-form { padding: 12px 14px; border-top: 1px solid var(--line-soft); }
+  .decl-form h3 { margin: 0 0 4px; font-size: 13px; font-weight: 650; }
+  .decl-form .hint { margin: 0 0 10px; color: var(--text-2); font-size: 12px; }
+  .decl-form .grid2 { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 0 0 12px; }
+  .decl-form .grid2 label { font-size: 12px; color: var(--text-2); }
+  .decl-form .grid2 input, .decl-form .grid2 textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+  .decl-form .grid2 textarea { min-height: 64px; resize: vertical; }
+  .decl-form .btn { min-width: 160px; }
 
   /* toast */
   .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
@@ -406,6 +418,33 @@
     #orgBody .org-table td[colspan]::before { display: none; }
     #orgBody .org-table td:last-child { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
     #orgBody .org-table td:last-child::before { flex: 1 1 100%; }
+    .main .grid[style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+    .panel h2 { flex-wrap: wrap; align-items: flex-start; line-height: 1.45; overflow-wrap: anywhere; }
+    .panel h2 .hint { margin-left: 0; flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+    .panel .body { padding: 10px 12px; }
+    .main input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), .main select, .main textarea { min-height: 44px; max-width: 100%; box-sizing: border-box; }
+    .main .btn, .main .btn.small { min-height: 44px; white-space: normal; line-height: 1.4; }
+    .audit-filter { align-items: stretch; }
+    .audit-filter select, .audit-filter input { flex: 1 1 140px; min-width: 0; max-width: 100%; min-height: 44px; }
+    .audit-filter .af-count { flex: 1 1 100%; margin-left: 0; }
+    .decl-form { padding: 12px 0 0; }
+    .decl-form .grid2 { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .decl-form .grid2 label { margin-top: 8px; }
+    .decl-form .grid2 label:first-child { margin-top: 0; }
+    .decl-form .btn { width: 100%; }
+    .body > .row.inline > .row { flex: 1 1 100%; }
+    .body > .row.inline > .row:last-child { flex: 0 0 100%; }
+    .body > .row.inline > .row:has(.btn) > label { display: none; }
+    .body > .row.inline .btn { width: 100%; }
+    .main table.responsive-table { display: block; width: 100%; table-layout: auto; }
+    .main table.responsive-table colgroup { display: none; }
+    .main table.responsive-table .responsive-table-head { display: none; }
+    .main table.responsive-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+    .main table.responsive-table td { display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; min-width: 0; white-space: normal !important; text-align: left !important; word-break: normal; overflow-wrap: anywhere; }
+    .main table.responsive-table td::before { content: attr(data-label); font-family: var(--sans); font-size: 12px; color: var(--text-3); }
+    .main table.responsive-table td[colspan] { grid-column: 1 / -1; }
+    .main table.responsive-table td[colspan]::before { display: none; }
+    .main table.responsive-table td:last-child { grid-column: 1 / -1; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -7065,7 +7104,45 @@
   // 并发趋势采样器：3s 常驻，仅在监控视图且页面可见时取数
   setInterval(sampleMetrics, 3000);
 
+  function enhanceResponsiveTables(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('table').forEach(table => {
+      if (table.classList.contains('org-table') || table.classList.contains('responsive-table')) return;
+      const firstRow = table.rows && table.rows[0];
+      if (!firstRow || !firstRow.cells.length) return;
+      const headerCells = Array.from(firstRow.cells);
+      if (!headerCells.every(cell => cell.tagName === 'TH')) return;
+      const headers = headerCells.map(cell => (cell.textContent || '').trim());
+      if (!headers.some(Boolean)) return;
+      table.classList.add('responsive-table');
+      firstRow.classList.add('responsive-table-head');
+      for (let r = 1; r < table.rows.length; r++) {
+        Array.from(table.rows[r].cells).forEach((cell, index) => {
+          if (cell.colSpan > 1) return;
+          if (!cell.getAttribute('data-label') && headers[index]) cell.setAttribute('data-label', headers[index]);
+        });
+      }
+    });
+  }
+  function observeResponsiveTables() {
+    const main = document.querySelector('.main');
+    if (!main) return;
+    enhanceResponsiveTables(main);
+    if (typeof MutationObserver === 'undefined') return;
+    let queued = false;
+    const observer = new MutationObserver(function () {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () {
+        queued = false;
+        enhanceResponsiveTables(main);
+      });
+    });
+    observer.observe(main, { childList: true, subtree: true });
+  }
+
   // ===== 初始化 =====
+  observeResponsiveTables();
   $('cBase').value = state.conn.base;
   $('cToken').value = state.conn.token;
   loadSkills();
