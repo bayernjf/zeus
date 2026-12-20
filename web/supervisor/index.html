@@ -1811,6 +1811,7 @@
       "roster.actionFailed": "{action}失败：{msg}",
       "audit.noMatch": "无匹配当前关键字的审计条目",
       "audit.empty": "审计为空（尚无扇出 / 决策事件）",
+      "audit.notEnabled": "审计日志未启用（服务端未设置 ZEUS_AUDIT_FILE）",
       "audit.loadFailed": "审计加载失败：{msg}",
       "domains.yes": "是",
       "domains.no": "否",
@@ -2387,6 +2388,7 @@
       "audit.keywordPh": "Keyword filter (client-side)",
       "audit.noMatch": "No audit entries match the keyword",
       "audit.empty": "Audit empty (no fan-out / decision events yet)",
+      "audit.notEnabled": "Audit log is not enabled (ZEUS_AUDIT_FILE is not set on the server)",
       "audit.loadFailed": "Failed to load audit: {msg}",
       "domains.title": "DataDomains & cross-dataDomain grants",
       "domains.yes": "yes",
@@ -4496,12 +4498,17 @@
     renderAudit(a);
   }
 
+  function auditErrorMessage(e) {
+    if (e && e.status === 404) return t('audit.notEnabled');
+    return t('audit.loadFailed', { msg: e && e.message ? e.message : String(e) });
+  }
+
   function applyAuditFilter() {
     state.auditFilter.decision = $('afDecision') ? $('afDecision').value : '';
     state.auditFilter.executor = ($('afExecutor') ? $('afExecutor').value : '').trim();
     const kw = ($('afKeyword') ? $('afKeyword').value : '').trim();
     state.auditFilter.keyword = kw;
-    loadAudit().catch(e => { $('auditBody').innerHTML = emptyRow(t('audit.loadFailed', { msg: e.message })); });
+    loadAudit().catch(e => { $('auditBody').innerHTML = emptyRow(auditErrorMessage(e)); });
   }
 
   // ===== 并发趋势采样（前端 3s 环形缓冲，零内核改动） =====
@@ -4935,7 +4942,7 @@
         await Promise.allSettled([loadDomains(), loadContracts(), loadWatches()]);
       }
       else if (view === 'audit') {
-        try { await loadAudit(); } catch (e2) { $('auditBody').innerHTML = emptyRow(t('audit.loadFailed', { msg: e2.message })); }
+        try { await loadAudit(); } catch (e2) { $('auditBody').innerHTML = emptyRow(auditErrorMessage(e2)); }
       }
       else if (view === 'org') {
         await loadOrg();
