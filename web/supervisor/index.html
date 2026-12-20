@@ -56,6 +56,15 @@
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .panel h2 { margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; letter-spacing: .05em; }
   .panel h2 .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+  .panel h2 .h2-action { margin-left: 0; flex: none; text-decoration: none; }
+  .advanced-panel { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+  .advanced-panel > summary { cursor: pointer; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; list-style: none; }
+  .advanced-panel > summary::-webkit-details-marker { display: none; }
+  .advanced-panel > summary::before { content: "▸"; color: var(--text-3); font-size: 12px; }
+  .advanced-panel[open] > summary::before { content: "▾"; }
+  .advanced-panel > summary .hint { margin-left: auto; font-weight: 400; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+  .advanced-panel > .panel { margin-top: 0 !important; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .org-profile-btn { min-height: 32px; }
   .panel .body { padding: 12px 14px; }
 
   /* 指标卡 */
@@ -248,7 +257,7 @@
   .chat-sidebar-head { display: flex; align-items: center; gap: 8px; padding: 17px 16px 10px; }
   .chat-sidebar-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
   .chat-sidebar-head .hint { margin-left: auto; }
-  .chat-new-icon { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
+  .chat-new-icon { width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
   .chat-search { margin: 0 14px 10px; }
   .chat-search input { width: 100%; padding: 7px 10px; font-size: 12.5px; }
   .chat-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 14px; }
@@ -258,13 +267,13 @@
   .chat-person { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 9px 9px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; }
   .chat-person:hover { background: var(--panel-2); }
   .chat-person.active { background: var(--panel-2); border-color: var(--line); }
-  .chat-person[disabled] { opacity: .5; cursor: not-allowed; }
+  .chat-person[disabled] { opacity: .62; cursor: not-allowed; }
   .chat-person-avatar { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--line); color: var(--accent); font-size: 12px; font-weight: 650; }
   .chat-person-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .chat-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
   .chat-person-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; }
   .chat-person-side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
-  .chat-runtime-badge { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 12px/16px var(--mono); }
+  .chat-runtime-badge { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 12px/16px var(--mono); }
   .chat-presence { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: none; }
   .chat-presence.online { background: var(--ok); }
   .chat-presence.running { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent); }
@@ -292,9 +301,6 @@
   .chat-empty-suggests { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 520px; }
   .chat-suggest { border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text-2); padding: 6px 11px; font-size: 12px; cursor: pointer; }
   .chat-suggest:hover, .chat-suggest:focus-visible { border-color: var(--accent); color: var(--text); }
-  .chat-sidebar-foot { padding: 10px 14px 14px; border-top: 1px solid var(--line-soft); }
-  .chat-all-features { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--text); cursor: pointer; }
-  .chat-all-features:hover { border-color: var(--text-3); }
   .chat-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 13px 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .chat-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
@@ -391,7 +397,9 @@
     body.chat-thread-open .chat-main { display: flex; }
     .chat-back { display: inline-flex; width: 44px; height: 44px; }
     .chat-pick-btn { min-height: 48px; }
-    .chat-head-actions select, .chat-workspace-chip { min-height: 40px; }
+    .chat-head-actions select, .chat-workspace-chip { min-height: 44px; }
+    .chat-config-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+    .chat-suggest { min-height: 44px; padding: 10px 14px; }
     .chat-artifact-rail { display: none; }
     .chat-head { padding: 10px 12px; gap: 8px; }
     .chat-head-actions { width: 100%; gap: 8px; }
@@ -662,9 +670,6 @@
               <div class="chat-convs" id="chatConvs"></div>
             </section>
           </div>
-          <div class="chat-sidebar-foot">
-            <button class="chat-all-features" type="button" data-open-features><span aria-hidden="true">＋</span><span data-i18n="nav.allFeatures">全部功能</span></button>
-          </div>
         </aside>
         <section class="chat-main">
           <header class="chat-head">
@@ -862,14 +867,16 @@
     <!-- ===== 视图：组织（team / employee，只读；P3-09 从部门面迁到 v1） ===== -->
     <section id="view-org" hidden>
       <div class="panel">
-        <h2><span data-i18n="org.title">组织</span> <span class="hint">GET /api/v1/org/organizations · teams · employees</span></h2>
+        <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span> <a class="btn small h2-action" href="#/runtimes" data-i18n="org.newEmployee">＋ 新建员工</a></h2>
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
-      <div class="panel" style="margin-top:14px">
+      <details class="advanced-panel">
+        <summary><span data-i18n="org.advancedTitle">高级：执行器接入与带教台账</span><span class="hint" data-i18n="org.advancedHint">A2A Roster · 注册执行 Agent · 带教</span></summary>
+      <div class="panel">
         <h2><span data-i18n="org.executorsTitle">执行器接入（A2A Roster）</span> <span class="hint"><span data-i18n="org.executorsHint">这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。</span></span></h2>
         <div class="body" id="rosterBody"></div>
       </div>
-      <div class="panel" style="margin-top:14px">
+      <div class="panel">
         <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="hint">POST /api/executors · <span data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span></span></h2>
         <div class="body">
           <div class="row">
@@ -890,7 +897,7 @@
         </div>
       </div>
 
-      <div class="panel" style="margin-top:14px">
+      <div class="panel">
         <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span></span></h2>
         <div class="body">
           <div class="audit-filter">
@@ -927,6 +934,7 @@
           </div>
         </div>
       </div>
+      </details>
     </section>
 
     <!-- ===== 视图：运行时（本机 Agent Harness 发现 + 角色） ===== -->
@@ -1224,6 +1232,9 @@
       "chat.send": "发送",
       "chat.placeholder": "说点什么…（/ 调出技能）",
       "chat.runtime": "运行时",
+      "chat.runtimeValue": "运行时：{id}",
+      "chat.fallbackValue": " · 备用：{id}",
+      "chat.pickEmployeeConv": "选择员工后查看历史会话",
       "chat.peopleEmpty": "还没有可用的 agent 员工",
       "chat.conversations": "历史会话",
       "chat.convEmpty": "暂无历史会话",
@@ -1309,8 +1320,8 @@
       "chat.fail.unknown": "运行时没有答上来",
       "chat.fail.cancelled": "这一轮已停止",
       "rt.title": "Agent 运行时",
-      "rt.hint": "探测 PATH 与常见安装目录；角色即绑定该 CLI 的 agent employee（profile.runtimeId）",
-      "rt.createTitle": "基于该 CLI 新建角色（agent employee）",
+      "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的 Agent 员工",
+      "rt.createTitle": "新建 Agent 员工（绑定该运行时）",
       "rt.org": "所属组织",
       "rt.team": "所属团队",
       "rt.name": "名称",
@@ -1321,22 +1332,22 @@
       "rt.col.role": "角色",
       "rt.col.version": "版本",
       "rt.col.status": "状态",
-      "rt.col.roles": "角色",
+      "rt.col.roles": "员工",
       "rt.col.id": "工号",
       "rt.col.team": "团队",
       "rt.col.prompt": "系统提示词",
       "rt.installed": "已安装",
       "rt.builtIn": "built-in",
       "rt.notInstalled": "未安装",
-      "rt.viewRoles": "查看角色",
-      "rt.rolesOf": "{n} 个角色",
-      "rt.noRoles": "该 CLI 下还没有角色（agent employee），点下方新建一个。",
+      "rt.viewRoles": "查看员工",
+      "rt.rolesOf": "{n} 位员工",
+      "rt.noRoles": "该 CLI 下还没有 Agent 员工，点下方新建一个。",
       "rt.noRuntimes": "运行时发现不可用",
       "rt.empty": "没有运行时候选",
       "rt.pickRuntime": "先点击一个运行时",
       "rt.needName": "给员工起个名字",
       "rt.needTeam": "先选所属组织和团队",
-      "rt.created": "已创建角色 {name}",
+      "rt.created": "已创建员工 {name}",
       "rt.createFailed": "创建失败：{msg}",
       "skill.action.install": "安装",
       "skill.action.uninstall": "卸载",
@@ -1418,6 +1429,20 @@
       "watch.list": "无人值守触发器",
       "watch.tick": "立即评估一次（POST /api/watch-tick）",
       "org.title": "组织编制",
+      "org.titleHint": "组织 · 团队 · 员工",
+      "org.newEmployee": "＋ 新建员工",
+      "org.advancedTitle": "高级：执行器接入与带教台账",
+      "org.advancedHint": "A2A Roster · 注册执行 Agent · 带教",
+      "org.idLabel": "组织 ID",
+      "org.teamIdLabel": "团队 ID",
+      "org.type.human": "人员",
+      "org.type.agent": "Agent",
+      "org.role.owner": "负责人",
+      "org.role.admin": "管理员",
+      "org.role.lead": "负责人",
+      "org.role.member": "成员",
+      "org.status.active": "生效",
+      "org.status.disabled": "停用",
       "org.executorsTitle": "执行器接入（A2A Roster）",
       "org.executorsHint": "这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。",
       "org.hint": "部门 / lead / 成员 / 岗位技能",
@@ -2087,6 +2112,9 @@
       "chat.send": "Send",
       "chat.placeholder": "Say something… (/ for skills)",
       "chat.runtime": "Runtime",
+      "chat.runtimeValue": "Runtime: {id}",
+      "chat.fallbackValue": " · fallback: {id}",
+      "chat.pickEmployeeConv": "Pick an employee to see conversations",
       "chat.peopleEmpty": "No active agent employees",
       "chat.conversations": "Conversations",
       "chat.convEmpty": "No conversations yet",
@@ -2172,8 +2200,8 @@
       "chat.fail.unknown": "The runtime did not answer",
       "chat.fail.cancelled": "This turn was stopped",
       "rt.title": "Agent runtimes",
-      "rt.hint": "Probes PATH and the usual install directories; a role is an agent employee bound to that CLI (profile.runtimeId)",
-      "rt.createTitle": "New role (agent employee) on this CLI",
+      "rt.hint": "Probes PATH and the usual install directories; click to view Agent employees bound to that CLI",
+      "rt.createTitle": "New Agent employee (bound to this runtime)",
       "rt.org": "Organization",
       "rt.team": "Team",
       "rt.name": "Name",
@@ -2184,22 +2212,22 @@
       "rt.col.role": "Role",
       "rt.col.version": "Version",
       "rt.col.status": "Status",
-      "rt.col.roles": "Roles",
+      "rt.col.roles": "Employees",
       "rt.col.id": "Staff ID",
       "rt.col.team": "Team",
       "rt.col.prompt": "System prompt",
       "rt.installed": "Installed",
       "rt.builtIn": "built-in",
       "rt.notInstalled": "Not installed",
-      "rt.viewRoles": "View roles",
-      "rt.rolesOf": "{n} roles",
-      "rt.noRoles": "No roles (agent employees) on this CLI yet; create one below.",
+      "rt.viewRoles": "View employees",
+      "rt.rolesOf": "{n} employees",
+      "rt.noRoles": "No Agent employees on this CLI yet; create one below.",
       "rt.noRuntimes": "Runtime discovery unavailable",
       "rt.empty": "No runtime candidates",
       "rt.pickRuntime": "Pick a runtime first",
       "rt.needName": "Give the employee a name",
       "rt.needTeam": "Pick an organization and a team first",
-      "rt.created": "Role {name} created",
+      "rt.created": "Employee {name} created",
       "rt.createFailed": "Create failed: {msg}",
       "skill.action.install": "Install",
       "skill.action.uninstall": "Uninstall",
@@ -2496,6 +2524,20 @@
       "watch.approved": "Issued new contract {contract} and rebound watch",
       "watch.approveFailed": "approve-contract failed: {msg}",
       "org.title": "Org structure",
+      "org.titleHint": "Organizations · teams · employees",
+      "org.newEmployee": "＋ New employee",
+      "org.advancedTitle": "Advanced: execution endpoints & mentoring",
+      "org.advancedHint": "A2A roster · register execution agent · mentoring",
+      "org.idLabel": "Organization ID",
+      "org.teamIdLabel": "Team ID",
+      "org.type.human": "Human",
+      "org.type.agent": "Agent",
+      "org.role.owner": "Owner",
+      "org.role.admin": "Admin",
+      "org.role.lead": "Lead",
+      "org.role.member": "Member",
+      "org.status.active": "Active",
+      "org.status.disabled": "Disabled",
       "org.executorsTitle": "Execution endpoints (A2A roster)",
       "org.executorsHint": "Dispatchable processes and revocation state live here; employee/position structure is managed in the panel above. They are different layers.",
       "org.hint": "Departments / leads / members / post skills",
@@ -3455,8 +3497,12 @@
       if (!members.length) rows += `<tr><td colspan="6" style="color:var(--text-3)">${esc(t('org.emptyTeam'))}</td></tr>`;
       for (const e of members) {
         const p = e.profile || {};
-        const auth = e.authority && e.authority.org ? ' · ' + e.authority.org : '';
-        rows += `<tr><td class="mono" data-label="${esc(t('col.staff'))}">${esc(e.staffId)}</td><td data-label="${esc(t('col.name'))}">${esc(e.name)}</td><td data-label="${esc(t('col.type'))}" style="white-space:nowrap">${esc(e.type)}${esc(auth)}</td><td class="mono" data-label="${esc(t('col.runtime'))}">${esc(p.runtimeId || '—')}</td><td data-label="${esc(t('col.skill'))}" style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td data-label="${esc(t('col.status'))}" style="white-space:nowrap">${esc(e.status || '—')} <button class="btn small" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
+        const typeLabel = tl('org.type.' + e.type, e.type);
+        const authRole = e.authority && e.authority.org;
+        const auth = authRole ? ' · ' + tl('org.role.' + authRole, authRole) : '';
+        const statusLabel = tl('org.status.' + (e.status || ''), e.status || '—');
+        const statusCls = e.status === 'active' ? 'ok' : (e.status ? 'warn' : '');
+        rows += `<tr><td class="mono" data-label="${esc(t('col.staff'))}">${esc(e.staffId)}</td><td data-label="${esc(t('col.name'))}">${esc(e.name)}</td><td data-label="${esc(t('col.type'))}" style="white-space:nowrap">${esc(typeLabel)}${esc(auth)}</td><td class="mono" data-label="${esc(t('col.runtime'))}">${esc(p.runtimeId || '—')}</td><td data-label="${esc(t('col.skill'))}" style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td data-label="${esc(t('col.status'))}" style="white-space:nowrap">${badge(statusLabel, statusCls)} <button class="btn small org-profile-btn" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
       }
       return rows + '</table></div>';
     };
@@ -3465,10 +3511,10 @@
       const teams = (data.teams || []).filter(x => x.organizationId === o.id);
       const emps = (data.employees || []).filter(x => x.organizationId === o.id);
       html += `<div class="panel" style="margin-bottom:14px;box-shadow:none;border:1px solid var(--line)">
-        <h2 style="border:none;padding:0">${esc(o.name)} <span class="hint mono">${esc(o.id)}</span></h2>
+        <h2 style="border:none;padding:0">${esc(o.name)} <span class="hint mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span></h2>
         <div class="body"><div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: emps.length }))}</div>`;
       for (const team of teams) {
-        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px">${esc(team.name)} <span class="hint mono">${esc(team.id)}</span></div>`;
+        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px" title="${esc(t('org.teamIdLabel'))}: ${esc(team.id)}">${esc(team.name)}</div>`;
         html += employeeTable(emps.filter(e => e.teamId === team.id));
       }
       const unassigned = emps.filter(e => !teams.some(team => team.id === e.teamId));
@@ -4955,6 +5001,8 @@
       else if (view === 'catalog') await loadCatalog();
       else if (view === 'memory') await loadMemory();
       else if (view === 'chat') await loadChat();
+      else if (view === 'board') postToFrame($('boardFrame'), { type: 'zeus-refresh' });
+      else if (view === 'scheduled') postToFrame($('scheduledFrame'), { type: 'zeus-refresh' });
       else if (view === 'intent') await loadIntent(state.intentId);
       setConn(true);
     } catch (e) {
@@ -5783,10 +5831,13 @@
       const stateLabel = running ? t('chat.running') : t('chat.online');
       const role = e.role || t('chat.noRole');
       const team = e.teamName || e.teamId || t('chat.noTeam');
+      const runtimeBadge = e.runtimeId && e.runtimeId !== e.name
+        ? `<span class="chat-runtime-badge" title="${esc(t('chat.runtime'))}: ${esc(e.runtimeId)}">${esc(e.runtimeId)}</span>`
+        : '';
       return `<button type="button" class="chat-person${active}" data-employee-id="${esc(e.id)}"${disabled ? ' disabled' : ''} title="${esc([e.name, role, team, e.runtimeId, reason].filter(Boolean).join(' · '))}">`
         + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(e.name))}</span>`
         + `<span class="chat-person-main"><span class="chat-person-name">${esc(e.name)}</span><span class="chat-person-meta">${esc(role)} · ${esc(team)}</span>${disabled && reason ? `<span class="chat-person-reason">${esc(reason)}</span>` : ''}</span>`
-        + `<span class="chat-person-side"><span class="chat-runtime-badge">${esc(e.runtimeId)}</span><span class="chat-presence${presence}" title="${esc(stateLabel)}" aria-label="${esc(stateLabel)}"></span></span></button>`;
+        + `<span class="chat-person-side">${runtimeBadge}<span class="chat-presence${presence}" title="${esc(stateLabel)}" aria-label="${esc(stateLabel)}"></span></span></button>`;
     }).join('');
   }
 
@@ -5831,7 +5882,7 @@
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
     const historyEl = $('chatHistoryEmployee');
     if (historyEl) historyEl.textContent = emp ? emp.name : '';
-    if (!state.chatEmployeeId) { el.innerHTML = ''; return; }
+    if (!state.chatEmployeeId) { el.innerHTML = `<div class="empty">${esc(t('chat.pickEmployeeConv'))}</div>`; return; }
     const query = String(($('chatSearch') && $('chatSearch').value) || '').trim().toLowerCase();
     const list = (state.chatConversations || []).filter(c => !query || chatConversationTitle(c).toLowerCase().includes(query));
     if (!list.length) {
@@ -5965,8 +6016,8 @@
     if (actions) actions.hidden = !emp;
     const head = document.querySelector('.chat-head');
     if (head) head.hidden = !emp;
-    $('chatRuntime').textContent = emp && runtimeId ? 'runtime: ' + runtimeId : '';
-    $('chatFallback').textContent = emp && fallback ? ' · fallback: ' + fallback : '';
+    $('chatRuntime').textContent = emp && runtimeId ? t('chat.runtimeValue', { id: runtimeId }) : '';
+    $('chatFallback').textContent = emp && fallback ? t('chat.fallbackValue', { id: fallback }) : '';
     const presence = $('chatEmployeeState');
     presence.className = 'chat-presence' + (emp ? (running ? ' running' : ' online') : '');
     presence.title = running ? t('chat.running') : (emp ? t('chat.online') : t('chat.offline'));
