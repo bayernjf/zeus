@@ -14,43 +14,29 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>定时任务 · zeus</title>
 ${ZEUS_FAVICON_LINK}
+<link rel="stylesheet" href="/zeus-tokens.css">
 <style>
-  :root {
-    --bg: #070b16;
-    --panel: #0f1626;
-    --panel-2: #151f33;
-    --line: #22304a;
-    --text: #e8eefc;
-    --muted: #8ea0bf;
-    --accent: #60a5fa;
-    --ok: #34d399;
-    --warn: #fbbf24;
-    --bad: #fb7185;
-  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    min-height: 100vh;
-    background:
-      radial-gradient(1200px 600px at 15% -10%, rgba(96,165,250,.16), transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, rgba(52,211,153,.08), transparent 55%),
-      var(--bg);
+    min-height: 100dvh;
+    background: var(--bg);
     color: var(--text);
-    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    font: 14px/1.5 var(--sans);
   }
   .top {
     display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-    padding: 16px 22px; border-bottom: 1px solid rgba(34,48,74,.7);
-    background: rgba(7,11,22,.72); backdrop-filter: blur(12px);
+    padding: 14px 22px; border-bottom: 1px solid var(--line);
+    background: var(--panel);
     position: sticky; top: 0; z-index: 20;
   }
   .brand { display: flex; align-items: center; gap: 12px; }
   .brand .dot {
-    width: 32px; height: 32px; border-radius: 10px; flex: none; position: relative;
-    background: linear-gradient(135deg, #60a5fa, #34d399);
-    box-shadow: 0 0 22px rgba(96,165,250,.45);
+    width: 32px; height: 32px; border-radius: 10px; flex: none;
+    background: var(--panel-2); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
   }
-  .brand .dot::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: #070b16; }
+  .brand .dot::after { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
   h1 { margin: 0; font-size: 17px; letter-spacing: .2px; }
   .sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
   .hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
@@ -59,19 +45,19 @@ ${ZEUS_FAVICON_LINK}
     padding: 6px 12px; border-radius: 9px; text-decoration: none;
     color: var(--muted); font-size: 13px; border: 1px solid transparent;
   }
-  .nav a:hover { color: var(--text); background: rgba(96,165,250,.08); }
+  .nav a:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .nav a.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
-    background: #0b1220; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-md);
     padding: 9px 11px; outline: none; width: 100%;
   }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96,165,250,.15); }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
   textarea { resize: vertical; min-height: 96px; }
-  button { cursor: pointer; border-radius: 10px; padding: 9px 14px; border: 1px solid var(--line); background: var(--panel-2); }
-  button:hover { border-color: #33507a; }
-  button.primary { background: linear-gradient(135deg, #3b82f6, #22d3ee); border: 0; color: #04121f; font-weight: 600; }
+  button { cursor: pointer; border-radius: var(--radius-md); padding: 9px 14px; border: 1px solid var(--line); background: var(--panel-2); }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-line); color: var(--text); font-weight: 600; }
   button.ghost { background: transparent; }
   button.danger:hover { border-color: var(--bad); color: var(--bad); }
   button:disabled { opacity: .5; cursor: default; }
@@ -80,7 +66,7 @@ ${ZEUS_FAVICON_LINK}
   .lede code { background: var(--panel-2); padding: 2px 6px; border-radius: 6px; font-size: 12px; }
   .row {
     display: flex; gap: 18px; align-items: flex-start;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg);
     padding: 16px 18px; margin-bottom: 12px;
   }
   .row.off { opacity: .62; }
@@ -90,29 +76,29 @@ ${ZEUS_FAVICON_LINK}
   .unread {
     display: inline-block; width: 7px; height: 7px; border-radius: 50%;
     background: var(--accent); margin-right: 7px; vertical-align: 2px;
-    box-shadow: 0 0 0 3px rgba(96,165,250,.16);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
   }
   .badge {
-    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; padding: 2px 8px; border-radius: 999px;
     border: 1px solid var(--line); color: var(--muted);
   }
-  .badge.on { color: var(--ok); border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.1); }
-  .badge.pause { color: var(--warn); border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.08); }
+  .badge.on { color: var(--ok); border-color: var(--st-ok-line); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+  .badge.pause { color: var(--warn); border-color: var(--st-warn-line); background: color-mix(in srgb, var(--warn) 12%, transparent); }
   .row-prompt { color: var(--muted); font-size: 13px; margin: 8px 0 10px; white-space: pre-wrap; }
   .row-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .row-meta b { color: var(--text); font-weight: 500; }
   .row-last { margin-top: 10px; font-size: 12px; color: var(--muted); }
-  .row-last a { color: var(--accent); cursor: pointer; text-decoration: none; border-bottom: 1px dashed rgba(96,165,250,.5); }
+  .row-last a { color: var(--accent); cursor: pointer; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); }
   .row-last .err { color: var(--bad); }
   .row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
   .row-actions button { padding: 7px 12px; font-size: 13px; white-space: nowrap; }
   .empty {
-    border: 1px dashed var(--line); border-radius: 16px; padding: 40px 24px;
+    border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 40px 24px;
     text-align: center; color: var(--muted);
   }
   .empty.hidden { display: none; }
   .overlay {
-    position: fixed; inset: 0; background: rgba(4,7,14,.72); backdrop-filter: blur(6px);
+    position: fixed; inset: 0; background: var(--mask-bg); backdrop-filter: blur(6px);
     display: flex; align-items: flex-start; justify-content: center; padding: 5vh 16px; z-index: 50;
     overflow: auto;
   }
@@ -122,7 +108,7 @@ ${ZEUS_FAVICON_LINK}
   #result { z-index: 60; }
   .modal {
     width: min(680px, 100%); background: var(--panel); border: 1px solid var(--line);
-    border-radius: 18px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.55);
+    border-radius: var(--radius-lg); padding: 22px; box-shadow: 0 24px 64px var(--shadow);
   }
   .modal.wide { width: min(1180px, 100%); }
   .modal h2 { margin: 0 0 6px; font-size: 17px; }
@@ -136,11 +122,11 @@ ${ZEUS_FAVICON_LINK}
     padding: 7px 11px; border-radius: 9px; border: 1px solid var(--line);
     background: transparent; font-size: 13px; color: var(--muted);
   }
-  .day[aria-pressed="true"] { background: rgba(96,165,250,.16); border-color: var(--accent); color: var(--text); }
+  .day[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--text); }
   .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
   .error { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 4px; }
   .pre {
-    background: #0b1220; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius-md);
     padding: 12px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
     white-space: pre-wrap; word-break: break-word; max-height: 46vh; overflow: auto;
   }
@@ -149,12 +135,12 @@ ${ZEUS_FAVICON_LINK}
   #r-body h1, #r-body h2, #r-body h3 { font-size: 14px; margin: 14px 0 8px; }
   #r-body table { border-collapse: collapse; width: max-content; min-width: 100%; margin: 6px 0 12px; }
   #r-body th, #r-body td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
-  #r-body th { background: rgba(96,165,250,.12); font-weight: 600; }
-  #r-body code { background: #0b1220; border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  #r-body th { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+  #r-body code { background: var(--code-bg); border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
   #r-body ul, #r-body ol { margin: 0 0 10px; padding-left: 20px; }
   .toast {
     position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px);
-    background: #14203a; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-md);
     padding: 10px 16px; font-size: 13px; opacity: 0; pointer-events: none;
     transition: all .18s ease; z-index: 90; max-width: 80vw;
   }
@@ -165,12 +151,12 @@ ${ZEUS_FAVICON_LINK}
   .runs { display: flex; flex-direction: column; gap: 8px; max-height: 54vh; overflow: auto; }
   .run { display: flex; gap: 10px; align-items: baseline; font-size: 13px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
   .run .when { color: var(--muted); flex: none; width: 156px; }
-  .run .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); flex: none; }
-  .run .tag.manual { color: var(--accent); border-color: rgba(96,165,250,.45); }
+  .run .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); flex: none; }
+  .run .tag.manual { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   .run a { color: var(--accent); cursor: pointer; }
   .run .err { color: var(--bad); }
   .runs .none { color: var(--muted); font-size: 13px; }
-  .toast.err { border-color: rgba(251,113,133,.6); color: #ffd7de; }
+  .toast.err { border-color: var(--st-bad-line); color: var(--btn-danger-text); }
   .filters { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
   .filters.hidden { display: none; }
   .filter-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -180,7 +166,7 @@ ${ZEUS_FAVICON_LINK}
     padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
     background: transparent; font-size: 12px; color: var(--muted); cursor: pointer;
   }
-  .chip[aria-pressed="true"] { background: rgba(96,165,250,.16); border-color: var(--accent); color: var(--text); }
+  .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--text); }
   .group-head {
     margin: 18px 0 8px; font-size: 12px; color: var(--muted); letter-spacing: .04em;
     display: flex; align-items: baseline; gap: 8px;
@@ -188,12 +174,29 @@ ${ZEUS_FAVICON_LINK}
   .group-head b { color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: 0; }
   .group-head:first-child { margin-top: 0; }
   .group-badge {
-    font-size: 11px; border: 1px solid var(--line); border-radius: 999px;
-    padding: 1px 8px; color: var(--accent); border-color: rgba(96,165,250,.4); flex: none;
+    font-size: 12px; border: 1px solid var(--line); border-radius: 999px;
+    padding: 1px 8px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); flex: none;
   }
-  .tag { font-size: 11px; color: var(--muted); opacity: .9; }
+  .tag { font-size: 12px; color: var(--muted); opacity: .9; }
   .check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
   .check input { margin-top: 2px; }
+
+  @media (max-width: 640px) {
+    .top { padding: 10px 12px; gap: 8px; }
+    main { padding: 16px 12px 64px; }
+    .row { flex-direction: column; gap: 10px; padding: 14px; }
+    .row-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }
+    .row-actions button { flex: 1 1 auto; min-height: 44px; }
+    .row-last a { display: inline-flex; align-items: center; min-height: 44px; }
+    .grid2 { flex-direction: column; gap: 0; }
+    .overlay { padding: 16px 10px; }
+    .modal { padding: 16px; }
+    .day { min-height: 40px; }
+    button, input, select { min-height: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  }
 </style>
 </head>
 <body>
@@ -233,38 +236,38 @@ ${ZEUS_FAVICON_LINK}
   <div id="no-match" class="empty hidden">当前分组 / 标签下没有匹配的定时任务。</div>
 </main>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<div id="auth" class="overlay hidden">
+<div id="auth" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
   <div class="modal">
-    <h2>连接 zeus</h2>
+    <h2 id="auth-title">连接 zeus</h2>
     <p class="hint">输入 zeus 的 operator 令牌（ZEUS_INTERNAL_TOKEN）。令牌只保存在本机浏览器，与看板共用。</p>
-    <div class="field"><label>Bearer token</label><input id="auth-token" type="password" placeholder="token"></div>
+    <div class="field"><label for="auth-token">Bearer token</label><input id="auth-token" type="password" placeholder="token"></div>
     <div class="actions"><button id="auth-save" class="primary">连接</button></div>
   </div>
 </div>
 
-<div id="editor" class="overlay hidden">
+<div id="editor" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="e-heading">
   <div class="modal">
     <h2 id="e-heading">新建定时任务</h2>
     <p class="hint">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
-    <div class="field"><label>名称</label><input id="e-name" placeholder="每日职场英语单词"></div>
-    <div class="field"><label>给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…"></textarea></div>
+    <div class="field"><label for="e-name">名称</label><input id="e-name" placeholder="每日职场英语单词"></div>
+    <div class="field"><label for="e-prompt">给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…"></textarea></div>
     <div class="grid2">
-      <div class="field"><label>分组（可选）</label><input id="e-group" placeholder="例如：学习 / 工作 / 周报"></div>
-      <div class="field"><label>标签（可选，逗号分隔）</label><input id="e-tags" placeholder="例如：英语, 每日"></div>
+      <div class="field"><label for="e-group">分组（可选）</label><input id="e-group" placeholder="例如：学习 / 工作 / 周报"></div>
+      <div class="field"><label for="e-tags">标签（可选，逗号分隔）</label><input id="e-tags" placeholder="例如：英语, 每日"></div>
     </div>
     <div class="field">
-      <label>用一句话说时间（可选，会回填下面的时间与重复）</label>
+      <label for="e-nl">用一句话说时间（可选，会回填下面的时间与重复）</label>
       <div class="nl">
-        <input id="e-nl" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点">
+        <input id="e-nl" aria-label="用一句话说时间" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点">
         <button type="button" id="e-nl-parse">解析</button>
       </div>
     </div>
     <div class="grid2">
-      <div class="field"><label>时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
+      <div class="field"><label for="e-time">时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
       <div class="field">
-        <label>时区</label>
+        <label for="e-tz">时区</label>
         <select id="e-tz">
           <option value="Asia/Shanghai">Asia/Shanghai（北京）</option>
           <option value="Asia/Tokyo">Asia/Tokyo（东京）</option>
@@ -293,7 +296,7 @@ ${ZEUS_FAVICON_LINK}
       <label class="check"><input type="checkbox" id="e-holidays"> 跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</label>
     </div>
     <div class="field">
-      <label>运行时（谁来回答）</label>
+      <label for="e-runtime">运行时（谁来回答）</label>
       <select id="e-runtime"></select>
     </div>
     <div class="error" id="e-error"></div>
@@ -304,7 +307,7 @@ ${ZEUS_FAVICON_LINK}
   </div>
 </div>
 
-<div id="result" class="overlay hidden">
+<div id="result" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="r-heading">
   <div class="modal wide">
     <h2 id="r-heading">运行结果</h2>
     <p class="hint" id="r-meta"></p>
@@ -318,7 +321,7 @@ ${ZEUS_FAVICON_LINK}
   </div>
 </div>
 
-<div id="history" class="overlay hidden">
+<div id="history" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="h-heading">
   <div class="modal wide">
     <h2 id="h-heading">运行历史</h2>
     <p class="hint" id="h-meta">最近 20 次触发 · 定时与手动都记在这里</p>
@@ -328,6 +331,15 @@ ${ZEUS_FAVICON_LINK}
 </div>
 
 <script>
+(function () {
+  function applyTheme(th) { if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; }
+  try { applyTheme(new URLSearchParams(location.search).get('theme')); } catch (e) {}
+  try { if (window.parent && window.parent !== window) applyTheme(window.parent.document.documentElement.dataset.theme); } catch (e) {}
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin || !ev.data) return;
+    if (ev.data.type === 'zeus-theme') applyTheme(ev.data.theme);
+  });
+})();
 (function () {
   /* 被看板以 ?embed=1 嵌进“定时任务”视图时，收掉自己的页头与菜单——
      标题与切换由宿主面板提供，这里只留内容，避免两层导航。 */
@@ -1138,6 +1150,17 @@ ${ZEUS_FAVICON_LINK}
     });
     document.getElementById('token-btn').addEventListener('click', showAuth);
     document.addEventListener('keydown', function (event) {
+      if (event.key === 'Tab') {
+        var openOverlays = Array.prototype.slice.call(document.querySelectorAll('.overlay:not(.hidden)'));
+        if (!openOverlays.length) return;
+        var topOverlay = openOverlays[openOverlays.length - 1];
+        var focusItems = Array.prototype.slice.call(topOverlay.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(function (el) { return el.offsetParent !== null; });
+        if (!focusItems.length) return;
+        var firstItem = focusItems[0], lastItem = focusItems[focusItems.length - 1];
+        if (event.shiftKey && (document.activeElement === firstItem || !topOverlay.contains(document.activeElement))) { event.preventDefault(); lastItem.focus(); }
+        else if (!event.shiftKey && (document.activeElement === lastItem || !topOverlay.contains(document.activeElement))) { event.preventDefault(); firstItem.focus(); }
+        return;
+      }
       if (event.key !== 'Escape') return;
       closeEditor();
       closeHistory();

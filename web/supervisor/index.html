@@ -12,8 +12,8 @@
   a { color: var(--accent); }
 
   /* ===== 布局 ===== */
-  .app { display: grid; grid-template-columns: 60px 1fr; min-height: 100vh; }
-  .side { border-right: 1px solid var(--line); background: var(--panel); padding: 10px 6px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .app { display: grid; grid-template-columns: 60px 1fr; min-height: 100dvh; }
+  .side { border-right: 1px solid var(--line); background: var(--panel); padding: 10px 6px; position: sticky; top: 0; height: 100dvh; z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 5px; }
   .brand { padding: 2px 0 12px; display: flex; align-items: center; justify-content: center; }
   .brand svg { width: 26px; height: 26px; flex: none; }
   .brand span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
@@ -21,16 +21,17 @@
   .rail-item:hover { color: var(--text); background: var(--panel-2); }
   .rail-item.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .rail-item svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .rail-item .rail-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-  .rail-item .badge { position: absolute; top: 3px; right: 2px; min-width: 14px; padding: 0 3px; border-radius: 8px; background: var(--warn); color: var(--bg); font: 10px/14px var(--mono); text-align: center; }
+  .rail-item .rail-label { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) translateX(-4px); padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 12px; line-height: 1.4; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; z-index: 80; box-shadow: 0 2px 10px var(--shadow); }
+  .rail-item:hover .rail-label, .rail-item:focus-visible .rail-label { opacity: 1; transform: translateY(-50%) translateX(0); }
+  .rail-item .badge { position: absolute; top: 3px; right: 2px; min-width: 14px; padding: 0 3px; border-radius: 8px; background: var(--warn); color: var(--bg); font: 12px/14px var(--mono); text-align: center; }
   .rail-divider { width: 26px; height: 1px; background: var(--line); margin: 5px 0; }
   .rail-spacer { flex: 1; }
-  .side-foot { display: none; margin: 0; padding: 0; font-size: 11px; color: var(--text-3); }
+  .side-foot { display: none; margin: 0; padding: 0; font-size: 12px; color: var(--text-3); }
   .nav-item { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 6px; color: var(--text-2); text-decoration: none; border: 1px solid transparent; cursor: pointer; }
   .nav-item:hover { color: var(--text); background: var(--panel-2); }
   .nav-item.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
-  .nav-item .badge { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--warn); }
-  .nav-group-label { padding: 12px 11px 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .nav-item .badge { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--warn); }
+  .nav-group-label { padding: 12px 11px 4px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 
   .main { padding: 18px 22px 40px; max-width: 1480px; width: 100%; min-width: 0; }
   .chat-mode .main { padding: 0; max-width: none; }
@@ -54,20 +55,20 @@
   .grid.metrics { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .panel h2 { margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; letter-spacing: .05em; }
-  .panel h2 .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  .panel h2 .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
   .panel .body { padding: 12px 14px; }
 
   /* 指标卡 */
   .metric { padding: 10px 12px; }
-  .metric .label { font-size: 11px; color: var(--text-3); letter-spacing: .04em; }
+  .metric .label { font-size: 12px; color: var(--text-3); letter-spacing: .04em; }
   .metric .value { font-family: var(--mono); font-size: 22px; font-weight: 600; margin-top: 2px; }
   .metric .value.ok { color: var(--ok); } .metric .value.warn { color: var(--warn); } .metric .value.bad { color: var(--bad); }
-  .metric .sub { font-size: 11px; color: var(--text-3); font-family: var(--mono); }
+  .metric .sub { font-size: 12px; color: var(--text-3); font-family: var(--mono); }
 
   /* 状态徽标 */
   .st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--text-2); background: var(--panel-2); }
   .cm-gatebar { display: flex; gap: 3px; margin-top: 5px; flex-wrap: wrap; }
-  .cm-gate { font-size: 10.5px; font-family: var(--mono); padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--text-2); background: var(--panel-2); cursor: default; }
+  .cm-gate { font-size: 12px; font-family: var(--mono); padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--text-2); background: var(--panel-2); cursor: default; }
   .cm-gate.ok { color: var(--ok); border-color: var(--st-ok-line); }
   .cm-gate.blocked { color: var(--warn); border-color: var(--st-warn-line); }
   .st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -78,7 +79,7 @@
 
   /* 表格 */
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  th { font-size: 11px; color: var(--text-3); text-align: left; font-weight: 500; letter-spacing: .04em; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); }
+  th { font-size: 12px; color: var(--text-3); text-align: left; font-weight: 500; letter-spacing: .04em; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); }
   td { font-size: 13px; padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; word-break: break-all; }
   tr:last-child td { border-bottom: none; }
   td.mono, .mono { font-family: var(--mono); }
@@ -113,7 +114,7 @@
   .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
   .toast { background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 9px 14px; font-size: 13px; max-width: 420px; box-shadow: 0 4px 18px var(--shadow); }
   .toast.ok { border-left-color: var(--ok); } .toast.bad { border-left-color: var(--bad); }
-  .toast .t { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-bottom: 2px; }
+  .toast .t { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
 
   /* 空态 */
   .empty { padding: 18px 14px; color: var(--text-3); font-size: 13px; text-align: center; }
@@ -135,8 +136,8 @@
 
   /* 持久指标史（内核侧采样，跨重启；与上面的前端采样分开） */
   .hist-head { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 0; padding: 10px 14px 0; border-top: 1px solid var(--line-soft); font-size: 12px; font-weight: 650; color: var(--text-2); letter-spacing: .05em; }
-  .hist-head .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 11px; }
-  .hist-meta { padding: 8px 14px 0; font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .hist-head .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+  .hist-meta { padding: 8px 14px 0; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
   .hist-note { padding: 12px 14px; font-size: 12px; color: var(--text-3); }
   .hist-note.warn { color: var(--warn); }
   .hist-trend { font-weight: 600; }
@@ -154,16 +155,16 @@
   .evt-list { list-style: none; margin: 0; padding: 2px 0; }
   .evt-list li { display: grid; grid-template-columns: 118px 22px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); align-items: start; }
   .evt-list li:last-child { border-bottom: none; }
-  .evt-time { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); padding-top: 2px; }
+  .evt-time { font-family: var(--mono); font-size: 12px; color: var(--text-3); padding-top: 2px; }
   .evt-mark { width: 9px; height: 9px; border-radius: 50%; margin: 5px auto 0; background: var(--text-3); }
   .evt-mark.started { background: var(--accent); } .evt-mark.ended { background: var(--ok); } .evt-mark.diverted { background: var(--warn); } .evt-mark.finished { background: var(--text-3); }
   .evt-body { font-family: var(--mono); font-size: 12.5px; }
-  .evt-body .evt-detail { font-size: 11.5px; color: var(--text-3); font-family: var(--sans); }
+  .evt-body .evt-detail { font-size: 12px; color: var(--text-3); font-family: var(--sans); }
 
   /* 连接提示 */
   .cors-note { font-size: 12px; color: var(--text-2); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-top: 10px; }
   .dag-node { display: inline-flex; flex-direction: column; gap: 2px; font-size: 12px; font-family: var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--panel-2); }
-  .dag-node i { font-style: normal; font-size: 10.5px; color: var(--text-3); }
+  .dag-node i { font-style: normal; font-size: 12px; color: var(--text-3); }
   .dag-node.node-ok { border-color: var(--dag-ok); }
   .dag-node.node-bad { border-color: var(--dag-bad); }
   .dag-node.node-pending { border-color: var(--dag-pending); }
@@ -171,7 +172,7 @@
 
 /* S15 V3 思考态视图（design-streaming §3.3）：预览与正式结论必须一眼可分 */
 .stream-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
-.stream-count { font-family: var(--mono); font-size: 11.5px; color: var(--accent); border: 1px solid var(--st-info-line); border-radius: 6px; padding: 2px 8px; }
+.stream-count { font-family: var(--mono); font-size: 12px; color: var(--accent); border: 1px solid var(--st-info-line); border-radius: 6px; padding: 2px 8px; }
 .stream-list { display: flex; flex-direction: column; gap: 6px; }
 .stream-row { display: flex; gap: 10px; align-items: baseline; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--panel-2); }
 .stream-row.s-thinking { border-color: var(--dag-pending); }
@@ -184,10 +185,10 @@
 .stream-row.s-blocked .stream-dot { background: var(--warn); }
 .stream-row.s-failed .stream-dot { background: var(--bad); }
 .stream-executor { font-family: var(--mono); font-size: 12.5px; }
-.stream-state { font-size: 11px; color: var(--text-2); }
+.stream-state { font-size: 12px; color: var(--text-2); }
 .stream-body { flex: 1; min-width: 0; }
-.stream-preview { font-size: 11.5px; color: var(--text-2); font-style: italic; border-left: 2px solid var(--warn); padding-left: 8px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stream-tag { font-family: var(--sans); font-style: normal; font-size: 10.5px; color: var(--warn); margin-right: 6px; }
+.stream-preview { font-size: 12px; color: var(--text-2); font-style: italic; border-left: 2px solid var(--warn); padding-left: 8px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-tag { font-family: var(--sans); font-style: normal; font-size: 12px; color: var(--warn); margin-right: 6px; }
   .cors-note code { font-family: var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
 
   /* 确认对话框（替代 window.confirm：可承载关键参数、键盘可达、E2E 可断言） */
@@ -223,12 +224,12 @@
   .feature-menu-close { width: 30px; height: 30px; border: 0; background: none; color: var(--text-2); font-size: 22px; line-height: 1; cursor: pointer; border-radius: 6px; }
   .feature-menu-close:hover { background: var(--panel-2); color: var(--text); }
   .feature-menu-body { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding: 18px; }
-  .feature-menu-group h3 { margin: 0 0 7px; padding: 0 10px; color: var(--text-3); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; font-weight: 500; }
+  .feature-menu-group h3 { margin: 0 0 7px; padding: 0 10px; color: var(--text-3); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-weight: 500; }
   .feature-menu-group .nav-item { font-size: 13px; }
   @media (max-width: 620px) { .feature-menu-body { grid-template-columns: 1fr; } }
 
   /* ===== T0-M10a a5: chat workspace V1 ===== */
-  .chat-workspace { display: grid; grid-template-columns: 300px minmax(0, 1fr) 38px; height: 100vh; min-height: 0; background: var(--bg); }
+  .chat-workspace { display: grid; grid-template-columns: 300px minmax(0, 1fr) 38px; height: 100dvh; min-height: 0; background: var(--bg); }
   .chat-sidebar { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
   .chat-sidebar-head { display: flex; align-items: center; gap: 8px; padding: 17px 16px 10px; }
   .chat-sidebar-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
@@ -237,7 +238,7 @@
   .chat-search { margin: 0 14px 10px; }
   .chat-search input { width: 100%; padding: 7px 10px; font-size: 12.5px; }
   .chat-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 14px; }
-  .chat-section-title { display: flex; align-items: center; gap: 6px; padding: 10px 6px 7px; color: var(--text-3); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .chat-section-title { display: flex; align-items: center; gap: 6px; padding: 10px 6px 7px; color: var(--text-3); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
   .chat-section-title .count { margin-left: auto; font-family: var(--mono); letter-spacing: 0; }
   .chat-people, .chat-convs { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
   .chat-person { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 9px 9px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; }
@@ -247,9 +248,9 @@
   .chat-person-avatar { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--line); color: var(--accent); font-size: 12px; font-weight: 650; }
   .chat-person-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .chat-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
-  .chat-person-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 11px; }
+  .chat-person-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; }
   .chat-person-side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
-  .chat-runtime-badge { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 10px/16px var(--mono); }
+  .chat-runtime-badge { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 12px/16px var(--mono); }
   .chat-presence { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: none; }
   .chat-presence.online { background: var(--ok); }
   .chat-presence.running { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent); }
@@ -258,10 +259,10 @@
   .chat-conv.active { background: var(--panel-2); border-color: var(--line); }
   .chat-conv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; }
   .chat-conv-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-  .chat-conv-main small { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
+  .chat-conv-main small { color: var(--text-3); font-family: var(--mono); font-size: 12px; }
   .chat-conv-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; padding: 1px; border-radius: 5px; background: var(--panel-2); opacity: 0; pointer-events: none; }
   .chat-conv:hover .chat-conv-actions, .chat-conv:focus-within .chat-conv-actions { opacity: 1; pointer-events: auto; }
-  .chat-conv-act { border: 0; background: none; color: var(--text-3); font-size: 10.5px; line-height: 1.4; padding: 3px 5px; border-radius: 4px; cursor: pointer; }
+  .chat-conv-act { border: 0; background: none; color: var(--text-3); font-size: 12px; line-height: 1.4; padding: 3px 5px; border-radius: 4px; cursor: pointer; }
   .chat-conv-act:hover, .chat-conv-act:focus-visible { color: var(--text); background: var(--panel); }
   .chat-conv-act.danger:hover, .chat-conv-act.danger:focus-visible { color: var(--bad); }
   @media (hover: none) { .chat-conv-actions { opacity: 1; pointer-events: auto; } }
@@ -272,7 +273,7 @@
   .chat-empty-name { font-size: 14px; font-weight: 600; color: var(--text); }
   .chat-empty-role { font-size: 12px; color: var(--text-3); }
   .chat-empty-skills { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; font-size: 12px; color: var(--text-3); }
-  .chat-empty-skill { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font-family: var(--mono); font-size: 11px; }
+  .chat-empty-skill { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font-family: var(--mono); font-size: 12px; }
   .chat-empty-noskill { color: var(--text-3); font-style: italic; }
   .chat-empty-suggests { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 520px; }
   .chat-suggest { border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text-2); padding: 6px 11px; font-size: 12px; cursor: pointer; }
@@ -286,23 +287,23 @@
   .chat-avatar { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; flex: none; border-radius: 10px; border: 1px solid var(--line); background: var(--code-bg); color: var(--accent); font-weight: 650; }
   .chat-name-line { display: flex; align-items: center; gap: 8px; }
   .chat-name-line strong { font-size: 14px; }
-  .chat-subline { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--text-3); font-size: 11.5px; }
+  .chat-subline { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--text-3); font-size: 12px; }
   .chat-subline .sep { color: var(--line); }
   .chat-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .chat-config-link { color: var(--text-2); font-size: 12px; text-decoration: none; }
   .chat-config-link:hover { color: var(--accent); }
-  .chat-head-actions label { font-size: 11px; }
+  .chat-head-actions label { font-size: 12px; }
   .chat-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 24px; }
   .chat-msg { max-width: 82%; padding: 9px 12px; border-radius: 9px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.6; }
   .chat-msg.user { align-self: flex-end; background: var(--panel-2); border: 1px solid var(--line); }
   .chat-msg.agent { align-self: flex-start; border: 1px solid var(--line); background: var(--panel); }
   .chat-msg.system { align-self: center; max-width: 100%; color: var(--warn); font-size: 12px; }
-  .chat-msg .meta { display: block; margin-top: 5px; color: var(--text-3); font-family: var(--mono); font-size: 10px; }
-  .chat-msg code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 4px; }
+  .chat-msg .meta { display: block; margin-top: 5px; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+  .chat-msg code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 4px; }
   .chat-msg pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 6px; }
   .chat-msg pre code { border: 0; padding: 0; background: none; }
   .chat-code { position: relative; }
-  .chat-copy-btn { position: absolute; top: 10px; right: 6px; padding: 1px 7px; font-family: var(--mono); font-size: 10px; color: var(--text-3); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; opacity: .75; }
+  .chat-copy-btn { position: absolute; top: 10px; right: 6px; padding: 1px 7px; font-family: var(--mono); font-size: 12px; color: var(--text-3); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; opacity: .75; }
   .chat-copy-btn:hover, .chat-copy-btn:focus-visible { opacity: 1; color: var(--text); }
   .chat-msg a { color: var(--accent); }
   .chat-compose { padding: 12px 22px 18px; border-top: 1px solid var(--line); background: var(--panel); }
@@ -311,16 +312,16 @@
   .chat-skill-menu { position: absolute; left: 0; right: 0; bottom: 100%; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); z-index: 20; }
   .chat-skill-item { display: block; width: 100%; text-align: left; padding: 7px 10px; background: none; border: none; color: var(--text); cursor: pointer; }
   .chat-skill-item.sel, .chat-skill-item:hover { background: var(--panel-2); }
-  .chat-skill-item small { display: block; color: var(--text-3); font-size: 11px; }
+  .chat-skill-item small { display: block; color: var(--text-3); font-size: 12px; }
   .chat-skill-empty { padding: 8px 10px; color: var(--text-3); font-size: 12px; }
-  .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 11px; }
+  .chat-chip { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-family: var(--mono); font-size: 12px; }
   .chat-chip button { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 0; }
   .chat-compose-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; }
   .chat-thoughts, .chat-tools { margin: 0 0 6px; }
-  .chat-thoughts summary, .chat-tools summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 11px; user-select: none; }
+  .chat-thoughts summary, .chat-tools summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 12px; user-select: none; }
   .chat-thoughts > div, .chat-tools > div { margin-top: 4px; }
   .chat-thought-line { color: var(--text-3); font-size: 12px; white-space: pre-wrap; word-break: break-word; padding: 1px 0; }
-  .chat-tool { display: flex; align-items: baseline; gap: 8px; padding: 1px 0; font-family: var(--mono); font-size: 11.5px; }
+  .chat-tool { display: flex; align-items: baseline; gap: 8px; padding: 1px 0; font-family: var(--mono); font-size: 12px; }
   .chat-tool-label { color: var(--text); word-break: break-all; }
   .chat-tool-status { color: var(--text-3); flex: none; }
   .chat-perm { margin: 0 0 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel-2); }
@@ -328,15 +329,15 @@
   .chat-perm-label { font-size: 12px; margin-bottom: 6px; word-break: break-word; }
   .chat-perm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .chat-fail { align-self: stretch; max-width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 12.5px; }
-  .chat-fail-detail summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 11px; user-select: none; }
-  .chat-fail-detail > div { margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+  .chat-fail-detail summary { cursor: pointer; color: var(--text-3); font-family: var(--mono); font-size: 12px; user-select: none; }
+  .chat-fail-detail > div { margin-top: 4px; color: var(--text-3); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
   .chat-fail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   /* T0-M10c: workspace chip + switch dialog + permission detail */
   .chat-workspace-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text-2); font-size: 12px; cursor: pointer; }
   .chat-workspace-chip:hover { border-color: var(--accent); color: var(--text); }
   .chat-workspace-chip.disabled { opacity: .5; cursor: not-allowed; }
   .chat-workspace-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-workspace-meta { font-size: 11px; color: var(--text-3); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-workspace-meta { font-size: 12px; color: var(--text-3); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-workspace-meta.warn { color: var(--warn); }
   .chat-empty-workspace { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--text-3); font-size: 13px; padding: 26px 12px; }
   .chat-ws-current { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
@@ -345,18 +346,55 @@
   .chat-ws-option:hover:not(:disabled) { border-color: var(--accent); }
   .chat-ws-option.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   .chat-ws-option:disabled { opacity: .5; cursor: not-allowed; }
-  .chat-ws-option small { color: var(--text-3); font-size: 11px; }
+  .chat-ws-option small { color: var(--text-3); font-size: 12px; }
   .chat-ws-confirm { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel-2); font-size: 12px; color: var(--text-2); line-height: 1.55; }
   .chat-ws-confirm strong { color: var(--text); }
-  .chat-perm-detail { margin: 4px 0 6px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .chat-perm-detail { margin: 4px 0 6px; font-size: 12px; color: var(--text-3); font-family: var(--mono); white-space: pre-wrap; word-break: break-word; }
   .chat-perm.resolved { border-left-color: var(--text-3); color: var(--text-3); font-size: 12px; }
   .chat-stream-body { white-space: pre-wrap; word-break: break-word; }
   .chat-stream-waiting { color: var(--text-3); font-style: italic; }
   .chat-msg.streaming { border-color: var(--line); }
+  .chat-back { display: none; width: 36px; height: 36px; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; flex: none; }
+  .chat-head-actions[hidden] { display: none; }
+  .chat-pick-list { display: flex; flex-direction: column; gap: 6px; width: min(100%, 360px); margin-top: 4px; }
+  .chat-pick-btn { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); text-align: left; cursor: pointer; }
+  .chat-pick-btn:hover, .chat-pick-btn:focus-visible { border-color: var(--accent); background: var(--panel-2); }
+  .chat-pick-btn .chat-person-avatar { flex: none; }
+  .chat-pick-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .chat-pick-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-pick-meta { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-person-reason { display: block; color: var(--warn); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-artifact-rail { display: flex; align-items: center; justify-content: center; border-left: 1px solid var(--line); background: var(--panel); color: var(--text-3); }
-  .chat-artifact-rail span { writing-mode: vertical-rl; font-size: 10.5px; letter-spacing: .12em; }
+  .chat-artifact-rail span { writing-mode: vertical-rl; font-size: 12px; letter-spacing: .12em; }
   @media (max-width: 1100px) { .chat-workspace { grid-template-columns: 260px minmax(0, 1fr) 38px; } }
-  @media (max-width: 760px) { .app { grid-template-columns: 52px 1fr; } .side { position: sticky; height: 100vh; padding: 8px 4px; flex-direction: column; flex-wrap: nowrap; border-right: 1px solid var(--line); border-bottom: 0; } .chat-workspace { grid-template-columns: 220px minmax(0, 1fr); } .chat-artifact-rail { display: none; } .chat-head { padding: 11px 14px; } .chat-log { padding: 16px 14px; } .chat-compose { padding: 10px 14px 14px; } }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 52px 1fr; }
+    .side { position: sticky; height: 100dvh; padding: 8px 4px; flex-direction: column; flex-wrap: nowrap; border-right: 1px solid var(--line); border-bottom: 0; }
+    .chat-workspace { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+    .chat-sidebar { border-right: 0; }
+    .chat-main { display: none; }
+    body.chat-thread-open .chat-sidebar { display: none; }
+    body.chat-thread-open .chat-main { display: flex; }
+    .chat-back { display: inline-flex; width: 44px; height: 44px; }
+    .chat-pick-btn { min-height: 48px; }
+    .chat-head-actions select, .chat-workspace-chip { min-height: 40px; }
+    .chat-artifact-rail { display: none; }
+    .chat-head { padding: 10px 12px; gap: 8px; }
+    .chat-head-actions { width: 100%; gap: 8px; }
+    .chat-workspace-chip { max-width: 100%; }
+    .chat-workspace-meta { display: none; }
+    .chat-log { padding: 14px 12px; }
+    .chat-msg { max-width: 92%; }
+    .chat-compose { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+    .chat-section-title { font-size: 12px; }
+    .chat-person { min-height: 48px; }
+    .chat-conv-main { padding: 10px; }
+    .chat-new-icon { width: 44px; height: 44px; }
+    .rail-item { width: 44px; height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  }
 </style>
 </head>
 <body>
@@ -366,37 +404,37 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="none" stroke="#232d3a"/><path d="M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z" fill="none" stroke="#e2a336" stroke-width="1.6"/><circle cx="12" cy="11.5" r="2" fill="#e2a336"/></svg>
       <span data-i18n="app.brand">Zeus 监督台</span>
     </div>
-    <a class="rail-item" data-view="chat" href="#/chat" data-i18n-title="nav.chat" aria-label="对话">
+    <a class="rail-item" data-view="chat" href="#/chat" data-i18n-title="nav.chat" data-i18n-aria="nav.chat" aria-label="对话">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.7 9.7 0 0 1-4-.9L3 21l1.8-4.6A8.2 8.2 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5Z"/></svg>
       <span class="rail-label" data-i18n="nav.chat">对话</span>
     </a>
-    <a class="rail-item" data-view="org" href="#/org" data-i18n-title="nav.org" aria-label="组织">
+    <a class="rail-item" data-view="org" href="#/org" data-i18n-title="nav.org" data-i18n-aria="nav.org" aria-label="组织">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
       <span class="rail-label" data-i18n="nav.org">组织</span>
     </a>
-    <a class="rail-item" id="navBoard" data-view="board" href="#/board" data-i18n-title="nav.board" aria-label="Apollo 看板">
+    <a class="rail-item" id="navBoard" data-view="board" href="#/board" data-i18n-title="nav.board" data-i18n-aria="nav.board" aria-label="Apollo 看板">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
       <span class="rail-label" data-i18n="nav.board">Apollo 看板</span>
     </a>
-    <a class="rail-item" data-view="scheduled" href="#/scheduled" data-i18n-title="nav.scheduled" aria-label="定时任务">
+    <a class="rail-item" data-view="scheduled" href="#/scheduled" data-i18n-title="nav.scheduled" data-i18n-aria="nav.scheduled" aria-label="定时任务">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
       <span class="rail-label" data-i18n="nav.scheduled">定时任务</span>
     </a>
     <div class="rail-divider"></div>
-    <button class="rail-item" type="button" data-open-features data-i18n-title="nav.allFeatures" aria-label="全部功能">
+    <button class="rail-item" type="button" data-open-features data-i18n-title="nav.allFeatures" data-i18n-aria="nav.allFeatures" aria-label="全部功能">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
       <span class="rail-label" data-i18n="nav.allFeatures">全部功能</span>
     </button>
     <button class="rail-item" id="btnTheme" type="button" data-i18n-title="nav.settings" aria-label="设置">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-4v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3.1 14H3v-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.5V3h4v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.1v4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
-      <span class="rail-label" data-i18n="nav.settings">设置</span>
+      <span class="rail-label" id="themeLabel">设置</span>
     </button>
     <div class="rail-spacer"></div>
     <button class="rail-item" id="btnLang" type="button" data-i18n-title="nav.language" aria-label="English">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"/></svg>
       <span class="rail-label" id="langLabel">EN</span>
     </button>
-    <button class="rail-item" id="btnAccount" type="button" data-i18n-title="nav.account" aria-label="账号">
+    <button class="rail-item" id="btnAccount" type="button" data-i18n-title="nav.account" data-i18n-aria="nav.account" aria-label="账号">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
       <span class="rail-label" data-i18n="nav.account">账号</span>
     </button>
@@ -576,6 +614,7 @@
         </aside>
         <section class="chat-main">
           <header class="chat-head">
+            <button type="button" class="chat-back" id="chatBack" data-i18n-aria="chat.back" aria-label="返回对话列表">←</button>
             <div class="chat-identity">
               <div class="chat-avatar" id="chatAvatar" aria-hidden="true">—</div>
               <div>
@@ -595,7 +634,7 @@
           <div class="chat-compose">
             <div class="chat-skills" id="chatSkillChips"></div>
             <div class="chat-input-wrap">
-              <textarea id="chatInput" rows="2" data-i18n-ph="chat.placeholder" placeholder="说点什么…（/ 调出技能）"></textarea>
+              <textarea id="chatInput" rows="2" data-i18n-ph="chat.placeholder" data-i18n-aria="chat.placeholder" aria-label="说点什么…（/ 调出技能）" placeholder="说点什么…（/ 调出技能）"></textarea>
               <div id="chatSkillMenu" class="chat-skill-menu" hidden></div>
             </div>
             <div class="chat-compose-actions">
@@ -1115,6 +1154,7 @@
       "lang.en": "EN",
       "common.close": "关闭",
       "chat.title": "对话",
+      "chat.back": "返回对话列表",
       "chat.hint": "选一名 agent 员工，一对一对话；输入 / 调出技能",
       "chat.search": "搜索员工或会话…",
       "chat.employees": "员工",
@@ -1153,7 +1193,7 @@
       "chat.suggest2": "帮我梳理一下当前工作区的文件",
       "chat.suggest3": "给我一个今天的工作建议",
       "chat.runtimeUnavailable": "运行时不可用",
-      "chat.pickEmployee": "在左边选一名员工开始对话",
+      "chat.pickEmployee": "从员工列表选一名开始对话",
       "chat.empty": "还没有消息，说点什么吧",
       "chat.thinking": "正在等 {name}（{runtime}）回话…",
       "chat.thinkingFallback": "正在等 {name}（首选 {runtime}）回话…若被限流会自动改用 {fallback}",
@@ -1976,6 +2016,7 @@
       "lang.en": "EN",
       "common.close": "Close",
       "chat.title": "Chat",
+      "chat.back": "Back to conversations",
       "chat.hint": "Pick an agent employee and talk one-to-one; type / for skills",
       "chat.search": "Search employees or conversations…",
       "chat.employees": "Employees",
@@ -2014,7 +2055,7 @@
       "chat.suggest2": "Summarize the files in this workspace",
       "chat.suggest3": "Suggest a plan for today",
       "chat.runtimeUnavailable": "runtime unavailable",
-      "chat.pickEmployee": "Pick an employee on the left to start",
+      "chat.pickEmployee": "Pick an employee to start",
       "chat.empty": "No messages yet — say something",
       "chat.thinking": "Waiting for {name} ({runtime})…",
       "chat.thinkingFallback": "Waiting for {name} (primary {runtime})… if rate-limited, {fallback} is tried once",
@@ -2830,10 +2871,22 @@
   function escKindLabel(v) { return tl('esc.kind.' + v, v); }
   function escStatusLabel(v) { return tl('esc.status.' + v, v); }
   function currentTheme() { return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; }
+  function postToFrame(frame, msg) {
+    if (!frame) return;
+    try {
+      const src = frame.getAttribute('src') || '';
+      const origin = src ? new URL(src, location.href).origin : location.origin;
+      if (frame.contentWindow) frame.contentWindow.postMessage(msg, origin);
+    } catch { /* noop */ }
+  }
+  function postToFrames(msg) {
+    document.querySelectorAll('iframe').forEach(function (frame) { postToFrame(frame, msg); });
+  }
   function applyTheme(th) {
     document.documentElement.dataset.theme = th;
     try { localStorage.setItem(LS_THEME, th); } catch { /* noop */ }
     refreshChrome();
+    postToFrames({ type: 'zeus-theme', theme: th });
   }
   function toggleTheme() { applyTheme(currentTheme() === 'light' ? 'dark' : 'light'); }
   function refreshChrome() {
@@ -2842,6 +2895,8 @@
       const label = t(currentTheme() === 'light' ? 'theme.light' : 'theme.dark');
       bt.title = label;
       bt.setAttribute('aria-label', label);
+      const themeLabel = $('themeLabel');
+      if (themeLabel) themeLabel.textContent = label;
     }
     const bl = $('btnLang');
     if (bl) {
@@ -2939,6 +2994,12 @@
     applyI18n();
     const bt = $('btnTheme'); if (bt) bt.addEventListener('click', toggleTheme);
     const bl = $('btnLang'); if (bl) bl.addEventListener('click', function () { setLang(lang === 'en' ? 'zh-CN' : 'en'); });
+    ['boardFrame', 'scheduledFrame'].forEach(function (id) {
+      const frame = $(id);
+      if (frame) frame.addEventListener('load', function () {
+        postToFrame(frame, { type: 'zeus-theme', theme: currentTheme() });
+      });
+    });
   }, 0);
   // ===== 状态与配置 =====
   const LS_KEY = 'zeus-supervisor-conn';
@@ -3119,6 +3180,7 @@
     state.view = target;
     state.intentId = intentId;
     document.body.classList.toggle('chat-mode', target === 'chat');
+    if (target !== 'chat') document.body.classList.remove('chat-thread-open');
     closeFeatureMenu();
     for (const v of Object.keys(VIEWS)) {
       $('view-' + v).hidden = v !== state.view;
@@ -5660,7 +5722,7 @@
       const team = e.teamName || e.teamId || t('chat.noTeam');
       return `<button type="button" class="chat-person${active}" data-employee-id="${esc(e.id)}"${disabled ? ' disabled' : ''} title="${esc([e.name, role, team, e.runtimeId, reason].filter(Boolean).join(' · '))}">`
         + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(e.name))}</span>`
-        + `<span class="chat-person-main"><span class="chat-person-name">${esc(e.name)}</span><span class="chat-person-meta">${esc(role)} · ${esc(team)}</span></span>`
+        + `<span class="chat-person-main"><span class="chat-person-name">${esc(e.name)}</span><span class="chat-person-meta">${esc(role)} · ${esc(team)}</span>${disabled && reason ? `<span class="chat-person-reason">${esc(reason)}</span>` : ''}</span>`
         + `<span class="chat-person-side"><span class="chat-runtime-badge">${esc(e.runtimeId)}</span><span class="chat-presence${presence}" title="${esc(stateLabel)}" aria-label="${esc(stateLabel)}"></span></span></button>`;
     }).join('');
   }
@@ -5836,8 +5898,10 @@
     $('chatAvatar').textContent = emp ? chatEmployeeInitial(emp.name) : '—';
     $('chatEmployeeRole').textContent = emp ? (emp.role || t('chat.noRole')) : '';
     $('chatEmployeeTeam').textContent = emp ? (emp.teamName || emp.teamId || t('chat.noTeam')) : '';
-    $('chatRuntime').textContent = runtimeId ? 'runtime: ' + runtimeId : '';
-    $('chatFallback').textContent = fallback ? ' · fallback: ' + fallback : '';
+    const actions = document.querySelector('.chat-head-actions');
+    if (actions) actions.hidden = !emp;
+    $('chatRuntime').textContent = emp && runtimeId ? 'runtime: ' + runtimeId : '';
+    $('chatFallback').textContent = emp && fallback ? ' · fallback: ' + fallback : '';
     const presence = $('chatEmployeeState');
     presence.className = 'chat-presence' + (emp ? (running ? ' running' : ' online') : '');
     presence.title = running ? t('chat.running') : (emp ? t('chat.online') : t('chat.offline'));
@@ -5972,7 +6036,20 @@
 
   function renderChatEmptyState() {
     const emp = (state.chatEmployees || []).find(e => e.id === state.chatEmployeeId);
-    if (!emp) return emptyRow(t('chat.pickEmployee'));
+    if (!emp) {
+      const picks = (state.chatEmployees || []).filter(e => e.chatEnabled !== false && e.runtimeAvailable).slice(0, 8);
+      const picksHtml = picks.map(e => {
+        const meta = [e.role || t('chat.noRole'), e.teamName || e.teamId || t('chat.noTeam')].filter(Boolean).join(' · ');
+        return `<button type="button" class="chat-pick-btn" data-chat-pick-employee="${esc(e.id)}">`
+          + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(e.name))}</span>`
+          + `<span class="chat-pick-main"><span class="chat-pick-name">${esc(e.name)}</span><span class="chat-pick-meta">${esc(meta)}</span></span></button>`;
+      }).join('');
+      return `<div class="empty chat-empty-state chat-empty-pick">`
+        + `<div class="chat-empty-name">${esc(t('chat.pickEmployee'))}</div>`
+        + `<div class="chat-empty-role">${esc(t('chat.hint'))}</div>`
+        + (picksHtml ? `<div class="chat-pick-list">${picksHtml}</div>` : '')
+        + `</div>`;
+    }
     const skills = Array.isArray(emp.skills)
       ? emp.skills.filter(id => typeof id === 'string' && id.trim() !== '')
       : [];
@@ -6273,13 +6350,19 @@
     renderChatConversations();
   }
 
+  function setChatThreadOpen(open) { document.body.classList.toggle('chat-thread-open', !!open); }
+
   async function selectChatConversation(conversationId) {
-    if (!conversationId || conversationId === state.chatConversationId) return;
+    if (!conversationId || conversationId === state.chatConversationId) {
+      if (conversationId) setChatThreadOpen(true);
+      return;
+    }
     stopChatStream();
     state.chatConversationId = conversationId;
     state.chatPendingSkills = [];
     renderChatChips();
     renderChatConversations();
+    setChatThreadOpen(true);
     await loadChatThread();
   }
 
@@ -6288,6 +6371,7 @@
     const emp = (state.chatEmployees || []).find(e => e.id === employeeId);
     if (!emp) return;
     stopChatStream();
+    setChatThreadOpen(true);
     state.chatEmployeeId = employeeId;
     state.chatConversationId = null;
     state.chatConversation = null;
@@ -6354,6 +6438,7 @@
       state.chatConversations = [conv, ...(state.chatConversations || []).filter(c => c.id !== conv.id)];
       state.chatMessages = [];
       state.chatPendingSkills = [];
+      setChatThreadOpen(true);
       renderChatChips();
       renderChatConversations();
       renderChatThread();
@@ -6885,6 +6970,7 @@
     sendChat();
   });
   $('chatNew').addEventListener('click', newChatConversation);
+  if ($('chatBack')) $('chatBack').addEventListener('click', function () { setChatThreadOpen(false); });
   $('chatSearch').addEventListener('input', () => { renderChatPeople(); renderChatConversations(); });
   $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
   $('chatInput').addEventListener('input', function () { autosizeChatInput(); updateChatSlashMenu(); });
@@ -6928,6 +7014,8 @@
     if (retryBtn) { retryChatTurn(retryBtn.dataset.retryTurn); return; }
     const openWs = target.closest('[data-open-workspace]');
     if (openWs) { openChatWorkspaceDialog(); return; }
+    const pickBtn = target.closest('[data-chat-pick-employee]');
+    if (pickBtn) { openChatEmployee(pickBtn.dataset.chatPickEmployee); return; }
     const suggestBtn = target.closest('[data-chat-suggest]');
     if (suggestBtn) { applyChatSuggestion(Number(suggestBtn.dataset.chatSuggest)); return; }
     const stream = state.chatStream;
