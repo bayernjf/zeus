@@ -1319,7 +1319,7 @@ export class Orchestrator {
     const memberExecutors = new Set(members.map(member => member.executor));
     const others = previous.branches.filter(existing => !memberExecutors.has(existing.executor));
     const branches = [...others, ...outcomes];
-    const recomputed = recomputeResult(previous, branches, original.aggregation, this.now);
+    const recomputed = recomputeResult(previous, branches, original.aggregation, () => this.now());
     const arbitrated = await this.maybeArbitrate(recomputed);
     const judged = await this.maybeJudge(arbitrated);
     this.intents.set(intentId, judged);
