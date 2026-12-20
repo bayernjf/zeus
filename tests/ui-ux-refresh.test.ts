@@ -133,7 +133,7 @@ describe('embedded pages follow the supervisor language and avoid native confirm
 
   it('replaces window.confirm in the scheduled console with an in-page confirm dialog', () => {
     expect(SCHEDULED).not.toContain('window.confirm(');
-    expect(SCHEDULED).toContain('function confirmDialog(message)');
+    expect(SCHEDULED).toContain('function confirmDialog(message, options)');
     expect(SCHEDULED).toContain('role="alertdialog" aria-modal="true"');
     expect(SCHEDULED).toContain("document.getElementById('confirm-cancel').addEventListener('click'");
     expect(SCHEDULED).toContain("document.getElementById('confirm-ok').addEventListener('click'");
@@ -141,6 +141,10 @@ describe('embedded pages follow the supervisor language and avoid native confirm
 
   it('renders org employee tables as labelled cards on phones and hides the chat placeholder rail', () => {
     expect(SUPERVISOR).toContain('class="org-table"');
+    expect(SUPERVISOR).toContain('</colgroup><thead><tr>');
+    expect(SUPERVISOR).toContain('</tr></thead><tbody>');
+    expect(SUPERVISOR).toContain('scope="col"');
+    expect(SUPERVISOR).toContain('cell-skill');
     expect(SUPERVISOR).toContain('data-label="${esc(t(\'col.staff\'))}"');
     expect(SUPERVISOR).toContain('#orgBody .org-table td::before');
     expect(SUPERVISOR).toContain('#orgBody .org-table tr { display: grid;');
@@ -188,7 +192,7 @@ describe('audit unavailable state is explained instead of surfacing a raw 404', 
 describe('core workspace polish pass', () => {
   it('keeps the scheduled create action in embedded mode and wires the shell refresh to iframes', () => {
     expect(SCHEDULED).not.toContain("top.style.display = 'none'");
-    expect(SCHEDULED).toContain("top.classList.add('embedded')");
+    expect(SCHEDULED).toContain("top.classList.add(hostToolbar ? 'host-toolbar' : 'embedded')");
     expect(SCHEDULED).toContain('.top.embedded #new-btn');
     expect(SCHEDULED).toContain("T('已启用', 'Enabled')");
     expect(SCHEDULED).toContain('<button class="primary" data-act="run"');
@@ -202,7 +206,8 @@ describe('core workspace polish pass', () => {
 
   it('fits six board columns on a 1440px desktop and adds a mobile column navigator', () => {
     expect(BOARD).toContain('grid-template-columns: repeat(6, minmax(200px, 1fr));');
-    expect(BOARD).toContain('<nav id="col-nav" class="col-nav" aria-label="看板列"></nav>');
+    expect(BOARD).toContain('<nav id="col-nav" class="col-nav" aria-label="看板列"');
+    expect(BOARD).toContain('id="col-nav-wrap"');
     expect(BOARD).toContain('data-col-jump=');
     expect(BOARD).toContain("setAttribute('aria-current', 'true')");
     expect(BOARD).toContain('.col-nav button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px;');
@@ -210,7 +215,7 @@ describe('core workspace polish pass', () => {
 
   it('raises chat mobile touch targets, removes duplicate runtime badges and shows a history empty state', () => {
     expect(SUPERVISOR).toContain('.chat-suggest { min-height: 44px; padding: 10px 14px; }');
-    expect(SUPERVISOR).toContain('.chat-config-link { display: inline-flex; align-items: center; min-height: 44px;');
+    expect(SUPERVISOR).toContain('.chat-config-link { display: none; }');
     expect(SUPERVISOR).toContain('e.runtimeId && e.runtimeId !== e.name');
     expect(SUPERVISOR).toContain('t(\'chat.pickEmployeeConv\')');
     expect(SUPERVISOR).toContain('t(\'chat.runtimeValue\'');
@@ -235,5 +240,146 @@ describe('shared scrollbar polish', () => {
     expect(TOKENS).toContain('*::-webkit-scrollbar-thumb:hover');
     expect(TOKENS).toContain('@supports (-moz-appearance: none)');
     expect(BOARD).not.toContain('::-webkit-scrollbar { width: 10px; height: 10px; }');
+  });
+});
+
+describe('second UI review fixes', () => {
+  it('ships primitive, semantic and component token layers with 3:1 control borders', () => {
+    expect(TOKENS).toContain('Layer 1: primitive palette');
+    expect(TOKENS).toContain('Layer 2: semantic tokens');
+    expect(TOKENS).toContain('Layer 3: component tokens');
+    expect(TOKENS).toContain('--line-strong: #6b7d8f;');
+    expect(TOKENS).toContain('--line-strong: #74828f;');
+    expect(TOKENS).toContain('--control-border: var(--line-strong);');
+    expect(TOKENS).toContain('--focus-ring-width: 2px;');
+    const hex = (key: string): string => {
+      const m = TOKENS.match(new RegExp(`${key}:\\s*(#[0-9a-fA-F]{6})`));
+      return m && m[1] ? m[1] : '';
+    };
+    const channel = (value: string, start: number) => {
+      const c = parseInt(value.slice(start, start + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    const luminance = (value: string) =>
+      0.2126 * channel(value, 1) + 0.7152 * channel(value, 3) + 0.0722 * channel(value, 5);
+    const ratio = (a: string, b: string) => {
+      const l1 = luminance(a);
+      const l2 = luminance(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    expect(ratio(hex('--p-border-dark'), hex('--p-neutral-850'))).toBeGreaterThanOrEqual(3);
+    expect(ratio(hex('--p-border-dark'), hex('--btn-primary-bg'))).toBeGreaterThanOrEqual(3);
+    expect(ratio(hex('--p-border-light'), hex('--p-neutral-000'))).toBeGreaterThanOrEqual(3);
+    expect(ratio(hex('--p-border-light'), hex('--p-bg-light'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('unifies keyboard focus rings across supervisor, board and scheduled', () => {
+    for (const html of [SUPERVISOR, BOARD, SCHEDULED]) {
+      expect(html).toContain('outline: var(--focus-ring-width) solid var(--focus-ring)');
+      expect(html).toContain(':focus-visible');
+    }
+    expect(SUPERVISOR).toContain('.rail-item:focus-visible');
+  });
+
+  it('opens the board detail dialog at scrollTop 0 instead of focusing the footer', () => {
+    expect(BOARD).toContain('<div class="modal wide" tabindex="-1">');
+    expect(BOARD).toContain('modalEl.scrollTop = 0;');
+    expect(BOARD).toContain('modalEl.focus({ preventScroll: true })');
+    expect(BOARD).not.toContain('closeBtn.focus()');
+  });
+
+  it('guards scheduled drafts and keeps editor actions sticky with live errors', () => {
+    expect(SCHEDULED).toContain('var editorSnapshot = \'\';');
+    expect(SCHEDULED).toContain('function serializeEditor()');
+    expect(SCHEDULED).toContain('function requestCloseEditor()');
+    expect(SCHEDULED).toContain('有未保存的修改，确定放弃吗？');
+    expect(SCHEDULED).toContain('id="e-error" role="alert" aria-live="assertive"');
+    expect(SCHEDULED).toContain('class="modal editor-modal"');
+    expect(SCHEDULED).toContain('class="editor-scroll"');
+    expect(SCHEDULED).toContain('max-height: calc(100dvh - 10vh - 4px)');
+    expect(SCHEDULED).toContain('function setEditorError(message, fieldId)');
+    expect(SCHEDULED).toContain('aria-invalid');
+  });
+
+  it('fits six board columns at 1366px and collapses filters + table view on phones', () => {
+    expect(BOARD).toContain('@media (max-width: 1400px) and (min-width: 901px)');
+    expect(BOARD).toContain('repeat(6, minmax(168px, 1fr))');
+    expect(BOARD).toContain('id="filters-toggle"');
+    expect(BOARD).toContain('id="board-filters"');
+    expect(BOARD).toContain('id="saved-filter-select"');
+    expect(BOARD).toContain('id="table-wrap"');
+    expect(BOARD).toContain('id="view-table-btn"');
+    expect(BOARD).toContain('function applySavedFilter(id)');
+    expect(BOARD).toContain('function saveCurrentFilter()');
+    expect(BOARD).toContain('input, select, textarea { font-size: 16px; }');
+  });
+
+  it('distinguishes runtime and assignee metadata and shortens ISO timestamps on cards', () => {
+    expect(BOARD).toContain('function displayTitle(title)');
+    expect(BOARD).toContain('ICON_RUNTIME');
+    expect(BOARD).toContain('ICON_USER');
+    expect(BOARD).toContain('chip-runtime');
+    expect(BOARD).toContain('chip-assignee');
+  });
+
+  it('adds a keyboard command menu and compact bottom navigation on phones', () => {
+    expect(SUPERVISOR).toContain('id="commandMenu"');
+    expect(SUPERVISOR).toContain('id="commandInput"');
+    expect(SUPERVISOR).toContain('zeus-command-open');
+    expect(SUPERVISOR).toContain("String(event.key).toLowerCase() === 'k'");
+    expect(SUPERVISOR).toContain('cmd.newTask');
+    expect(SUPERVISOR).toContain('.side { position: fixed; left: 0; right: 0; bottom: 0;');
+    expect(SUPERVISOR).toContain('.rail-item .rail-label { display: none; }');
+    expect(BOARD).toContain("ev.data.type === 'zeus-board-new'");
+    expect(SCHEDULED).toContain('zeus-command-open');
+  });
+
+  it('tightens the chat composer and mobile chat header', () => {
+    expect(SUPERVISOR).toContain('.chat-compose-inner { width: 100%; max-width: 820px;');
+    expect(SUPERVISOR).toContain('class="btn primary chat-send"');
+    expect(SUPERVISOR).toContain('.chat-subline .sep-runtime, #chatRuntime, #chatFallback { display: none; }');
+    expect(SUPERVISOR).toContain('.chat-head-actions { width: 100%; flex-wrap: nowrap; gap: 6px; }');
+  });
+
+  it('folds scheduled row actions behind a More menu and compacts the embedded toolbar', () => {
+    expect(SCHEDULED).toContain('<details class="row-more">');
+    expect(SCHEDULED).toContain('class="row-more-menu"');
+    expect(SCHEDULED).toContain('.top.embedded .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto;');
+    expect(SCHEDULED).toContain('button, input:not([type=checkbox]), select { min-height: 44px; }');
+    expect(SCHEDULED).toContain('input, select, textarea { font-size: 16px; }');
+  });
+
+  it('merges the scheduled toolbar into the supervisor topbar via host messages', () => {
+    expect(SUPERVISOR).toContain('id="hostScheduledOrg"');
+    expect(SUPERVISOR).toContain('id="hostScheduledNew"');
+    expect(SUPERVISOR).toContain('/scheduled?embed=1&hostToolbar=1');
+    expect(SUPERVISOR).toContain('function syncHostScheduledToolbar()');
+    expect(SUPERVISOR).toContain("event.data.type === 'zeus-scheduled-toolbar'");
+    expect(SUPERVISOR).toContain("type: 'zeus-scheduled-org'");
+    expect(SUPERVISOR).toContain("type: 'zeus-scheduled-new'");
+    expect(SUPERVISOR).toContain('scheduled-mode .host-sched-org');
+    expect(SCHEDULED).toContain('.top.host-toolbar { display: none; }');
+    expect(SCHEDULED).toContain('var hostToolbar = bootParams.has(\'embed\') && bootParams.has(\'hostToolbar\');');
+    expect(SCHEDULED).toContain('function postHostToolbar()');
+    expect(SCHEDULED).toContain('function setOrgId(next)');
+    expect(SCHEDULED).toContain("type: 'zeus-scheduled-toolbar'");
+    expect(SCHEDULED).toContain("type === 'zeus-scheduled-new'");
+  });
+
+  it('adds mobile column scroll arrows with disabled-state tracking', () => {
+    expect(BOARD).toContain('id="col-nav-prev"');
+    expect(BOARD).toContain('id="col-nav-next"');
+    expect(BOARD).toContain('function updateColNavArrows()');
+    expect(BOARD).toContain('function scrollColNav(direction)');
+    expect(BOARD).toContain('nav.scrollLeft > 8');
+    expect(BOARD).toContain('.col-nav-arrow:disabled { opacity: .28; cursor: default; }');
+    expect(BOARD).toContain("wrap.classList.toggle('can-left', canLeft);");
+  });
+
+  it('uses semantic table headers and compact org cards on phones', () => {
+    expect(SUPERVISOR).toContain('<thead><tr>');
+    expect(SUPERVISOR).toContain('th scope="col"');
+    expect(SUPERVISOR).toContain('"name name name status" "staff type runtime status" "skill skill skill status"');
+    expect(SUPERVISOR).toContain('td.cell-skill.is-empty { display: none; }');
   });
 });

@@ -48,24 +48,28 @@ ${ZEUS_FAVICON_LINK}
   .nav a:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .nav a.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-  .top.embedded { position: static; padding: 10px 12px; border-bottom: 0; background: transparent; justify-content: flex-end; }
+  .top.embedded { position: static; padding: 6px 12px 0; border-bottom: 0; background: transparent; justify-content: flex-end; }
+  .top.host-toolbar { display: none; }
   .top.embedded .brand, .top.embedded .nav, .top.embedded #token-btn { display: none; }
   .top.embedded .tools { width: 100%; margin-left: 0; justify-content: flex-end; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
-    background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-md);
+    background: var(--panel-2); border: 1px solid var(--control-border); border-radius: var(--radius-md);
     padding: 9px 11px; outline: none; width: 100%;
   }
   input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
   textarea { resize: vertical; min-height: 96px; }
-  button { cursor: pointer; border-radius: var(--radius-md); padding: 9px 14px; border: 1px solid var(--line); background: var(--panel-2); }
+  button { cursor: pointer; border-radius: var(--radius-md); padding: 9px 14px; border: 1px solid var(--control-border); background: var(--panel-2); }
   button:hover { border-color: var(--accent); }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset);
+  }
   button.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-line); color: var(--text); font-weight: 600; }
   button.ghost { background: transparent; }
   button.danger { color: var(--btn-danger-text); border-color: var(--btn-danger-line); background: color-mix(in srgb, var(--bad) 10%, transparent); }
   button.danger:hover { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, transparent); }
   button:disabled { opacity: .5; cursor: default; }
-  main { max-width: 1080px; margin: 0 auto; padding: 26px 22px 80px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 18px 22px 80px; }
   .lede { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
   .lede code { background: var(--panel-2); padding: 2px 6px; border-radius: 6px; font-size: 12px; }
   .row {
@@ -94,9 +98,15 @@ ${ZEUS_FAVICON_LINK}
   .row-last { margin-top: 10px; font-size: 12px; color: var(--muted); }
   .row-last a { color: var(--accent); cursor: pointer; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); display: inline-flex; align-items: center; min-height: 32px; padding: 0 4px; }
   .row-last .err { color: var(--bad); }
-  .row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; width: 148px; }
+  .row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; width: 136px; }
   .row-actions button { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
-  .row-actions button.danger { margin-top: 4px; }
+  .row-actions button.danger { margin-top: 0; }
+  .row-more { position: relative; }
+  .row-more summary { list-style: none; display: flex; align-items: center; justify-content: center; padding: 8px 12px; font-size: 13px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--panel-2); cursor: pointer; white-space: nowrap; }
+  .row-more summary::-webkit-details-marker { display: none; }
+  .row-more summary:hover { border-color: var(--accent); }
+  .row-more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 15; min-width: 148px; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: 0 12px 32px var(--shadow); }
+  .row-more-menu button { width: 100%; text-align: left; }
   .empty {
     border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 40px 24px;
     text-align: center; color: var(--muted);
@@ -124,12 +134,20 @@ ${ZEUS_FAVICON_LINK}
   .grid2 > .field { flex: 1; }
   .days { display: flex; gap: 6px; flex-wrap: wrap; }
   .day {
-    padding: 7px 11px; border-radius: 9px; border: 1px solid var(--line);
+    padding: 7px 11px; border-radius: 9px; border: 1px solid var(--control-border);
     background: transparent; font-size: 13px; color: var(--muted);
   }
   .day[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--text); }
   .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
-  .error { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 4px; }
+  .error { color: var(--bad); font-size: 12px; min-height: 16px; margin: 0 0 12px; }
+  .error:not(:empty) { padding: 8px 10px; border: 1px solid var(--st-bad-line); border-radius: var(--radius-md); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+  #editor [aria-invalid="true"] { border-color: var(--bad); }
+  #editor { align-items: center; overflow: hidden; }
+  #editor .editor-modal { width: min(680px, 100%); max-height: calc(100dvh - 10vh - 4px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+  #editor .editor-head { flex: none; padding: 22px 22px 0; }
+  #editor .editor-head .hint { margin-bottom: 12px; }
+  #editor .editor-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 6px; }
+  #editor .editor-modal > .actions { flex: none; margin-top: 0; padding: 12px 22px 18px; border-top: 1px solid var(--line-soft); background: var(--panel); }
   .pre {
     background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius-md);
     padding: 12px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -168,7 +186,7 @@ ${ZEUS_FAVICON_LINK}
   .filter-label { font-size: 12px; color: var(--muted); flex: none; width: 30px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chip {
-    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
+    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--control-border);
     background: transparent; font-size: 12px; color: var(--muted); cursor: pointer;
   }
   .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--text); }
@@ -189,20 +207,33 @@ ${ZEUS_FAVICON_LINK}
   @media (max-width: 640px) {
     .top { padding: 10px 12px; gap: 8px; }
     main { padding: 16px 12px 64px; }
+    .lede { font-size: 12px; line-height: 1.55; margin-bottom: 10px; }
     .row { flex-direction: column; gap: 10px; padding: 14px; }
     .row-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }
-    .row-actions button { flex: 1 1 auto; min-height: 44px; }
-    .row-actions button.danger { flex: 1 1 100%; margin-top: 0; }
-    .top.embedded { padding: 10px 12px 0; }
-    .top.embedded .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; }
+    .row-actions button, .row-more summary { flex: 1 1 auto; min-height: 44px; }
+    .row-more { flex: 1 1 auto; }
+    .row-more summary { width: 100%; }
+    .row-more-menu { left: 0; right: 0; min-width: 0; }
+    .row-more-menu button { min-height: 44px; }
+    .top.embedded { padding: 8px 10px; border-bottom: 0; }
+    .top.embedded .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; align-items: center; }
     .top.embedded #org-select { width: 100% !important; max-width: none; }
-    .top.embedded #new-btn { width: 100%; min-height: 44px; white-space: nowrap; }
+    .top.embedded #new-btn { width: auto; min-height: 44px; padding: 8px 12px; white-space: nowrap; }
     .row-last a { display: inline-flex; align-items: center; min-height: 44px; }
     .grid2 { flex-direction: column; gap: 0; }
     .overlay { padding: 16px 10px; }
     .modal { padding: 16px; }
-    .day { min-height: 40px; }
-    button, input, select { min-height: 40px; }
+    #editor { align-items: center; }
+    #editor .editor-modal { max-height: calc(100dvh - 32px); }
+    #editor .editor-head { padding: 16px 16px 0; }
+    #editor .editor-scroll { padding: 0 16px 4px; }
+    #editor .editor-modal > .actions { padding: 10px 16px 14px; }
+    .day { min-height: 44px; }
+    button, input:not([type=checkbox]), select { min-height: 44px; }
+    textarea { min-height: 96px; }
+    input, select, textarea { font-size: 16px; }
+    .check input[type=checkbox] { min-height: 0; }
+    .actions .btn, .actions button { flex: 1 1 auto; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -253,9 +284,13 @@ ${ZEUS_FAVICON_LINK}
 </div>
 
 <div id="editor" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="e-heading">
-  <div class="modal">
-    <h2 id="e-heading">新建定时任务</h2>
-    <p class="hint" data-en="Times use the wall clock of the chosen timezone; missed runs while offline are not backfilled.">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
+  <div class="modal editor-modal">
+    <div class="editor-head">
+      <h2 id="e-heading">新建定时任务</h2>
+      <p class="hint" data-en="Times use the wall clock of the chosen timezone; missed runs while offline are not backfilled.">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
+    </div>
+    <div class="editor-scroll">
+    <div class="error" id="e-error" role="alert" aria-live="assertive"></div>
     <div class="field"><label for="e-name" data-en="Name">名称</label><input id="e-name" placeholder="每日职场英语单词" data-en-ph="Daily workplace English words"></div>
     <div class="field"><label for="e-prompt" data-en="Instruction for the Agent">给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…" data-en-ph="List the 10 most common English words in the tech workplace…"></textarea></div>
     <div class="grid2">
@@ -304,7 +339,7 @@ ${ZEUS_FAVICON_LINK}
       <label for="e-runtime" data-en="Runtime (who answers)">运行时（谁来回答）</label>
       <select id="e-runtime"></select>
     </div>
-    <div class="error" id="e-error"></div>
+    </div>
     <div class="actions">
       <button id="e-cancel" class="ghost" data-en="Cancel">取消</button>
       <button id="e-save" class="primary" data-en="Save">保存</button>
@@ -371,11 +406,14 @@ ${ZEUS_FAVICON_LINK}
 })();
 (function () {
   /* 被看板以 ?embed=1 嵌进“定时任务”视图时，收掉自己的页头与菜单——
-     标题与切换由宿主面板提供，这里只留内容，避免两层导航。 */
-  if (new URLSearchParams(location.search).has('embed')) {
-    /* 收掉独立页面的标题/导航/令牌按钮，但保留新建任务按钮——宿主页面没有替代入口。 */
+     标题与切换由宿主面板提供，这里只留内容，避免两层导航。
+     当宿主用 ?embed=1&hostToolbar=1 接管工具条时，整条 iframe 页头都隐藏，
+     组织选择与新建按钮由宿主 Topbar 通过 postMessage 双向同步。 */
+  var bootParams = new URLSearchParams(location.search);
+  var hostToolbar = bootParams.has('embed') && bootParams.has('hostToolbar');
+  if (bootParams.has('embed')) {
     var top = document.querySelector('header.top');
-    if (top) top.classList.add('embedded');
+    if (top) top.classList.add(hostToolbar ? 'host-toolbar' : 'embedded');
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var state = {
@@ -427,6 +465,7 @@ ${ZEUS_FAVICON_LINK}
     var heading = document.getElementById('e-heading');
     if (heading) heading.textContent = state.editingId ? T('编辑定时任务', 'Edit scheduled task') : T('新建定时任务', 'New scheduled task');
     if (state.prompts.length) render();
+    postHostToolbar();
   }
   window.__ZEUS_ON_LANG__ = applyPageLanguage;
 
@@ -464,9 +503,12 @@ ${ZEUS_FAVICON_LINK}
     toastTimer = setTimeout(function () { el.className = 'toast'; }, 3800);
   }
   var confirmResolve = null;
-  function confirmDialog(message) {
+  function confirmDialog(message, options) {
+    var o = options || {};
     return new Promise(function (resolve) {
       confirmResolve = resolve;
+      document.getElementById('confirm-title').textContent = o.title || T('删除定时任务', 'Delete scheduled task');
+      document.getElementById('confirm-ok').textContent = o.confirmLabel || T('删除', 'Delete');
       document.getElementById('confirm-body').textContent = message;
       document.getElementById('confirm').classList.remove('hidden');
       document.getElementById('confirm-cancel').focus();
@@ -582,9 +624,31 @@ ${ZEUS_FAVICON_LINK}
     return ref.indexOf('agent:') === 0 ? '@' + ref.slice(6) : ref;
   }
 
+  function postHostToolbar() {
+    if (!hostToolbar || !window.parent || window.parent === window) return;
+    var select = document.getElementById('org-select');
+    var orgs = select ? Array.prototype.map.call(select.options, function (option) {
+      return { value: option.value, text: option.textContent };
+    }) : [];
+    window.parent.postMessage({ type: 'zeus-scheduled-toolbar', orgs: orgs, orgId: state.orgId }, location.origin);
+  }
+  function setOrgId(next) {
+    if (!next || next === state.orgId) return;
+    var select = document.getElementById('org-select');
+    state.orgId = next;
+    if (select) select.value = next;
+    localStorage.setItem('zeus_board_org', state.orgId);
+    var target = new URL(location.href);
+    target.searchParams.set('organizationId', state.orgId);
+    history.replaceState(null, '', target);
+    postHostToolbar();
+    boot().catch(function (error) {
+      if (error.message !== 'unauthorized') toast(error.message, true);
+    });
+  }
   function initOrgScope() {
     var select = document.getElementById('org-select');
-    if (!state.orgs.length) { select.hidden = true; return; }
+    if (!state.orgs.length) { select.hidden = true; postHostToolbar(); return; }
     var params = new URLSearchParams(location.search);
     var asked = params.get('organizationId') || '';
     var remembered = localStorage.getItem('zeus_board_org') || '';
@@ -600,16 +664,9 @@ ${ZEUS_FAVICON_LINK}
     select.value = state.orgId;
     select.hidden = false;
     select.addEventListener('change', function () {
-      if (!select.value || select.value === state.orgId) return;
-      state.orgId = select.value;
-      localStorage.setItem('zeus_board_org', state.orgId);
-      var target = new URL(location.href);
-      target.searchParams.set('organizationId', state.orgId);
-      history.replaceState(null, '', target);
-      boot().catch(function (error) {
-        if (error.message !== 'unauthorized') toast(error.message, true);
-      });
+      setOrgId(select.value);
     });
+    postHostToolbar();
   }
 
   function render() {
@@ -681,9 +738,13 @@ ${ZEUS_FAVICON_LINK}
         '<div class="row-actions">' +
           '<button class="primary" data-act="run" data-id="' + esc(p.id) + '">' + T('立即运行', 'Run now') + '</button>' +
           '<button data-act="edit" data-id="' + esc(p.id) + '">' + T('编辑', 'Edit') + '</button>' +
-          '<button data-act="toggle" data-id="' + esc(p.id) + '"' + (state.editingId === p.id ? ' disabled' : '') + '>' + (p.enabled ? T('暂停', 'Pause') : T('启用', 'Enable')) + '</button>' +
-          '<button data-act="history" data-id="' + esc(p.id) + '">' + T('历史', 'History') + '</button>' +
-          '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">' + T('删除', 'Delete') + '</button>' +
+          '<details class="row-more"><summary aria-label="' + T('更多操作', 'More actions') + '">' + T('更多', 'More') + '</summary>' +
+            '<div class="row-more-menu">' +
+              '<button data-act="toggle" data-id="' + esc(p.id) + '"' + (state.editingId === p.id ? ' disabled' : '') + '>' + (p.enabled ? T('暂停', 'Pause') : T('启用', 'Enable')) + '</button>' +
+              '<button data-act="history" data-id="' + esc(p.id) + '">' + T('历史', 'History') + '</button>' +
+              '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">' + T('删除', 'Delete') + '</button>' +
+            '</div>' +
+          '</details>' +
         '</div>';
       return row;
   }
@@ -734,6 +795,35 @@ ${ZEUS_FAVICON_LINK}
     }
   }
 
+  var editorSnapshot = '';
+  function serializeEditor() {
+    return JSON.stringify({
+      name: document.getElementById('e-name').value,
+      prompt: document.getElementById('e-prompt').value,
+      group: document.getElementById('e-group').value,
+      tags: document.getElementById('e-tags').value,
+      time: document.getElementById('e-time').value,
+      tz: document.getElementById('e-tz').value,
+      days: state.daily ? [] : state.days.slice(),
+      holidays: document.getElementById('e-holidays').checked,
+      runtime: document.getElementById('e-runtime').value,
+      nl: document.getElementById('e-nl').value
+    });
+  }
+  function setEditorError(message, fieldId) {
+    var error = document.getElementById('e-error');
+    error.textContent = message || '';
+    ['e-name', 'e-prompt'].forEach(function (id) {
+      var field = document.getElementById(id);
+      if (!field) return;
+      if (id === fieldId) field.setAttribute('aria-invalid', 'true');
+      else field.removeAttribute('aria-invalid');
+    });
+    if (fieldId) {
+      var target = document.getElementById(fieldId);
+      if (target) target.focus();
+    }
+  }
   function openEditor(prompt) {
     state.editingId = prompt ? prompt.id : null;
     document.getElementById('e-heading').textContent = prompt ? T('编辑定时任务', 'Edit scheduled task') : T('新建定时任务', 'New scheduled task');
@@ -759,11 +849,27 @@ ${ZEUS_FAVICON_LINK}
     syncDayButtons();
     fillRuntimeOptions(prompt && prompt.runtime ? prompt.runtime : '');
     document.getElementById('e-nl').value = '';
-    document.getElementById('e-error').textContent = '';
+    setEditorError('', null);
     document.getElementById('editor').classList.remove('hidden');
+    var scroll = document.querySelector('#editor .editor-scroll');
+    if (scroll) scroll.scrollTop = 0;
+    editorSnapshot = serializeEditor();
     document.getElementById('e-name').focus();
   }
-  function closeEditor() { document.getElementById('editor').classList.add('hidden'); }
+  function closeEditor() {
+    document.getElementById('editor').classList.add('hidden');
+    editorSnapshot = '';
+  }
+  function requestCloseEditor() {
+    if (document.getElementById('editor').classList.contains('hidden')) return;
+    if (editorSnapshot && serializeEditor() !== editorSnapshot) {
+      confirmDialog(T('有未保存的修改，确定放弃吗？', 'Discard unsaved changes?'), { title: T('放弃修改', 'Discard changes'), confirmLabel: T('放弃', 'Discard') }).then(function (ok) {
+        if (ok) closeEditor();
+      });
+      return;
+    }
+    closeEditor();
+  }
 
   function save() {
     var name = document.getElementById('e-name').value.trim();
@@ -783,11 +889,10 @@ ${ZEUS_FAVICON_LINK}
       tags: parseTagsInput(document.getElementById('e-tags').value),
       skipHolidays: document.getElementById('e-holidays').checked
     };
-    var error = document.getElementById('e-error');
-    error.textContent = '';
-    if (!name) { error.textContent = T('名称不能为空', 'Name is required'); return; }
-    if (!prompt) { error.textContent = T('指令不能为空', 'Instruction is required'); return; }
-    if (!state.daily && !body.weekdays.length) { error.textContent = T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'); return; }
+    setEditorError('', null);
+    if (!name) { setEditorError(T('名称不能为空', 'Name is required'), 'e-name'); return; }
+    if (!prompt) { setEditorError(T('指令不能为空', 'Instruction is required'), 'e-prompt'); return; }
+    if (!state.daily && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
     var request = state.editingId
@@ -798,7 +903,7 @@ ${ZEUS_FAVICON_LINK}
       toast(state.editingId ? T('已保存', 'Saved') : T('已创建', 'Created'));
       return boot();
     }).catch(function (thrown) {
-      error.textContent = thrown.message;
+      setEditorError(thrown.message, null);
     }).then(function () { saveBtn.disabled = false; });
   }
 
@@ -1062,8 +1167,19 @@ ${ZEUS_FAVICON_LINK}
 
   function wire() {
     document.getElementById('new-btn').addEventListener('click', function () { openEditor(null); });
-    document.getElementById('e-cancel').addEventListener('click', closeEditor);
+    document.getElementById('e-cancel').addEventListener('click', requestCloseEditor);
     document.getElementById('e-save').addEventListener('click', save);
+    ['e-name', 'e-prompt'].forEach(function (id) {
+      var field = document.getElementById(id);
+      if (!field) return;
+      field.addEventListener('input', function () {
+        field.removeAttribute('aria-invalid');
+        if (document.getElementById('e-error').textContent) setEditorError('', null);
+      });
+    });
+    document.getElementById('editor').addEventListener('click', function (event) {
+      if (event.target === this) requestCloseEditor();
+    });
     document.getElementById('r-close').addEventListener('click', function () {
       document.getElementById('result').classList.add('hidden');
     });
@@ -1220,6 +1336,8 @@ ${ZEUS_FAVICON_LINK}
       var act = target.getAttribute && target.getAttribute('data-act');
       if (!act) return;
       var id = target.getAttribute('data-id');
+      var details = target.closest ? target.closest('details.row-more') : null;
+      if (details) details.removeAttribute('open');
       if (act === 'run') runNow(id, target);
       else if (act === 'history') openHistory(id);
       else if (act === 'toggle') toggle(id);
@@ -1232,6 +1350,11 @@ ${ZEUS_FAVICON_LINK}
       boot().catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
     });
     document.getElementById('token-btn').addEventListener('click', showAuth);
+    document.addEventListener('click', function (event) {
+      Array.prototype.forEach.call(document.querySelectorAll('details.row-more[open]'), function (details) {
+        if (!details.contains(event.target)) details.removeAttribute('open');
+      });
+    });
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Tab') {
         var openOverlays = Array.prototype.slice.call(document.querySelectorAll('.overlay:not(.hidden)'));
@@ -1246,7 +1369,7 @@ ${ZEUS_FAVICON_LINK}
       }
       if (event.key !== 'Escape') return;
       if (!document.getElementById('confirm').classList.contains('hidden')) { closeConfirm(false); return; }
-      closeEditor();
+      if (!document.getElementById('editor').classList.contains('hidden')) { requestCloseEditor(); return; }
       closeHistory();
       document.getElementById('result').classList.add('hidden');
     });
@@ -1258,6 +1381,17 @@ ${ZEUS_FAVICON_LINK}
   window.addEventListener('message', function (ev) {
     if (ev.origin !== location.origin || !ev.data) return;
     if (ev.data.type === 'zeus-refresh') boot().catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+    else if (ev.data.type === 'zeus-scheduled-org') setOrgId(ev.data.orgId);
+    else if (ev.data.type === 'zeus-scheduled-new') {
+      var newBtn = document.getElementById('new-btn');
+      if (newBtn) newBtn.click();
+    }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.metaKey || ev.ctrlKey) && String(ev.key).toLowerCase() === 'k' && window.parent && window.parent !== window) {
+      ev.preventDefault();
+      window.parent.postMessage({ type: 'zeus-command-open' }, location.origin);
+    }
   });
   loadSeen();
   wire();
