@@ -80,23 +80,6 @@ ${ZEUS_FAVICON_LINK}
     border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   }
   input::placeholder, textarea::placeholder { color: var(--text-3); }
-  /* Scrollbars: the UA default is a light slab that reads as a seam on the
-     dark board. Keep a slim translucent thumb, but leave the track width as hit
-     area so dragging stays easy; the thumb only firms up on hover.
-     The standard properties sit behind a Firefox-only guard: in Blink they win
-     over ::-webkit-scrollbar and collapse the bar into a 2px overlay sliver. */
-  @supports (-moz-appearance: none) {
-    * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 35%, transparent) transparent; }
-  }
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--text-3) 30%, transparent);
-    border: 3px solid transparent; border-radius: 999px; background-clip: padding-box;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--text-3) 42%, transparent); background-clip: padding-box;
-  }
   button {
     border: 1px solid var(--line); background: var(--panel-2);
     padding: 8px 12px; border-radius: var(--radius-md); cursor: pointer;

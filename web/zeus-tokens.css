@@ -1,5 +1,6 @@
 /* Shared design tokens for the Zeus portal and supervisor. */
   :root {
+    color-scheme: dark;
     --bg: #0f1419;
     --panel: #151c24;
     --panel-2: #1a222c;
@@ -39,8 +40,12 @@
     --radius-lg: 12px;
     --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
     --sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --scrollbar-size: 10px;
+    --scrollbar-thumb: color-mix(in srgb, var(--text-3) 32%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--text-3) 52%, transparent);
   }
   :root[data-theme="light"] {
+    color-scheme: light;
     --bg: #f4f6f8;
     --panel: #ffffff;
     --panel-2: #eef1f4;
@@ -78,4 +83,40 @@
     --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 12px;
+    --scrollbar-size: 10px;
+    --scrollbar-thumb: color-mix(in srgb, var(--text-3) 32%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--text-3) 52%, transparent);
   }
+
+
+/* Shared slim scrollbars: transparent track, rounded translucent thumb, darker on hover.
+   Standard properties are gated to Firefox: in Blink they override ::-webkit-scrollbar
+   and collapse the bar into a 2px overlay sliver. */
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--text-3) 64%, transparent);
+  background-clip: padding-box;
+}
