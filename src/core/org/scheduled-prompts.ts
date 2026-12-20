@@ -386,7 +386,10 @@ function requireIntInRange(value: unknown, field: string, min: number, max: numb
 /** Runtime ids are registry keys: lowercase words joined by `-`. */
 export function normalizeRuntime(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
-  const text = String(value).trim();
+  if (typeof value !== 'string') {
+    throw new Error('runtime must be a lowercase runtime id such as auriga, doubao or codebuddy');
+  }
+  const text = value.trim();
   if (!text) return undefined;
   if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(text)) {
     throw new Error('runtime must be a lowercase runtime id such as auriga, doubao or codebuddy');
@@ -419,7 +422,8 @@ export const SCHEDULED_TAGS_MAX = 10;
 /** Group label: trimmed; empty / null clears it. */
 export function normalizeGroup(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
-  const text = String(value).trim();
+  if (typeof value !== 'string') throw new Error('group must be a string');
+  const text = value.trim();
   if (!text) return undefined;
   if (text.length > SCHEDULED_GROUP_MAX_CHARS) {
     throw new Error(`group must be at most ${SCHEDULED_GROUP_MAX_CHARS} characters`);

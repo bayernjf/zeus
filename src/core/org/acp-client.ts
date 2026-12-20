@@ -21,6 +21,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { unknownText } from '../../util/unknown-text.js';
 
 const JSONRPC = '2.0' as const;
 const PROTOCOL_VERSION = 1;
@@ -569,7 +570,7 @@ export class AcpClient {
         return {
           kind: 'tool_call',
           sessionId,
-          toolCallId: String(update.toolCallId ?? ''),
+          toolCallId: unknownText(update.toolCallId ?? ''),
           ...(typeof update.title === 'string' ? { title: update.title } : {}),
           ...(typeof update.kind === 'string' ? { toolKind: update.kind } : {}),
           ...(typeof update.status === 'string' ? { status: update.status } : {}),
@@ -578,7 +579,7 @@ export class AcpClient {
         return {
           kind: 'tool_call_update',
           sessionId,
-          toolCallId: String(update.toolCallId ?? ''),
+          toolCallId: unknownText(update.toolCallId ?? ''),
           ...(typeof update.status === 'string' ? { status: update.status } : {}),
         };
       case 'plan':

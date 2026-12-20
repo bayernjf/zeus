@@ -43,6 +43,7 @@ import type {
   DataDomainWriteItem,
   SearchQuery,
 } from './types.js';
+import { unknownText } from '../util/unknown-text.js';
 import {
   InvalidItemIdError,
   DataDomainNotConnectedError,
@@ -482,7 +483,7 @@ async function callRuntimeTool(
     let dataDomain: 'personal' | 'enterprise' | undefined;
     if (runtimeArgs.dataDomain !== undefined) {
       if (runtimeArgs.dataDomain !== 'personal' && runtimeArgs.dataDomain !== 'enterprise') {
-        throw new McpParamError(`dataDomain must be 'personal' or 'enterprise', got: ${String(runtimeArgs.dataDomain)}`);
+        throw new McpParamError(`dataDomain must be 'personal' or 'enterprise', got: ${unknownText(runtimeArgs.dataDomain)}`);
       }
       dataDomain = runtimeArgs.dataDomain;
     }
@@ -520,7 +521,7 @@ function toolWriteItem(args: Record<string, unknown>): DataDomainWriteItem {
   const item: DataDomainWriteItem = { data: args.data };
   if (args.itemId !== undefined) {
     if (typeof args.itemId !== 'string' || args.itemId.trim() === '') {
-      throw new McpParamError(`itemId must be a non-empty root-relative string, got: ${String(args.itemId)}`);
+      throw new McpParamError(`itemId must be a non-empty root-relative string, got: ${unknownText(args.itemId)}`);
     }
     item.itemId = args.itemId;
   }
@@ -557,13 +558,13 @@ function toolSearchQuery(args: Record<string, unknown>): SearchQuery {
   if (typeof args.since === 'string' && args.since.trim()) query.since = args.since;
   if (args.tags !== undefined) {
     if (typeof args.tags !== 'string' || !args.tags.trim()) {
-      throw new McpParamError(`tags must be a non-empty comma-separated string, got: ${String(args.tags)}`);
+      throw new McpParamError(`tags must be a non-empty comma-separated string, got: ${unknownText(args.tags)}`);
     }
     query.tags = args.tags.split(',').map(tag => tag.trim()).filter(Boolean);
   }
   if (args.limit !== undefined) {
     if (typeof args.limit !== 'number' || !Number.isFinite(args.limit) || args.limit < 1) {
-      throw new McpParamError(`limit must be a positive number, got: ${String(args.limit)}`);
+      throw new McpParamError(`limit must be a positive number, got: ${unknownText(args.limit)}`);
     }
     query.limit = Math.floor(args.limit);
   }

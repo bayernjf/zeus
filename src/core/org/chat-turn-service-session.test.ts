@@ -103,7 +103,7 @@ function scriptedSpawn(behaviors: Behavior[], records: Records): typeof import('
       }
       if (method === 'session/prompt') {
         const blocks = (params?.prompt ?? []) as { type?: string; text?: string }[];
-        records.prompts.push({ sessionId: String(params?.sessionId ?? ''), blocks });
+        records.prompts.push({ sessionId: typeof params?.sessionId === 'string' ? params.sessionId : '', blocks });
         if (behavior.promptTool) {
           pushUpdate({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Run', kind: 'execute', status: 'pending' });
         }

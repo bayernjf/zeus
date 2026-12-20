@@ -2,6 +2,7 @@ import type { AgentCard, Handshake } from '../a2a/types.js';
 import { SUPPORTED_HANDSHAKE_VERSIONS } from '../a2a/types.js';
 import { assertOutboundUrlAllowed } from '../util/outbound-url.js';
 import { guardedFetch } from '../util/outbound-dns.js';
+import { unknownText } from '../util/unknown-text.js';
 
 /** Dispatcher-facing view of a registered executor. */
 export type ExecutorLike = {
@@ -417,7 +418,8 @@ function describeOathValue(value: unknown): string {
   if (typeof value === 'string') return JSON.stringify(value);
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'an array';
-  return value === undefined ? 'nothing' : String(value);
+  if (typeof value === 'object') return 'an object';
+  return value === undefined ? 'nothing' : unknownText(value);
 }
 
 /** Strip the outbound token from a clone so no public accessor (and therefore

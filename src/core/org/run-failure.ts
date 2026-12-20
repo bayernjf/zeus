@@ -11,6 +11,8 @@
  * text allows.
  */
 
+import { unknownText } from '../../util/unknown-text.js';
+
 export type RunFailureKind =
   /** Provider said 429 / the CLI printed a throttle notice and never answered. */
   | 'rate_limit'
@@ -95,7 +97,7 @@ const PATTERNS: readonly { kind: RunFailureKind; test: RegExp }[] = [
 export function classifyRunFailure(error: unknown): RunFailureKind {
   const declared = (error as { kind?: unknown } | null | undefined)?.kind;
   if (isRunFailureKind(declared)) return declared;
-  const message = error instanceof Error ? error.message : String(error ?? '');
+  const message = error instanceof Error ? error.message : unknownText(error ?? '');
   for (const rule of PATTERNS) {
     if (rule.test.test(message)) return rule.kind;
   }

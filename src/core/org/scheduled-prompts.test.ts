@@ -6,6 +6,7 @@ import {
   localParts,
   nextRunAt,
   normalizeGroup,
+  normalizeRuntime,
   normalizeTags,
   normalizeTimezone,
   normalizeWeekdays,
@@ -207,6 +208,13 @@ describe('group and tag normalization (P4-05 ③)', () => {
     expect(normalizeGroup('')).toBeUndefined();
     expect(normalizeGroup(null)).toBeUndefined();
     expect(() => normalizeGroup('x'.repeat(41))).toThrow(/group/);
+    expect(() => normalizeGroup({ label: '学习' })).toThrow(/group must be a string/);
+  });
+
+  it('rejects a non-string runtime instead of stringifying it', () => {
+    expect(normalizeRuntime(' codebuddy ')).toBe('codebuddy');
+    expect(normalizeRuntime(undefined)).toBeUndefined();
+    expect(() => normalizeRuntime({ id: 'codebuddy' })).toThrow(/runtime must be a lowercase runtime id/);
   });
 
   it('trims, drops empties and de-dupes tags while keeping order', () => {

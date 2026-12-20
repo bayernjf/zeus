@@ -3,6 +3,7 @@
  * version discriminators (not stored as columns) are reattached on read.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { unknownText } from '../../util/unknown-text.js';
 import type {
   Organization,
   OrgTask,
@@ -53,15 +54,15 @@ export class SqliteOrgStore implements OrgStore {
       ? {
           format: 'zeus-organization',
           version: 1,
-          id: String(row.id),
-          name: String(row.name),
+          id: unknownText(row.id),
+          name: unknownText(row.name),
           scaleTier: row.scale_tier as Organization['scaleTier'],
-          ...(row.parent_id ? { parentId: String(row.parent_id) } : {}),
+          ...(row.parent_id ? { parentId: unknownText(row.parent_id) } : {}),
           ...(typeof row.concurrency_limit === 'number'
             ? { concurrencyLimit: row.concurrency_limit }
             : {}),
-          ...(row.code ? { code: String(row.code) } : {}),
-          createdAt: String(row.created_at),
+          ...(row.code ? { code: unknownText(row.code) } : {}),
+          createdAt: unknownText(row.created_at),
         }
       : undefined;
   }
@@ -152,48 +153,48 @@ export class SqliteOrgStore implements OrgStore {
       ? {
           format: 'zeus-org-task',
           version: 1,
-          id: String(row.id),
-          organizationId: String(row.organization_id),
-          title: String(row.title),
+          id: unknownText(row.id),
+          organizationId: unknownText(row.organization_id),
+          title: unknownText(row.title),
           payload: parse(row.payload_json as string),
-          ...(row.required_skill ? { requiredSkill: String(row.required_skill) } : {}),
-          ...(row.employee_id ? { employeeId: String(row.employee_id) } : {}),
-          ...(row.assigned_agent_id ? { assignedAgentId: String(row.assigned_agent_id) } : {}),
-          ...(row.run_id ? { runId: String(row.run_id) } : {}),
+          ...(row.required_skill ? { requiredSkill: unknownText(row.required_skill) } : {}),
+          ...(row.employee_id ? { employeeId: unknownText(row.employee_id) } : {}),
+          ...(row.assigned_agent_id ? { assignedAgentId: unknownText(row.assigned_agent_id) } : {}),
+          ...(row.run_id ? { runId: unknownText(row.run_id) } : {}),
           status: row.status as OrgTask['status'],
-          ...(row.decision_id ? { decisionId: String(row.decision_id) } : {}),
+          ...(row.decision_id ? { decisionId: unknownText(row.decision_id) } : {}),
           ...(row.result_json ? { result: parse(row.result_json as string) } : {}),
-          ...(row.error ? { error: String(row.error) } : {}),
+          ...(row.error ? { error: unknownText(row.error) } : {}),
           ...(typeof row.attempts === 'number' && row.attempts > 0
             ? { attempts: row.attempts }
             : {}),
-          ...(row.failed_kind ? { failedKind: String(row.failed_kind) as OrgTaskFailureKind } : {}),
+          ...(row.failed_kind ? { failedKind: unknownText(row.failed_kind) as OrgTaskFailureKind } : {}),
           ...(row.progress_json ? { progress: parse<OrgTaskProgress[]>(row.progress_json as string) } : {}),
-          ...(row.next_attempt_at ? { nextAttemptAt: String(row.next_attempt_at) } : {}),
-          ...(row.deadline_at ? { deadlineAt: String(row.deadline_at) } : {}),
-          ...(row.idempotency_key ? { idempotencyKey: String(row.idempotency_key) } : {}),
+          ...(row.next_attempt_at ? { nextAttemptAt: unknownText(row.next_attempt_at) } : {}),
+          ...(row.deadline_at ? { deadlineAt: unknownText(row.deadline_at) } : {}),
+          ...(row.idempotency_key ? { idempotencyKey: unknownText(row.idempotency_key) } : {}),
           ...(row.unmatched_reason
-            ? { unmatchedReason: String(row.unmatched_reason) }
+            ? { unmatchedReason: unknownText(row.unmatched_reason) }
             : {}),
           ...(row.archived ? { archived: true } : {}),
-          ...(row.workspace_path ? { workspacePath: String(row.workspace_path) } : {}),
+          ...(row.workspace_path ? { workspacePath: unknownText(row.workspace_path) } : {}),
           ...(row.workspace_base_repo
-            ? { workspaceBaseRepo: String(row.workspace_base_repo) }
+            ? { workspaceBaseRepo: unknownText(row.workspace_base_repo) }
             : {}),
-          ...(row.workspace_base_ref ? { workspaceBaseRef: String(row.workspace_base_ref) } : {}),
+          ...(row.workspace_base_ref ? { workspaceBaseRef: unknownText(row.workspace_base_ref) } : {}),
           ...(row.workspace_policy
-            ? { workspacePolicy: String(row.workspace_policy) as 'archive' | 'discard' }
+            ? { workspacePolicy: unknownText(row.workspace_policy) as 'archive' | 'discard' }
             : {}),
           ...(row.review_required ? { reviewRequired: true } : {}),
           ...(row.outcome_json
-            ? { outcome: parse<OrgTaskOutcome>(String(row.outcome_json)) }
+            ? { outcome: parse<OrgTaskOutcome>(unknownText(row.outcome_json)) }
             : {}),
           ...(row.depends_on_json
-            ? { dependsOn: parse<string[]>(String(row.depends_on_json)) }
+            ? { dependsOn: parse<string[]>(unknownText(row.depends_on_json)) }
             : {}),
           transitions: parse<OrgTaskTransition[]>(row.transitions_json as string),
-          createdAt: String(row.created_at),
-          updatedAt: String(row.updated_at),
+          createdAt: unknownText(row.created_at),
+          updatedAt: unknownText(row.updated_at),
         }
       : undefined;
   }
@@ -284,20 +285,20 @@ function goalFromRow(row: Record<string, string | null>): OrgGoal {
   return {
     format: 'zeus-org-goal',
     version: 1,
-    id: String(row.id),
-    organizationId: String(row.organization_id),
-    title: String(row.title),
-    period: String(row.period) as OrgGoalPeriod,
-    status: String(row.status) as OrgGoalStatus,
-    ...(row.project_id ? { projectId: String(row.project_id) } : {}),
+    id: unknownText(row.id),
+    organizationId: unknownText(row.organization_id),
+    title: unknownText(row.title),
+    period: unknownText(row.period) as OrgGoalPeriod,
+    status: unknownText(row.status) as OrgGoalStatus,
+    ...(row.project_id ? { projectId: unknownText(row.project_id) } : {}),
     ...(row.schedule_json
-      ? { schedule: parse<OrgGoalSchedule>(String(row.schedule_json)) }
+      ? { schedule: parse<OrgGoalSchedule>(unknownText(row.schedule_json)) }
       : {}),
     ...(row.task_template_json
-      ? { taskTemplate: parse<OrgGoalTaskTemplate>(String(row.task_template_json)) }
+      ? { taskTemplate: parse<OrgGoalTaskTemplate>(unknownText(row.task_template_json)) }
       : {}),
-    ...(row.template_ref ? { templateRef: String(row.template_ref) } : {}),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    ...(row.template_ref ? { templateRef: unknownText(row.template_ref) } : {}),
+    createdAt: unknownText(row.created_at),
+    updatedAt: unknownText(row.updated_at),
   };
 }

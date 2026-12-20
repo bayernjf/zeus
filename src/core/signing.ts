@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, sign as cryptoSign, verify as cryptoVe
 import type { AgentCard } from '../a2a/types.js';
 import { ROSTER_SCHEMA_VERSION, type RosterSnapshot } from '../registry/roster.js';
 import { sha256Labeled } from '../util/crypto.js';
+import { unknownText } from '../util/unknown-text.js';
 
 /**
  * handshake signing chain v1 — pure functions per docs/design-handshake-signing.md.
@@ -389,7 +390,7 @@ export async function verifySignedSnapshot(
   if (schemaVersion !== ROSTER_SCHEMA_VERSION) {
     return {
       ok: false,
-      reason: `unsupported roster schemaVersion ${String(schemaVersion)}; this build reads ${ROSTER_SCHEMA_VERSION}`,
+      reason: `unsupported roster schemaVersion ${unknownText(schemaVersion)}; this build reads ${ROSTER_SCHEMA_VERSION}`,
     };
   }
   if (seal.v !== ENVELOPE_VERSION) {

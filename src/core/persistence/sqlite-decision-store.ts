@@ -5,6 +5,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { withSavepoint } from './sqlite-db.js';
+import { unknownText } from '../../util/unknown-text.js';
 import type {
   DecisionPolicy,
   PolicyRule,
@@ -96,29 +97,29 @@ function rowToRecord(
     row.result_json as string,
   );
   return {
-    id: String(row.id),
-    intent: String(row.intent),
-    domain: String(row.domain),
+    id: unknownText(row.id),
+    intent: unknownText(row.intent),
+    domain: unknownText(row.domain),
     ...(amount ? { amount } : {}),
     ...(riskTags ? { riskTags } : {}),
     impact: row.impact as DecisionRecord['impact'],
     reversibility: row.reversibility as DecisionRecord['reversibility'],
     ...(proposal ? { proposal } : {}),
-    ...(row.idempotency_key ? { idempotencyKey: String(row.idempotency_key) } : {}),
+    ...(row.idempotency_key ? { idempotencyKey: unknownText(row.idempotency_key) } : {}),
     grade: row.grade as DecisionRecord['grade'],
     mode: row.mode as DecisionRecord['mode'],
     status: row.status as DecisionRecord['status'],
-    ruleId: String(row.rule_id),
-    gradeReason: String(row.grade_reason),
+    ruleId: unknownText(row.rule_id),
+    gradeReason: unknownText(row.grade_reason),
     policyVersion: Number(row.policy_version),
     ...(row.sla_hours !== null && row.sla_hours !== undefined
       ? { slaHours: Number(row.sla_hours) }
       : {}),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: unknownText(row.created_at),
+    updatedAt: unknownText(row.updated_at),
     auditSeq: Number(row.audit_seq),
-    ...(row.decided_at ? { decidedAt: String(row.decided_at) } : {}),
-    ...(row.timeout_at ? { timeoutAt: String(row.timeout_at) } : {}),
+    ...(row.decided_at ? { decidedAt: unknownText(row.decided_at) } : {}),
+    ...(row.timeout_at ? { timeoutAt: unknownText(row.timeout_at) } : {}),
     ...(result ? { result } : {}),
     approvals,
   };
@@ -220,7 +221,7 @@ export class SqliteDecisionStore implements DecisionRecordStore {
     const row = this.db
       .prepare('SELECT * FROM decision_records WHERE idempotency_key = ?')
       .get(key) as Record<string, unknown> | undefined;
-    return row ? rowToRecord(row, readApprovals(this.db, String(row.id))) : undefined;
+    return row ? rowToRecord(row, readApprovals(this.db, unknownText(row.id))) : undefined;
   }
 
   async list(filter: DecisionListFilter = {}): Promise<DecisionRecord[]> {
