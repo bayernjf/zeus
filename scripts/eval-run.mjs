@@ -190,7 +190,7 @@ function renderPrComment(report, regressions, caseFailures) {
  */
 function makeFetch(agents) {
   const byName = new Map(agents.map(a => [a.name, a]));
-  return /** @type {typeof fetch} */ (async (input) => {
+  return /** @type {typeof fetch} */ (input => Promise.resolve().then(() => {
     const url = String(input);
     const name = url.split('/')[3] ?? '';
     const spec = byName.get(name);
@@ -252,7 +252,7 @@ function makeFetch(agents) {
       frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join(''),
       { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
     );
-  });
+  }));
 }
 
 /** @param {string} name @param {string} dataPolicy @param {boolean} isPlanner */

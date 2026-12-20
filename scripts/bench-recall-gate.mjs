@@ -84,7 +84,7 @@ function metricsOf(report) {
   };
 }
 
-async function main() {
+function main() {
   const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bench-recall.mjs');
   const bench = spawnSync(process.execPath, [script, '--json'], {
     encoding: 'utf8',
@@ -166,7 +166,9 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((/** @type {unknown} */ error) => {
+try {
+  main();
+} catch (error) {
   console.error(error);
   process.exit(1);
-});
+}

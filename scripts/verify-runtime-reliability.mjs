@@ -426,7 +426,7 @@ async function measureStream() {
    * the SSE face is reachable for a locally submitted intent.
    * @param {number} thinkMs @param {string} label
    */
-  const submit = async (thinkMs, label) => {
+  const submit = (thinkMs, label) => {
     scenario.thinkMs = thinkMs;
     scenario.requests = 0;
     const intentId = `rel-${label}-${Date.now()}`;
@@ -499,7 +499,7 @@ async function measureStream() {
     return { events, ms: endedAt - started, endedAt };
   };
 
-  const slow = await submit(500, 'slow');
+  const slow = submit(500, 'slow');
   const first = await openStream(slow.intentId, { stopAfterMs: 1_200 });
   const reconnect = await openStream(slow.intentId, { stopAfterMs: 0, untilTerminal: true });
   const slowResult = await slow.inflight;
@@ -526,7 +526,7 @@ async function measureStream() {
   const settledAfterReconnect = await settle(proc, slow.intentId, { expectBranches: 2 });
   record('the intent the flaky subscriber watched still settled', settledAfterReconnect.json?.status !== undefined, `status=${settledAfterReconnect.json?.status}`);
 
-  const cancelRun = await submit(1_500, 'cancel');
+  const cancelRun = submit(1_500, 'cancel');
   const cancelStream = openStream(cancelRun.intentId, { stopAfterMs: 0, untilTerminal: true });
   await sleep(400);
   const cancelStarted = Date.now();
@@ -551,7 +551,7 @@ async function measureStream() {
 // ---------------------------------------------------------------------------
 // R1 - growth: RSS and ledger counts per round, save wall time at two sizes.
 // ---------------------------------------------------------------------------
-async function rssOf(child) {
+function rssOf(child) {
   try {
     return Number(execSync(`ps -o rss= -p ${String(child.pid)}`).toString().trim()) * 1024;
   } catch {
@@ -588,8 +588,8 @@ async function measureGrowth() {
     };
     walk(state.json);
     const count = round * (GROWTH_INTENTS / GROWTH_ROUNDS);
-    const rssMib = Math.round((await rssOf(proc.child)) / 1_048_576 * 10) / 10;
-    samples.push({ intents: count, rss: await rssOf(proc.child), state: counters });
+    const rssMib = Math.round(rssOf(proc.child) / 1_048_576 * 10) / 10;
+    samples.push({ intents: count, rss: rssOf(proc.child), state: counters });
     measured(`growth sample ${round}`, `submitted=${count} rss=${rssMib}MiB counters=${JSON.stringify(counters)}`);
   }
   const firstRss = samples[0]?.rss ?? 0;
