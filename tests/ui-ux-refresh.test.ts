@@ -173,3 +173,14 @@ describe('supervisor admin views stay usable on phones', () => {
     expect(SUPERVISOR).toContain('.audit-filter select, .audit-filter input { flex: 1 1 140px;');
   });
 });
+
+
+describe('audit unavailable state is explained instead of surfacing a raw 404', () => {
+  it('maps a missing audit route to a configuration hint in both languages', () => {
+    expect(SUPERVISOR).toContain('"audit.notEnabled": "审计日志未启用（服务端未设置 ZEUS_AUDIT_FILE）"');
+    expect(SUPERVISOR).toContain('"audit.notEnabled": "Audit log is not enabled (ZEUS_AUDIT_FILE is not set on the server)"');
+    expect(SUPERVISOR).toContain('function auditErrorMessage(e)');
+    expect(SUPERVISOR).toContain("if (e && e.status === 404) return t('audit.notEnabled')");
+    expect(SUPERVISOR).toContain('emptyRow(auditErrorMessage(e2))');
+  });
+});
