@@ -202,4 +202,4 @@
 - 定向回归：`tests/apollo-review.test.ts` 6/6（含 H-6 阻断合并与重试）；H-6 已做旧实现转红（`run.status` 为 `done`）、新实现转绿验证。
 - 双版本门禁（Node 22.23.4 与 26.15.1，串行，同一提交树）：`npm run build`、`npm run typecheck`、`npm test`（**351 个测试文件 / 3788 项全过**）、`npm run lint`（**0 error**）、`npx vitest run --config vitest.clock-skew.config.ts`（**351 文件 / 3788 项全过**）均通过。
 - 文档与安全门禁：`tests/doc-consistency.test.ts` 18/18、`tests/operator-surface-coverage.test.ts` 10/10；`scripts/scan-secrets.mjs --diff origin/main` 扫描 170 个文件无命中；`npm audit --omit=dev`（官方 registry）0 漏洞。
-- 状态：提交均在本地 `dev`，**未 push**；`npm run build` 已把 `dist/` 更新为新代码，但未重启常驻服务（运行中的进程仍加载修复前代码）；最终提交与状态见 `handoff.md`「2026-12-20 聊天 / 组织 / Apollo 三模块审查修复」。
+- 状态：提交已推送到 `origin/dev`（`f52d24e`，CI run 50596284304 9/9 success）；`dist/` 已重建并 `launchctl kickstart` 重启常驻服务（PID 64475，`/healthz` 与 `/supervisor` 200）；最终提交与状态见 `handoff.md`「2026-12-20 聊天 / 组织 / Apollo 三模块审查修复」。
