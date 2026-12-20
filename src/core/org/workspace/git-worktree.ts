@@ -173,11 +173,22 @@ export class GitWorktreeManager implements WorkspaceManager {
     const commit = this.out(path, ['rev-parse', 'HEAD']);
     const baseHead = this.out(base, ['rev-parse', 'HEAD']);
     if (commit === baseHead) {
-      // The worktree never produced a commit beyond the base ref it was cut
-      // from (often because the agent only left untracked files, which the
-      // dirty check above ignores). Accepting this as done would settle a run
-      // whose work never landed; block it so the operator commits or rejects.
-      return { status: 'no-commit', baseBranch, commit, detail: 'worktree has no commit beyond the base ref' };
+      // No commit past the base ref. Separate two cases the HEAD test alone
+      // cannot: an agent that left untracked deliverables without committing
+      // (the work would never reach the base, so a review must not settle it
+      // as done) versus a clean no-op where the tree already matches base (a
+      // legitimate up-to-date settlement, e.g. an idempotent pipeline step that
+      // re-wrote what the base already contains and so produced no new commit).
+      const untracked = this.out(path, ['status', '--porcelain', '--untracked-files=normal']);
+      if (untracked.length > 0) {
+        return {
+          status: 'no-commit',
+          baseBranch,
+          commit,
+          detail: 'worktree has untracked files but no commit beyond the base ref',
+        };
+      }
+      return { status: 'up-to-date', baseBranch, commit };
     }
     if (this.isAncestor(base, commit, baseHead)) {
       return { status: 'up-to-date', baseBranch, commit };
