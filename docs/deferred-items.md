@@ -394,7 +394,7 @@
 - **建议做法（决定后）**：把 provider 拆成 `declared`（装技能时自报，注册面可写）与 `certified`（只能经 `grantProvider`），派发池取并集但审计能分辨来源；`POST /api/skills` 不再能写 `certified`。在此之前，E2.5 整体冻结（handoff E2.5 行）。
 
 ### #48 看板 accept 对未跟踪产物 / 无提交运行的处理语义（审查 2026-12-20 线索 #3）— 已决 2026-12-20
-- **决定（owner 拍板）**：采用「建议做法」——accept 前要求 worktree 存在相对 base 的 commit；无 commit（含只留未跟踪文件、无提交）判为 `no-commit` 阻断态，`acceptTaskReview` 返回 409 `TASK_CONFLICT` 并提示，不自动提交未知文件。提交 `fbe2828`（`git-worktree.ts` 的 `merge` 把 `commit === baseHead` 拆出 `no-commit`，`manager.ts` 状态联合类型，`accept-merge.test.ts` 旧断言改判为阻断）。合法 `up-to-date`（worktree commit 已并入基仓）不变；apollo 的 `acceptRun` 先 `commitWorktree` 产生真 commit，走 `merged`，不受影响。
+- **决定（owner 拍板）**：采用「建议做法」——accept 前要求 worktree 存在相对 base 的 commit；无 commit 但**留下未跟踪产物**（agent 没提交、产物进不了基仓）判为 `no-commit` 阻断态，`acceptTaskReview` 返回 409 `TASK_CONFLICT` 并提示，不自动提交未知文件。提交 `fbe2828`（`merge` 把 `commit === baseHead` 拆出 `no-commit`）、`d2b708e`（把 `no-commit` 限定为「HEAD 等于 base 且留有未跟踪残留」；干净的空 no-op 仍回落 `up-to-date`，避免误伤幂等的 pipeline 重跑）。合法 `up-to-date`（worktree commit 已并入基仓）不变；apollo 的 `acceptRun` 先 `commitWorktree` 产生真 commit 走 `merged`，不受影响。
 - **缺口**：`src/core/org/workspace/git-worktree.ts` 的 `merge` 用 `git status --porcelain --untracked-files=no` 做脏检查，未跟踪文件不计入 dirty；若一次运行只在 worktree 留下未跟踪文件而没有 commit，worktree HEAD 等于基线，`merge` 返回 `up-to-date`，`acceptTaskReview` 直接把任务置 `done`，产物没有进入基仓。apollo 的 `acceptRun` 在合并前调用 `commitWorktree`（`git add -A`），看板路径直接合并，两条 accept 路径的产物语义不一致。
 - **为什么登记不做**：修复需要先定产品语义——看板 agent 必须自行 commit（不 commit 就拒绝验收并提示），还是验收时自动 `git add -A && commit` 未跟踪文件（可能把临时物、凭据或构建产物带入），或仅把未跟踪文件判为 dirty 要求人工处理。`--untracked-files=no` 是有意忽略运行残留还是遗漏，需要 owner 决定；本轮审查按「需要取舍行为的只记录」处理。
 - **触发条件**：① 任一卡片运行只留下未跟踪文件或无 commit 却被 accept；② 准备统一 apollo 与看板的 accept 路径。
