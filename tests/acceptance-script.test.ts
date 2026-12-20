@@ -1,17 +1,25 @@
 import { spawn } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/acceptance-standard-a2a.mjs', import.meta.url));
 
-function startServer(handler: (req: any, body: any, res: any) => void): Promise<{ server: Server; url: string }> {
+// Only the JSON-RPC envelope fields the mock handlers read; everything else is opaque to them.
+interface RpcBody {
+  id?: string | number;
+  params?: { message?: { parts?: Array<{ text?: string }> } };
+}
+
+type Handler = (req: IncomingMessage, body: RpcBody | null, res: ServerResponse) => void;
+
+function startServer(handler: Handler): Promise<{ server: Server; url: string }> {
   return new Promise(resolve => {
     const server = createServer((req, res) => {
       if (req.method === 'POST') {
         let raw = '';
         req.on('data', chunk => (raw += chunk));
-        req.on('end', () => handler(req, JSON.parse(raw || '{}'), res));
+        req.on('end', () => handler(req, JSON.parse(raw || '{}') as RpcBody, res));
       } else {
         handler(req, null, res);
       }
@@ -24,7 +32,7 @@ function startServer(handler: (req: any, body: any, res: any) => void): Promise<
   });
 }
 
-function json(res: any, status: number, payload: unknown) {
+function json(res: ServerResponse, status: number, payload: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(payload));
 }
@@ -56,7 +64,7 @@ function runScript(args: string[], env: NodeJS.ProcessEnv = process.env): Promis
 // text part whose first token is the skill id, and tasks include a history array.
 // The JSON-RPC surface lives on the same path as card discovery (GET = card,
 // POST = RPC), matching pr-helper's routing.
-function healthyHandler(req: any, body: any, res: any) {
+function healthyHandler(req: IncomingMessage, body: RpcBody | null, res: ServerResponse) {
   if (req.url === '/api/a2a/agent-card' && req.method !== 'POST') {
     return json(res, 200, {
       name: 'pr-helper',
@@ -79,11 +87,11 @@ function healthyHandler(req: any, body: any, res: any) {
   if (req.url === '/api/a2a/agent-card' && req.method === 'POST') {
     const skill = body?.params?.message?.parts?.[0]?.text?.trim().split(/\s+/)[0];
     if (skill !== 'deployment-health') {
-      return json(res, 200, { jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'unknown skill' } });
+      return json(res, 200, { jsonrpc: '2.0', id: body?.id, error: { code: -32602, message: 'unknown skill' } });
     }
     return json(res, 200, {
       jsonrpc: '2.0',
-      id: body.id,
+      id: body?.id,
       result: {
         kind: 'task',
         id: 'task-mock-1',
@@ -124,11 +132,11 @@ function separateTaskEndpointHandler(req: any, body: any, res: any) {
   if (req.url === '/api/a2a/tasks' && req.method === 'POST') {
     const skill = body?.params?.message?.parts?.[0]?.text?.trim().split(/\s+/)[0];
     if (skill !== 'diagnose-run') {
-      return json(res, 200, { jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'unknown skill' } });
+      return json(res, 200, { jsonrpc: '2.0', id: body?.id, error: { code: -32602, message: 'unknown skill' } });
     }
     return json(res, 200, {
       jsonrpc: '2.0',
-      id: body.id,
+      id: body?.id,
       result: {
         kind: 'task',
         id: 'task-mock-2',
