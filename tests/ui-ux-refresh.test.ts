@@ -225,3 +225,15 @@ describe('core workspace polish pass', () => {
     expect(SUPERVISOR).toContain('class="btn small org-profile-btn"');
   });
 });
+
+describe('shared scrollbar polish', () => {
+  it('defines themed slim scrollbars and color-scheme in shared tokens', () => {
+    expect(TOKENS).toContain('color-scheme: dark;');
+    expect(TOKENS).toContain('color-scheme: light;');
+    expect(TOKENS).toContain('--scrollbar-thumb:');
+    expect(TOKENS).toContain('*::-webkit-scrollbar {');
+    expect(TOKENS).toContain('*::-webkit-scrollbar-thumb:hover');
+    expect(TOKENS).toContain('@supports (-moz-appearance: none)');
+    expect(BOARD).not.toContain('::-webkit-scrollbar { width: 10px; height: 10px; }');
+  });
+});
