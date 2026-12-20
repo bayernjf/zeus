@@ -100,7 +100,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 - **`claimResume`**：已归档、不在 `awaiting_decision`、或决策无审批签名时，报 `TASK_CONFLICT`；等待决策后若任务被取消，也拒绝恢复。
 - **`cancel`**：已归档或已 done/failed 报 `TASK_CONFLICT`；已取消则幂等返回；运行中的任务先标记再中止，`runClaimed` 丢弃迟到的结算。
 - **`rejectTaskReview`**：归档并移除 worktree，清空结果与 `ActionResultStore` 缓存，任务回到 `pending`。
-- **`acceptTaskReview`**：`GitWorktreeManager.merge` 的结果不是 merged 或 up-to-date 时抛 `TASK_CONFLICT`，任务留在 review、worktree 保留；成功则归档 worktree，任务转 `done`。注意：merge 的脏检查忽略未跟踪文件且无提交时判 `up-to-date`，遗留语义见 deferred #48。
+- **`acceptTaskReview`**：`GitWorktreeManager.merge` 的结果不是 merged 或 up-to-date 时抛 `TASK_CONFLICT`，任务留在 review、worktree 保留；成功则归档 worktree，任务转 `done`。merge 的脏检查仍忽略未跟踪文件，但 HEAD 等于 base 且留有未跟踪残留时判 `no-commit`（→ 409，deferred #48 已销项）；树干净的 no-op 仍回落 `up-to-date`。
 
 ### 4.4 边界
 
