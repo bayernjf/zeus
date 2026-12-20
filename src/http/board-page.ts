@@ -122,7 +122,7 @@ ${ZEUS_FAVICON_LINK}
   a.back[hidden] { display: none; }
   button.danger { color: var(--btn-danger-text); border-color: var(--btn-danger-line); background: color-mix(in srgb, var(--bad) 12%, transparent); }
   .board {
-    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(244px, 1fr));
+    flex: 1; display: grid; grid-template-columns: repeat(6, minmax(200px, 1fr));
     gap: 12px; padding: 16px 22px 24px; overflow-x: auto; align-items: start;
     scroll-snap-type: x proximity; scroll-padding-inline: 22px;
   }
@@ -350,6 +350,14 @@ ${ZEUS_FAVICON_LINK}
   #board[hidden] { display: none; }
   .tools[hidden] { display: none; }
   #scheduled-frame { flex: 1; width: 100%; border: 0; min-height: 72vh; }
+  .col-nav { display: none; }
+  .col-nav[hidden] { display: none; }
+  @media (max-width: 640px) {
+    .col-nav { display: flex; gap: 6px; padding: 8px 12px 2px; overflow-x: auto; flex: none; border-bottom: 1px solid var(--line); }
+    .col-nav button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 10px; border-radius: 999px; background: var(--panel); font-size: 12px; white-space: nowrap; flex: none; }
+    .col-nav button.active { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+    .col-nav .count { color: var(--text-3); font: 12px/1 var(--mono); }
+  }
   @media (max-width: 900px) {
     .top { flex-direction: column; align-items: flex-start; }
     .board { grid-template-columns: repeat(6, 250px); }
@@ -398,6 +406,7 @@ ${ZEUS_FAVICON_LINK}
     <button id="token-btn" class="ghost" title="设置访问令牌" data-en-title="Set access token" data-en="Set token">设置令牌</button>
   </div>
 </header>
+<nav id="col-nav" class="col-nav" aria-label="看板列"></nav>
 <main id="board" class="board"></main>
 <section id="view-scheduled" hidden>
   <iframe id="scheduled-frame" title="定时任务" data-en-title="Scheduled"></iframe>
@@ -524,6 +533,7 @@ ${ZEUS_FAVICON_LINK}
     if (ev.origin !== location.origin || !ev.data) return;
     if (ev.data.type === 'zeus-theme') applyTheme(ev.data.theme);
     if (ev.data.type === 'zeus-lang') setPageLang(ev.data.lang);
+    if (ev.data.type === 'zeus-refresh') window.dispatchEvent(new Event('zeus-refresh'));
   });
   try {
     if (window.parent && window.parent !== window) {
@@ -551,6 +561,8 @@ ${ZEUS_FAVICON_LINK}
     var sched = name === 'scheduled';
     var v = viewLabels(sched ? 'scheduled' : 'board');
     document.getElementById('board').hidden = sched;
+    var colNav = document.getElementById('col-nav');
+    if (colNav) colNav.hidden = sched;
     document.querySelector('.tools').hidden = sched;
     document.getElementById('view-scheduled').hidden = !sched;
     document.getElementById('nav-board').classList.toggle('active', !sched);
@@ -940,10 +952,13 @@ ${ZEUS_FAVICON_LINK}
     var top = '<span class="tid">' + esc(task.id) + '</span>';
     if (src.kind === 'nudge') {
       top += '<span class="chip source nudge" title="' + T('来自 nudge 页面标注', 'Reported from the nudge page') + '">nudge</span>';
-    } else if (src.kind === 'origin') {
+    } else if (src.kind === 'origin' && src.label !== rt) {
       top += '<span class="chip source" title="' + T('来源', 'Source') + '">' + esc(src.label) + '</span>';
     }
-    if (rt) top += '<span class="chip runtime" title="' + T('运行时', 'Runtime') + '">' + esc(rt) + '</span>';
+    if (rt) {
+      var rtTitle = src && src.label === rt ? T('运行时 / 来源', 'Runtime / source') : T('运行时', 'Runtime');
+      top += '<span class="chip runtime" title="' + rtTitle + '">' + esc(rt) + '</span>';
+    }
     if (dot) {
       top += '<span class="card-status ' + dot.cls + '" title="' + esc(dot.title) + '"><i class="dot"></i>' + esc(dot.label) + '</span>';
     }
@@ -958,15 +973,46 @@ ${ZEUS_FAVICON_LINK}
       + '<div class="card-foot">' + assignee + time + '</div>'
       + '</article>';
   }
+  function renderColNav(counts) {
+    var nav = document.getElementById('col-nav');
+    if (!nav) return;
+    nav.innerHTML = COLS.map(function (col) {
+      var key = col[0];
+      return '<button type="button" data-col-jump="' + key + '">' + esc(colLabel(key))
+        + '<span class="count">' + (counts && counts[key] != null ? counts[key] : 0) + '</span></button>';
+    }).join('');
+    nav.removeAttribute('data-active-col');
+  }
+  function syncColNav(key) {
+    var nav = document.getElementById('col-nav');
+    if (!nav || nav.hidden) return;
+    if (nav.getAttribute('data-active-col') === key) return;
+    nav.setAttribute('data-active-col', key);
+    var buttons = nav.querySelectorAll('[data-col-jump]');
+    var activeBtn = null;
+    for (var j = 0; j < buttons.length; j++) {
+      var match = buttons[j].getAttribute('data-col-jump') === key;
+      buttons[j].classList.toggle('active', match);
+      if (match) { buttons[j].setAttribute('aria-current', 'true'); activeBtn = buttons[j]; }
+      else buttons[j].removeAttribute('aria-current');
+    }
+    if (activeBtn && nav.scrollWidth > nav.clientWidth) {
+      var left = activeBtn.offsetLeft;
+      if (left < nav.scrollLeft) nav.scrollLeft = left;
+      else if (left + activeBtn.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = left + activeBtn.offsetWidth - nav.clientWidth;
+    }
+  }
   function render() {
     renderFilterOptions();
     var query = state.search.trim().toLowerCase();
     var activeFilter = !!(query || state.assignee || state.runtime || state.repo);
+    var counts = {};
     boardEl.innerHTML = COLS.map(function (col) {
       var key = col[0];
       var tasks = state.tasks.filter(function (task) {
         return task.status === key && matchesFilters(task, query);
       });
+      counts[key] = tasks.length;
       var cards = tasks.map(cardHtml).join('');
       return '<section class="col" data-status="' + key + '">'
         + '<div class="col-head"><span class="swatch" style="background:' + col[2] + '"></span>'
@@ -974,7 +1020,38 @@ ${ZEUS_FAVICON_LINK}
         + '<div class="col-body">' + (cards || '<div class="empty">' + (activeFilter ? T('没有匹配的任务', 'No matching tasks') : T('暂无任务', 'No tasks')) + '</div>') + '</div>'
         + '</section>';
     }).join('');
+    renderColNav(counts);
+    updateActiveColNav();
   }
+  function updateActiveColNav() {
+    var nav = document.getElementById('col-nav');
+    if (!nav || nav.hidden) return;
+    var boardRect = boardEl.getBoundingClientRect();
+    var cols = boardEl.querySelectorAll('.col');
+    var best = null, bestDist = Infinity;
+    for (var i = 0; i < cols.length; i++) {
+      var r = cols[i].getBoundingClientRect();
+      var d = Math.abs(r.left - boardRect.left - 12);
+      if (d < bestDist) { bestDist = d; best = cols[i]; }
+    }
+    if (!best) return;
+    syncColNav(best.getAttribute('data-status'));
+  }
+  var colScrollQueued = false;
+  boardEl.addEventListener('scroll', function () {
+    if (colScrollQueued) return;
+    colScrollQueued = true;
+    requestAnimationFrame(function () { colScrollQueued = false; updateActiveColNav(); });
+  }, { passive: true });
+  document.getElementById('col-nav').addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-col-jump]') : null;
+    if (!btn) return;
+    var key = btn.getAttribute('data-col-jump');
+    var col = boardEl.querySelector('.col[data-status="' + key + '"]');
+    if (!col) return;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    col.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', inline: 'start', block: 'nearest' });
+  });
 
   /**
    * Assignee picker: a searchable list instead of a native select. The roster
@@ -1295,6 +1372,9 @@ ${ZEUS_FAVICON_LINK}
       .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
+  window.addEventListener('zeus-refresh', function () {
+    loadAll().catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  });
   function loadArtifacts(id) {
     var el = document.getElementById('d-artifacts');
     el.textContent = T('加载中…', 'Loading…');
