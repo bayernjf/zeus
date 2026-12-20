@@ -184,3 +184,44 @@ describe('audit unavailable state is explained instead of surfacing a raw 404', 
     expect(SUPERVISOR).toContain('emptyRow(auditErrorMessage(e2))');
   });
 });
+
+describe('core workspace polish pass', () => {
+  it('keeps the scheduled create action in embedded mode and wires the shell refresh to iframes', () => {
+    expect(SCHEDULED).not.toContain("top.style.display = 'none'");
+    expect(SCHEDULED).toContain("top.classList.add('embedded')");
+    expect(SCHEDULED).toContain('.top.embedded #new-btn');
+    expect(SCHEDULED).toContain("T('已启用', 'Enabled')");
+    expect(SCHEDULED).toContain('<button class="primary" data-act="run"');
+    expect(SCHEDULED).toContain('button.danger { color: var(--btn-danger-text)');
+    expect(SUPERVISOR).toContain("postToFrame($('boardFrame'), { type: 'zeus-refresh' })");
+    expect(SUPERVISOR).toContain("postToFrame($('scheduledFrame'), { type: 'zeus-refresh' })");
+    expect(BOARD).toContain("ev.data.type === 'zeus-refresh'");
+    expect(BOARD).toContain("window.addEventListener('zeus-refresh'");
+    expect(SCHEDULED).toContain("ev.data.type === 'zeus-refresh'");
+  });
+
+  it('fits six board columns on a 1440px desktop and adds a mobile column navigator', () => {
+    expect(BOARD).toContain('grid-template-columns: repeat(6, minmax(200px, 1fr));');
+    expect(BOARD).toContain('<nav id="col-nav" class="col-nav" aria-label="看板列"></nav>');
+    expect(BOARD).toContain('data-col-jump=');
+    expect(BOARD).toContain("setAttribute('aria-current', 'true')");
+    expect(BOARD).toContain('.col-nav button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px;');
+  });
+
+  it('raises chat mobile touch targets, removes duplicate runtime badges and shows a history empty state', () => {
+    expect(SUPERVISOR).toContain('.chat-suggest { min-height: 44px; padding: 10px 14px; }');
+    expect(SUPERVISOR).toContain('.chat-config-link { display: inline-flex; align-items: center; min-height: 44px;');
+    expect(SUPERVISOR).toContain('e.runtimeId && e.runtimeId !== e.name');
+    expect(SUPERVISOR).toContain('t(\'chat.pickEmployeeConv\')');
+    expect(SUPERVISOR).toContain('t(\'chat.runtimeValue\'');
+  });
+
+  it('folds legacy org panels into advanced details and humanizes org labels', () => {
+    expect(SUPERVISOR).toContain('<details class="advanced-panel">');
+    expect(SUPERVISOR).toContain('data-i18n="org.newEmployee"');
+    expect(SUPERVISOR).toContain('data-i18n="org.titleHint"');
+    expect(SUPERVISOR).toContain('tl(\'org.type.\' + e.type, e.type)');
+    expect(SUPERVISOR).toContain('tl(\'org.status.\' + (e.status || \'\'), e.status || \'—\')');
+    expect(SUPERVISOR).toContain('class="btn small org-profile-btn"');
+  });
+});

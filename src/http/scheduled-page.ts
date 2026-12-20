@@ -48,6 +48,9 @@ ${ZEUS_FAVICON_LINK}
   .nav a:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .nav a.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
   .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .top.embedded { position: static; padding: 10px 12px; border-bottom: 0; background: transparent; justify-content: flex-end; }
+  .top.embedded .brand, .top.embedded .nav, .top.embedded #token-btn { display: none; }
+  .top.embedded .tools { width: 100%; margin-left: 0; justify-content: flex-end; }
   input, select, textarea, button { font: inherit; color: var(--text); }
   input, select, textarea {
     background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-md);
@@ -59,7 +62,8 @@ ${ZEUS_FAVICON_LINK}
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-line); color: var(--text); font-weight: 600; }
   button.ghost { background: transparent; }
-  button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  button.danger { color: var(--btn-danger-text); border-color: var(--btn-danger-line); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+  button.danger:hover { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, transparent); }
   button:disabled { opacity: .5; cursor: default; }
   main { max-width: 1080px; margin: 0 auto; padding: 26px 22px 80px; }
   .lede { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
@@ -84,14 +88,15 @@ ${ZEUS_FAVICON_LINK}
   }
   .badge.on { color: var(--ok); border-color: var(--st-ok-line); background: color-mix(in srgb, var(--ok) 12%, transparent); }
   .badge.pause { color: var(--warn); border-color: var(--st-warn-line); background: color-mix(in srgb, var(--warn) 12%, transparent); }
-  .row-prompt { color: var(--muted); font-size: 13px; margin: 8px 0 10px; white-space: pre-wrap; }
+  .row-prompt { color: var(--muted); font-size: 13px; margin: 8px 0 10px; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .row-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .row-meta b { color: var(--text); font-weight: 500; }
   .row-last { margin-top: 10px; font-size: 12px; color: var(--muted); }
-  .row-last a { color: var(--accent); cursor: pointer; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); }
+  .row-last a { color: var(--accent); cursor: pointer; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); display: inline-flex; align-items: center; min-height: 32px; padding: 0 4px; }
   .row-last .err { color: var(--bad); }
-  .row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
-  .row-actions button { padding: 7px 12px; font-size: 13px; white-space: nowrap; }
+  .row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; width: 148px; }
+  .row-actions button { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+  .row-actions button.danger { margin-top: 4px; }
   .empty {
     border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 40px 24px;
     text-align: center; color: var(--muted);
@@ -187,6 +192,11 @@ ${ZEUS_FAVICON_LINK}
     .row { flex-direction: column; gap: 10px; padding: 14px; }
     .row-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }
     .row-actions button { flex: 1 1 auto; min-height: 44px; }
+    .row-actions button.danger { flex: 1 1 100%; margin-top: 0; }
+    .top.embedded { padding: 10px 12px 0; }
+    .top.embedded .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; }
+    .top.embedded #org-select { width: 100% !important; max-width: none; }
+    .top.embedded #new-btn { width: 100%; min-height: 44px; white-space: nowrap; }
     .row-last a { display: inline-flex; align-items: center; min-height: 44px; }
     .grid2 { flex-direction: column; gap: 0; }
     .overlay { padding: 16px 10px; }
@@ -363,9 +373,9 @@ ${ZEUS_FAVICON_LINK}
   /* 被看板以 ?embed=1 嵌进“定时任务”视图时，收掉自己的页头与菜单——
      标题与切换由宿主面板提供，这里只留内容，避免两层导航。 */
   if (new URLSearchParams(location.search).has('embed')) {
-    /* 收起来而不是删掉：本页脚本按 id 绑按钮，删了会拿到 null。 */
+    /* 收掉独立页面的标题/导航/令牌按钮，但保留新建任务按钮——宿主页面没有替代入口。 */
     var top = document.querySelector('header.top');
-    if (top) top.style.display = 'none';
+    if (top) top.classList.add('embedded');
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var state = {
@@ -656,7 +666,7 @@ ${ZEUS_FAVICON_LINK}
           '<div class="row-head">' + (hasUnread(p) ? '<span class="unread" title="' + T('上次跑完还没看', 'Finished since last viewed') + '"></span>' : '') +
             '<span class="row-title">' + esc(p.name) + '</span>' +
             (p.group ? '<span class="group-badge">' + esc(p.group) + '</span>' : '') +
-            '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? T('运行中', 'Active') : T('已暂停', 'Paused')) + '</span>' +
+            '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? T('已启用', 'Enabled') : T('已暂停', 'Paused')) + '</span>' +
           '</div>' +
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
           '<div class="row-meta">' +
@@ -669,10 +679,10 @@ ${ZEUS_FAVICON_LINK}
           '<div class="row-last">' + last + '</div>' +
         '</div>' +
         '<div class="row-actions">' +
-          '<button data-act="run" data-id="' + esc(p.id) + '">' + T('立即运行', 'Run now') + '</button>' +
+          '<button class="primary" data-act="run" data-id="' + esc(p.id) + '">' + T('立即运行', 'Run now') + '</button>' +
+          '<button data-act="edit" data-id="' + esc(p.id) + '">' + T('编辑', 'Edit') + '</button>' +
           '<button data-act="toggle" data-id="' + esc(p.id) + '"' + (state.editingId === p.id ? ' disabled' : '') + '>' + (p.enabled ? T('暂停', 'Pause') : T('启用', 'Enable')) + '</button>' +
           '<button data-act="history" data-id="' + esc(p.id) + '">' + T('历史', 'History') + '</button>' +
-          '<button data-act="edit" data-id="' + esc(p.id) + '">' + T('编辑', 'Edit') + '</button>' +
           '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">' + T('删除', 'Delete') + '</button>' +
         '</div>';
       return row;
@@ -1245,6 +1255,10 @@ ${ZEUS_FAVICON_LINK}
   document.getElementById('confirm-cancel').addEventListener('click', function () { closeConfirm(false); });
   document.getElementById('confirm-ok').addEventListener('click', function () { closeConfirm(true); });
   document.getElementById('confirm').addEventListener('click', function (event) { if (event.target === document.getElementById('confirm')) closeConfirm(false); });
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin || !ev.data) return;
+    if (ev.data.type === 'zeus-refresh') boot().catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
+  });
   loadSeen();
   wire();
   applyPageLanguage(window.__ZEUS_PAGE_LANG__ || (document.documentElement.lang === 'en' ? 'en' : 'zh-CN'));
