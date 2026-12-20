@@ -369,7 +369,7 @@
 - **触发条件**：① 首个真实执行 Agent 长期运行、积累可统计失败样本（同 #9 的 ≥3 真实 Agent 压测数据面，即 #40 触发条件 ①）；② 同一类失败反复发生、操作者只能靠人工翻审计的报障（#40 触发条件 ②）。
 - **建议做法（决定后）**：触发后——按真实分布定 `factor` 取值档位（当前默认 `∈(0.1,1]` fail-soft）；D2 的熔断/预算阈值开闸仍待 #9 真实压测。
 
-### #45 `src` 剩余 type-checked lint 真债（57 条，本轮不修）
+### #45 `src` 剩余 type-checked lint 真债（57 条，本轮不修）✅ 已销项（2026-12-20）
 - **现状**：`no-floating-promises` / `no-misused-promises` 已于 2026-11-05 在 `src/**`、`tests/**` 启用并清零。在仓库根用临时 `eslint.typechecked.tmp.mjs`（`recommendedTypeChecked` + `projectService`，只跑 `src`，跑完即删）复测，`src` 仍有 **57 条**本轮明确不修的告警：
   - `no-base-to-string` **32** 条：`src/core/decision-service/service.ts:361`、`src/core/persistence/sqlite-decision-store.ts:99` / `:112`——把对象或 `unknown` 直接拼进字符串，可能得到 `[object Object]`。
   - `unsafe-*` **21** 条（assignment 8 / argument 11 / call 1 / member 1）：`src/core/orchestrator/orchestrator.ts:1131`、`src/core/orchestrator/plan-flow.ts:322`、`src/mcp/stdio-client.ts:146`、`src/core/org/org-service.test.ts:60`。
@@ -378,6 +378,12 @@
 - **另计**：同一临时配置还会报 `require-await` 69 条、`restrict-template-expressions` 3 条、`no-redundant-type-constituents` 1 条、`no-unnecessary-type-assertion` 1 条；`no-unused-vars` 16 条已被现有配置关闭，不计入。这些属于“风格噪音 / 待设计”面，`src` 全量切 `recommendedTypeChecked` 前需先定口径。
 - **为什么本轮不做**：已拍板先清 promise 族与机械可修部分；上述 57 条要逐条判断是真实缺陷还是类型设计问题（尤其 `no-base-to-string` 需要补序列化而不是强转）。
 - **建议做法**：按规则分批——先修 `no-base-to-string` 32 条（补 `JSON.stringify` 或结构化访问），再处理 3 条 `prefer-promise-reject-errors` 与 1 条 `unbound-method`，最后按目录迁移 `unsafe-*`；每批单独提交并跑全量门禁。
+- **销项（2026-12-20，本条已销项）**：用同一临时 `recommendedTypeChecked` 配置复测，审查修复与新增测试后实际为 **155 条**（原 57 条为旧口径）：`no-base-to-string` 50、`unsafe-*` 99（assignment 22 / argument 56 / member 12 / call 7 / return 2）、`prefer-promise-reject-errors` 5、`unbound-method` 1。四族全部清零：
+  - `ec9c008` `no-base-to-string`：新增 `src/util/unknown-text.ts`（原始值保持 `String`，对象/数组走 `JSON.stringify`，循环结构回退标签），SQLite 行读取统一走 `unknownText`；请求 body、runtime/group、choice/level 等先窄化或拒绝非字符串，避免把 `[object Object]` 写入数据或错误消息。
+  - `0d5c033` `prefer-promise-reject-errors`：ACP / MCP stdio 客户端与 watch 通知器在 reject 前包装非 `Error` 值（分别落 `AcpError` / `McpStdioError` / `Error`）。
+  - `b76626e` `unbound-method`：orchestrator 给 `recomputeResult` 传 `() => this.now()` 箭头包装。
+  - `60de3d0` `unsafe-*`：JSON.parse 结果先作 `unknown` 校验、流事件 chunk 标 `Buffer`、预算 Map 显式泛型、plan-flow 类型谓词返回 `value is DagNode`、roster skills 用类型守卫收窄，测试侧以 `thrownMatching` 类型化非对称匹配器并补 `Array.from`/解析类型。
+  - 复测同配置 `src` 目标四族 **0 条**；剩余仅风格/设计面：`require-await` 150、`no-unnecessary-type-assertion` 51、`restrict-template-expressions` 7、`no-redundant-type-constituents` 3、`no-duplicate-type-constituents` 1（不在本条范围）。临时配置已删除，全量门禁见 handoff Recent changes。
 
 ### #46 多 Agent 上岗/席位授权（seatGrant + 首日简报）语义重设计
 - 背景：`src/onboarding/`（seatGrant 五层闸 + briefing，728 行）与 `/api/org/departments/:id/seatGrants|briefing|first-task` 在 2026-12-14（P3-09）随部门面整体退役。它服务的是"多 Agent 招聘/席位管理"：席位 → 账户 → 授权 → 带教 → 上岗五段门，外加首日简报。
