@@ -66,7 +66,8 @@ describe('board CLI', () => {
     expect(table.stdout).toBe('[todo] b-001 Ship the board @agent:codex\n');
 
     const json = await runBoardCli(['task', 'list', '--json'], { fetchImpl, token: 't' });
-    expect(JSON.parse(json.stdout)[0].id).toBe('b-001');
+    const parsed = JSON.parse(json.stdout) as Array<{ id: string }>;
+    expect(parsed[0]?.id).toBe('b-001');
   });
 
   it('moves and claims a card', async () => {

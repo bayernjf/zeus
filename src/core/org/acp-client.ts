@@ -349,7 +349,7 @@ export class AcpClient {
     child.stdin.on('error', error => {
       this.failAll(new AcpError(`ACP stdin error: ${error.message}`));
     });
-    child.stderr.on('data', chunk => {
+    child.stderr.on('data', (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-STDERR_TAIL_BYTES);
     });
     child.on('exit', code => {

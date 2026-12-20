@@ -114,7 +114,9 @@ export class McpStdioClient {
       if (!line.trim()) return;
       let message: { id?: unknown; result?: unknown; error?: { code: number; message: string } };
       try {
-        message = JSON.parse(line);
+        const parsed: unknown = JSON.parse(line);
+        if (typeof parsed !== 'object' || parsed === null) return;
+        message = parsed as { id?: unknown; result?: unknown; error?: { code: number; message: string } };
       } catch {
         return;
       }
@@ -141,7 +143,7 @@ export class McpStdioClient {
     child.stdin.on('error', error => {
       this.failAll(new McpStdioError(`stdio MCP stdin error: ${error.message}`));
     });
-    child.stderr.on('data', chunk => {
+    child.stderr.on('data', (chunk: Buffer) => {
       // Diagnostics only; stdout is the sole JSON-RPC channel. Keep a bounded
       // tail on the instance so an early-exit error can carry local evidence.
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-STDERR_TAIL_BYTES);

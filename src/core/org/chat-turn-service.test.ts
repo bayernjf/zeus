@@ -98,7 +98,7 @@ function fakeAcpSpawn(scenario: Scenario): typeof import('node:child_process').s
     };
 
     const stdin = new Writable({
-      write(chunk, _encoding, callback) {
+      write(chunk: Buffer, _encoding, callback) {
         try {
           const parsed = JSON.parse(chunk.toString()) as { id?: number | string; method?: string; result?: unknown };
           if (pendingPermissionPromptId !== undefined && parsed.id === 'perm-1' && parsed.result !== undefined) {

@@ -113,7 +113,7 @@ function parseIpv6(host: string): number[] | undefined {
   }
   const fill = 8 - headWords.length - tailWords.length;
   if (fill < 1) return undefined;
-  return wordsToBytes([...headWords, ...new Array(fill).fill(0), ...tailWords]);
+  return wordsToBytes([...headWords, ...Array.from({ length: fill }, () => 0), ...tailWords]);
 }
 
 function ipv4BlockedReason(octets: [number, number, number, number]): string | undefined {

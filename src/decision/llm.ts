@@ -302,7 +302,7 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   const end = candidate.lastIndexOf('}');
   if (start === -1 || end === -1 || end <= start) return null;
   try {
-    const parsed = JSON.parse(candidate.slice(start, end + 1));
+    const parsed: unknown = JSON.parse(candidate.slice(start, end + 1));
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;

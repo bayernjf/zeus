@@ -1174,7 +1174,9 @@ export class Orchestrator {
     this.intents = new Map(snapshot.intents.map(intent => [intent.intentId, structuredClone(intent)]));
     this.requests = new Map(snapshot.requests.map(({ intentId, request }) => [intentId, structuredClone(request)]));
     // S4: absent in snapshots written by older versions — fresh counters then.
-    this.budgets = snapshot.budgets ? new Map(Object.entries(snapshot.budgets)) : new Map();
+    this.budgets = snapshot.budgets
+      ? new Map<string, IntentBudget>(Object.entries<IntentBudget>(snapshot.budgets))
+      : new Map<string, IntentBudget>();
   }
 
   /** E6.2: write the operator's conflict settlement back into the stored intent. */

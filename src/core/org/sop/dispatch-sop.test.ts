@@ -84,7 +84,7 @@ describe('SOP dispatch gate (fail-closed B)', () => {
     await expect(service.dispatch(task.id, stubExecutor)).rejects.toMatchObject({
       code: ORG_ERROR_CODES.SOP_MISSING,
       retryable: false,
-      details: expect.objectContaining({ workflow: 'mystery-flow' }),
+      details: expect.objectContaining({ workflow: 'mystery-flow' }) as unknown,
     });
     // The task never left pending and the reason was recorded.
     const pending = service.getTask(task.id);
@@ -109,8 +109,8 @@ describe('SOP dispatch gate (fail-closed B)', () => {
       retryable: false,
       details: expect.objectContaining({
         skillId: SKILL_IDS.contentProduction,
-        missingTools: expect.arrayContaining([AGENT_WORLD_TOOLS.getRun]),
-      }),
+        missingTools: expect.arrayContaining([AGENT_WORLD_TOOLS.getRun]) as unknown,
+      }) as unknown,
     });
     const pending = service.getTask(task.id);
     expect(pending.status).toBe('pending');

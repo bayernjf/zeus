@@ -131,7 +131,7 @@ function fakeAcpSpawn(
     };
 
     const stdin = new Writable({
-      write(chunk, _encoding, callback) {
+      write(chunk: Buffer, _encoding, callback) {
         const text = chunk.toString();
         sent.push(text);
         try {

@@ -23,6 +23,9 @@ import { MemoryPolicyStore } from '../grading/policy-loader.js';
 import { DEFAULT_POLICY_V1 } from '../grading/default-policy.js';
 import type { DecisionRequest } from '../grading/policy.js';
 
+const thrownMatching = (shape: Record<string, unknown>): Error =>
+  expect.objectContaining(shape) as unknown as Error;
+
 function makeDecisionService(): DecisionService {
   const policyStore = new MemoryPolicyStore();
   policyStore.put(DEFAULT_POLICY_V1);
@@ -120,24 +123,24 @@ describe('OrgService organizations (T-M2-01)', () => {
     expect(org.version).toBe(1);
     // duplicate name conflicts
     expect(() => service.createOrganization({ name: 'Acme Shop' })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.ORGANIZATION_CONFLICT }),
+      thrownMatching({ code: ORG_ERROR_CODES.ORGANIZATION_CONFLICT }),
     );
   });
 
   it('validates name and scaleTier', () => {
     const { service } = makeService();
     expect(() => service.createOrganization({ name: '  ' })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
     expect(() => service.createOrganization({ name: 'x', scaleTier: 'galaxy' as never })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
   });
 
   it('rejects an unknown parent organization', () => {
     const { service } = makeService();
     expect(() => service.createOrganization({ name: '分部', parentId: 'org:missing' })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }),
+      thrownMatching({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }),
     );
   });
 });
@@ -180,7 +183,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
         payload: { x: 1 },
         employeeId: 'emp-other-org',
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
   });
 
   it('runs the full pending→dispatched→running→done loop for an employee', async () => {
@@ -415,7 +418,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
       createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
     });
     await expect(svc.claimResume(task.id)).rejects.toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
+      thrownMatching({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
     );
     // The task must stay parked, not be transitioned to running.
     expect(svc.getTask(task.id).status).toBe('awaiting_decision');
@@ -441,7 +444,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     const refs: { svc?: OrgService; taskId?: string } = {};
     const wrappedDecisions = new Proxy(realDecisions, {
       get(target, prop, receiver) {
-        const value = Reflect.get(target, prop, receiver);
+        const value: unknown = Reflect.get(target, prop, receiver);
         if (prop === 'approve') {
           return (...args: Parameters<DecisionService['approve']>) => {
             // A cancel lands during the in-flight verdict, before resume returns.
@@ -449,7 +452,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
             return (value as DecisionService['approve']).apply(target, args);
           };
         }
-        return typeof value === 'function' ? value.bind(target) : value;
+        return typeof value === 'function' ? (value.bind(target) as unknown) : value;
       },
     });
     const service = new OrgService({
@@ -478,7 +481,7 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     // The approve path fires the cancel, so resume must refuse to resume.
     await expect(
       service.resume(task.id, publishExecutor, { decision: 'approve', approver: 'own1' }),
-    ).rejects.toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }));
+    ).rejects.toThrow(thrownMatching({ code: ORG_ERROR_CODES.TASK_CONFLICT }));
     // The cancel is authoritative: the task stays cancelled, never running/done.
     expect(service.getTask(task.id).status).toBe('cancelled');
   });
@@ -581,23 +584,23 @@ describe('OrgService dispatcher (T-M2-03)', () => {
       service.createTask({
         organizationId: orgId, title: '重复依赖', payload: {}, dependsOn: [first.id, first.id],
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     expect(() =>
       service.createTask({
         organizationId: orgId, title: '缺依赖', payload: {}, dependsOn: ['task-missing'],
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     const other = service.createOrganization({ name: '跨组织', scaleTier: 'small' });
     const foreign = service.createTask({ organizationId: other.id, title: '外部任务', payload: {} });
     expect(() =>
       service.createTask({
         organizationId: orgId, title: '跨组织依赖', payload: {}, dependsOn: [foreign.id],
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
 
     // The dependency gate precedes position matching: the task stays pending.
     expect(() => service.claim(second.id)).toThrow(
-      expect.objectContaining({
+      thrownMatching({
         code: ORG_ERROR_CODES.TASK_BLOCKED,
         retryable: true,
         details: { blockedBy: [first.id] },
@@ -635,7 +638,7 @@ describe('OrgService goals and templates (F5.1/F5.3)', () => {
         title: '未知模板',
         templateRef: 'missing-template',
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     expect(() =>
       service.createGoal({
         organizationId: org.id,
@@ -644,7 +647,7 @@ describe('OrgService goals and templates (F5.1/F5.3)', () => {
         taskTemplate: { title: '单任务' },
       }),
     ).toThrow(
-      expect.objectContaining({
+      thrownMatching({
         code: ORG_ERROR_CODES.VALIDATION_FAILED,
         message: 'taskTemplate and templateRef are mutually exclusive',
       }),
@@ -661,7 +664,7 @@ describe('OrgService goals and templates (F5.1/F5.3)', () => {
     // Re-introducing a ref while the retained single template is still set
     // fails instead of silently keeping two expansion sources.
     expect(() => service.updateGoal(goal.id, { templateRef: 'weekly-report' })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
   });
 });
@@ -685,7 +688,7 @@ describe('OrgService threshold configuration (T-M2-04)', () => {
     const decisions = makeDecisionService();
     const { service } = makeService(decisions);
     await expect(service.applyThresholds({ d1MaxAmount: 9000, d2MaxAmount: 1000 })).rejects.toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
   });
 
@@ -755,13 +758,13 @@ describe('OrgService goals (F5.1)', () => {
     expect(goal.status).toBe('active');
     expect(() =>
       service.createGoal({ organizationId: 'org:nope', title: 'x' }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }));
     expect(() =>
       service.createGoal({ organizationId: org.id, title: '   ' }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     expect(() =>
       service.listGoals('org:nope'),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.ORGANIZATION_NOT_FOUND }));
   });
 
   it('stores a UTC weekly trigger and a one-task template', () => {
@@ -794,7 +797,7 @@ describe('OrgService goals (F5.1)', () => {
         period: 'weekly',
         schedule: { hourUtc: 9, minuteUtc: 0 },
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     expect(() =>
       service.createGoal({
         organizationId: org.id,
@@ -802,7 +805,7 @@ describe('OrgService goals (F5.1)', () => {
         period: 'daily',
         schedule: { hourUtc: 9, minuteUtc: 0, weekdayUtc: 2 },
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     expect(() =>
       service.createGoal({
         organizationId: org.id,
@@ -810,7 +813,7 @@ describe('OrgService goals (F5.1)', () => {
         period: 'once',
         schedule: { hourUtc: 9, minuteUtc: 0 },
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
 
     const goal = service.createGoal({
       organizationId: org.id,
@@ -819,10 +822,10 @@ describe('OrgService goals (F5.1)', () => {
       taskTemplate: { requiredSkill: 'ops' },
     });
     expect(() => service.updateGoal(goal.id, { period: 'weekly' })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
     expect(() => service.updateGoal(goal.id, { period: 'once' })).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
     const weekly = service.updateGoal(goal.id, {
       period: 'weekly',
@@ -855,17 +858,17 @@ describe('OrgService goals (F5.1)', () => {
     expect(patched.projectId).toBeUndefined();
     expect(patched.updatedAt).toBe('2026-10-22T00:00:00.000Z');
     expect(() => service.getGoal('goal-nope')).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.GOAL_NOT_FOUND }),
+      thrownMatching({ code: ORG_ERROR_CODES.GOAL_NOT_FOUND }),
     );
     expect(() =>
       service.updateGoal(goal.id, { period: 'monthly' as never }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
     service.deleteGoal(goal.id);
     expect(() => service.getGoal(goal.id)).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.GOAL_NOT_FOUND }),
+      thrownMatching({ code: ORG_ERROR_CODES.GOAL_NOT_FOUND }),
     );
     expect(() => service.deleteGoal(goal.id)).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.GOAL_NOT_FOUND }),
+      thrownMatching({ code: ORG_ERROR_CODES.GOAL_NOT_FOUND }),
     );
   });
 });
@@ -925,7 +928,7 @@ describe('OrgService cancelled state and employee budgets (Phase 2 increment fiv
     const res = await service.dispatch(task.id, { run: async () => ({ outcome: 'complete' }) });
     expect(res.task.status).toBe('done');
     expect(() => service.cancel(task.id)).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
+      thrownMatching({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
     );
   });
 
