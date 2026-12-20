@@ -148,3 +148,39 @@ describe('embedded pages follow the supervisor language and avoid native confirm
     expect(SUPERVISOR).toContain('if (head) head.hidden = !emp;');
   });
 });
+
+describe('supervisor admin views stay usable on phones', () => {
+  it('turns data-driven tables into labelled cards on small screens', () => {
+    expect(SUPERVISOR).toContain('function enhanceResponsiveTables(root)');
+    expect(SUPERVISOR).toContain("table.classList.add('responsive-table')");
+    expect(SUPERVISOR).toContain("firstRow.classList.add('responsive-table-head')");
+    expect(SUPERVISOR).toContain("cell.setAttribute('data-label', headers[index])");
+    expect(SUPERVISOR).toContain('observeResponsiveTables()');
+    expect(SUPERVISOR).toContain('.main table.responsive-table tr { display: grid;');
+    expect(SUPERVISOR).toContain('.main table.responsive-table td::before');
+  });
+
+  it('collapses inline grids, wraps panel headers and styles the connector declaration form', () => {
+    expect(SUPERVISOR).toContain('.main .grid[style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }');
+    expect(SUPERVISOR).toContain('.panel h2 { flex-wrap: wrap; align-items: flex-start;');
+    expect(SUPERVISOR).toContain('.decl-form .grid2 { display: grid; grid-template-columns: 150px minmax(0, 1fr);');
+    expect(SUPERVISOR).toContain('.decl-form .grid2 { grid-template-columns: minmax(0, 1fr); gap: 4px; }');
+    expect(SUPERVISOR).toContain('.body > .row.inline { display: flex; flex-wrap: wrap;');
+  });
+
+  it('keeps mobile form controls and audit filters touch-sized', () => {
+    expect(SUPERVISOR).toContain('.main .btn, .main .btn.small { min-height: 44px; white-space: normal;');
+    expect(SUPERVISOR).toContain('.audit-filter select, .audit-filter input { flex: 1 1 140px;');
+  });
+});
+
+
+describe('audit unavailable state is explained instead of surfacing a raw 404', () => {
+  it('maps a missing audit route to a configuration hint in both languages', () => {
+    expect(SUPERVISOR).toContain('"audit.notEnabled": "审计日志未启用（服务端未设置 ZEUS_AUDIT_FILE）"');
+    expect(SUPERVISOR).toContain('"audit.notEnabled": "Audit log is not enabled (ZEUS_AUDIT_FILE is not set on the server)"');
+    expect(SUPERVISOR).toContain('function auditErrorMessage(e)');
+    expect(SUPERVISOR).toContain("if (e && e.status === 404) return t('audit.notEnabled')");
+    expect(SUPERVISOR).toContain('emptyRow(auditErrorMessage(e2))');
+  });
+});

@@ -28,6 +28,7 @@ export ZEUS_HOST=127.0.0.1
 # instance, the code default and nudge's default base URL all agree.
 export ZEUS_PORT=8787
 export ZEUS_DB_FILE="$ROOT/data/zeus.sqlite"
+export ZEUS_AUDIT_FILE="$ROOT/data/audit.jsonl"
 export ZEUS_DECISION_AUDIT_FILE="$ROOT/data/decision-audit.jsonl"
 export ZEUS_WORKSPACE_ROOT="$ROOT/data/workspaces"
 export ZEUS_WORKSPACE_ALLOWED_REPOS="$SIBLINGS/bayjf,$SIBLINGS/nudge,$ROOT,$SIBLINGS/git-e2e-test,$SIBLINGS/pr-helper-git-sync-test"
