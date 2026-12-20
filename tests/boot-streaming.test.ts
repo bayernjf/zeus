@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bootRuntime } from '../src/state/boot.js';
-import type { ProgressEvent } from '../src/orchestrator/progress.js';
+import type { ProgressEvent } from '../src/core/orchestrator/progress.js';
 
 /**
  * S15 V2 (design-streaming §5): in a booted runtime a working frame carrying an

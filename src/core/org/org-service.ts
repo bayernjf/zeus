@@ -936,11 +936,33 @@ export class OrgService {
     } else if (this.decisions) {
       decision = await this.decisions.get(task0.decisionId);
       // The decision may have been settled straight through the decision face,
-      // bypassing this route's approval argument. Judge whoever signed it.
+      // bypassing this route's approval argument. Judge whoever signed it. A
+      // task parked on a blocking decision is resumed only by an approval
+      // signature: a settled record with no signature (an SLA timeout-close,
+      // or an auto verdict) was never approved by a judgeable approver, so it
+      // must not be replayed as an approval. Fail closed instead of moving the
+      // task to running on an unsigned or missing decision.
       const settledBy = decision?.approvals?.at(-1)?.approver;
-      if (settledBy) await this.assertApprovalAuthority(task0, settledBy);
+      if (settledBy === undefined) {
+        throw new OrgServiceError(
+          EC.TASK_CONFLICT,
+          `decision ${task0.decisionId} carries no approval signature; task ${task0.id} cannot be resumed without one`,
+        );
+      }
+      await this.assertApprovalAuthority(task0, settledBy);
     }
-    const task = this.transition(task0, 'running', 'resumed after decision');
+    // C-5: an owner cancel may have landed while we were awaiting the decision
+    // verdict above. The transition must not be driven from the stale `task0`:
+    // re-read and refuse if the task is no longer awaiting_decision, so a
+    // terminal cancelled row is not overwritten back to running.
+    const live = this.getTask(taskId);
+    if (live.status !== 'awaiting_decision') {
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `task ${taskId} left awaiting_decision (now ${live.status}) and cannot be resumed`,
+      );
+    }
+    const task = this.transition(live, 'running', 'resumed after decision');
     return { task, ...(decision ? { decision } : {}) };
   }
 
@@ -951,11 +973,23 @@ export class OrgService {
    * tasks (no employee) are untouched — that path is retired with P3-07.
    */
   private async assertApprovalAuthority(task: OrgTask, approver: string): Promise<void> {
+    // No employee (the legacy position path), or no roster/decisions wired: the
+    // escalation walk does not apply, so there is nothing to judge here.
     if (!task.employeeId || !task.decisionId || !this.roster || !this.decisions) return;
     const employee = this.roster.getEmployee(task.employeeId);
-    if (!employee) return;
+    if (!employee) {
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `cannot resume task ${task.id}: employee ${task.employeeId} no longer resolves`,
+      );
+    }
     const record = await this.decisions.get(task.decisionId);
-    if (!record) return;
+    if (!record) {
+      throw new OrgServiceError(
+        EC.TASK_CONFLICT,
+        `cannot resume task ${task.id}: decision ${task.decisionId} is missing`,
+      );
+    }
     const employees = this.roster.listEmployees?.(employee.organizationId) ?? [];
     const verdict = approvalAuthority(employee, record.grade, approver, employees);
     if (!verdict.allowed) {
@@ -1182,6 +1216,11 @@ export class OrgService {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
     this.settleWorkspace(task);
+    // A-3: a rejected run is re-claimed on the next dispatch, and the runner
+    // replays its durable action cache. Without clearing it the re-run would
+    // re-play the settled CLI results instead of spawning again. Discard this
+    // task's cached effects so the next run re-executes them.
+    this.actionStoreFor(taskId).clear();
     const {
       workspacePath: _workspacePath,
       decisionId: _decisionId,
@@ -1258,6 +1297,10 @@ export class OrgService {
   }
 
   private reopenForPipeline(task: OrgTask, note: string): OrgTask {
+    // A-3: a retried / re-run pipeline step re-claims the task and replays its
+    // action cache; clear it so the re-run re-spawns rather than re-reading the
+    // settled results of the previous attempt.
+    this.actionStoreFor(task.id).clear();
     const {
       error: _error,
       failedKind: _failedKind,
@@ -1393,6 +1436,17 @@ export class OrgService {
       // gate is a business failure — the same model output would fail it
       // again — and the worktree is archived so the report survives.
       const gate = await this.runAuditGate(task);
+      // A-7: the gate is the one real await after the runner settled. An owner
+      // cancel that lands during it is authoritative: re-read and hand back the
+      // current terminal row instead of driving the settlement from the stale
+      // running task (which would overwrite the cancelled row back to done/failed).
+      // No controller is active here, so a cancel already settled the worktree
+      // itself — do not settle it a second time.
+      const afterGate = this.store.getTask(task.id);
+      if (!afterGate || afterGate.status !== 'running') {
+        settleBranch(afterGate?.status === 'cancelled' ? 'canceled' : 'failed');
+        return { task: afterGate! };
+      }
       const gatedResult = this.withAuditGate(settlement.result, gate);
       if (gate && gate.status === 'failed') {
         const workspaceArtifact = this.settleWorkspace(task);

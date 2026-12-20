@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ConcurrencyMetrics, percentile } from '../src/orchestrator/metrics.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DispatchPort, TargetLookup } from '../src/orchestrator/types.js';
+import { ConcurrencyMetrics, percentile } from '../src/core/orchestrator/metrics.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DispatchPort, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 

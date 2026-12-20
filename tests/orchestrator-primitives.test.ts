@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mergeBranches } from '../src/orchestrator/merge.js';
-import { aggregate, extractPositions, extractStance } from '../src/orchestrator/aggregate.js';
-import { detectConflicts } from '../src/orchestrator/conflict.js';
-import type { BranchOutcome } from '../src/orchestrator/types.js';
+import { mergeBranches } from '../src/core/orchestrator/merge.js';
+import { aggregate, extractPositions, extractStance } from '../src/core/orchestrator/aggregate.js';
+import { detectConflicts } from '../src/core/orchestrator/conflict.js';
+import type { BranchOutcome } from '../src/core/orchestrator/types.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 
 function statusEvent(executor: string, state: TaskState): A2AEvent {

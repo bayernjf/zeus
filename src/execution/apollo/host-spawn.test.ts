@@ -28,4 +28,26 @@ describe('hostSpawn environment', () => {
       }
     }
   });
+
+  it('hands the child exactly the provided env in replace mode without inheriting the host', async () => {
+    const result = await hostSpawn(
+      [
+        process.execPath,
+        '-e',
+        'console.log(JSON.stringify({ HOME: process.env.HOME ?? null, PATH: process.env.PATH ?? null }))',
+      ],
+      {
+        cwd: process.cwd(),
+        signal: new AbortController().signal,
+        timeoutMs: 30_000,
+        env: { HOME: '/tmp/fake-home' },
+        envMode: 'replace',
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    const parsed = JSON.parse(result.output.trim()) as { HOME: string | null; PATH: string | null };
+    expect(parsed.HOME).toBe('/tmp/fake-home');
+    // PATH is always in the host env; in replace mode it must not leak through.
+    expect(parsed.PATH).toBeNull();
+  });
 });

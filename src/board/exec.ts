@@ -125,13 +125,26 @@ export async function runBoardTask(
   if (task.status === 'done') {
     throw new BoardExecutionError('done cards are terminal; create a new card', 'BOARD_EXEC_CONFLICT');
   }
+  // A-2: a rejected or reopened run is put back to `pending` (and its cached
+  // effects are cleared, see org rejectTaskReview/reopenForPipeline). Such a
+  // run is re-claimable, so it must not be treated as an "active run" that
+  // blocks the card. Only a run that is actually in flight (running /
+  // awaiting / review) refuses; a pending one is re-claimed below rather than
+  // being left with no way to re-run. A pending task is by definition out of
+  // the worker queue — only claimed/running tasks are ever enqueued — so the
+  // re-claim cannot race a queued execution.
+  let reclaimTask: OrgTask | undefined;
   if (task.execution) {
     const previous = deps.org.getTask(task.execution.orgTaskId);
     if (!TERMINAL.has(previous.status)) {
-      throw new BoardExecutionError(
-        `card already has an active run ${previous.id} (${previous.status})`,
-        'BOARD_EXEC_CONFLICT',
-      );
+      if (previous.status === 'pending') {
+        reclaimTask = previous;
+      } else {
+        throw new BoardExecutionError(
+          `card already has an active run ${previous.id} (${previous.status})`,
+          'BOARD_EXEC_CONFLICT',
+        );
+      }
     }
   }
   const dependsOn = task.dependsOn ?? [];
@@ -160,37 +173,74 @@ export async function runBoardTask(
     .map((depId) => deps.board.get(depId).execution?.orgTaskId)
     .filter((value): value is string => Boolean(value));
 
-  const previousAttempts = task.execution ? 1 : 0;
+  // A-1: the card's runs are numbered by how many it already owns, not by a
+  // binary 0/1. A binary counter capped the idempotency key at `run:1`, so a
+  // card that failed twice replayed its own stale run on every further attempt
+  // and could never execute again. Count the runs by idempotency-key prefix so
+  // each re-run after a failure claims a fresh, unique key.
+  const runPrefix = `board:${task.id}:run:`;
+  const previousAttempts = deps.org
+    .listTasks()
+    .filter(t => t.idempotencyKey?.startsWith(runPrefix))
+    .length;
   let orgTask: OrgTask;
   try {
-    orgTask = deps.org.createTask({
-      organizationId: employee.organizationId,
-      title: task.title,
-      employeeId: employee.id,
-      payload: {
-        system: 'apollo',
-        runtimeId,
-        instruction: instructionFor(task, options.instruction),
-        staffId: employee.staffId,
-      },
-      workspace: {
-        baseRepo: repo,
-        ...(options.baseRef ? { baseRef: options.baseRef } : {}),
-        policy: 'archive',
-      },
-      // A card run hands its work back through review: the merged commit is the
-      // deliverable, and an unreviewed run archives the worktree without ever
-      // merging it. Fire-and-forget callers must pass `review: false` explicitly.
-      ...(options.review === false ? {} : { reviewRequired: true }),
-      ...(orgDeps.length ? { dependsOn: orgDeps } : {}),
-      idempotencyKey: `board:${task.id}:run:${previousAttempts}`,
-    });
-
-    if (deps.worker) {
-      const claimed = deps.org.claim(orgTask.id);
-      if (claimed.status === 'running') deps.worker.enqueue(orgTask.id);
+    if (reclaimTask) {
+      // A-2: re-claim the rejected / reopened run rather than filing a new one.
+      // Its cached CLI effects were cleared when it was put back to pending, so
+      // the next claim re-executes them instead of replaying the settled results.
+      orgTask = reclaimTask;
+      if (deps.worker) {
+        const claimed = deps.org.claim(orgTask.id);
+        if (claimed.status === 'running') deps.worker.enqueue(orgTask.id);
+      } else {
+        await deps.org.dispatch(orgTask.id, deps.executor!);
+      }
     } else {
-      await deps.org.dispatch(orgTask.id, deps.executor!);
+      orgTask = deps.org.createTask({
+        organizationId: employee.organizationId,
+        title: task.title,
+        employeeId: employee.id,
+        payload: {
+          system: 'apollo',
+          runtimeId,
+          instruction: instructionFor(task, options.instruction),
+          staffId: employee.staffId,
+        },
+        workspace: {
+          baseRepo: repo,
+          ...(options.baseRef ? { baseRef: options.baseRef } : {}),
+          policy: 'archive',
+        },
+        // A card run hands its work back through review: the merged commit is
+        // the deliverable, and an unreviewed run archives the worktree without
+        // ever merging it. Fire-and-forget callers must pass `review: false`
+        // explicitly.
+        ...(options.review === false ? {} : { reviewRequired: true }),
+        ...(orgDeps.length ? { dependsOn: orgDeps } : {}),
+        idempotencyKey: `board:${task.id}:run:${previousAttempts}`,
+      });
+
+      if (deps.worker) {
+        // Capture freshness before the claim: `claim` mutates a pending task to
+        // running in place, so the replay check must read the status it had when
+        // `createTask` returned, not after the claim rewrote it.
+        const wasFresh = orgTask.status === 'pending';
+        const claimed = deps.org.claim(orgTask.id);
+        if (claimed.status === 'running') {
+          deps.worker.enqueue(orgTask.id);
+        } else if (!wasFresh) {
+          // A-1: `createTask` replayed an existing run (a terminal / in-flight
+          // task, not a fresh pending one) and the claim did not start it. Rather
+          // than hand back a 202/200 that never ran, surface the conflict.
+          throw new BoardExecutionError(
+            `run ${orgTask.id} is ${claimed.status}, not a fresh run; it cannot be re-run`,
+            'BOARD_EXEC_CONFLICT',
+          );
+        }
+      } else {
+        await deps.org.dispatch(orgTask.id, deps.executor!);
+      }
     }
   } catch (error) {
     // The card already moved; do not strand it in in_progress without a run.

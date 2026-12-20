@@ -7,8 +7,9 @@
  *   - the prompt carries the employee's identity, the selected skill manuals
  *     and the recent transcript, because none of the registered harnesses
  *     resume a session (`sessionResume: false` across the registry);
- *   - the spawned runtime gets `ZEUS_BOARD_URL` / `ZEUS_BOARD_TOKEN` in its
- *     environment so the Apollo board skill can actually call the board.
+ *   - the spawned runtime gets a restricted environment (base keys + its
+ *     runtime's allow-list + the board URL) so it can call the board without
+ *     inheriting the host's ZEUS_*TOKEN*, DB paths or cloud credentials.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ import type { RuntimeCommandPolicy } from '../../execution/apollo/agent-runtime/
 import { describeRateLimit, detectRateLimit } from '../../execution/apollo/agent-runtime/rate-limit.js';
 import { classifyRunFailure, RunFailure } from './run-failure.js';
 import { PROMPT_OUTPUT_LIMIT, stripRuntimeBanner, type PromptSpawnResult } from './scheduled-prompt-exec.js';
+import { buildChatChildEnv } from './chat-workspace.js';
 import type { ChatMessage, Conversation } from './chat-store.js';
 
 /** One answer may take minutes; ten is the point where a hung CLI is the story. */
@@ -36,6 +38,8 @@ export interface ChatTurnSpawnOpts {
   signal: AbortSignal;
   timeoutMs: number;
   env?: Record<string, string>;
+  /** 'replace' hands the child exactly `env`; default 'merge' layers `env` over the host environment. */
+  envMode?: 'merge' | 'replace';
 }
 
 export type ChatTurnSpawn = (command: string[], opts: ChatTurnSpawnOpts) => Promise<PromptSpawnResult>;
@@ -172,7 +176,7 @@ export interface ChatTurnExecutorDeps {
   fallbackRuntime?: string | undefined;
   timeoutMs?: number | undefined;
   now?: (() => Date) | undefined;
-  /** Extra env handed to the runtime (board URL + token for the board skill). */
+  /** Extra env handed to the runtime (the board URL for the board skill). */
   env?: (() => Record<string, string>) | undefined;
 }
 
@@ -219,11 +223,17 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      // M10c: the one-shot child gets base keys + its runtime's allow-list +
+      // safe extras only, never the inherited process.env that carries
+      // ZEUS_*TOKEN*, DB paths or cloud credentials. 'replace' stops hostSpawn
+      // from layering that allow-list back over the host environment.
+      const env = buildChatChildEnv({ runtimeId: runtime, extraEnv: deps.env?.() });
       const result = await deps.spawn(argv, {
         cwd: dir,
         signal: controller.signal,
         timeoutMs,
-        ...(deps.env ? { env: deps.env() } : {}),
+        env,
+        envMode: 'replace',
       });
       const text = stripRuntimeBanner(result.output.trim());
       if (result.timedOut) {

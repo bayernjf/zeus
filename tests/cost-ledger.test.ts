@@ -15,8 +15,8 @@ import {
   emptyCostBudget,
   recordAdmitted,
   recordSettled,
-} from '../src/orchestrator/cost-ledger.js';
-import type { CostLimit } from '../src/orchestrator/cost-ledger.js';
+} from '../src/core/orchestrator/cost-ledger.js';
+import type { CostLimit } from '../src/core/orchestrator/cost-ledger.js';
 
 const NOW = 1_000_000;
 const WINDOW = 60_000;

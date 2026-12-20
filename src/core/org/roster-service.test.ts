@@ -65,6 +65,14 @@ describe('RosterService teams', () => {
       expect.objectContaining({ code: EC.TEAM_NAME_CONFLICT }),
     );
   });
+
+  it('refuses to create a team whose id already exists', () => {
+    const { service } = setup();
+    const existing = makeTeam(service, 'Engineering');
+    expect(() =>
+      service.createTeam({ organizationId: 'org-1', id: existing.id, name: 'Renamed' }),
+    ).toThrow(expect.objectContaining({ code: EC.TEAM_CONFLICT }));
+  });
 });
 
 describe('RosterService employees', () => {
@@ -104,8 +112,47 @@ describe('RosterService employees', () => {
     ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_NAME_CONFLICT }));
   });
 
+  it('refuses to create an employee whose id already exists in the same org', () => {
+    const { service } = setup();
+    const existing = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Alice',
+      type: 'human',
+    });
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-1', id: existing.id, name: 'Alice Renamed', type: 'human' }),
+    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_CONFLICT }));
+    expect(service.getEmployee(existing.id)?.name).toBe('Alice');
+  });
+
+  it('refuses to create an employee whose id already exists in another org', () => {
+    const { service, orgs } = setup();
+    const existing = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Alice',
+      type: 'human',
+    });
+    orgs.putOrganization({
+      format: 'zeus-organization',
+      version: 1,
+      id: 'org-2',
+      name: 'Other Org',
+      scaleTier: 'small',
+      code: 'oth',
+      createdAt: AT,
+    });
+    expect(() =>
+      service.createEmployee({ organizationId: 'org-2', id: existing.id, name: 'Bob', type: 'human' }),
+    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_CONFLICT }));
+    // The stolen row must stay in its original org with its original name.
+    const stolen = service.getEmployee(existing.id)!;
+    expect(stolen.organizationId).toBe('org-1');
+    expect(stolen.name).toBe('Alice');
+  });
+
   it('requires a teamId and runtimeId for an agent employee', () => {
     const { service } = setup();
+    makeTeam(service);
     expect(() =>
       service.createEmployee({ organizationId: 'org-1', name: 'A', type: 'agent', profile: { runtimeId: 'codex' } }),
     ).toThrow(/requires a teamId/);
@@ -255,6 +302,56 @@ describe('RosterService employees', () => {
     expect(updated.name).toBe('A Prime');
     expect(updated.status).toBe('disabled');
     expect(updated.staffId).toBe(a.staffId); // immutable
+  });
+
+  it('refuses an employee on a team that does not exist (C-4)', () => {
+    const { service } = setup();
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'A',
+        type: 'agent',
+        teamId: 'team-ghost',
+        profile: { runtimeId: 'codex' },
+      }),
+    ).toThrow(expect.objectContaining({ code: EC.TEAM_NOT_FOUND }));
+
+    // An existing employee cannot be moved onto a missing team either; before
+    // C-4 the update silently wrote the dangling reference.
+    makeTeam(service);
+    const b = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'B',
+      type: 'agent',
+      teamId: 'team-1',
+      profile: { runtimeId: 'codex' },
+    });
+    expect(() => service.updateEmployee(b.id, { teamId: 'team-ghost' })).toThrow(
+      expect.objectContaining({ code: EC.TEAM_NOT_FOUND }),
+    );
+  });
+
+  it('refuses a team that belongs to another organization (C-4)', () => {
+    const { service, orgs } = setup();
+    orgs.putOrganization({
+      format: 'zeus-organization',
+      version: 1,
+      id: 'org-2',
+      name: 'Other Org',
+      scaleTier: 'small',
+      code: 'oth',
+      createdAt: AT,
+    });
+    const otherTeam = service.createTeam({ organizationId: 'org-2', name: 'Other Team' });
+    expect(() =>
+      service.createEmployee({
+        organizationId: 'org-1',
+        name: 'A',
+        type: 'agent',
+        teamId: otherTeam.id,
+        profile: { runtimeId: 'codex' },
+      }),
+    ).toThrow(expect.objectContaining({ code: EC.VALIDATION_FAILED }));
   });
 });
 

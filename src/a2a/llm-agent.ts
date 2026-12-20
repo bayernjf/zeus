@@ -17,6 +17,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { guardedFetch } from '../util/outbound-dns.js';
 
 export type LlmAgentOptions = {
   port?: number;
@@ -109,7 +110,7 @@ function textOf(params: unknown): string {
 
 /** Resolve the alias to a concrete upstream call target, via the hub. */
 async function resolveAssignment(hubUrl: string, hubToken: string, alias: string): Promise<HubAssignment> {
-  const response = await fetch(`${hubUrl}/pub/v1/models`, {
+  const response = await guardedFetch(`${hubUrl}/pub/v1/models`, {
     headers: { authorization: `Bearer ${hubToken}` },
   });
   if (!response.ok) throw new Error(`model-hub catalogue answered ${response.status}`);
@@ -134,7 +135,7 @@ type UsageInput = {
 /** Report the attempt to the hub; a rejection must not mask the answer. */
 async function reportUsage(hubUrl: string, hubToken: string, input: UsageInput): Promise<void> {
   try {
-    await fetch(`${hubUrl}/pub/v1/usage`, {
+    await guardedFetch(`${hubUrl}/pub/v1/usage`, {
       method: 'POST',
       headers: { authorization: `Bearer ${hubToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -238,7 +239,7 @@ export async function startLlmAgent(options: LlmAgentOptions = {}): Promise<LlmA
           const target = await resolveAssignment(hubUrl, hubToken, alias);
           assignmentId = target.assignment_id;
           const chatPath = target.endpoints?.chat ?? '/chat/completions';
-          const response = await fetch(`${target.base_url}${chatPath}`, {
+          const response = await guardedFetch(`${target.base_url}${chatPath}`, {
             method: 'POST',
             headers: { authorization: `Bearer ${target.api_key}`, 'content-type': 'application/json' },
             body: JSON.stringify({

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Orchestrator, UnknownIntentError } from '../src/orchestrator/orchestrator.js';
-import type { DispatchPort, FanOutResult, TargetLookup } from '../src/orchestrator/types.js';
+import { Orchestrator, UnknownIntentError } from '../src/core/orchestrator/orchestrator.js';
+import type { DispatchPort, FanOutResult, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 

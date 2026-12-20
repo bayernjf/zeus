@@ -10,7 +10,7 @@ import { diffAgainstBaseline, scoreEvalRun, summarizeEvalRun } from '../src/eval
 import type { EvalCase, EvalExpectation } from '../src/evals/types.js';
 import type { AuditEntry } from '../src/dispatch/dispatcher.js';
 import type { DecisionTrace } from '../src/decision/types.js';
-import type { FanOutRequest, FanOutResult } from '../src/orchestrator/types.js';
+import type { FanOutRequest, FanOutResult } from '../src/core/orchestrator/types.js';
 
 function trace(overrides: Partial<DecisionTrace> = {}): DecisionTrace {
   return {

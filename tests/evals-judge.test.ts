@@ -11,7 +11,7 @@ import { createEvalJudge, createEvalJudgeFromEnv, decisionTranscript, parseVerdi
 import type { JudgeEndpoint } from '../src/evals/judge.js';
 import { DEFAULT_JUDGE_MIN_SCORE, scoreEvalRun, summarizeEvalRun } from '../src/evals/score.js';
 import type { EvalCase, EvalExpectation } from '../src/evals/types.js';
-import type { FanOutRequest, FanOutResult } from '../src/orchestrator/types.js';
+import type { FanOutRequest, FanOutResult } from '../src/core/orchestrator/types.js';
 
 function outcome(overrides: Partial<FanOutResult> = {}): FanOutResult {
   return {

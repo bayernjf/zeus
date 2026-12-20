@@ -9,7 +9,7 @@ import {
   selectCandidates,
   type ChainFailure,
   type SelectionContext,
-} from '../src/orchestrator/discovery.js';
+} from '../src/core/orchestrator/discovery.js';
 
 const ctx = (over: Partial<SelectionContext>): SelectionContext => ({
   tier: 'tier-3',

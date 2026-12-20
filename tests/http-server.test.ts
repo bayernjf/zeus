@@ -19,7 +19,7 @@ import {
   startServer,
 } from '../src/http/server.js';
 import { DomainError } from '../src/util/domain-error.js';
-import { UnknownIntentError } from '../src/orchestrator/orchestrator.js';
+import { UnknownIntentError } from '../src/core/orchestrator/orchestrator.js';
 import { DuplicateSkillError, SkillNotFoundError } from '../src/skills/registry.js';
 import { ConnectorError } from '../src/mcp/connectors.js';
 import { DiaryBoundaryError, DiaryUnsupportedError } from '../src/diary/types.js';
@@ -219,6 +219,25 @@ describe('HTTP H1 server', () => {
     app = server;
     const reply = await app.inject({ method: 'GET', url: '/api/roster' });
     expect(reply.statusCode).toBe(404);
+  });
+
+  it('maps an untyped throw through the global handler to a fixed 500 without echoing it (5.5)', async () => {
+    const registry = await registryWithTwo();
+    app = (await serverWith(registry)).app;
+    app.get('/__test_throw', async () => {
+      throw new Error('sqlite: no such table: internal_secrets at /srv/db.sqlite');
+    });
+    const reply = await app.inject({ method: 'GET', url: '/__test_throw' });
+    expect(reply.statusCode).toBe(500);
+    const body = JSON.parse(reply.body) as Record<string, unknown>;
+    expect(body).toEqual({
+      type: 'about:blank',
+      title: 'Internal Server Error',
+      status: 500,
+      detail: 'internal error',
+      instance: '/__test_throw',
+    });
+    expect(JSON.stringify(body)).not.toContain('internal_secrets');
   });
 
   it('seals an empty registry into a verifiable snapshot', async () => {

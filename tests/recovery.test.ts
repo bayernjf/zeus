@@ -10,8 +10,8 @@ import {
   classifyRecoverable,
   computeCheckpoint,
   type RecoverableBranch,
-} from '../src/orchestrator/recovery.js';
-import type { OrchestratorSnapshot } from '../src/orchestrator/orchestrator.js';
+} from '../src/core/orchestrator/recovery.js';
+import type { OrchestratorSnapshot } from '../src/core/orchestrator/orchestrator.js';
 
 function branch(overrides: Partial<RecoverableBranch> = {}): RecoverableBranch {
   return {

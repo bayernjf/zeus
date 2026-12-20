@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { selectTargets, formatExhausted, type DiversionInput } from '../src/orchestrator/diversion.js';
-import { ConcurrencyMetrics } from '../src/orchestrator/metrics.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DispatchPort } from '../src/orchestrator/types.js';
+import { selectTargets, formatExhausted, type DiversionInput } from '../src/core/orchestrator/diversion.js';
+import { ConcurrencyMetrics } from '../src/core/orchestrator/metrics.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DispatchPort } from '../src/core/orchestrator/types.js';
 import type { DataDomainType } from '../src/a2a/types.js';
 
 const DATA_DOMAIN: DataDomainType = 'personal';

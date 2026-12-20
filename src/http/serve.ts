@@ -1122,6 +1122,7 @@ async function main(): Promise<void> {
         fallbackRuntime: chatFallbackAllowed,
         defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
         workspacesRoot: chatWorkspacesRoot,
+        runsRoot: chatRunsRoot,
         workspaceAllowedRepos: () => allowedReposFromEnv(),
         workspaceRepoStatus: chatWorkspaceRepoStatus,
         turnService,

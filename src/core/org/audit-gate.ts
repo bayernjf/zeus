@@ -159,6 +159,10 @@ export function createAuditGate(options: AuditGateOptions): AuditGate {
         cwd: workspacePath,
         // stdin closed like the apollo spawn: CLIs must not wait on an open pipe.
         stdio: ['ignore', 'pipe', 'pipe'],
+        // Detached so a timeout can signal the whole group: the check spawns
+        // helpers (tsc, vitest) that would otherwise be orphaned and keep
+        // writing into the worktree after the gate gives up.
+        detached: true,
       });
       let output = '';
       let timedOut = false;
@@ -166,7 +170,27 @@ export function createAuditGate(options: AuditGateOptions): AuditGate {
       child.stderr?.on('data', chunk => { output += String(chunk); });
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGKILL');
+        // SIGKILL the process group, falling back to the direct child when the
+        // group is already gone or no longer signallable.
+        if (child.pid === undefined) {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // The child is already gone.
+          }
+          return;
+        }
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== 'ESRCH' && code !== 'EPERM') throw error;
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // The child is already gone.
+          }
+        }
       }, timeoutMs);
       child.on('error', error => {
         clearTimeout(timer);

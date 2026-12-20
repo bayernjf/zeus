@@ -76,7 +76,7 @@ export class AgentWorldAuthRequired extends Error {
 
 export interface AgentWorldClientOptions {
   baseUrl: string;
-  /** Injectable fetch (tests). Defaults to global fetch. */
+  /** Injectable fetch (tests). Defaults to the outbound-DNS-guarded fetch. */
   fetchImpl?: typeof fetch;
   /** Per-request timeout ms. */
   timeoutMs?: number;

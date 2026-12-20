@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AcpClient,
   AcpError,
@@ -29,7 +32,7 @@ interface FakeAcpChild {
 type Scenario = 'streaming' | 'permission-cancel' | 'permission-numeric';
 
 function fakeAcpSpawn(
-  options: { scenario?: Scenario; rejectInitialize?: boolean } = {},
+  options: { scenario?: Scenario; rejectInitialize?: boolean; hangOn?: string } = {},
 ): { spawnImpl: typeof import('node:child_process').spawn; take: () => FakeAcpChild } {
   const scenario = options.scenario ?? 'streaming';
   let current: FakeAcpChild | undefined;
@@ -57,6 +60,7 @@ function fakeAcpSpawn(
 
     const respond = (request: { id?: number | string; method?: string }) => {
       if (request.id === undefined) return; // notification → no response
+      if (request.method === options.hangOn) return; // a wedged agent never answers
       if (request.method === 'initialize' && options.rejectInitialize) {
         push({ jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Product name is required' } });
         return;
@@ -365,5 +369,88 @@ describe('AcpClient', () => {
     await new Promise(resolve => setImmediate(resolve));
     expect(settled).toBe(true);
     await expect(promise).rejects.toThrow(/closed/);
+  });
+
+  it('SIGKILLs SIGTERM-ignoring grandchildren after the direct child exits (B-5)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-b5-'));
+    const pidFile = join(dir, 'grandchild.pid');
+    const grandchildJs = join(dir, 'grandchild.js');
+    const childJs = join(dir, 'child.js');
+    // The grandchild ignores SIGTERM and keeps itself alive; a safety net
+    // self-exits so a failed test can never leak it past this run.
+    writeFileSync(
+      grandchildJs,
+      "process.on('SIGTERM', function () {}); setInterval(function () {}, 1000); setTimeout(function () { process.exit(0); }, 10000);",
+    );
+    // The direct child spawns the grandchild in its own process group, records
+    // the grandchild pid, then idles until signalled (SIGTERM exits by default).
+    writeFileSync(
+      childJs,
+      [
+        "const { spawn } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const g = spawn(process.execPath, [process.env.GRANDCHILD_JS], { stdio: 'ignore' });",
+        "fs.writeFileSync(process.env.GRANDCHILD_PID_FILE, String(g.pid));",
+        'setInterval(function () {}, 1000);',
+      ].join('\n'),
+    );
+    const client = new AcpClient({
+      command: process.execPath,
+      args: [childJs],
+      env: { GRANDCHILD_JS: grandchildJs, GRANDCHILD_PID_FILE: pidFile },
+      callTimeoutSeconds: 2,
+    });
+    try {
+      // The agent never answers, so initialize wedges and the per-request
+      // timeout terminates the process group.
+      await expect(client.initialize({ name: 'zeus' })).rejects.toMatchObject({ name: 'AcpError' });
+      const gpid = Number(readFileSync(pidFile, 'utf8'));
+      expect(gpid).toBeGreaterThan(0);
+      // The direct child exited on SIGTERM, but the SIGTERM-ignoring grandchild
+      // is still alive in the group before the SIGKILL escalation fires.
+      expect(() => process.kill(gpid, 0)).not.toThrow();
+      // Wait out the escalation grace period, then poll for the reap.
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      let alive = true;
+      for (let i = 0; i < 20; i++) {
+        try {
+          process.kill(gpid, 0);
+        } catch {
+          alive = false;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      expect(alive).toBe(false);
+    } finally {
+      client.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('treats EPERM like ESRCH and never lets a signal failure escape a timer callback (B-6)', async () => {
+    vi.useFakeTimers();
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
+      const error = new Error('EPERM: operation not permitted') as NodeJS.ErrnoException;
+      error.code = 'EPERM';
+      throw error;
+    });
+    const { spawnImpl, take } = fakeAcpSpawn({ hangOn: 'session/prompt' });
+    const client = new AcpClient({ command: 'codebuddy', spawnImpl, callTimeoutSeconds: 1 });
+    try {
+      const promise = client.prompt('fake-session-1', [{ type: 'text', text: 'hi' }]);
+      promise.catch(() => {}); // handled below; keep the fake-clock rejection off the unhandled channel
+      await vi.advanceTimersByTimeAsync(1000);
+      // EPERM on -pid falls back to signalling the direct child, never throws.
+      expect(take().kills).toContain('SIGTERM');
+      await expect(promise).rejects.toThrow(/timed out/);
+      // The SIGKILL escalation must swallow the same EPERM inside its callback.
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(take().kills).toContain('SIGKILL');
+    } finally {
+      client.close();
+      killSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

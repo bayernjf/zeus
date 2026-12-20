@@ -4,7 +4,7 @@
  * and a required failure blocks the run while the worktree is still archived.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -126,6 +126,48 @@ describe('createAuditGate (T0-M2)', () => {
     expect(result.exitCode).toBe(1);
     expect(result.outputTail).toContain('typecheck: 2 errors');
   });
+
+  it('SIGKILLs the whole process group on timeout so helper processes do not orphan (A-5)', async () => {
+    const repo = makeRepo();
+    const dir = tempDir('zeus-gate-timeout-');
+    const pidFile = join(dir, 'grandchild.pid');
+    const grandchildJs = join(dir, 'grandchild.mjs');
+    const script = join(dir, 'fake-themis.mjs');
+    // A helper that only exits when signalled; a direct-child SIGKILL (the old
+    // behaviour) would leave it orphaned and running.
+    writeFileSync(grandchildJs, 'setInterval(() => {}, 1000);\n');
+    writeFileSync(
+      script,
+      [
+        "import { spawn } from 'node:child_process';",
+        "import { writeFileSync } from 'node:fs';",
+        `const g = spawn(process.execPath, [${JSON.stringify(grandchildJs)}], { stdio: 'ignore' });`,
+        `writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));`,
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
+    );
+
+    const gate = createAuditGate({ cli: script, config: 'audit.config.json', profile: 'fast', timeoutMs: 500 });
+    const result = await gate(repo);
+
+    expect(result.exitCode).toBeNull();
+    expect(result.error).toContain('timed out after 500ms');
+
+    const gpid = Number(readFileSync(pidFile, 'utf8'));
+    expect(gpid).toBeGreaterThan(0);
+    // The gate killed the whole group, not just the CLI: the helper must be gone.
+    let alive = true;
+    for (let i = 0; i < 20; i++) {
+      try {
+        process.kill(gpid, 0);
+      } catch {
+        alive = false;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    expect(alive).toBe(false);
+  });
 });
 
 describe('OrgService audit gate wiring (T0-M2)', () => {
@@ -216,5 +258,32 @@ describe('OrgService audit gate wiring (T0-M2)', () => {
     expect(result.task.status).toBe('done');
     const gateRecord = (result.task.result as { auditGate?: unknown } | undefined)?.auditGate;
     expect(gateRecord).toBeUndefined();
+  });
+
+  it('does not overwrite a cancel that lands during the audit gate (A-7)', async () => {
+    const repo = makeRepo();
+    const manager = new GitWorktreeManager({ root: tempDir('zeus-gate-root-'), allowedRepos: [repo] });
+    let cancelDuringGate: () => void = () => {};
+    // The gate is the one real await after the runner has settled. Cancelling
+    // inside it is the A-7 race: before the fix the settlement continued from
+    // the stale running row and overwrote the cancelled row back to done.
+    const gate = async () => {
+      cancelDuringGate();
+      return { profile: 'fast', status: 'passed' as const, exitCode: 0, durationMs: 5 };
+    };
+    const { service, org } = setupService(manager, gate);
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '门中取消',
+      payload: {},
+      employeeId: OPS_EMPLOYEE_ID,
+      workspace: { baseRepo: repo, policy: 'archive' },
+    });
+    cancelDuringGate = () => service.cancel(task.id, 'owner cancelled mid-gate');
+
+    const result = await service.dispatch(task.id, completeExecutor);
+
+    expect(result.task.status).toBe('cancelled');
+    expect(service.getTask(task.id).status).toBe('cancelled');
   });
 });

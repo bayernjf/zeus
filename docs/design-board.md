@@ -95,7 +95,7 @@ cancelled                → todo
    - `payload = {system:'apollo', runtimeId, instruction, roleId}`，`instruction` 由描述 + 验收标准拼成；
    - `workspace = {baseRepo, baseRef?, policy:'archive'}`；
    - `dependsOn` 取依赖卡已落库的 `orgTaskId`；
-   - `idempotencyKey = board:<cardId>:run:<attempt>`。
+   - `idempotencyKey = board:<cardId>:run:<attempt>`；`<attempt>` 是该卡已有 org 任务数（按 idempotencyKey 前缀计数），首次为 0、失败后每次重跑递增，故失败重跑始终拿到全新任务而非重放旧终态；
 5. 有 worker：`claim` + `enqueue`，HTTP 返回 202；无 worker：`dispatch` 同步执行。
 6. 写 `execution`，再按 org 任务当前状态投影卡片；dispatch 抛错时卡片落 `blocked` 并写证据，不把卡留在 `in_progress`。
 7. worker 路径的收尾在 `TaskWorker`：任务离开 worker 时 `onSettled` 回调，把终态推回卡片（见 §二）。投影自身抛错只记 warn，不会把一次成功的跑改判成失败。
@@ -153,5 +153,5 @@ CLI 只走 HTTP，不开第二个 SQLite 写者；默认 `http://127.0.0.1:8787`
 - Chat 的 ACP `session/new`、`session/load`、`session/resume` 都会带上 `zeus-board` stdio MCP server（`bin/zeus.mjs mcp --profile board --base-url ...`），env 只放 `ZEUS_MCP_TOKEN=ZEUS_BOARD_AGENT_TOKEN`。该本地凭据只满足 `zeus:board:read|write`，删卡/评审/sync/`done` 相关路径一律 403；不再把 operator token 注入 ACP 子进程。
 - 契约护栏：`board_create_task` 不接收 `status`（服务层拒绝非 backlog/todo 的写凭据）；`board_move_task` 的 schema 不含 `done` 且服务端对 move→done 要求 admin；`board_update_task.assignee` 允许 `null`；`board_run_task` 不暴露 `review` 开关（服务端默认评审门）；`board_get_run` 是 `board_get_task` 的别名（运行诊断在卡详情 `diagnostics.run/gate/failure`）。
 - 第二批（2026-12-19）：`board_search_tasks` 走 `GET /api/v1/board/tasks?q=…&status=…&assignee=…&organizationId=…&limit=…`，`q` 在 id/title/description/acceptance/repo/clientRef/evidence 中做大小写不敏感的多词 AND 匹配，结果按 `updatedAt` 倒序，`limit` 1–100（MCP 缺省 50）；`POST /api/v1/board/tasks` 新增可选 `clientRef`（≤200 字，每组织唯一），重复提交同一 `clientRef` 返回原卡并带 `duplicate: true`，不新增卡、不消耗新卡号。持久化由迁移 `0037_board_task_client_ref` 的 `client_ref` 列 + 表达式唯一索引 `(COALESCE(organization_id, ''), client_ref) WHERE client_ref IS NOT NULL` 保证。
-- 循环依赖修复：MCP 桥对 loopback base URL 使用原生 `fetch`（`guardedFetch` 的 undici dispatcher 与 Node 26 原生 fetch 不兼容，会让真实 Chat 调用报 `fetch failed`）；非 loopback 仍走 `guardedFetch`。
+- 出站守卫：MCP 桥的 base URL 无论是否 loopback 一律经 `guardedFetch`（守卫对 loopback 放行，默认配置与 Chat 挂载的行为不变）。2026-12-19 曾因 `guardedFetch` 在 Node 26 下抛 `UND_ERR_INVALID_ARG` 而对 loopback base 改用原生 `fetch`；根因是 npm undici 6 的 Agent 不认 Node 26 内置 undici 8 的 dispatcher handler 协议，2026-12-20 升级 undici 到 7 后特判撤除。
 - 真实验收：活服务上 CodeBuddy 经 MCP 完成 participants → create（b-057）→ add_comment → move backlog→todo→in_progress → get（未用 shell/CLI），随后测试卡与会话已清理；同时修复了 ACP 权限应答丢失数字 JSON-RPC id 类型的问题（CodeBuddy 的 `session/request_permission` 使用 number id）。

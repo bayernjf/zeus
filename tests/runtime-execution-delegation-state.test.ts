@@ -11,9 +11,9 @@ import {
 import { ExecutionDelegationNonceLedger } from '../src/delegation/execution-delegation.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { OversightDesk } from '../src/oversight/oversight.js';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { DagRunner } from '../src/orchestrator/dag-runner.js';
-import type { DispatchPort, TargetLookup } from '../src/orchestrator/types.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { DagRunner } from '../src/core/orchestrator/dag-runner.js';
+import type { DispatchPort, TargetLookup } from '../src/core/orchestrator/types.js';
 
 const lookup: TargetLookup = { findBySkill: () => [] };
 const unusedPort: DispatchPort = {

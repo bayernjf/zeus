@@ -82,6 +82,9 @@
 | 让外部系统经 MCP 接进 Zeus，或把 Zeus 的数据域接进别人的宿主 | [mcp-integration.md](mcp-integration.md) **v0.3**（2026-10-31 增 §1.10 内核只读工具面 `POST /api/mcp`（G6：memory.recall / traces.query，无写工具）；对接方视角的契约与用法：stdio 服务端的根授权两条入口 / 资源与工具参考 / 快照 vs 实时读取 / 7 个错误码 / 四条"这里没有"的边界；客户端连接器的 HTTP 与 stdio 两种 transport、封闭权限词汇与能力裁剪层次、第三方上游的最小权限分组样板；请求-响应原文与复跑命令） |
 | 翻译项目术语（执行 Agent/结果回传/备份清单 → 行业用语） | [terminology.md](terminology.md)（31 行映射表：叙事隐喻 ↔ 工程原语 ↔ 行业标准用语 + **冲突风险分级 A/B/C**（哪些可直说、哪些要加注、哪些与既有术语同名异义必须改写）+ 使用约定：内部保留隐喻、对外用专业词） |
 | 了解 AI 协作 / commit 约定 | [AGENTS.md](../AGENTS.md) + [git-commit-message.md](../git-commit-message.md) |
+| 查 2026-11 及更早的日期段，或 handoff 已滚出的变更记录（2026-12-14 之前的 179 条） | [handoff-archive-2026-12-20.md](handoff-archive-2026-12-20.md)（2026-12-20 滚出，原样搬运、冻结只读；handoff.md 只保留最新 5 条变更） |
+| 接手或跨模块排查：看板、组织、对话各由哪些文件组成、怎么依赖、关键路径怎么走 | [architecture-chat-org-apollo.md](architecture-chat-org-apollo.md) v1.1（2026-12-20：模块总览、依赖方向、三个模块的规则与路径、连接层、测试覆盖；含审查修复后的函数与边界） |
+| 查看看板 / 组织 / 对话三模块的代码审查发现与处置 | [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)（审查加修复：20 条发现已处置，2 条登记 deferred #48/#49，另有 2 条保留边界） |
 
 ## 文档状态约定
 

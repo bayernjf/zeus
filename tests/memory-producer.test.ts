@@ -6,7 +6,7 @@ import { bootRuntime } from '../src/state/boot.js';
 import { MemoryStore } from '../src/memory/memory-store.js';
 import { branchVerdictClaims, claimPredicate, claimSubject, MAX_STANCE_CHARS } from '../src/memory/producer.js';
 import { isClaimContent } from '../src/memory/consolidate.js';
-import type { FanOutRequest, FanOutResult } from '../src/orchestrator/types.js';
+import type { FanOutRequest, FanOutResult } from '../src/core/orchestrator/types.js';
 import type { AgentCard } from '../src/a2a/types.js';
 
 /**

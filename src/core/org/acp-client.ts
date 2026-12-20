@@ -341,7 +341,10 @@ export class AcpClient {
     child.on('exit', code => {
       if (this.child === child) this.child = undefined;
       clearTimeout(this.wallTimer);
-      clearTimeout(this.killTimer);
+      // Keep the SIGKILL escalation when this exit was caused by terminate():
+      // the direct child leaving on SIGTERM must not strand grandchildren that
+      // ignore SIGTERM. A natural exit has no killTimer, so clearing here would
+      // be a no-op; leaving it in place lets terminate()'s escalation fire.
       const error =
         this.startError ??
         new AcpError(`ACP process exited early (code ${code})`, this.stderrTail || undefined);
@@ -353,28 +356,49 @@ export class AcpClient {
   /** Signal the whole process group; fall back to the child when the group is already gone. */
   private signalGroup(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
     if (child.pid === undefined) {
-      child.kill(signal);
+      this.killChild(child, signal);
       return;
     }
     try {
       process.kill(-child.pid, signal);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      try {
-        child.kill(signal);
-      } catch {
-        // The child is already gone.
-      }
+      const code = (error as NodeJS.ErrnoException).code;
+      // ESRCH: the group is already gone. EPERM: the group leader dropped the
+      // privileges we once held to signal it. Neither is fatal — fall back to
+      // the direct child and swallow a now-dead target.
+      if (code !== 'ESRCH' && code !== 'EPERM') throw error;
+      this.killChild(child, signal);
     }
   }
 
-  /** SIGTERM the group, then escalate to SIGKILL unless the process exits. */
+  /** Signal the direct child, swallowing the ESRCH a dead target raises. */
+  private killChild(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
+    try {
+      child.kill(signal);
+    } catch {
+      // The child is already gone.
+    }
+  }
+
+  /** SIGTERM the group, then escalate to SIGKILL even if the leader exits first. */
   private terminate(child: ChildProcessWithoutNullStreams): void {
-    this.signalGroup(child, 'SIGTERM');
+    try {
+      this.signalGroup(child, 'SIGTERM');
+    } catch {
+      // Never let a signalling failure escape into a caller or a timer callback.
+    }
     clearTimeout(this.killTimer);
     this.killTimer = setTimeout(() => {
-      // Identity guard: never signal a different process that reused the slot.
-      if (this.child === child) this.signalGroup(child, 'SIGKILL');
+      this.killTimer = undefined;
+      try {
+        // Signal the whole group: the direct child may already have exited on
+        // SIGTERM (its 'exit' handler keeps this timer alive for exactly that
+        // case), but grandchildren that ignore SIGTERM must still be reaped.
+        this.signalGroup(child, 'SIGKILL');
+      } catch {
+        // Never let a signalling failure escape a timer callback; an uncaught
+        // exception here would take the whole zeus process down.
+      }
     }, SIGKILL_ESCALATION_MS);
     this.killTimer.unref();
   }

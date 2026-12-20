@@ -5,7 +5,7 @@
 // world runner, no CI gate — every input is caller-supplied, so scoring is
 // fully unit-testable and reproducible.
 
-import type { FanOutRequest, FanOutResult } from '../orchestrator/types.js';
+import type { FanOutRequest, FanOutResult } from '../core/orchestrator/types.js';
 import type { ContentHandling, ContentSignal } from '../guardrails/content-risk.js';
 import type { IsolationLevel } from '../mcp/isolation.js';
 

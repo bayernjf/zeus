@@ -2245,9 +2245,10 @@ export class TaskLifecycleService {
   }
 
   /**
-   * Accept a reviewed run: commit the worktree, pin the commit, mark the run
-   * done and settle the org task. The task stays in `review` if any step throws,
-   * so a transient git failure cannot silently accept partial work.
+   * Accept a reviewed run: commit the worktree, settle the org task, then pin
+   * the commit, mark the run done and record the event/audit. The org task
+   * merge runs first so a blocked merge (dirty base, conflict) leaves both
+   * the run and the task in `review` instead of a half-done run.
    */
   acceptRun(runId: string, files?: readonly string[]): { run: ApolloRunRecord; task: ApolloTaskRecord } {
     const run = this.deps.runs.getRun(runId);
@@ -2259,8 +2260,6 @@ export class TaskLifecycleService {
     if (!workspacePath) throw new Error(`task ${task.id} has no worktree to accept`);
 
     const commit = commitWorktree(workspacePath, `task: accept ${task.title}`, files);
-    if (task.workspaceBaseRepo) pinRunCommit(task.workspaceBaseRepo, run.id, commit.commitSha);
-
     const now = new Date().toISOString();
     const accepted: ApolloRunRecord = {
       ...run,
@@ -2282,6 +2281,8 @@ export class TaskLifecycleService {
         },
       },
     };
+    const done = this.deps.org.acceptTaskReview(task.id);
+    if (task.workspaceBaseRepo) pinRunCommit(task.workspaceBaseRepo, run.id, commit.commitSha);
     this.deps.runs.recordRun(accepted);
     this.deps.runs.appendEvent({
       id: `${run.id}:accepted`,
@@ -2291,7 +2292,6 @@ export class TaskLifecycleService {
       data: JSON.stringify({ commitSha: commit.commitSha, files: files ?? null }),
       at: now,
     });
-    const done = this.deps.org.acceptTaskReview(task.id);
     this.syncFinalLaneCommit(run.id, commit.commitSha);
     this.recordAudit('run.accepted', done, {
       runId: run.id,

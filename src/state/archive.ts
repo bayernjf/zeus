@@ -23,7 +23,7 @@
  */
 import { mkdir, open, readFile, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { FanOutRequest, FanOutResult, FanOutStatus } from '../orchestrator/types.js';
+import type { FanOutRequest, FanOutResult, FanOutStatus } from '../core/orchestrator/types.js';
 import type { Escalation } from '../oversight/types.js';
 
 /** Retention behaviour selected at boot (ZEUS_INTENT_RETENTION). */

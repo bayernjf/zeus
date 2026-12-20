@@ -5,6 +5,7 @@
  * generation and uniqueness checks.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { withSavepoint } from './sqlite-db.js';
 import type { PositionBudget } from '../org/types.js';
 import type { RosterStore } from '../org/roster-store.js';
 import type {
@@ -173,35 +174,41 @@ export class SqliteRosterStore implements RosterStore {
   }
 
   putEmployee(employee: Employee): void {
-    this.db
-      .prepare(
-        `INSERT INTO employees (
-           id, organization_id, team_id, staff_id, name, name_norm, type,
-           authority_json, report_to, status, created_at, updated_at
-         ) VALUES (
-           @id, @organization_id, @team_id, @staff_id, @name, @name_norm, @type,
-           @authority_json, @report_to, @status, @created_at, @updated_at
-         )
-         ON CONFLICT(id) DO UPDATE SET
-           organization_id=@organization_id, team_id=@team_id, staff_id=@staff_id,
-           name=@name, name_norm=@name_norm, type=@type, authority_json=@authority_json,
-           report_to=@report_to, status=@status, updated_at=@updated_at`,
-      )
-      .run({
-        id: employee.id,
-        organization_id: employee.organizationId,
-        team_id: employee.teamId ?? null,
-        staff_id: employee.staffId,
-        name: employee.name,
-        name_norm: employee.nameNorm,
-        type: employee.type,
-        authority_json: JSON.stringify(employee.authority ?? {}),
-        report_to: employee.reportTo ?? null,
-        status: employee.status,
-        created_at: employee.createdAt,
-        updated_at: employee.updatedAt,
-      });
-    this.putProfile(employee.id, employee.profile, employee.updatedAt);
+    // C-3: the employees upsert and the profile write are one logical unit; a
+    // failure partway through must not leave a row whose profile is stale. A
+    // SAVEPOINT keeps it atomic and re-entrant (the migration holds its own
+    // BEGIN IMMEDIATE, where a nested BEGIN would throw).
+    withSavepoint(this.db, 'roster-employee', () => {
+      this.db
+        .prepare(
+          `INSERT INTO employees (
+             id, organization_id, team_id, staff_id, name, name_norm, type,
+             authority_json, report_to, status, created_at, updated_at
+           ) VALUES (
+             @id, @organization_id, @team_id, @staff_id, @name, @name_norm, @type,
+             @authority_json, @report_to, @status, @created_at, @updated_at
+           )
+           ON CONFLICT(id) DO UPDATE SET
+             team_id=@team_id,
+             name=@name, name_norm=@name_norm, type=@type, authority_json=@authority_json,
+             report_to=@report_to, status=@status, updated_at=@updated_at`,
+        )
+        .run({
+          id: employee.id,
+          organization_id: employee.organizationId,
+          team_id: employee.teamId ?? null,
+          staff_id: employee.staffId,
+          name: employee.name,
+          name_norm: employee.nameNorm,
+          type: employee.type,
+          authority_json: JSON.stringify(employee.authority ?? {}),
+          report_to: employee.reportTo ?? null,
+          status: employee.status,
+          created_at: employee.createdAt,
+          updated_at: employee.updatedAt,
+        });
+      this.putProfile(employee.id, employee.profile, employee.updatedAt);
+    });
   }
 
   private putProfile(employeeId: string, profile: EmployeeProfile | undefined, updatedAt: string): void {

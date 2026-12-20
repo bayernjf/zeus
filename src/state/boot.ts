@@ -12,11 +12,11 @@ import {
 } from '../dispatch/audit.js';
 import { OversightDesk, conflictsToDesk } from '../oversight/oversight.js';
 import type { OversightAuditEntry } from '../oversight/types.js';
-import { Orchestrator } from '../orchestrator/orchestrator.js';
+import { Orchestrator } from '../core/orchestrator/orchestrator.js';
 import type { BackendArbitration, JudgeReview } from '../core/orchestrator/types.js';
-import { DagRunner } from '../orchestrator/dag-runner.js';
-import { PlanFlow } from '../orchestrator/plan-flow.js';
-import { ConcurrencyMetrics } from '../orchestrator/metrics.js';
+import { DagRunner } from '../core/orchestrator/dag-runner.js';
+import { PlanFlow } from '../core/orchestrator/plan-flow.js';
+import { ConcurrencyMetrics } from '../core/orchestrator/metrics.js';
 import { FsDataDomainStore } from '../dataDomain/store.js';
 import { OperatorGrantLedger, type OperatorGrantAuditEntry } from '../dataDomain/grant.js';
 import {
@@ -35,7 +35,7 @@ import { DomainGrantRegistry, type GrantAuditEntry } from '../dataDomain/authori
 import { normalizeTenant } from '../dataDomain/tenant.js';
 import type { DataDomainAuditEntry } from '../dataDomain/source.js';
 import type { DataDomainType, TenantScope } from '../dataDomain/types.js';
-import { ProgressHub, type ProgressEvent } from '../orchestrator/progress.js';
+import { ProgressHub, type ProgressEvent } from '../core/orchestrator/progress.js';
 import { buildTraceTree, type DecisionTraceBuffer, type TraceExporter } from '../observability/trace.js';
 import { JsonlTraceExporter } from '../observability/exporter.js';
 import { MetricsHistory } from '../observability/metrics-history.js';
@@ -63,8 +63,8 @@ import {
   type RuntimeSnapshot,
 } from './runtime-state.js';
 import { ProcessLock } from './process-lock.js';
-import { computeCheckpoint, executeRecovery } from '../orchestrator/recovery.js';
-import type { CostLimit } from '../orchestrator/cost-ledger.js';
+import { computeCheckpoint, executeRecovery } from '../core/orchestrator/recovery.js';
+import type { CostLimit } from '../core/orchestrator/cost-ledger.js';
 import type { BackendOptions, DecisionBackend } from '../decision/types.js';
 import { createJevBackendFromEnv } from '../decision/decision-model.js';
 import { createLlmBackendFromEnv } from '../decision/llm.js';

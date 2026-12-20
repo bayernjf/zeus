@@ -8,7 +8,7 @@
 // an injected port — no persistence, no network.
 
 import type { AuditEntry, DispatchRequest, DispatchResult } from '../dispatch/dispatcher.js';
-import type { DispatchPort } from '../orchestrator/types.js';
+import type { DispatchPort } from '../core/orchestrator/types.js';
 
 // --- Recording (design-agent-testing §2) ---
 

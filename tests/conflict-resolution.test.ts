@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import type { Conflict, DispatchPort, FanOutResult, TargetLookup } from '../src/orchestrator/types.js';
+import { Orchestrator } from '../src/core/orchestrator/orchestrator.js';
+import type { Conflict, DispatchPort, FanOutResult, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 import { OversightDesk, conflictsToDesk } from '../src/oversight/oversight.js';
-import { applyConflictResolution, recomputeResult } from '../src/orchestrator/resolution.js';
+import { applyConflictResolution, recomputeResult } from '../src/core/orchestrator/resolution.js';
 
 function statusEvent(taskId: string, state: TaskState): A2AEvent {
   return { kind: 'status-update', taskId, contextId: 'ctx', status: { state }, final: state === 'completed' };

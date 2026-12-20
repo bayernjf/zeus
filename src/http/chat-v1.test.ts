@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MemoryChatStore } from '../core/org/chat-store.js';
 import type { Employee } from '../core/org/roster.js';
-import { ChatConcurrencyLimitError, ChatWorkspaceNotAllowedError } from '../core/org/chat-turn-service.js';
+import { ChatConcurrencyLimitError, ChatEmployeeUnavailableError, ChatWorkspaceNotAllowedError } from '../core/org/chat-turn-service.js';
 import { ensurePrivateChatWorkspace } from '../core/org/chat-workspace.js';
 import { mkdtempSync, realpathSync, existsSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -131,7 +131,7 @@ describe('chat-v1 routes (T0-M9a)', () => {
     expect(conversation.organizationId).toBe('org-1');
   });
 
-  it('rejects missing employee, non-agent employee and unknown runtime', () => {
+  it('rejects a missing employeeId and an unknown runtime', () => {
     const deps = makeDeps();
 
     let out = reply();
@@ -140,14 +140,20 @@ describe('chat-v1 routes (T0-M9a)', () => {
     expect((out.r.body as { code: string }).code).toBe('VALIDATION_FAILED');
 
     out = reply();
-    createChatConversationRoute(deps, request({ body: { employeeId: 'human-1' } }), out.f);
-    expect(out.r.statusCode).toBe(404);
-    expect((out.r.body as { code: string }).code).toBe('EMPLOYEE_NOT_FOUND');
-
-    out = reply();
     createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', runtimeId: 'codex' } }), out.f);
     expect(out.r.statusCode).toBe(400);
     expect((out.r.body as { code: string }).code).toBe('RUNTIME_UNKNOWN');
+  });
+
+  it('refuses a missing, human or disabled employee with 409 EMPLOYEE_INACTIVE', () => {
+    const deps = makeDeps();
+
+    for (const employeeId of ['human-1', 'disabled-agent', 'ghost']) {
+      const out = reply();
+      createChatConversationRoute(deps, request({ body: { employeeId } }), out.f);
+      expect(out.r.statusCode, employeeId).toBe(409);
+      expect((out.r.body as { code: string }).code, employeeId).toBe('EMPLOYEE_INACTIVE');
+    }
   });
 
   it('lists, gets, patches and 404s conversations', () => {
@@ -952,5 +958,112 @@ describe('chat conversation rename / delete (T0-M10a a5)', () => {
     deleteChatConversationRoute(deps2, request({ params: { id: 'cv_missing' } }), missing.f);
     expect(missing.r.statusCode).toBe(404);
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe('chat employee availability guard (T0-M9a)', () => {
+  function makeTurnService() {
+    const startTurn = vi.fn(() => ({
+      turn: { id: 'turn_1', status: 'running', attemptCount: 0, cancelRequested: false },
+      userMessage: { id: 'msg_user_1', role: 'user', content: 'hi' },
+    }));
+    const retryTurn = vi.fn(() => ({ ok: true, turn: { id: 'turn_1', status: 'running' } }));
+    return { startTurn, retryTurn, hasRunningTurn: vi.fn(() => false) };
+  }
+
+  it('refuses to send a message when the employee left the roster or was disabled', async () => {
+    const service = makeTurnService();
+    const deps = makeDeps({ turnService: service as never });
+
+    for (const employeeId of ['disabled-agent', 'ghost']) {
+      const conversation = deps.store.createConversation({ employeeId, runtimeId: 'doubao' });
+      const { r, f } = reply();
+      await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), f);
+      expect(r.statusCode, employeeId).toBe(409);
+      expect((r.body as { code: string }).code, employeeId).toBe('EMPLOYEE_INACTIVE');
+    }
+    expect(service.startTurn).not.toHaveBeenCalled();
+  });
+
+  it('refuses to retry a turn when the employee left the roster or was disabled', () => {
+    const service = makeTurnService();
+    const deps = makeDeps({ turnService: service as never });
+
+    for (const employeeId of ['disabled-agent', 'ghost']) {
+      const conversation = deps.store.createConversation({ employeeId, runtimeId: 'doubao' });
+      const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId, runtime: 'doubao' });
+      const { r, f } = reply();
+      retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+      expect(r.statusCode, employeeId).toBe(409);
+      expect((r.body as { code: string }).code, employeeId).toBe('EMPLOYEE_INACTIVE');
+    }
+    expect(service.retryTurn).not.toHaveBeenCalled();
+  });
+
+  it('maps ChatEmployeeUnavailableError from a send to 409', async () => {
+    const startTurn = vi.fn(() => {
+      throw new ChatEmployeeUnavailableError('doubao', 'status is disabled');
+    });
+    const deps = makeDeps({ turnService: { startTurn, hasRunningTurn: vi.fn(() => false) } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    const { r, f } = reply();
+    await postChatMessageRoute(deps, request({ params: { id: conversation.id }, body: { content: 'hi' } }), f);
+    expect(r.statusCode).toBe(409);
+    expect((r.body as { code: string }).code).toBe('EMPLOYEE_INACTIVE');
+  });
+
+  it('maps ChatEmployeeUnavailableError from a retry to 409', () => {
+    const retryTurn = vi.fn(() => {
+      throw new ChatEmployeeUnavailableError('doubao', 'status is disabled');
+    });
+    const deps = makeDeps({ turnService: { retryTurn } as never });
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+
+    const { r, f } = reply();
+    retryChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
+    expect(r.statusCode).toBe(409);
+    expect((r.body as { code: string }).code).toBe('EMPLOYEE_INACTIVE');
+  });
+});
+
+describe('chat title bound and list filter (T0-M10a a5)', () => {
+  it('rejects a create-time title over the size bound', () => {
+    const deps = makeDeps();
+    const out = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'doubao', title: '标'.repeat(121) } }), out.f);
+    expect(out.r.statusCode).toBe(400);
+    expect((out.r.body as { code: string }).code).toBe('CHAT_TITLE_INVALID');
+  });
+
+  it('ignores a non-string (repeated) employeeId query filter', () => {
+    const deps = makeDeps();
+    deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    deps.store.createConversation({ employeeId: 'codebuddy', runtimeId: 'codebuddy' });
+
+    const out = reply();
+    listChatConversationsRoute(deps, request({ query: { employeeId: ['doubao', 'codebuddy'] } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect((out.r.body as { conversations: unknown[] }).conversations).toHaveLength(2);
+  });
+});
+
+describe('chat one-shot runs cleanup (T0-M10c)', () => {
+  it('removes the runs directory when deleting a conversation', () => {
+    const runsRoot = realpathSync(mkdtempSync(join(tmpdir(), 'zeus-chat-runs-del-')));
+    const deps = makeDeps({ runsRoot, turnService: { hasRunningTurn: vi.fn(() => false) } as never });
+
+    const conv = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    // Simulate the one-shot executor's `<runsRoot>/<conversationId>` scratch dir.
+    const runDir = ensurePrivateChatWorkspace(runsRoot, conv.id);
+    writeFileSync(join(runDir, 'prompt.txt'), 'prompt');
+
+    const out = reply();
+    deleteChatConversationRoute(deps, request({ params: { id: conv.id } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect(existsSync(runDir)).toBe(false);
+    expect(existsSync(runsRoot)).toBe(true);
+    rmSync(runsRoot, { recursive: true, force: true });
   });
 });

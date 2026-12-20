@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bootRuntime } from '../src/state/boot.js';
-import { PlanFlow, extractPlanDraft, PLANNER_TAG } from '../src/orchestrator/plan-flow.js';
+import { PlanFlow, extractPlanDraft, PLANNER_TAG } from '../src/core/orchestrator/plan-flow.js';
 import type { AuditEntry } from '../src/dispatch/dispatcher.js';
 import type { AgentCard, Artifact } from '../src/a2a/types.js';
 

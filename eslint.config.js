@@ -57,6 +57,62 @@ export default tseslint.config(
     },
   },
   {
+    // Outbound guard fence at the AST level (design constraint 5 in AGENTS.md).
+    // tests/outbound-guard-drift.test.ts matches three text spellings; text
+    // cannot see `cond ? fetch : x`, `fetch.bind(...)`, a bare reference handed
+    // to a helper, or an import of undici's own request APIs, and it walks
+    // src/**/*.ts only. These rules judge references instead:
+    // no-restricted-globals flags every read of the global `fetch` that is not
+    // shadowed, and says nothing about type positions (`typeof fetch`), property
+    // names (`opts.fetch`) or object keys. Scope is src/ on purpose:
+    // scripts/*.mjs are operator-run clients calling a loopback Zeus, and
+    // packages/zeus-client is an API client, not a server resolving URLs it was
+    // handed.
+    files: ['src/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'fetch',
+          message: 'Use guardedFetch from util/outbound-dns.js: the bare global fetch bypasses the outbound guard (AGENTS.md constraint 5).',
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'MemberExpression[object.name="globalThis"][property.name="fetch"][computed=false]',
+          message: 'Use guardedFetch from util/outbound-dns.js: the bare global fetch bypasses the outbound guard (AGENTS.md constraint 5).',
+        },
+        {
+          selector: 'MemberExpression[object.name="globalThis"][property.type="Literal"][property.value="fetch"][computed=true]',
+          message: 'Use guardedFetch from util/outbound-dns.js: the bare global fetch bypasses the outbound guard (AGENTS.md constraint 5).',
+        },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'undici',
+              importNames: ['fetch', 'request', 'stream', 'pipeline'],
+              allowTypeImports: true,
+              message: 'Send through guardedFetch: undici request APIs bypass the outbound guard (AGENTS.md constraint 5).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // guardedFetch's definition is the one module that wraps the runtime fetch
+    // and builds the guarded dispatcher.
+    files: ['src/util/outbound-dns.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
+      'no-restricted-syntax': 'off',
+    },
+  },
+  {
     // Shipped scripts are plain .mjs without type information, so the type-aware unsafe-* rules
     // cannot run there. Only the core require-await rule is downgraded to a warning.
     files: ['scripts/**/*.mjs'],

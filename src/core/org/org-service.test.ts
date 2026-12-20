@@ -9,6 +9,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { DecisionService } from '../decision-service/service.js';
 import {
   ExecutorError,
+  InMemoryActionStore,
   MemoryOrgStore,
   OrgService,
   ORG_ERROR_CODES,
@@ -30,6 +31,20 @@ function makeDecisionService(): DecisionService {
     recordStore: new MemoryDecisionStore(),
     audit: new DecisionAuditChain(new Ed25519MemorySigner('org-test-audit')),
   });
+}
+
+/** Same as `makeDecisionService` but exposes the record store so a test can
+ *  seed a settled-but-unsigned decision record (C-2 reproduction). */
+function makeDecisionServiceWithStore(): { service: DecisionService; store: MemoryDecisionStore } {
+  const policyStore = new MemoryPolicyStore();
+  policyStore.put(DEFAULT_POLICY_V1);
+  const store = new MemoryDecisionStore();
+  const service = new DecisionService({
+    policyStore,
+    recordStore: store,
+    audit: new DecisionAuditChain(new Ed25519MemorySigner('org-test-audit')),
+  });
+  return { service, store };
 }
 
 const FAST_RETRY = { maxAttempts: 3, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 } as const;
@@ -355,6 +370,117 @@ describe('OrgService dispatcher (T-M2-03)', () => {
       createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
     });
     await expect(svc.claimResume('task-archived')).rejects.toThrow(/archived/);
+  });
+
+  it('refuses to resume a task whose decision was settled without a signature (C-2)', async () => {
+    const { service: decisions, store: decisionStore } = makeDecisionServiceWithStore();
+    const built = makeServiceWithRoster(orgId => [employee({ organizationId: orgId })], decisions);
+    const svc = built.service;
+    const task = built.service.createTask({
+      organizationId: built.org.id,
+      title: '挂起任务',
+      payload: {},
+      employeeId: 'emp-ops-1',
+    });
+    // Seed the decision record the task is parked on: settled by the SLA
+    // timeout (rejected/timed-out) or auto-decided, so it carries NO approval
+    // signature. Without the guard the read path skips the authority check and
+    // resumes the task as if the decision were approved.
+    decisionStore.put({
+      format: 'zeus-decision',
+      version: 1,
+      id: 'dec-settled',
+      intent: 'publish',
+      domain: `org:${built.org.id}`,
+      impact: 'external',
+      reversibility: 'irreversible',
+      grade: 'D3',
+      mode: 'human-led',
+      status: 'rejected',
+      result: { outcome: 'timed-out', at: '2026-10-22T01:00:00.000Z' },
+      ruleId: 'halt',
+      gradeReason: 'test',
+      policyVersion: 0,
+      createdAt: '2026-10-22T00:00:00.000Z',
+      updatedAt: '2026-10-22T01:00:00.000Z',
+      auditSeq: 1,
+      approvals: [],
+    } as unknown as import('../decision-service/types.js').DecisionRecord);
+    built.store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: task.id, organizationId: built.org.id, title: '挂起任务',
+      payload: {}, employeeId: 'emp-ops-1',
+      status: 'awaiting_decision', decisionId: 'dec-settled',
+      transitions: [{ status: 'awaiting_decision', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    });
+    await expect(svc.claimResume(task.id)).rejects.toThrow(
+      expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }),
+    );
+    // The task must stay parked, not be transitioned to running.
+    expect(svc.getTask(task.id).status).toBe('awaiting_decision');
+  });
+
+  it('does not overwrite a cancel that lands while awaiting the approval verdict (C-5)', async () => {
+    // Build an owner harness whose decision service's `approve` — the one real
+    // await between the resume claim and its transition — fires a cancel. The
+    // stale claim-time row must not then be transitioned back to running.
+    const worker = employee({ organizationId: 'org:unset' });
+    const owner: Employee = {
+      format: 'zeus-employee', version: 1, id: 'emp-owner', organizationId: 'org:unset',
+      staffId: 'own1', name: 'Owner', nameNorm: 'owner', type: 'human',
+      authority: { org: 'owner' }, status: 'active',
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    };
+    const realDecisions = makeDecisionService();
+    let currentOrgId = '';
+    let seq = 0;
+    const people = (): Employee[] => [owner, worker].map(e => ({ ...e, organizationId: currentOrgId }));
+    // The Proxy is built before the service exists, so it reads the live refs
+    // through a holder: the cancel fires on `svc` once the task id is known.
+    const refs: { svc?: OrgService; taskId?: string } = {};
+    const wrappedDecisions = new Proxy(realDecisions, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop === 'approve') {
+          return (...args: Parameters<DecisionService['approve']>) => {
+            // A cancel lands during the in-flight verdict, before resume returns.
+            if (refs.svc && refs.taskId) refs.svc.cancel(refs.taskId, 'owner cancelled while approving');
+            return (value as DecisionService['approve']).apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const service = new OrgService({
+      store: new MemoryOrgStore(),
+      decisions: wrappedDecisions as unknown as DecisionService,
+      roster: { getEmployee: id => people().find(e => e.id === id), listEmployees: () => people() },
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    currentOrgId = org.id;
+    refs.svc = service;
+
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '对外发布',
+      payload: {},
+      employeeId: worker.id,
+    });
+    refs.taskId = task.id;
+    const paused = await service.dispatch(task.id, publishExecutor);
+    expect(paused.task.status).toBe('awaiting_decision');
+
+    // The approve path fires the cancel, so resume must refuse to resume.
+    await expect(
+      service.resume(task.id, publishExecutor, { decision: 'approve', approver: 'own1' }),
+    ).rejects.toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.TASK_CONFLICT }));
+    // The cancel is authoritative: the task stays cancelled, never running/done.
+    expect(service.getTask(task.id).status).toBe('cancelled');
   });
 
   it('refuses to review an archived legacy task (P3-05)', () => {
@@ -850,5 +976,64 @@ describe('OrgService cancelled state and employee budgets (Phase 2 increment fiv
       employeeId: 'emp-ops-1',
     });
     expect(harness.service.positionBudgetForTask(task.id)).toEqual(budget);
+  });
+});
+
+describe('OrgService rejected-task effect re-run (A-3)', () => {
+  it('a rejected task re-executes its CLI effect on re-run instead of replaying it', async () => {
+    let seq = 0;
+    let currentOrgId = '';
+    const roster = {
+      getEmployee: (id: string) => (id === 'emp-ops-1' ? employee({ organizationId: currentOrgId }) : undefined),
+      listEmployees: (orgId: string) => [employee({ organizationId: orgId })],
+    };
+    const store = new InMemoryActionStore();
+    const service = new OrgService({
+      store: new MemoryOrgStore(),
+      roster,
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: p => `${p}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+      // One shared store for every run of this task, so a re-claim after
+      // rejectTaskReview would replay the cached effect unless it is cleared.
+      actionStoreFactory: () => store,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    currentOrgId = org.id;
+
+    const task = service.createTask({
+      organizationId: org.id,
+      title: '跑 CLI',
+      payload: {},
+      employeeId: 'emp-ops-1',
+      reviewRequired: true,
+    });
+
+    let effectRuns = 0;
+    const executor: OrgTaskExecutor = {
+      run: async ctx => {
+        // A durable CLI effect cached by key: after a reject, the re-claim must
+        // run this body again, not replay the settled result.
+        const effect = await ctx.action('apollo:run:cli', async () => {
+          effectRuns += 1;
+          return { ran: true };
+        });
+        return { outcome: 'complete', result: effect };
+      },
+    };
+
+    const first = await service.dispatch(task.id, executor);
+    expect(first.task.status).toBe('review');
+    expect(effectRuns).toBe(1);
+
+    service.rejectTaskReview(task.id, 'not good');
+    expect(service.getTask(task.id).status).toBe('pending');
+
+    // Re-claim the same task: the effect re-executes (A-3), so the counter
+    // advances. Without the clear it would stay 1 (a replay of the cached run).
+    const second = await service.dispatch(task.id, executor);
+    expect(second.task.status).toBe('review');
+    expect(effectRuns).toBe(2);
   });
 });

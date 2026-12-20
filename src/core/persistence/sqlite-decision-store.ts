@@ -4,6 +4,7 @@
  * so the memory stores stay available as the test/demo mode.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { withSavepoint } from './sqlite-db.js';
 import type {
   DecisionPolicy,
   PolicyRule,
@@ -147,59 +148,64 @@ export class SqliteDecisionStore implements DecisionRecordStore {
   constructor(private readonly db: DatabaseSync) {}
 
   async put(record: DecisionRecord): Promise<void> {
-    this.db
-      .prepare(
-        `INSERT INTO decision_records (
-          id, intent, domain, amount_json, risk_tags_json, impact, reversibility,
-          proposal_json, idempotency_key, grade, mode, status, rule_id, grade_reason,
-          policy_version, sla_hours, created_at, updated_at, audit_seq, decided_at,
-          timeout_at, result_json
-        ) VALUES (
-          @id, @intent, @domain, @amount_json, @risk_tags_json, @impact, @reversibility,
-          @proposal_json, @idempotency_key, @grade, @mode, @status, @rule_id, @grade_reason,
-          @policy_version, @sla_hours, @created_at, @updated_at, @audit_seq, @decided_at,
-          @timeout_at, @result_json
-        )
-        ON CONFLICT(id) DO UPDATE SET
-          amount_json=@amount_json, risk_tags_json=@risk_tags_json, proposal_json=@proposal_json,
-          idempotency_key=@idempotency_key, grade=@grade, mode=@mode, status=@status,
-          grade_reason=@grade_reason, policy_version=@policy_version, sla_hours=@sla_hours,
-          updated_at=@updated_at, audit_seq=@audit_seq, decided_at=@decided_at,
-          timeout_at=@timeout_at, result_json=@result_json`,
-      )
-      .run({
-        id: record.id,
-        intent: record.intent,
-        domain: record.domain,
-        amount_json: opt(record.amount ? JSON.stringify(record.amount) : undefined),
-        risk_tags_json: opt(record.riskTags ? JSON.stringify(record.riskTags) : undefined),
-        impact: record.impact,
-        reversibility: record.reversibility,
-        proposal_json: opt(record.proposal ? JSON.stringify(record.proposal) : undefined),
-        idempotency_key: opt(record.idempotencyKey),
-        grade: record.grade,
-        mode: record.mode,
-        status: record.status,
-        rule_id: record.ruleId,
-        grade_reason: record.gradeReason,
-        policy_version: record.policyVersion,
-        sla_hours: opt(record.slaHours),
-        created_at: record.createdAt,
-        updated_at: record.updatedAt,
-        audit_seq: record.auditSeq,
-        decided_at: opt(record.decidedAt),
-        timeout_at: opt(record.timeoutAt),
-        result_json: opt(record.result ? JSON.stringify(record.result) : undefined),
-      });
-
-    // Replace approvals (append-only within the service; re-write on upsert).
-    this.db.prepare('DELETE FROM decision_approvals WHERE decision_id = ?').run(record.id);
-    record.approvals.forEach((approval, seq) => {
+    // C-3: the record upsert and the approvals re-write are one logical unit —
+    // a crash between the two would leave a record whose approval chain no
+    // longer matches its result. Roll the whole thing back on any failure.
+    withSavepoint(this.db, 'decision-record', () => {
       this.db
         .prepare(
-          'INSERT INTO decision_approvals (seq, decision_id, approver, verdict, comment, at) VALUES (?, ?, ?, ?, ?, ?)',
+          `INSERT INTO decision_records (
+            id, intent, domain, amount_json, risk_tags_json, impact, reversibility,
+            proposal_json, idempotency_key, grade, mode, status, rule_id, grade_reason,
+            policy_version, sla_hours, created_at, updated_at, audit_seq, decided_at,
+            timeout_at, result_json
+          ) VALUES (
+            @id, @intent, @domain, @amount_json, @risk_tags_json, @impact, @reversibility,
+            @proposal_json, @idempotency_key, @grade, @mode, @status, @rule_id, @grade_reason,
+            @policy_version, @sla_hours, @created_at, @updated_at, @audit_seq, @decided_at,
+            @timeout_at, @result_json
+          )
+          ON CONFLICT(id) DO UPDATE SET
+            amount_json=@amount_json, risk_tags_json=@risk_tags_json, proposal_json=@proposal_json,
+            idempotency_key=@idempotency_key, grade=@grade, mode=@mode, status=@status,
+            grade_reason=@grade_reason, policy_version=@policy_version, sla_hours=@sla_hours,
+            updated_at=@updated_at, audit_seq=@audit_seq, decided_at=@decided_at,
+            timeout_at=@timeout_at, result_json=@result_json`,
         )
-        .run(seq, record.id, approval.approver, approval.verdict, opt(approval.comment), approval.at);
+        .run({
+          id: record.id,
+          intent: record.intent,
+          domain: record.domain,
+          amount_json: opt(record.amount ? JSON.stringify(record.amount) : undefined),
+          risk_tags_json: opt(record.riskTags ? JSON.stringify(record.riskTags) : undefined),
+          impact: record.impact,
+          reversibility: record.reversibility,
+          proposal_json: opt(record.proposal ? JSON.stringify(record.proposal) : undefined),
+          idempotency_key: opt(record.idempotencyKey),
+          grade: record.grade,
+          mode: record.mode,
+          status: record.status,
+          rule_id: record.ruleId,
+          grade_reason: record.gradeReason,
+          policy_version: record.policyVersion,
+          sla_hours: opt(record.slaHours),
+          created_at: record.createdAt,
+          updated_at: record.updatedAt,
+          audit_seq: record.auditSeq,
+          decided_at: opt(record.decidedAt),
+          timeout_at: opt(record.timeoutAt),
+          result_json: opt(record.result ? JSON.stringify(record.result) : undefined),
+        });
+
+      // Replace approvals (append-only within the service; re-write on upsert).
+      this.db.prepare('DELETE FROM decision_approvals WHERE decision_id = ?').run(record.id);
+      record.approvals.forEach((approval, seq) => {
+        this.db
+          .prepare(
+            'INSERT INTO decision_approvals (seq, decision_id, approver, verdict, comment, at) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .run(seq, record.id, approval.approver, approval.verdict, opt(approval.comment), approval.at);
+      });
     });
   }
 

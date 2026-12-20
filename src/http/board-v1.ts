@@ -57,7 +57,10 @@ function sendBoardError(reply: FastifyReply, thrown: unknown): unknown {
       ...(thrown.details !== undefined ? { details: thrown.details } : {}),
     });
   }
-  throw thrown;
+  // An untyped throw is a server bug: surface a fixed 500 without echoing its
+  // message (paths, operator text) and log it server-side.
+  reply.log.error({ err: thrown }, 'unhandled board error');
+  return reply.code(500).send({ code: 'BOARD_INTERNAL', message: 'internal error' });
 }
 
 function normalizeAssignee(
@@ -395,8 +398,10 @@ async function authorizeReview(
   cardId: string,
   reviewerRef: string | undefined,
 ): Promise<void> {
+  // Resolve the linked run first: a card with no execution task must surface as
+  // a BOARD_EXEC_CONFLICT (409), not as a TypeError dereferencing undefined.
+  const orgTask = deps.org.getTask(executionTaskId(deps, cardId));
   const card = deps.board.get(cardId);
-  const orgTask = deps.org.getTask(card.execution!.orgTaskId);
   const organizationId = card.organizationId ?? orgTask.organizationId;
   const explicit = reviewerRef
     ? await deps.board.findEmployee(reviewerRef, organizationId)

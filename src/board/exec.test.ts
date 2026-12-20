@@ -38,7 +38,15 @@ function fakeOrg(): FakeOrg {
   const tasks = new Map<string, OrgTask>();
   let seq = 0;
   const org = {
+    // Honor the idempotency key like the real service: a repeated key replays
+    // the existing task instead of creating a fresh one, so the card re-run
+    // path can actually reproduce the run-numbering bug.
     createTask: (input: Record<string, unknown>) => {
+      const key = input.idempotencyKey as string | undefined;
+      if (key) {
+        const replay = [...tasks.values()].find(t => t.idempotencyKey === key);
+        if (replay) return replay;
+      }
       seq += 1;
       const task = {
         format: 'zeus-org-task',
@@ -54,13 +62,17 @@ function fakeOrg(): FakeOrg {
       tasks.set(task.id, task);
       return task;
     },
+    // A claim only starts a pending task; a terminal task is returned as-is,
+    // mirroring the real claim() so a replayed stale run is detectable.
     claim: (id: string) => {
       const task = tasks.get(id)!;
+      if (task.status !== 'pending') return task;
       task.status = 'running';
       const payload = task.payload as Record<string, unknown>;
       task.assignedAgentId = String(payload.runtimeId);
       return task;
     },
+    listTasks: () => [...tasks.values()],
     dispatch: async (id: string) => {
       const task = tasks.get(id)!;
       task.status = 'running';
@@ -269,6 +281,61 @@ describe('runBoardTask', () => {
     const after = cards.get(card.id);
     expect(after.status).toBe('blocked');
     expect(after.evidence).toContain('runtime exploded');
+  });
+
+  it('numbers a failing card\'s runs so each re-run executes a fresh task (A-1)', async () => {
+    const fake = fakeOrg();
+    const cards = board();
+    const card = await cards.create({
+      title: 'flaky card',
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
+    });
+    const enqueued = worker();
+    const runOnce = () =>
+      runBoardTask({ board: cards, org: fake.org, executor, worker: enqueued }, card.id, { repo: '/tmp/repo' });
+
+    // Three failed runs: each must claim a fresh task (run:0, run:1, run:2),
+    // not replay a capped `run:1` the way the binary 0/1 counter did.
+    for (let i = 0; i < 3; i += 1) {
+      await runOnce();
+      // The just-linked run failed; the card stays re-runnable.
+      const linked = cards.get(card.id).execution!.orgTaskId;
+      fake.tasks.get(linked)!.status = 'failed';
+    }
+
+    const keys = fake.created.map(t => (t as { idempotencyKey?: string }).idempotencyKey).sort();
+    expect(keys).toEqual([
+      `board:${card.id}:run:0`,
+      `board:${card.id}:run:1`,
+      `board:${card.id}:run:2`,
+    ]);
+    // All three runs started on the worker, including the third (the one the old
+    // counter silently dropped).
+    expect(enqueued.enqueued).toHaveLength(3);
+  });
+
+  it('re-claims a run rejected back to pending instead of blocking the card (A-2)', async () => {
+    const fake = fakeOrg();
+    const cards = board();
+    const card = await cards.create({
+      title: 'reject + re-run',
+      assignee: { type: 'agent', id: 'tst001', name: 'Coder' },
+    });
+    const enqueued = worker();
+    const deps = { board: cards, org: fake.org, executor, worker: enqueued };
+
+    const first = await runBoardTask(deps, card.id, { repo: '/tmp/repo' });
+    const orgTaskId = first.execution!.orgTaskId;
+    // A reviewer rejects the run: it is put back to pending (the card stays
+    // re-runnable). Before A-2 a re-run saw a non-terminal linked task and threw
+    // "active run" — a rejected card had no way to run again.
+    fake.tasks.get(orgTaskId)!.status = 'pending';
+
+    const second = await runBoardTask(deps, card.id, { repo: '/tmp/repo' });
+    // The same run is re-claimed (not a fresh task) and re-queued.
+    expect(second.execution!.orgTaskId).toBe(orgTaskId);
+    expect(enqueued.enqueued).toContain(orgTaskId);
+    expect(fake.created).toHaveLength(1);
   });
 });
 

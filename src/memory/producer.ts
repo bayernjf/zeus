@@ -1,5 +1,5 @@
 import { sha256Hex } from '../util/crypto.js';
-import type { FanOutRequest, FanOutResult } from '../orchestrator/types.js';
+import type { FanOutRequest, FanOutResult } from '../core/orchestrator/types.js';
 import { stableStringify } from './consolidate.js';
 import type { MemoryEvent } from './types.js';
 

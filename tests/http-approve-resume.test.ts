@@ -3,11 +3,11 @@ import type { FastifyInstance } from 'fastify';
 import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
 import { Ed25519MemorySigner } from '../src/registry/signing.js';
-import { Orchestrator, IntentBudgetExceededError } from '../src/orchestrator/orchestrator.js';
+import { Orchestrator, IntentBudgetExceededError } from '../src/core/orchestrator/orchestrator.js';
 import { OversightDesk, conflictsToDesk } from '../src/oversight/oversight.js';
-import { ConcurrencyMetrics } from '../src/orchestrator/metrics.js';
+import { ConcurrencyMetrics } from '../src/core/orchestrator/metrics.js';
 import { ExecutionDelegationNonceLedger, issueExecutionDelegation } from '../src/delegation/execution-delegation.js';
-import type { DispatchPort, TargetLookup } from '../src/orchestrator/types.js';
+import type { DispatchPort, TargetLookup } from '../src/core/orchestrator/types.js';
 import type { DispatchRequest, DispatchResult } from '../src/dispatch/dispatcher.js';
 import type { A2AEvent, Task, TaskState } from '../src/a2a/types.js';
 

@@ -3,16 +3,16 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { CardFetchError, ExecutorConflictError, ExecutorRegistry, ExecutorRevokedError } from '../registry/registry.js';
 import { projectInternalRoster, projectPublicRoster } from '../registry/roster.js';
 import { publishRootKey, sealSnapshot, type RosterSigner, type SignedRosterSnapshot } from '../registry/signing.js';
-import type { Orchestrator } from '../orchestrator/orchestrator.js';
-import type { AggregationRule, FanOutRequest, FanOutResult } from '../orchestrator/types.js';
-import { DagValidationError, topologicalLayers, type DagSpec, type DagNode } from '../orchestrator/dag.js';
-import type { DagRunner } from '../orchestrator/dag-runner.js';
+import type { Orchestrator } from '../core/orchestrator/orchestrator.js';
+import type { AggregationRule, FanOutRequest, FanOutResult } from '../core/orchestrator/types.js';
+import { DagValidationError, topologicalLayers, type DagSpec, type DagNode } from '../core/orchestrator/dag.js';
+import type { DagRunner } from '../core/orchestrator/dag-runner.js';
 import type { OversightDesk } from '../oversight/oversight.js';
 import type { EscalationKind, EscalationStatus } from '../oversight/types.js';
-import type { ConcurrencyMetrics } from '../orchestrator/metrics.js';
-import { ProgressHub } from '../orchestrator/progress.js';
-import { settledCounts, streamViewFromProgress } from '../orchestrator/progress-view.js';
-import { ReplayError, renderReplay, replayDecision, type DecisionReplay } from '../orchestrator/replay.js';
+import type { ConcurrencyMetrics } from '../core/orchestrator/metrics.js';
+import { ProgressHub } from '../core/orchestrator/progress.js';
+import { settledCounts, streamViewFromProgress } from '../core/orchestrator/progress-view.js';
+import { ReplayError, renderReplay, replayDecision, type DecisionReplay } from '../core/orchestrator/replay.js';
 import { buildTraceTree, type DecisionTraceBuffer } from '../observability/trace.js';
 import type { JsonlTraceExporter } from '../observability/exporter.js';
 import { MAX_QUERY_LIMIT, queryTraceTrees } from '../observability/trace-query.js';
@@ -513,6 +513,18 @@ function untrustedCallerName(raw: unknown, limit = 64): string {
 export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const log = deps.log ?? (() => {});
+  // Last-chance error handler: Fastify's default echoes an untyped throw's
+  // message (paths, operator text, tokens) in a 500 body. Routes map the errors
+  // they expect through mapRuntimeError & friends; anything that slips through
+  // must still land on the same fixed 500 rather than leak its message. Fastify's
+  // own 4xx errors (JSON parse, validation) keep their default rendering.
+  app.setErrorHandler((error, _request, reply) => {
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (typeof statusCode === 'number' && statusCode < 500) {
+      return reply.send(error);
+    }
+    return mapRuntimeError(reply, error);
+  });
   // Counts live SSE attachments only: a finished intent is replayed inline and
   // never occupies a slot, so a capped process still serves stored replays.
   let liveSseStreams = 0;

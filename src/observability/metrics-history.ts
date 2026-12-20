@@ -17,7 +17,7 @@
  */
 import { mkdir, open, readFile, stat, type FileHandle } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import type { MetricsSnapshot } from '../orchestrator/metrics.js';
+import type { MetricsSnapshot } from '../core/orchestrator/metrics.js';
 
 export class MetricsHistory {
   private index = new Map<string, MetricsSnapshot>();

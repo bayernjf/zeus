@@ -10,6 +10,7 @@
  * not marked applied (fail-closed) and re-runs on the next start.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { withSavepoint } from './sqlite-db.js';
 
 export const MIGRATION_ID = '0001_init_decision_org';
 export const MIGRATION_0002_ORG_TASK_EXECUTION = '0002_org_task_execution';
@@ -463,8 +464,11 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     // F5.2: attach the UTC trigger and a one-task template to a goal.
     id: MIGRATION_0009_ORG_GOAL_SCHEDULES,
     up: (db) => {
-      db.exec('ALTER TABLE org_goals ADD COLUMN schedule_json TEXT;');
-      db.exec('ALTER TABLE org_goals ADD COLUMN task_template_json TEXT;');
+      // C-7: bare ALTER TABLE ADD COLUMN is not re-runnable — a second run after
+      // one column landed throws on the duplicate. Guard each column so a
+      // partially applied migration is safely idempotent, like 0010.
+      addColumnIfMissing(db, 'org_goals', 'schedule_json', 'TEXT');
+      addColumnIfMissing(db, 'org_goals', 'task_template_json', 'TEXT');
     },
   },
   {
@@ -1087,8 +1091,14 @@ export function migrate(db: DatabaseSync, now: () => string = () => new Date().t
   }
   for (const migration of INCREMENTAL_MIGRATIONS) {
     if (isRecorded(db, migration.id)) continue;
-    migration.up(db);
-    record(db, migration.id, now);
+    // C-7: run the migration body and its record inside one savepoint so a
+    // failure anywhere in `up` leaves neither the partial DDL nor the record —
+    // a retry sees a clean slate. SAVEPOINT, not a bare BEGIN, so this nests
+    // under the migration script's existing BEGIN IMMEDIATE.
+    withSavepoint(db, migration.id, () => {
+      migration.up(db);
+      record(db, migration.id, now);
+    });
     applied = true;
   }
   return applied;

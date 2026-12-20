@@ -328,6 +328,18 @@ export class ChatTurnInProgressError extends Error {
   }
 }
 
+/**
+ * The employee a turn would run for is not an active agent employee. The board
+ * refuses the same case (`requireAgentEmployee`); a disabled employee used to
+ * keep answering in chat because only the employee *list* looked at `status`.
+ */
+export class ChatEmployeeUnavailableError extends Error {
+  constructor(employeeId: string, detail: string) {
+    super(`employee cannot answer: ${detail} (${employeeId})`);
+    this.name = 'ChatEmployeeUnavailableError';
+  }
+}
+
 export class ChatTurnService {
   private readonly now: () => Date;
   private readonly timeoutMs: number;
@@ -531,7 +543,30 @@ export class ChatTurnService {
     const turn = this.deps.store.getTurn(turnId);
     if (!turn) return { ok: false, reason: 'not_found' };
     const entry = this.deps.registry.requestCancel(turnId);
-    if (!entry) return { ok: false, reason: 'not_running' };
+    if (!entry) {
+      // Durable `running` with nothing registered: no attempt will ever settle
+      // it (an `abandonTurn` whose store write failed). The stop finishes that
+      // job; until it succeeds the turn still reads as not running.
+      if (turn.status === 'running') {
+        try {
+          this.lifecycle.settleTurn({ turnId, status: 'cancelled', reason: CANCELLED_TURN_NOTE });
+        } catch {
+          // Still unwritable; the startup reconciliation settles it.
+        }
+        if (this.deps.store.getTurn(turnId)?.status === 'cancelled') {
+          this.deps.hub.publish(turnId, {
+            type: 'cancelled',
+            turnId,
+            attempt: turn.attemptCount,
+            durationMs: 0,
+            runtime: turn.runtime ?? '',
+            requestedRuntime: turn.requestedRuntime ?? turn.runtime ?? '',
+          });
+          return { ok: true, turn: this.deps.store.getTurn(turnId) ?? turn };
+        }
+      }
+      return { ok: false, reason: 'not_running' };
+    }
 
     this.cancelledTurnIds.add(turnId);
     this.deps.store.updateTurn(turnId, { cancelRequested: true });
@@ -714,6 +749,7 @@ export class ChatTurnService {
     const conversation = this.deps.store.getConversation(existing.conversationId);
     if (!conversation) return { ok: false, reason: 'not_found' };
     if (this.hasRunningTurn(conversation.id)) return { ok: false, reason: 'in_progress' };
+    this.assertEmployeeRunnable(input.employee, existing.employeeId);
     // M10c: a repo workspace removed from the allow-list refuses to run again.
     this.assertWorkspaceAllowed(conversation);
     // A retry puts a turn back into `running`, so it answers to the same caps.
@@ -751,8 +787,9 @@ export class ChatTurnService {
         userText,
       },
       turn,
-    ).catch(() => {
-      // Same defensive net as startTurn: runTurn settles every terminal path.
+    ).catch((error: unknown) => {
+      // Same defensive net as startTurn.
+      this.abandonTurn(turn, error);
     });
 
     return { ok: true, turn: this.deps.store.getTurn(turn.id) ?? turn };
@@ -784,6 +821,7 @@ export class ChatTurnService {
     }
 
     const employeeId = input.employee?.id ?? conversation.employeeId;
+    this.assertEmployeeRunnable(input.employee, employeeId);
     this.assertConcurrency(employeeId);
     if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
     this.assertWorkspaceAllowed(conversation);
@@ -799,12 +837,21 @@ export class ChatTurnService {
       ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
       ...(input.skills.length > 0 ? { skillIdsJson: JSON.stringify(input.skills.map(skill => skill.id)) } : {}),
     });
-    const userMessage = this.deps.store.appendMessage({
-      conversationId: conversation.id,
-      role: 'user',
-      content: input.userText,
-      turnId: turn.id,
-    });
+    let userMessage: ChatMessage;
+    try {
+      userMessage = this.deps.store.appendMessage({
+        conversationId: conversation.id,
+        role: 'user',
+        content: input.userText,
+        turnId: turn.id,
+      });
+    } catch (error) {
+      // The turn row is durable already. Left alone it stays `running` with no
+      // attempt to settle it: the conversation refuses messages and deletion,
+      // and the employee's concurrency slot stays taken for the life of the process.
+      this.abandonTurn(turn, error);
+      throw error;
+    }
 
     this.deps.registry.register({
       turnId: turn.id,
@@ -814,12 +861,57 @@ export class ChatTurnService {
       pendingPermissionIds: new Set(),
     });
 
-    void this.runTurn(input, turn).catch(() => {
+    void this.runTurn(input, turn).catch((error: unknown) => {
       // Defensive: runTurn settles every terminal path itself; a stray throw must
-      // not become an unhandled rejection.
+      // not become an unhandled rejection — nor leave the turn unsettled.
+      this.abandonTurn(turn, error);
     });
 
     return { turn, userMessage };
+  }
+
+  /**
+   * A turn only ever runs for an active agent employee — the rule the board
+   * enforces in `requireAgentEmployee`. The HTTP face resolves the employee and
+   * refuses a missing one before it gets here; a caller that passes none (tests,
+   * internal use) is trusted with the conversation's own `employeeId`.
+   */
+  private assertEmployeeRunnable(employee: Employee | undefined, employeeId: string): void {
+    if (!employee) return;
+    if (employee.type !== 'agent') throw new ChatEmployeeUnavailableError(employeeId, `not an agent (${employee.type})`);
+    if (employee.status !== 'active') throw new ChatEmployeeUnavailableError(employeeId, `status is ${employee.status}`);
+  }
+
+  /**
+   * Settle a turn whose attempt never got under way: a durable `running` row
+   * exists but a later write threw, so no path will ever settle it. The store
+   * write may fail again (the store is what broke); the in-memory teardown runs
+   * regardless, and the startup reconciliation finishes the row on the next boot.
+   */
+  private abandonTurn(turn: ChatTurn, error: unknown): void {
+    const kind = classifyRunFailure(error);
+    const message = error instanceof Error ? error.message : String(error);
+    this.cancelPendingAsksForTurn(turn.id, 'cancelled');
+    try {
+      this.lifecycle.settleTurn({
+        turnId: turn.id,
+        status: 'failed',
+        failureKind: kind,
+        reason: `这一轮没能启动：${message}`,
+      });
+    } catch {
+      // The store itself is failing; `reconcileInterruptedTurns` settles it at boot.
+    }
+    this.deps.hub.publish(turn.id, {
+      type: 'error',
+      turnId: turn.id,
+      attempt: turn.attemptCount,
+      kind,
+      message,
+      retryable: true,
+    });
+    this.deps.registry.unregister(turn.id);
+    this.cancelledTurnIds.delete(turn.id);
   }
 
   /** T0-M10d: snapshot the employee profile fields a generation keeps for its lifetime. */
@@ -1509,9 +1601,7 @@ export class ChatTurnService {
         status,
       );
     };
-    const allowOnce = chooseAllowOnceOption(event.options)
-      ?? event.options.find(option => /allow/i.test(option.kind))
-      ?? event.options[0];
+    const allowOnce = chooseAllowOnceOption(event.options);
 
     if (evaluation.action === 'deny') {
       recordAuto('cancelled', 'denied');
@@ -1520,14 +1610,14 @@ export class ChatTurnService {
       else client.answerPermission(event.permissionId, 'cancelled');
       return;
     }
-    if (evaluation.action === 'allow') {
-      recordAuto('answered', 'allowed');
-      client.answerPermission(event.permissionId, 'selected', allowOnce?.optionId);
-      return;
-    }
-    if (this.hasGrant(turn.conversationId, grantKey)) {
-      recordAuto('answered', 'session-grant');
-      client.answerPermission(event.permissionId, 'selected', allowOnce?.optionId);
+    // Auto-allow and session grants mean "allow once" and nothing else. An
+    // option list without a once option used to fall through to any `allow*`
+    // option — `allow_always` lets the agent stop asking for the rest of the
+    // session — or even to the first option, which may be the reject one.
+    // Those lists go to the operator instead.
+    if (allowOnce && (evaluation.action === 'allow' || this.hasGrant(turn.conversationId, grantKey))) {
+      recordAuto('answered', evaluation.action === 'allow' ? 'allowed' : 'session-grant');
+      client.answerPermission(event.permissionId, 'selected', allowOnce.optionId);
       return;
     }
     void attempt;

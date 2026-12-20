@@ -579,4 +579,93 @@ describe('GATE-M2: one organization-level closed loop', () => {
     expect(list.body.tasks).toHaveLength(1);
     expect(list.body.tasks[0].status).toBe('done');
   });
+
+  it('rejects a resume carrying an approval for an already-rejected decision with 409, not 500 (C-6)', async () => {
+    const { org, employee } = await bootstrapTeam('refund');
+    const created = await api('/api/v1/org/tasks', {
+      method: 'POST',
+      body: {
+        organizationId: org.id,
+        title: '客户退款 1200 元',
+        payload: { orderId: 'ord-2', amount: 1200 },
+        employeeId: employee.id,
+      },
+    });
+    const taskId = created.body.id as string;
+    stack.setExecutor({
+      run: async ctx => {
+        const payload = ctx.task.payload as { amount: number };
+        await ctx.requestDecision({
+          intent: 'refund-order',
+          amount: { value: payload.amount, currency: 'CNY' },
+          impact: 'self',
+          reversibility: 'reversible',
+          idempotencyKey: `refund-${taskId}`,
+        });
+        return { outcome: 'complete', result: { refunded: true, orderId: 'ord-2' } };
+      },
+    });
+
+    const dispatched = await api(`/api/v1/org/tasks/${taskId}/dispatch`, { method: 'POST' });
+    expect(dispatched.body.task.status).toBe('awaiting_decision');
+    const decisionId = dispatched.body.decision.id as string;
+
+    // Settle the decision as rejected straight through the decision face.
+    const rejected = await api(`/api/v1/decisions/${decisionId}/approval`, {
+      method: 'POST',
+      body: { decision: 'reject', approver: 'owner' },
+    });
+    expect(rejected.status).toBe(200);
+
+    // Re-entering the settled decision through the task resume must be a clean
+    // 409 state conflict — before C-6 it fell through to a blanket 500 with no
+    // server-side log, reading like the service was down.
+    const resumed = await api(`/api/v1/org/tasks/${taskId}/resume`, {
+      method: 'POST',
+      body: { decision: 'approve', approver: 'owner' },
+    });
+    expect(resumed.status).toBe(409);
+    expect(resumed.body.code).toBe('GRADE_REQUIRES_APPROVAL');
+    // The task remains parked: the rejected decision was not replayed as done.
+    // GET /tasks/:id returns the task object itself, not a { task } envelope.
+    const parked = await api(`/api/v1/org/tasks/${taskId}`);
+    expect(parked.body.status).toBe('awaiting_decision');
+  });
+
+  it('rejects an unknown resume verdict with 400 (C-6)', async () => {
+    const { org, employee } = await bootstrapTeam('refund');
+    const created = await api('/api/v1/org/tasks', {
+      method: 'POST',
+      body: {
+        organizationId: org.id,
+        title: '客户退款',
+        payload: { orderId: 'ord-3', amount: 500 },
+        employeeId: employee.id,
+      },
+    });
+    const taskId = created.body.id as string;
+    stack.setExecutor({
+      run: async ctx => {
+        const payload = ctx.task.payload as { amount: number };
+        await ctx.requestDecision({
+          intent: 'refund-order',
+          amount: { value: payload.amount, currency: 'CNY' },
+          impact: 'self',
+          reversibility: 'reversible',
+          idempotencyKey: `refund-${taskId}`,
+        });
+        return { outcome: 'complete', result: { refunded: true } };
+      },
+    });
+    const dispatched = await api(`/api/v1/org/tasks/${taskId}/dispatch`, { method: 'POST' });
+    expect(dispatched.body.task.status).toBe('awaiting_decision');
+
+    // An unrecognised verdict is a client validation error, not a service fault.
+    const resumed = await api(`/api/v1/org/tasks/${taskId}/resume`, {
+      method: 'POST',
+      body: { decision: 'approve-please', approver: 'owner' },
+    });
+    expect(resumed.status).toBe(400);
+    expect(resumed.body.code).toBe('VALIDATION_FAILED');
+  });
 });

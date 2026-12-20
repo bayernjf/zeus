@@ -10,7 +10,7 @@
 
 ### #41 企业形态：隔离实例 vs 同实例多租户 ✅ 已销项（2026-10-08，决策裁定）
 - 议题：一家公司用 zeus 时，是**每个客户（或每个团队）一套进程**（隔离实例），还是**一套进程内跑多个租户**（同实例多租户）。这条决定会决定认证面、状态文件形状、备份清单粒度和运维模型，所以必须显式记，不能靠"以后再说"默认成某一边。
-- **现状（代码级，2026-10-05 测）**：租户**模型**已在库内——三级范围（org/部门/成员）与跨域一次性授权判定见 `src/dataDomain/authorization.ts:74-74 #decideDataDomainAccess`（#6 销项时落地）。但进程**只有一套身份**：H2 全操作面的挂载条件是单个 `ZEUS_INTERNAL_TOKEN`（注入 `src/http/serve.ts:1213 #internalToken`，比较 `src/http/server.ts:689-690 #internalToken`），一份状态文件、一份审计文件。实测该面共 **78 条路由**，其中 3 条公开、**75 条共用同一个 bearer**。也就是：今天的实际隔离档位就是"一实例一租户"，租户范围只在**数据域内**收窄可见性，不区分"哪个客户在调这个进程"。
+- **现状（代码级，2026-10-05 测）**：租户**模型**已在库内——三级范围（org/部门/成员）与跨域一次性授权判定见 `src/dataDomain/authorization.ts:74-74 #decideDataDomainAccess`（#6 销项时落地）。但进程**只有一套身份**：H2 全操作面的挂载条件是单个 `ZEUS_INTERNAL_TOKEN`（注入 `src/http/serve.ts:1214 #internalToken`，比较 `src/http/server.ts:701-702 #internalToken`），一份状态文件、一份审计文件。实测该面共 **78 条路由**，其中 3 条公开、**75 条共用同一个 bearer**。也就是：今天的实际隔离档位就是"一实例一租户"，租户范围只在**数据域内**收窄可见性，不区分"哪个客户在调这个进程"。
 - **A 隔离实例（当前倾向）**：
   - 代价：部署数量随客户数线性增长（每客户一套密钥、状态卷、备份计划、`ZEUS_*` 配置）；没有跨客户统一盘点/升级看板；版本要滚动 N 次；客户数上去之后运维是主要成本。
   - 收益：设计约束 4（个人域与企业域不互通）由**进程边界**保证，而不是由一段判定代码保证——判定代码出 bug 也越不过去；跨租户串数据这类事故的最坏情况被限制在单个进程内；一个客户的正文、名册、审计不会落在另一个客户的卷上；现有配置面**零改动**。
@@ -124,6 +124,7 @@
     - **B 声明与生产对齐（推荐）**：`engines.node: ">=22.0.0"`，矩阵换 **22.x / 24.x**（与 Docker 的 22 同线、并 coverage 到 24），`.nvmrc` 写 22 让"该用哪个版本"机器可读，`engine-strict=true` 让声明可执行。代价：**本机 shell 现在是 20.20.2，需切成 22**（fnm 已装 22.23.1；不切则 `npm ci` 直接失败——这正是它可执行的证据）。
     - **C 全覆盖**：矩阵 **20.x / 22.x / 24.x**，`engines.node: ">=20.6.0"`。代价：CI job 由 2 变 3（时间约 ×1.5），且继续给已停止发布的 20 发通行证。
   - **不在本条内**：v26 何时进矩阵——等它进 LTS 再考虑替换 22，现在不加（当前线 `lts: false`）。runner 镜像归 **#16**（已于同日销项，钉 `ubuntu-24.04`），两条互不重叠。
+  - **进展（2026-12-20，v26 进矩阵）**：v26 首个 LTS 版本是 v26.13.0（2026-10-28），上面写的触发条件已到点。矩阵由 `[22.x, 24.x]` 换为 `[22.x, 24.x, 26.x]`；22 不替换，Docker 基线仍是 `node:22-slim`。动因是一起被双档绿灯掩盖的真实故障：Node 26 内置的 undici 8 以新的 handler 协议调用 dispatcher，npm undici 6 的 Agent 不认，`guardedFetch` 在 26 上每次调用都抛 `UND_ERR_INVALID_ARG`。`tests/outbound-dns.test.ts` 里 5 个经全局 fetch 发真请求的用例在 26.x 上一直是红的（5 failed / 66 passed），此前被当成"undici 假红"切回 22 绕开。升级 undici 到 7.30.5 后同文件在 26.x 上 71/71；22.23.4 与 26.15.1 两档的全套门禁（typecheck、全量 348 文件 3728 项、lint、build 类型检查、clock-skew）均通过。
 
 ### #13 内核状态文件纳入备份清单（非 DataDomain 条目源）✅ 已销项（2026-09-25）
 - **原缺口**：`ZEUS_STATE_FILE` 里现在有执行 Agent 名册（含已吊销）、记忆事实+provenance、部门编制、Skill 目录与加固、带教台账、MCP 连接器声明（**含上游 bearer token**）。备份清单却盖不到它：唯一条目源是 `inventoryFromDataDomain`。**"备份是第一公民"当时只覆盖 DataDomain 目录**，用户最容易丢的恰恰是这份。
@@ -391,3 +392,15 @@
 - **为什么登记不做**：Tier 0 自用只有 4 名员工、技能都已有 provider，台账 0 条；且修复要动数据模型（拆 provider 来源），不是补一个校验。原两个消费者（E9.2 上岗四闸、E9.1 首日简报）已随 P3-10 退役，当前没有真实需求驱动。
 - **触发条件**：出现"新 runtime / 新员工上岗前必须先考核才允许接活"的真实需求，或多 runtime 之间要做技能交接。
 - **建议做法（决定后）**：把 provider 拆成 `declared`（装技能时自报，注册面可写）与 `certified`（只能经 `grantProvider`），派发池取并集但审计能分辨来源；`POST /api/skills` 不再能写 `certified`。在此之前，E2.5 整体冻结（handoff E2.5 行）。
+
+### #48 看板 accept 对未跟踪产物 / 无提交运行的处理语义（审查 2026-12-20 线索 #3）
+- **缺口**：`src/core/org/workspace/git-worktree.ts` 的 `merge` 用 `git status --porcelain --untracked-files=no` 做脏检查，未跟踪文件不计入 dirty；若一次运行只在 worktree 留下未跟踪文件而没有 commit，worktree HEAD 等于基线，`merge` 返回 `up-to-date`，`acceptTaskReview` 直接把任务置 `done`，产物没有进入基仓。apollo 的 `acceptRun` 在合并前调用 `commitWorktree`（`git add -A`），看板路径直接合并，两条 accept 路径的产物语义不一致。
+- **为什么登记不做**：修复需要先定产品语义——看板 agent 必须自行 commit（不 commit 就拒绝验收并提示），还是验收时自动 `git add -A && commit` 未跟踪文件（可能把临时物、凭据或构建产物带入），或仅把未跟踪文件判为 dirty 要求人工处理。`--untracked-files=no` 是有意忽略运行残留还是遗漏，需要 owner 决定；本轮审查按「需要取舍行为的只记录」处理。
+- **触发条件**：① 任一卡片运行只留下未跟踪文件或无 commit 却被 accept；② 准备统一 apollo 与看板的 accept 路径。
+- **建议做法（决定后）**：优先「accept 前要求 worktree 存在相对 base 的 commit；无 commit 但存在未跟踪/已跟踪变更时判为 dirty 并返回 409 说明」，不自动提交未知文件；若要允许自动提交，应同时增加路径白名单/忽略规则并写入审计。
+
+### #49 ACP 单请求超时未设置（审查 2026-12-20 线索 #7）
+- **缺口**：`src/core/org/acp-client.ts` 的 `AcpClientOptions.callTimeoutSeconds` 是可选项，`ChatTurnService` 等生产调用方均未设置，只有整轮 10 分钟墙钟。一个挂起的 `initialize`、`session/new`、`session/load` 或权限应答 RPC 会一直等到整轮超时，期间占用员工并发槽与 SSE 连接。
+- **为什么登记不做**：超时值需要按 ACP 请求类型区分（初始化/会话管理短超时，`session/prompt` 允许长推理并继承整轮剩余时间）；统一短超时会错误终止长推理，当前也没有真实挂起样本，不凭猜测定值。
+- **触发条件**：① 出现 ACP 单请求挂起并拖满 10 分钟的真实故障；② 需要收紧聊天并发上限或排队体验，必须更快释放并发槽。
+- **建议做法**：除 `session/prompt` 继续由整轮超时与 AbortSignal 控制外，初始化、会话打开/加载/关闭、权限应答设置 30–60 秒级单请求超时，允许用环境变量覆盖；在 `AcpClient` 测试中覆盖超时分类与进程组清理。

@@ -12,6 +12,7 @@ import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import {
   ChatConcurrencyLimitError,
+  ChatEmployeeUnavailableError,
   ChatTurnInProgressError,
   ChatWorkspaceNotAllowedError,
   type ChatTurnService,
@@ -67,6 +68,26 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
 
 function notFound(reply: FastifyReply, id: string): unknown {
   return reply.code(404).send({ code: 'CONVERSATION_NOT_FOUND', message: `conversation not found: ${id}` });
+}
+
+/**
+ * T0-M9a: only an active agent employee may answer in chat. The roster is the
+ * source of truth; a missing, human or disabled employee is refused here — the
+ * turn service trusts a resolved employee, so a missing one must never reach it.
+ */
+function resolveChatEmployee(deps: ChatDeps, employeeId: string): Employee | undefined {
+  const employee = deps.employees().find(candidate => candidate.id === employeeId);
+  if (!employee) return undefined;
+  if (employee.type !== 'agent' || employee.status !== 'active') return undefined;
+  return employee;
+}
+
+/** T0-M9a: the shared refusal for an employee that cannot answer in chat. */
+function employeeInactiveReply(reply: FastifyReply, employeeId: string): unknown {
+  return reply.code(409).send({
+    code: 'EMPLOYEE_INACTIVE',
+    message: `employee cannot answer in chat: ${employeeId}`,
+  });
 }
 
 /**
@@ -207,6 +228,8 @@ export interface ChatDeps {
   listSkills?: (() => SkillSourceSpec[]) | undefined;
   /** M10c: root of private conversation workspaces (`<data>/chat-workspaces`). */
   workspacesRoot?: string | undefined;
+  /** M10c: root of per-turn one-shot scratch dirs (`<data>/chat-runs`). */
+  runsRoot?: string | undefined;
   /** M10c: `ZEUS_WORKSPACE_ALLOWED_REPOS` reader — the only repo authority. */
   workspaceAllowedRepos?: (() => readonly string[]) | undefined;
   /** M10c: branch/dirty + active-run warning for a repo-bound conversation. */
@@ -291,9 +314,9 @@ export function createChatConversationRoute(
   if (!employeeId) {
     return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'employeeId is required' });
   }
-  const employee = deps.employees().find(candidate => candidate.id === employeeId);
-  if (!employee || employee.type !== 'agent') {
-    return reply.code(404).send({ code: 'EMPLOYEE_NOT_FOUND', message: `agent employee not found: ${employeeId}` });
+  const employee = resolveChatEmployee(deps, employeeId);
+  if (!employee) {
+    return employeeInactiveReply(reply, employeeId);
   }
   const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
   const requestedRuntime = typeof body.runtimeId === 'string' && body.runtimeId.trim() ? body.runtimeId.trim() : undefined;
@@ -321,6 +344,12 @@ export function createChatConversationRoute(
     workspaceKind = 'repo';
     workspaceDir = canonical;
     workspaceLabel = workspaceLabelFor('repo', canonical);
+  }
+  // T0-M10a a5: a create-time title obeys the same size bound as a rename.
+  if (typeof body.title === 'string' && body.title.trim().length > CHAT_TITLE_MAX_CHARS) {
+    return reply
+      .code(400)
+      .send({ code: 'CHAT_TITLE_INVALID', message: `title must be at most ${CHAT_TITLE_MAX_CHARS} characters` });
   }
   const created = deps.store.createConversation({
     employeeId,
@@ -352,8 +381,10 @@ export function listChatConversationsRoute(
   request: FastifyRequest,
   reply: FastifyReply,
 ): unknown {
-  const { employeeId } = (request.query ?? {}) as { employeeId?: string };
-  const conversations = deps.store.listConversations(employeeId ? { employeeId } : {});
+  // A repeated `employeeId` query param arrives as an array; only a single string
+  // is a meaningful filter (an array would silently match nothing in the store).
+  const employeeId = ((request.query ?? {}) as { employeeId?: unknown }).employeeId;
+  const conversations = deps.store.listConversations(typeof employeeId === 'string' ? { employeeId } : {});
   return reply.send({ conversations });
 }
 
@@ -464,6 +495,11 @@ export function deleteChatConversationRoute(
   if (workspaceKind === 'private' && deps.workspacesRoot) {
     removePrivateChatWorkspace(deps.workspacesRoot, id);
   }
+  // One-shot turns write into `<runsRoot>/<conversationId>`; drop it with the
+  // same id guard, regardless of the conversation's workspace kind.
+  if (deps.runsRoot) {
+    removePrivateChatWorkspace(deps.runsRoot, id);
+  }
   return reply.send({ deleted: true, id });
 }
 /**
@@ -521,7 +557,10 @@ export async function postChatMessageRoute(
     return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
   }
 
-  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const employee = resolveChatEmployee(deps, conversation.employeeId);
+  if (!employee) {
+    return employeeInactiveReply(reply, conversation.employeeId);
+  }
   const requested = Array.isArray(body.skillIds)
     ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
     : [];
@@ -548,6 +587,7 @@ export async function postChatMessageRoute(
     }
     if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
     if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
+    if (error instanceof ChatEmployeeUnavailableError) return employeeInactiveReply(reply, conversation.employeeId);
     throw error;
   }
 }
@@ -672,7 +712,10 @@ export function retryChatTurnRoute(
     return runtimeNotAllowedReply(reply, conversationRuntime);
   }
 
-  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const employee = resolveChatEmployee(deps, conversation.employeeId);
+  if (!employee) {
+    return employeeInactiveReply(reply, conversation.employeeId);
+  }
   let result;
   try {
     result = turnService.retryTurn(turnId, {
@@ -684,6 +727,7 @@ export function retryChatTurnRoute(
     // A retry puts a turn back into `running`, so it answers to the same caps.
     if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
     if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
+    if (error instanceof ChatEmployeeUnavailableError) return employeeInactiveReply(reply, conversation.employeeId);
     throw error;
   }
   if (!result.ok) {
