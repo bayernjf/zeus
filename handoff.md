@@ -171,13 +171,19 @@
 - **隔离 E2E 验证（2026-12-20，未 push）**：`npm run e2e:employee` 扩至 **57 条断言**全过（新增 #48 两组：`E2E-NO-COMMIT` 留未跟踪产物不提交 → accept 409 `TASK_CONFLICT` / `workspaceMerge.status=no-commit` / 任务与卡片留 review / worktree 保留 / 基仓无该文件；`E2E-NO-OP` 干净空跑 → 200 `up-to-date` / 基仓 HEAD 不变；真实 `dist/http/serve.js` + 临时 SQLite + 隔离 worktree）；新增 `npm run e2e:chat-acp`（`scripts/e2e-chat-acp.mjs` + `scripts/fixtures/fake-acp-cli.mjs`，真实 serve + 临时 SQLite + PATH 上假 `codebuddy` ACP 夹具，**20 条断言**全过，约 66s）：正常流式、挂起 initialize 约 30s 管理超时（`failureKind=timeout`）、31s 慢 prompt 成功（豁免 30s 管理默认）、`hang-prompt` + `ZEUS_CHAT_TURN_TIMEOUT_MS=3000` 约 3s 整轮墙钟超时。两者均用临时目录/临时端口并清 `NODE_ENV` / `ZEUS_AUDIT_GATE_*` / `ZEUS_APOLLO_ARM`，未触碰 8787 常驻服务与生产库。
 - **双版本门禁（Node 22.23.4 与 26.15.1，串行）**：两档均通过 `npm run build`、`npm run typecheck`、`npm test`（**351 文件 / 3788 项**）、`npm run lint`（**0 error**）、`npx vitest run --config vitest.clock-skew.config.ts`（**351 文件 / 3788 项**）；`tests/doc-consistency.test.ts` 18/18、`tests/operator-surface-coverage.test.ts` 10/10；`node scripts/scan-secrets.mjs --diff origin/main` 扫描 170 个文件无命中；`npm audit --omit=dev`（官方 registry）0 漏洞。
 
+## 2026-12-20 本机 launchd 包装入库与 lint warning 清理
+
+- **launchd 运行时收尾（`78c0363`）**：新增 `scripts/launchd/tier0-serve.sh`、`tier0-daily.sh` 与两个 plist，固定 fnm Node **22.23.4**（`ZEUS_NODE_BIN` 可覆盖），`serve` 保持 `127.0.0.1:8787` 与原环境变量；本机 `~/Library/LaunchAgents/com.bayjf.zeus.tier0.*.plist` 与该目录逐字一致，已加载并重启服务（PID 37215，`node .../v22.23.4/.../node dist/http/serve.js`，`/healthz` 200）；`data/tier0-{serve,daily}.sh`（gitignored）改为 exec canonical 脚本的兼容 shim。`docs/deployment.md` 补 §9 安装/验证说明。
+- **lint warning 清理（`4449bca`、`adf3b78`）**：5 个 `scripts/*.mjs` 去掉没有 await 的 async 包装（`require-await` warning）；`tests/acceptance-script.test.ts` 给 mock HTTP handler 与 JSON-RPC body 补类型，消除该文件部分 `unsafe-*` warning（断言未改）。`npm run lint` 维持 0 error，warning 总数 **1397 → 1377**，其中 `scripts/` **清零**，剩余 1377 条全在 `tests/**`（测试夹具 `no-unsafe-*` + `require-await`，留待后续批量清理）。
+- **验证**：`zsh -n scripts/launchd/*.sh`、`plutil -lint scripts/launchd/*.plist` 通过；`launchctl print` 显示 scripts/launchd 路径、PID 37215；`/healthz` 200；双版本门禁（Node 22.23.4 与 26.15.1，串行）均通过 `npm run build`、`npm run typecheck`、`npm run lint`（0 error / 1377 warning）、`npm test`（**352 文件 / 3794 项**）、`npx vitest run --config vitest.clock-skew.config.ts`（**352 文件 / 3794 项**）；定向 vitest 56/56（acceptance-script / eval-runner / eval-runs-store / evals-org-roles / http-eval-runs / doc-consistency / operator-surface-coverage）；`doc:anchors` 163 条锚点 0 漂移；`git diff --check` clean。
+
 ## 2026-12-20 出站守卫收口：Node 26 根因、两层 fence、门禁与文档修补
 
 > 起因：对 zeus 做了两轮功能与代码评审，唯一的实质问题是设计约束 5（出站一律走 `guardedFetch`）的机器判红只覆盖两种写法。收口时查出它背后一个被掩盖已久的运行时故障，一并处理。本段所有提交都在本地 `dev`，**未 push**。
 
 - **五处裸 fetch 接入守卫**（`fb31fee`）：`a2a/llm-agent.ts` 三处（hub 目录、usage 上报、上游 chat，其中上游地址取自 hub 响应）、`http/hub-auth.ts`（SSO 换 token）、`mcp/service-credential-provider.ts`（service credential 拉取）。drift 测试补 `fetch(` 直接调用一组正则与豁免集（`7b7ccef`）。
 - **根因：undici 6 与 Node 26 的 dispatcher 协议不一致**（`15f2c92`）：Node 26 内置 undici 8 以新的 handler 协议调用 dispatcher，npm undici 6 的 Agent 只认旧协议，`guardedFetch` 在 26 上每次调用都抛 `UND_ERR_INVALID_ARG`。`tests/outbound-dns.test.ts` 里 5 个经全局 fetch 发真请求的用例在 26.x 上一直是红的（5 failed / 66 passed），此前被当作"undici 假红"切回 22 绕开。升级 undici 到 7.30.5（新旧协议都支持）后同文件 71/71；20 / 22 / 24 / 26.0.0 / 26.15.1 上 loopback、link-local 拒绝、302 逐跳拦截、SSE 流均实测通过。`mcp-server.ts` 为此留下的 loopback 原生 fetch 特判随之撤除（`dca1091`）。补 `guardedFetch` 入口自身的真请求契约测试 3 例（`6d51a55`）。
-- **本机常驻服务跑在未受支持的运行时上（未处理，待 owner 决定）**：launchd 的 `data/tier0-serve.sh`（git 外）`exec /opt/homebrew/bin/node`，实测为 **v26.0.0**（2026-05-28 安装后未升级，早于 v26 首个 LTS 版本 v26.13.0）。undici 升级后 `guardedFetch` 在其上可用，所以本次改动不会破坏登录；但该版本不在 CI 矩阵内。建议钉到 fnm 的 22.23.x（与 `.nvmrc`、Docker 基线一致）或把 Homebrew Node 升到 26.15.x，并把这个启动脚本纳入版本控制。本轮**没有**改脚本，也没有重建 `dist/` 或重启服务。
+- **本机常驻服务运行时（2026-12-20 晚已收尾）**：原 launchd 的 `data/tier0-serve.sh`（git 外）`exec /opt/homebrew/bin/node`，实测 **v26.0.0**（早于 v26 LTS，且不在 CI 矩阵）。已把规范包装脚本与 plist 纳入 `scripts/launchd/`（`78c0363`），固定 fnm Node 22.23.4（`ZEUS_NODE_BIN` 可覆盖、与 `.nvmrc` 和 Docker 基线一致）；本机 LaunchAgents 已指向新脚本并重启，PID 37215，`/healthz` 200；`data/tier0-*.sh` 保留为兼容 shim。详见 `docs/deployment.md` §9 与下方「2026-12-20 本机 launchd 包装入库与 lint warning 清理」。
 - **compose 的 llm-agent 放行 hub**（`7e3992f`）：该服务没有 `ZEUS_OUTBOUND_ALLOW_HOSTS`，hub 调用改走守卫后会被拒；image-smoke 只加载 `dist/index.js`，CI 抓不到。
 - **fence 升级为两层**（`e160e3b`、`fdbf03a`、`b6ba2eb`）：`eslint.config.js` 在 `src/**/*.ts` 上加 `no-restricted-globals`（`fetch`；不误报 `typeof fetch`、属性名、对象 key）、`no-restricted-syntax`（`globalThis.fetch`、`globalThis["fetch"]`）与 `no-restricted-imports`（undici 的 `fetch` / `request` / `stream` / `pipeline`），仅 `util/outbound-dns.ts` 豁免。逐写法用临时探针文件验证；现有树 lint 仍为 0 error、warning 数不变。AGENTS.md 约束 5 同步改为按引用描述。
 - **CI 矩阵加 26.x**（`395d572`）：v26 自 2026-10-28 起为 LTS，deferred #15 写的触发条件已到点。隔离副本在 26.15.1 上走完 verify 的 `npm ci` → build → `smoke:core`（50/50）。
@@ -937,10 +943,11 @@ AgentPlan subscription, or your subscription has expired.
 
 | 位置 | 作用 |
 |---|---|
-| `~/Library/LaunchAgents/com.bayjf.zeus.tier0.serve.plist` | 常驻 zeus（`KeepAlive`，8790，持久 SQLite `data/zeus.sqlite`、workspace root `data/workspaces`、门 CLI 指向 themis、代理与限速 env） |
-| `~/Library/LaunchAgents/com.bayjf.zeus.tier0.daily.plist` | `StartCalendarInterval` 每天 09:00 跑 `data/tier0-daily.sh`；机器休眠时 launchd 在唤醒后补跑一次 |
+| `~/Library/LaunchAgents/com.bayjf.zeus.tier0.serve.plist` | 常驻 zeus（`KeepAlive`，127.0.0.1:8787，持久 SQLite `data/zeus.sqlite`、workspace root `data/workspaces`、门 CLI 指向 themis、代理与限速 env）；源文件在 `scripts/launchd/` |
+| `~/Library/LaunchAgents/com.bayjf.zeus.tier0.daily.plist` | `StartCalendarInterval` 每天 09:00 跑 `scripts/launchd/tier0-daily.sh`；机器休眠时 launchd 在唤醒后补跑一次；源文件在 `scripts/launchd/` |
 | `zeus/scripts/tier0-daily-card.mjs`（已入库） | 建/复用当日卡 → `POST /run {review:true}` → 轮询到终态 → `sync` → 列产物；**从不代审**；失败重试（默认 3 次、间隔 180s，`TIER0_DAILY_ATTEMPTS` / `TIER0_DAILY_RETRY_GAP_MS`） |
-| `zeus/data/tier0-daily.sh` / `tier0-serve.sh`（本机件，不入库） | 载入 `.env`、固定 PATH、注入代理与门 env |
+| `zeus/scripts/launchd/*.sh` / `*.plist`（已入库） | canonical 包装脚本与 plist：固定 Node 22.23.4（`ZEUS_NODE_BIN` 可覆盖）、载入 `.env`、固定 PATH、注入代理与门 env；安装步骤见 `docs/deployment.md` §9 |
+| `zeus/data/tier0-daily.sh` / `tier0-serve.sh`（gitignored） | 兼容 shim：直接 exec 到 `scripts/launchd/` 下的规范脚本（原 `data/` 本机件不再维护逻辑） |
 
 **今天真跑暴露的两个真 bug（都已修）**
 
@@ -1338,6 +1345,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-20 | **本机 launchd 包装入库 + lint warning 清理**：新增 `scripts/launchd/tier0-serve.sh`/`tier0-daily.sh` 与两个 plist（`78c0363`），固定 fnm Node 22.23.4 替代 Homebrew Node 26.0.0；本机 LaunchAgents 已加载并重启（PID 37215，`/healthz` 200），`data/` 旧脚本改为 shim，`docs/deployment.md` §9 记录安装与验证。5 个运营脚本清掉 `require-await` warning（`4449bca`），`tests/acceptance-script.test.ts` 给 mock helper 补类型（`adf3b78`）；lint 0 error / warning 1397 → 1377（剩余全在 tests/）。 |
 | 2026-12-20 | **deferred #48/#49 隔离 E2E 验证**：`scripts/e2e-employee.mjs` 补第 8 组（`E2E-NO-COMMIT` 留未跟踪产物不提交 → accept 409 `TASK_CONFLICT`、`workspaceMerge.status=no-commit`、任务/卡片留 review、worktree 保留、基仓无该文件；`E2E-NO-OP` 干净空跑 → 200 `up-to-date`、基仓 HEAD 不变），`npm run e2e:employee` **57 条断言全过**；新增 `scripts/e2e-chat-acp.mjs` + `scripts/fixtures/fake-acp-cli.mjs`（`npm run e2e:chat-acp`，真实 serve + 临时 SQLite + PATH 上假 `codebuddy` ACP 夹具，**20 条断言全过**，约 66s）：正常流式 / `hang-initialize` 约 30s 管理超时（`failureKind=timeout`）/ `slow-prompt` 31s 成功（豁免管理默认）/ `hang-prompt` + `ZEUS_CHAT_TURN_TIMEOUT_MS=3000` 约 3s 整轮墙钟超时；`docs/deferred-items.md` #48/#49 销项、模块地图与审查报告回填、`docs/feature-inventory.md` 脚本 44 → 45。均用临时库/临时端口、不触碰 8787 常驻服务；未 push。 |
 | 2026-12-20 | **deferred #45 type-checked lint 债清零（src+tests）**：按四族清理 `src` 的 type-checked 告警（临时 `recommendedTypeChecked` + `projectService` 配置复测实际 155 条）：新增 `src/util/unknown-text.ts` + 3 例测试，`no-base-to-string` 50 清零（`ec9c008`）；ACP/MCP/通知器 reject 包装为 Error，`prefer-promise-reject-errors` 5 清零（`0d5c033`）；orchestrator 时钟回调绑定，`unbound-method` 1 清零（`b76626e`）；JSON/流/测试匹配器类型收窄，`unsafe-*` 99 清零（`60de3d0`）。复测目标四族 0 条，剩余仅风格面（`require-await` 150 / `no-unnecessary-type-assertion` 51 / `restrict-template-expressions` 7 / `no-redundant-type-constituents` 3 / `no-duplicate-type-constituents` 1）；`docs/deferred-items.md` #45 销项、26 处文档锚点重钉。门禁：typecheck、lint 0 error（1397 warning）、build、全量 **352 文件 / 3794 项全绿**（含 doc-consistency）。未 push。 |
 | 2026-12-20 | **聊天 / 组织 / Apollo 三模块审查修复收口**：20 条发现全部处置（高 9 / 中 11），补齐模块地图 v1.1、审查报告第三/四节与 deferred #48/#49（两条后续已决并落地：`fbe2828`/`d2b708e`、`124413a`）；A-6 `acceptRun` 合并受阻状态一致性修复（`00aa904`、`35ede2e`，旧实现转红/新实现转绿）；Node 22.23.4 与 26.15.1 双档门禁串行通过（当时 351 文件 / 3788 项，含 #48/#49 后 3790 项、clock-skew 同数、lint 0 error、secret scan clean、audit 0 漏洞）；已推送 `origin/dev`（`f52d24e`，CI 9/9 success），`dist/` 重建并重启常驻服务（PID 64475）。 |
