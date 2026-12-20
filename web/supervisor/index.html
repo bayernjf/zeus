@@ -230,6 +230,8 @@
 
   /* ===== T0-M10a a5: chat workspace V1 ===== */
   .chat-workspace { display: grid; grid-template-columns: 300px minmax(0, 1fr) 38px; height: 100dvh; min-height: 0; background: var(--bg); }
+  .chat-workspace { grid-template-columns: 300px minmax(0, 1fr); }
+  .chat-head[hidden] { display: none; }
   .chat-sidebar { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
   .chat-sidebar-head { display: flex; align-items: center; gap: 8px; padding: 17px 16px 10px; }
   .chat-sidebar-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
@@ -364,9 +366,9 @@
   .chat-pick-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-pick-meta { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-person-reason { display: block; color: var(--warn); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-artifact-rail { display: flex; align-items: center; justify-content: center; border-left: 1px solid var(--line); background: var(--panel); color: var(--text-3); }
+  .chat-artifact-rail { display: none; align-items: center; justify-content: center; border-left: 1px solid var(--line); background: var(--panel); color: var(--text-3); }
   .chat-artifact-rail span { writing-mode: vertical-rl; font-size: 12px; letter-spacing: .12em; }
-  @media (max-width: 1100px) { .chat-workspace { grid-template-columns: 260px minmax(0, 1fr) 38px; } }
+  @media (max-width: 1100px) { .chat-workspace { grid-template-columns: 260px minmax(0, 1fr); } }
   @media (max-width: 760px) {
     .app { grid-template-columns: 52px 1fr; }
     .side { position: sticky; height: 100dvh; padding: 8px 4px; flex-direction: column; flex-wrap: nowrap; border-right: 1px solid var(--line); border-bottom: 0; }
@@ -391,6 +393,19 @@
     .chat-conv-main { padding: 10px; }
     .chat-new-icon { width: 44px; height: 44px; }
     .rail-item { width: 44px; height: 44px; }
+  }
+  @media (max-width: 760px) {
+    #orgBody .org-scroll { overflow-x: visible; }
+    #orgBody .org-table { min-width: 0 !important; width: 100%; display: block; }
+    #orgBody .org-table colgroup { display: none; }
+    #orgBody .org-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+    #orgBody .org-table th { display: none; }
+    #orgBody .org-table td { display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    #orgBody .org-table td::before { content: attr(data-label); font-family: var(--sans); font-size: 12px; color: var(--text-3); }
+    #orgBody .org-table td[colspan] { grid-column: 1 / -1; }
+    #orgBody .org-table td[colspan]::before { display: none; }
+    #orgBody .org-table td:last-child { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+    #orgBody .org-table td:last-child::before { flex: 1 1 100%; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -2914,6 +2929,7 @@
     document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
     document.documentElement.lang = lang;
     refreshChrome();
+    postToFrames({ type: 'zeus-lang', lang: lang });
   }
   function setLang(next) {
     lang = next === 'en' ? 'en' : 'zh-CN';
@@ -2998,6 +3014,7 @@
       const frame = $(id);
       if (frame) frame.addEventListener('load', function () {
         postToFrame(frame, { type: 'zeus-theme', theme: currentTheme() });
+        postToFrame(frame, { type: 'zeus-lang', lang: lang });
       });
     });
   }, 0);
@@ -3393,12 +3410,12 @@
     const orgs = data.organizations || [];
     if (!orgs.length) { el.innerHTML = emptyRow(t('org.noDepartments')); return; }
     const employeeTable = members => {
-      let rows = '<div style="overflow-x:auto"><table style="min-width:600px"><colgroup><col style="width:64px"><col style="width:110px"><col style="width:112px"><col style="width:96px"><col><col style="width:118px"></colgroup><tr><th>' + esc(t('col.staff')) + '</th><th>' + esc(t('col.name')) + '</th><th>' + esc(t('col.type')) + '</th><th>' + esc(t('col.runtime')) + '</th><th>' + esc(t('col.skill')) + '</th><th>' + esc(t('col.status')) + '</th></tr>';
+      let rows = '<div class="org-scroll" style="overflow-x:auto"><table class="org-table" style="min-width:600px"><colgroup><col style="width:64px"><col style="width:110px"><col style="width:112px"><col style="width:96px"><col><col style="width:118px"></colgroup><tr><th>' + esc(t('col.staff')) + '</th><th>' + esc(t('col.name')) + '</th><th>' + esc(t('col.type')) + '</th><th>' + esc(t('col.runtime')) + '</th><th>' + esc(t('col.skill')) + '</th><th>' + esc(t('col.status')) + '</th></tr>';
       if (!members.length) rows += `<tr><td colspan="6" style="color:var(--text-3)">${esc(t('org.emptyTeam'))}</td></tr>`;
       for (const e of members) {
         const p = e.profile || {};
         const auth = e.authority && e.authority.org ? ' · ' + e.authority.org : '';
-        rows += `<tr><td class="mono">${esc(e.staffId)}</td><td>${esc(e.name)}</td><td style="white-space:nowrap">${esc(e.type)}${esc(auth)}</td><td class="mono">${esc(p.runtimeId || '—')}</td><td style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td style="white-space:nowrap">${esc(e.status || '—')} <button class="btn small" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
+        rows += `<tr><td class="mono" data-label="${esc(t('col.staff'))}">${esc(e.staffId)}</td><td data-label="${esc(t('col.name'))}">${esc(e.name)}</td><td data-label="${esc(t('col.type'))}" style="white-space:nowrap">${esc(e.type)}${esc(auth)}</td><td class="mono" data-label="${esc(t('col.runtime'))}">${esc(p.runtimeId || '—')}</td><td data-label="${esc(t('col.skill'))}" style="font-size:12px">${esc((p.skills || []).join(', ') || '—')}</td><td data-label="${esc(t('col.status'))}" style="white-space:nowrap">${esc(e.status || '—')} <button class="btn small" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
       }
       return rows + '</table></div>';
     };
@@ -5900,6 +5917,8 @@
     $('chatEmployeeTeam').textContent = emp ? (emp.teamName || emp.teamId || t('chat.noTeam')) : '';
     const actions = document.querySelector('.chat-head-actions');
     if (actions) actions.hidden = !emp;
+    const head = document.querySelector('.chat-head');
+    if (head) head.hidden = !emp;
     $('chatRuntime').textContent = emp && runtimeId ? 'runtime: ' + runtimeId : '';
     $('chatFallback').textContent = emp && fallback ? ' · fallback: ' + fallback : '';
     const presence = $('chatEmployeeState');

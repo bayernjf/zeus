@@ -12,7 +12,7 @@ export const SCHEDULED_PAGE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>定时任务 · zeus</title>
+<title data-en="Scheduled · zeus">定时任务 · zeus</title>
 ${ZEUS_FAVICON_LINK}
 <link rel="stylesheet" href="/zeus-tokens.css">
 <style>
@@ -204,119 +204,114 @@ ${ZEUS_FAVICON_LINK}
   <div class="brand">
     <span class="dot"></span>
     <div>
-      <h1>zeus · 定时任务</h1>
-      <p class="sub">到点让运行时回答 · 答案存在这里，随点随看</p>
+      <h1 data-en="zeus · Scheduled">zeus · 定时任务</h1>
+      <p class="sub" data-en="Runs answer on schedule · answers are saved here">到点让运行时回答 · 答案存在这里，随点随看</p>
     </div>
   </div>
   <nav class="nav">
-    <a href="/board">项目看板</a>
-    <a href="/scheduled" class="active">定时任务</a>
+    <a href="/board" data-en="Project board">项目看板</a>
+    <a href="/scheduled" class="active" data-en="Scheduled">定时任务</a>
   </nav>
   <div class="tools">
     <select id="org-select" style="width:auto" hidden></select>
-    <button id="token-btn" class="ghost">设置令牌</button>
-    <button id="new-btn" class="primary">＋ 新建定时任务</button>
+    <button id="token-btn" class="ghost" data-en="Set token">设置令牌</button>
+    <button id="new-btn" class="primary" data-en="＋ New scheduled task">＋ 新建定时任务</button>
   </div>
 </header>
 
 <main>
-  <p class="lede">
-    每条定时任务 = 一个时间 + 一段指令 + 一个运行时。到点后 zeus 直接让运行时回答这条指令，
-    答案就存在这里，点开即可读全文。不建看板卡、不进审批、不占仓库。
-  </p>
+  <p class="lede" data-en-html="Each scheduled task = a time + an instruction + a runtime. When due, zeus asks the runtime to answer the instruction and stores the answer here for reading. No board card, no approval, no repository.">每条定时任务 = 一个时间 + 一段指令 + 一个运行时。到点后 zeus 直接让运行时回答这条指令，
+    答案就存在这里，点开即可读全文。不建看板卡、不进审批、不占仓库。</p>
   <section id="filters" class="filters hidden">
-    <div class="filter-line"><span class="filter-label">分组</span><div class="chips" id="group-chips"></div></div>
-    <div class="filter-line"><span class="filter-label">标签</span><div class="chips" id="tag-chips"></div></div>
+    <div class="filter-line"><span class="filter-label" data-en="Group">分组</span><div class="chips" id="group-chips"></div></div>
+    <div class="filter-line"><span class="filter-label" data-en="Tag">标签</span><div class="chips" id="tag-chips"></div></div>
   </section>
   <section id="list"></section>
-  <div id="empty" class="empty hidden">
-    还没有定时任务。点右上角「＋ 新建定时任务」，例如：<br>
-    「每天晚上 20:00 列出 10 个计算机行业职场常见英语单词及例句」。
-  </div>
-  <div id="no-match" class="empty hidden">当前分组 / 标签下没有匹配的定时任务。</div>
+  <div id="empty" class="empty hidden" data-en-html="No scheduled tasks yet. Click 「＋ New scheduled task」 at the top right, for example:<br>「Every day at 20:00, list 10 common English words for the tech workplace with example sentences」.">还没有定时任务。点右上角「＋ 新建定时任务」，例如：<br>「每天晚上 20:00 列出 10 个计算机行业职场常见英语单词及例句」。</div>
+  <div id="no-match" class="empty hidden" data-en="No scheduled tasks match the current group / tag.">当前分组 / 标签下没有匹配的定时任务。</div>
 </main>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <div id="auth" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
   <div class="modal">
-    <h2 id="auth-title">连接 zeus</h2>
-    <p class="hint">输入 zeus 的 operator 令牌（ZEUS_INTERNAL_TOKEN）。令牌只保存在本机浏览器，与看板共用。</p>
+    <h2 id="auth-title" data-en="Connect to zeus">连接 zeus</h2>
+    <p class="hint" data-en="Enter the zeus operator token (ZEUS_INTERNAL_TOKEN). It is stored only in this browser and shared with the board.">输入 zeus 的 operator 令牌（ZEUS_INTERNAL_TOKEN）。令牌只保存在本机浏览器，与看板共用。</p>
     <div class="field"><label for="auth-token">Bearer token</label><input id="auth-token" type="password" placeholder="token"></div>
-    <div class="actions"><button id="auth-save" class="primary">连接</button></div>
+    <div class="actions"><button id="auth-save" class="primary" data-en="Connect">连接</button></div>
   </div>
 </div>
 
 <div id="editor" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="e-heading">
   <div class="modal">
     <h2 id="e-heading">新建定时任务</h2>
-    <p class="hint">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
-    <div class="field"><label for="e-name">名称</label><input id="e-name" placeholder="每日职场英语单词"></div>
-    <div class="field"><label for="e-prompt">给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…"></textarea></div>
+    <p class="hint" data-en="Times use the wall clock of the chosen timezone; missed runs while offline are not backfilled.">时间是本时区的墙上时间；进程当时不在线不会补跑。</p>
+    <div class="field"><label for="e-name" data-en="Name">名称</label><input id="e-name" placeholder="每日职场英语单词" data-en-ph="Daily workplace English words"></div>
+    <div class="field"><label for="e-prompt" data-en="Instruction for the Agent">给 Agent 的指令</label><textarea id="e-prompt" placeholder="列出 10 个计算机行业职场中最常见的英语单词…" data-en-ph="List the 10 most common English words in the tech workplace…"></textarea></div>
     <div class="grid2">
-      <div class="field"><label for="e-group">分组（可选）</label><input id="e-group" placeholder="例如：学习 / 工作 / 周报"></div>
-      <div class="field"><label for="e-tags">标签（可选，逗号分隔）</label><input id="e-tags" placeholder="例如：英语, 每日"></div>
+      <div class="field"><label for="e-group" data-en="Group (optional)">分组（可选）</label><input id="e-group" placeholder="例如：学习 / 工作 / 周报" data-en-ph="e.g. Learning / Work / Weekly"></div>
+      <div class="field"><label for="e-tags" data-en="Tags (optional, comma-separated)">标签（可选，逗号分隔）</label><input id="e-tags" placeholder="例如：英语, 每日" data-en-ph="e.g. English, daily"></div>
     </div>
     <div class="field">
-      <label for="e-nl">用一句话说时间（可选，会回填下面的时间与重复）</label>
+      <label for="e-nl" data-en="Describe the time in one sentence (optional, fills time and repeat below)">用一句话说时间（可选，会回填下面的时间与重复）</label>
       <div class="nl">
-        <input id="e-nl" aria-label="用一句话说时间" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点">
-        <button type="button" id="e-nl-parse">解析</button>
+        <input id="e-nl" aria-label="用一句话说时间" data-en-aria="Describe the time in one sentence" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点" data-en-ph="Every day at 8pm / Weekdays at 9:00 / Mon Wed Fri 20:00 / 9am New York time">
+        <button type="button" id="e-nl-parse" data-en="Parse">解析</button>
       </div>
     </div>
     <div class="grid2">
-      <div class="field"><label for="e-time">时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
+      <div class="field"><label for="e-time" data-en="Time">时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
       <div class="field">
-        <label for="e-tz">时区</label>
+        <label for="e-tz" data-en="Timezone">时区</label>
         <select id="e-tz">
-          <option value="Asia/Shanghai">Asia/Shanghai（北京）</option>
-          <option value="Asia/Tokyo">Asia/Tokyo（东京）</option>
-          <option value="Asia/Singapore">Asia/Singapore（新加坡）</option>
-          <option value="Europe/London">Europe/London（伦敦）</option>
-          <option value="America/New_York">America/New_York（纽约）</option>
-          <option value="America/Los_Angeles">America/Los_Angeles（洛杉矶）</option>
+          <option value="Asia/Shanghai" data-en="Asia/Shanghai (Beijing)">Asia/Shanghai（北京）</option>
+          <option value="Asia/Tokyo" data-en="Asia/Tokyo (Tokyo)">Asia/Tokyo（东京）</option>
+          <option value="Asia/Singapore" data-en="Asia/Singapore (Singapore)">Asia/Singapore（新加坡）</option>
+          <option value="Europe/London" data-en="Europe/London (London)">Europe/London（伦敦）</option>
+          <option value="America/New_York" data-en="America/New_York (New York)">America/New_York（纽约）</option>
+          <option value="America/Los_Angeles" data-en="America/Los_Angeles (Los Angeles)">America/Los_Angeles（洛杉矶）</option>
           <option value="UTC">UTC</option>
         </select>
       </div>
     </div>
     <div class="field">
-      <label>重复</label>
+      <label data-en="Repeat">重复</label>
       <div class="days">
-        <button type="button" class="day" id="e-daily" aria-pressed="true">每天</button>
-        <button type="button" class="day" data-day="1">一</button>
-        <button type="button" class="day" data-day="2">二</button>
-        <button type="button" class="day" data-day="3">三</button>
-        <button type="button" class="day" data-day="4">四</button>
-        <button type="button" class="day" data-day="5">五</button>
-        <button type="button" class="day" data-day="6">六</button>
-        <button type="button" class="day" data-day="7">日</button>
+        <button type="button" class="day" id="e-daily" aria-pressed="true" data-en="Daily">每天</button>
+        <button type="button" class="day" data-day="1" data-en="Mon">一</button>
+        <button type="button" class="day" data-day="2" data-en="Tue">二</button>
+        <button type="button" class="day" data-day="3" data-en="Wed">三</button>
+        <button type="button" class="day" data-day="4" data-en="Thu">四</button>
+        <button type="button" class="day" data-day="5" data-en="Fri">五</button>
+        <button type="button" class="day" data-day="6" data-en="Sat">六</button>
+        <button type="button" class="day" data-day="7" data-en="Sun">日</button>
       </div>
     </div>
     <div class="field">
-      <label class="check"><input type="checkbox" id="e-holidays"> 跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</label>
+      <label class="check"><input type="checkbox" id="e-holidays"> <span data-en="Skip Chinese public holidays (follows the State Council calendar: no run on holidays, runs on make-up workdays)">跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</span></label>
     </div>
     <div class="field">
-      <label for="e-runtime">运行时（谁来回答）</label>
+      <label for="e-runtime" data-en="Runtime (who answers)">运行时（谁来回答）</label>
       <select id="e-runtime"></select>
     </div>
     <div class="error" id="e-error"></div>
     <div class="actions">
-      <button id="e-cancel" class="ghost">取消</button>
-      <button id="e-save" class="primary">保存</button>
+      <button id="e-cancel" class="ghost" data-en="Cancel">取消</button>
+      <button id="e-save" class="primary" data-en="Save">保存</button>
     </div>
   </div>
 </div>
 
 <div id="result" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="r-heading">
   <div class="modal wide">
-    <h2 id="r-heading">运行结果</h2>
+    <h2 id="r-heading" data-en="Run result">运行结果</h2>
     <p class="hint" id="r-meta"></p>
-    <div class="pre" id="r-body">加载中…</div>
+    <div class="pre" id="r-body" data-en="Loading…">加载中…</div>
     <div class="actions">
-      <button id="r-copy" class="ghost" style="margin-right:auto">复制全文</button>
-      <button id="r-export" class="ghost">下载 .md</button>
+      <button id="r-copy" class="ghost" style="margin-right:auto" data-en="Copy all">复制全文</button>
+      <button id="r-export" class="ghost" data-en="Download .md">下载 .md</button>
       <button id="r-retry" class="ghost" hidden>换 doubao 重跑</button>
-      <button id="r-close" class="ghost">关闭</button>
+      <button id="r-close" class="ghost" data-en="Close">关闭</button>
     </div>
   </div>
 </div>
@@ -324,9 +319,20 @@ ${ZEUS_FAVICON_LINK}
 <div id="history" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="h-heading">
   <div class="modal wide">
     <h2 id="h-heading">运行历史</h2>
-    <p class="hint" id="h-meta">最近 20 次触发 · 定时与手动都记在这里</p>
-    <div class="runs" id="h-body">加载中…</div>
-    <div class="actions"><button id="h-close" class="ghost">关闭</button></div>
+    <p class="hint" id="h-meta" data-en="Latest 20 runs · scheduled and manual runs are both recorded here">最近 20 次触发 · 定时与手动都记在这里</p>
+    <div class="runs" id="h-body" data-en="Loading…">加载中…</div>
+    <div class="actions"><button id="h-close" class="ghost" data-en="Close">关闭</button></div>
+  </div>
+</div>
+
+<div id="confirm" class="overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+  <div class="modal" style="width:min(440px,100%)">
+    <h2 id="confirm-title" data-en="Delete scheduled task">删除定时任务</h2>
+    <p class="hint" id="confirm-body"></p>
+    <div class="actions">
+      <button id="confirm-cancel" class="ghost" data-en="Cancel">取消</button>
+      <button id="confirm-ok" class="primary" data-en="Delete">删除</button>
+    </div>
   </div>
 </div>
 
@@ -335,10 +341,23 @@ ${ZEUS_FAVICON_LINK}
   function applyTheme(th) { if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; }
   try { applyTheme(new URLSearchParams(location.search).get('theme')); } catch (e) {}
   try { if (window.parent && window.parent !== window) applyTheme(window.parent.document.documentElement.dataset.theme); } catch (e) {}
+  function setPageLang(lang) {
+    var next = lang === 'en' ? 'en' : 'zh-CN';
+    window.__ZEUS_PAGE_LANG__ = next;
+    document.documentElement.lang = next;
+    if (window.__ZEUS_ON_LANG__) window.__ZEUS_ON_LANG__(next);
+  }
   window.addEventListener('message', function (ev) {
     if (ev.origin !== location.origin || !ev.data) return;
     if (ev.data.type === 'zeus-theme') applyTheme(ev.data.theme);
+    if (ev.data.type === 'zeus-lang') setPageLang(ev.data.lang);
   });
+  try {
+    if (window.parent && window.parent !== window) {
+      applyTheme(window.parent.document.documentElement.dataset.theme);
+      setPageLang(window.parent.document.documentElement.lang === 'en' ? 'en' : 'zh-CN');
+    }
+  } catch (e) {}
 })();
 (function () {
   /* 被看板以 ?embed=1 嵌进“定时任务”视图时，收掉自己的页头与菜单——
@@ -369,6 +388,37 @@ ${ZEUS_FAVICON_LINK}
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
   var toastTimer = null;
+  var pageLang = window.__ZEUS_PAGE_LANG__ === 'en' ? 'en' : 'zh-CN';
+  function T(zh, en) { return pageLang === 'en' ? en : zh; }
+  function translateStatic() {
+    var en = pageLang === 'en';
+    document.querySelectorAll('[data-en]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh')) el.setAttribute('data-zh', el.textContent);
+      el.textContent = en ? el.getAttribute('data-en') : el.getAttribute('data-zh');
+    });
+    document.querySelectorAll('[data-en-ph]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-ph')) el.setAttribute('data-zh-ph', el.getAttribute('placeholder') || '');
+      el.setAttribute('placeholder', en ? el.getAttribute('data-en-ph') : el.getAttribute('data-zh-ph'));
+    });
+    document.querySelectorAll('[data-en-aria]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-aria')) el.setAttribute('data-zh-aria', el.getAttribute('aria-label') || '');
+      el.setAttribute('aria-label', en ? el.getAttribute('data-en-aria') : el.getAttribute('data-zh-aria'));
+    });
+    document.querySelectorAll('[data-en-html]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-html')) el.setAttribute('data-zh-html', el.innerHTML);
+      el.innerHTML = en ? el.getAttribute('data-en-html') : el.getAttribute('data-zh-html');
+    });
+    document.title = T('定时任务 · zeus', 'Scheduled · zeus');
+  }
+  function applyPageLanguage(next) {
+    pageLang = next === 'en' ? 'en' : 'zh-CN';
+    document.documentElement.lang = pageLang;
+    translateStatic();
+    var heading = document.getElementById('e-heading');
+    if (heading) heading.textContent = state.editingId ? T('编辑定时任务', 'Edit scheduled task') : T('新建定时任务', 'New scheduled task');
+    if (state.prompts.length) render();
+  }
+  window.__ZEUS_ON_LANG__ = applyPageLanguage;
 
   var SEEN_KEY = 'zeus_sched_seen';
   function loadSeen() {
@@ -403,6 +453,24 @@ ${ZEUS_FAVICON_LINK}
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.className = 'toast'; }, 3800);
   }
+  var confirmResolve = null;
+  function confirmDialog(message) {
+    return new Promise(function (resolve) {
+      confirmResolve = resolve;
+      document.getElementById('confirm-body').textContent = message;
+      document.getElementById('confirm').classList.remove('hidden');
+      document.getElementById('confirm-cancel').focus();
+    });
+  }
+  function closeConfirm(result) {
+    var box = document.getElementById('confirm');
+    if (box.classList.contains('hidden')) return;
+    box.classList.add('hidden');
+    var resolve = confirmResolve;
+    confirmResolve = null;
+    if (resolve) resolve(result);
+  }
+
   function showAuth() {
     document.getElementById('auth-token').value = token();
     document.getElementById('auth').classList.remove('hidden');
@@ -439,7 +507,7 @@ ${ZEUS_FAVICON_LINK}
   function fmtInZone(iso, timezone) {
     if (!iso) return '';
     try {
-      return new Intl.DateTimeFormat('zh-CN', {
+      return new Intl.DateTimeFormat(pageLang === 'en' ? 'en-US' : 'zh-CN', {
         timeZone: timezone || 'Asia/Shanghai',
         month: '2-digit', day: '2-digit', weekday: 'short',
         hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -452,8 +520,11 @@ ${ZEUS_FAVICON_LINK}
     var hh = String(p.hourLocal).padStart(2, '0');
     var mm = String(p.minuteLocal).padStart(2, '0');
     var days = p.weekdays || [];
-    var base = !days.length ? '每天 ' + hh + ':' + mm : '每' + days.map(function (d) { return WEEK[d]; }).join('/') + ' ' + hh + ':' + mm;
-    return p.skipHolidays ? base + ' · 跳过法定节假日' : base;
+    var weekdays = pageLang === 'en' ? ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : WEEK;
+    var base = !days.length
+      ? T('每天 ', 'Daily ') + hh + ':' + mm
+      : days.map(function (d) { return weekdays[d]; }).join('/') + ' ' + hh + ':' + mm;
+    return p.skipHolidays ? base + T(' · 跳过法定节假日', ' · skips public holidays') : base;
   }
   function parseTagsInput(raw) {
     return String(raw || '').split(/[,，]/).map(function (item) { return item.trim(); })
@@ -462,7 +533,7 @@ ${ZEUS_FAVICON_LINK}
   function renderFilterChips(hostId, kind, all, current) {
     var host = document.getElementById(hostId);
     host.textContent = '';
-    var values = [{ value: '', label: '全部' }].concat(all.map(function (name) {
+    var values = [{ value: '', label: T('全部', 'All') }].concat(all.map(function (name) {
       return { value: name, label: name };
     }));
     values.forEach(function (item) {
@@ -497,7 +568,7 @@ ${ZEUS_FAVICON_LINK}
     box.classList.remove('hidden');
   }
   function shortRef(ref) {
-    if (!ref) return '未指派';
+    if (!ref) return T('未指派', 'Unassigned');
     return ref.indexOf('agent:') === 0 ? '@' + ref.slice(6) : ref;
   }
 
@@ -561,7 +632,7 @@ ${ZEUS_FAVICON_LINK}
     named.forEach(function (key) {
       var head = document.createElement('div');
       head.className = 'group-head';
-      head.innerHTML = '<b>' + esc(key || '未分组') + '</b><span>' + buckets[key].length + ' 条</span>';
+      head.innerHTML = '<b>' + esc(key || T('未分组', 'Ungrouped')) + '</b><span>' + buckets[key].length + T(' 条', buckets[key].length === 1 ? ' item' : ' items') + '</span>';
       list.append(head);
       buckets[key].forEach(function (p) { list.append(buildRow(p)); });
     });
@@ -572,37 +643,37 @@ ${ZEUS_FAVICON_LINK}
       row.className = 'row' + (p.enabled ? '' : ' off');
       var last = '';
       if (p.lastError) {
-        last = '<span class="err">上次触发失败：' + esc(p.lastError) + '</span>';
+        last = '<span class="err">' + T('上次触发失败：', 'Last run failed: ') + esc(p.lastError) + '</span>';
       } else if (p.lastFiredAt || p.lastCardId) {
         var when = p.lastFiredAt ? fmtInZone(p.lastFiredAt, p.timezone) : (p.lastFiredKey || '').replace('T', ' ');
-        last = '上次 ' + esc(when) + ' · <a data-open="' + esc(p.id) + '">查看结果</a>';
+        last = T('上次 ', 'Last ') + esc(when) + ' · <a data-open="' + esc(p.id) + '">' + T('查看结果', 'View result') + '</a>';
       } else {
-        last = '还没跑过';
+        last = T('还没跑过', 'Never run');
       }
       var tagsHtml = (p.tags || []).map(function (tag) { return '<span class="tag">#' + esc(tag) + '</span>'; }).join('');
       row.innerHTML =
         '<div class="row-main">' +
-          '<div class="row-head">' + (hasUnread(p) ? '<span class="unread" title="上次跑完还没看"></span>' : '') +
+          '<div class="row-head">' + (hasUnread(p) ? '<span class="unread" title="' + T('上次跑完还没看', 'Finished since last viewed') + '"></span>' : '') +
             '<span class="row-title">' + esc(p.name) + '</span>' +
             (p.group ? '<span class="group-badge">' + esc(p.group) + '</span>' : '') +
-            '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? '运行中' : '已暂停') + '</span>' +
+            '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? T('运行中', 'Active') : T('已暂停', 'Paused')) + '</span>' +
           '</div>' +
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
           '<div class="row-meta">' +
             '<span><b>' + esc(timeLabel(p)) + '</b></span>' +
             '<span>' + esc(p.timezone) + '</span>' +
-            '<span>' + (p.nextRunAt ? '下次 <b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : '已暂停') + '</span>' +
-            '<span>运行时 ' + esc(p.runtime || '默认') + '</span>' +
+            '<span>' + (p.nextRunAt ? T('下次 ', 'Next ') + '<b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : T('已暂停', 'Paused')) + '</span>' +
+            '<span>' + T('运行时 ', 'Runtime ') + esc(p.runtime || T('默认', 'default')) + '</span>' +
             tagsHtml +
           '</div>' +
           '<div class="row-last">' + last + '</div>' +
         '</div>' +
         '<div class="row-actions">' +
-          '<button data-act="run" data-id="' + esc(p.id) + '">立即运行</button>' +
-          '<button data-act="toggle" data-id="' + esc(p.id) + '"' + (state.editingId === p.id ? ' disabled' : '') + '>' + (p.enabled ? '暂停' : '启用') + '</button>' +
-          '<button data-act="history" data-id="' + esc(p.id) + '">历史</button>' +
-          '<button data-act="edit" data-id="' + esc(p.id) + '">编辑</button>' +
-          '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">删除</button>' +
+          '<button data-act="run" data-id="' + esc(p.id) + '">' + T('立即运行', 'Run now') + '</button>' +
+          '<button data-act="toggle" data-id="' + esc(p.id) + '"' + (state.editingId === p.id ? ' disabled' : '') + '>' + (p.enabled ? T('暂停', 'Pause') : T('启用', 'Enable')) + '</button>' +
+          '<button data-act="history" data-id="' + esc(p.id) + '">' + T('历史', 'History') + '</button>' +
+          '<button data-act="edit" data-id="' + esc(p.id) + '">' + T('编辑', 'Edit') + '</button>' +
+          '<button data-act="delete" data-id="' + esc(p.id) + '" class="danger">' + T('删除', 'Delete') + '</button>' +
         '</div>';
       return row;
   }
@@ -628,7 +699,7 @@ ${ZEUS_FAVICON_LINK}
     if (!state.runtimes.length) {
       var none = document.createElement('option');
       none.value = '';
-      none.textContent = '（还没读到运行时列表）';
+      none.textContent = T('（还没读到运行时列表）', '(No runtimes loaded yet)');
       select.append(none);
       return;
     }
@@ -655,7 +726,7 @@ ${ZEUS_FAVICON_LINK}
 
   function openEditor(prompt) {
     state.editingId = prompt ? prompt.id : null;
-    document.getElementById('e-heading').textContent = prompt ? '编辑定时任务' : '新建定时任务';
+    document.getElementById('e-heading').textContent = prompt ? T('编辑定时任务', 'Edit scheduled task') : T('新建定时任务', 'New scheduled task');
     document.getElementById('e-name').value = prompt ? prompt.name : '';
     document.getElementById('e-prompt').value = prompt ? prompt.prompt : '';
     var hh = prompt ? prompt.hourLocal : 20;
@@ -704,9 +775,9 @@ ${ZEUS_FAVICON_LINK}
     };
     var error = document.getElementById('e-error');
     error.textContent = '';
-    if (!name) { error.textContent = '名称不能为空'; return; }
-    if (!prompt) { error.textContent = '指令不能为空'; return; }
-    if (!state.daily && !body.weekdays.length) { error.textContent = '选了「指定星期」就至少选一天'; return; }
+    if (!name) { error.textContent = T('名称不能为空', 'Name is required'); return; }
+    if (!prompt) { error.textContent = T('指令不能为空', 'Instruction is required'); return; }
+    if (!state.daily && !body.weekdays.length) { error.textContent = T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'); return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
     var request = state.editingId
@@ -714,7 +785,7 @@ ${ZEUS_FAVICON_LINK}
       : api('/api/v1/scheduled-prompts', { method: 'POST', body: body });
     request.then(function () {
       closeEditor();
-      toast(state.editingId ? '已保存' : '已创建');
+      toast(state.editingId ? T('已保存', 'Saved') : T('已创建', 'Created'));
       return boot();
     }).catch(function (thrown) {
       error.textContent = thrown.message;
@@ -728,7 +799,7 @@ ${ZEUS_FAVICON_LINK}
     render();
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: !prompt.enabled } })
       .then(function () {
-        toast(prompt.enabled ? '已暂停' : '已启用');
+        toast(prompt.enabled ? T('已暂停', 'Paused') : T('已启用', 'Enabled'));
         return loadPrompts();
       })
       .catch(function (error) { toast(error.message, true); })
@@ -745,17 +816,17 @@ ${ZEUS_FAVICON_LINK}
         var fresh = runs.filter(function (run) { return Date.parse(run.firedAt) >= clickedAt - 2000; })[0];
         if (!fresh) {
           if (Date.now() > deadline) {
-            toast('超过 11 分钟还没结果，去历史里看看', true);
-            if (button) { button.disabled = false; button.textContent = '立即运行'; }
+            toast(T('超过 11 分钟还没结果，去历史里看看', 'No result after 11 minutes — check the history'), true);
+            if (button) { button.disabled = false; button.textContent = T('立即运行', 'Run now'); }
             return null;
           }
           return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(tick);
         }
         state.runs = runs;
-        if (button) { button.disabled = false; button.textContent = '立即运行'; }
+        if (button) { button.disabled = false; button.textContent = T('立即运行', 'Run now'); }
         return boot().then(function () {
-          if (fresh.error) toast('运行失败' + (fresh.failureLabel ? '（' + fresh.failureLabel + '）' : '') + '：' + fresh.error, true);
-          else toast('已生成 ' + (fresh.output || '').length + ' 字');
+          if (fresh.error) toast(T('运行失败', 'Run failed') + (fresh.failureLabel ? ' (' + fresh.failureLabel + ')' : '') + T('：', ': ') + fresh.error, true);
+          else toast(T('已生成 ', 'Generated ') + (fresh.output || '').length + T(' 字', ' chars'));
           openRunOutput(id, fresh.id);
           return null;
         });
@@ -766,25 +837,27 @@ ${ZEUS_FAVICON_LINK}
 
   function runNow(id, button) {
     var clickedAt = Date.now();
-    if (button) { button.disabled = true; button.textContent = '运行中…'; }
+    if (button) { button.disabled = true; button.textContent = T('运行中…', 'Running…'); }
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/run', { method: 'POST', body: {} })
       .then(function () {
-        toast('已开始运行，完成后自动打开');
+        toast(T('已开始运行，完成后自动打开', 'Run started — result opens automatically when done'));
         return waitForRun(id, clickedAt, button);
       })
       .catch(function (error) {
-        toast('触发失败：' + error.message, true);
-        if (button) { button.disabled = false; button.textContent = '立即运行'; }
+        toast(T('触发失败：', 'Trigger failed: ') + error.message, true);
+        if (button) { button.disabled = false; button.textContent = T('立即运行', 'Run now'); }
       });
   }
 
   function remove(id) {
     var prompt = findPrompt(id);
     if (!prompt) return;
-    if (!window.confirm('删除「' + prompt.name + '」？它的运行历史会一起删掉。')) return;
-    api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'DELETE' })
-      .then(function () { toast('已删除'); return boot(); })
-      .catch(function (error) { toast(error.message, true); });
+    confirmDialog(T('删除「' + prompt.name + '」？它的运行历史会一起删掉。', 'Delete "' + prompt.name + '"? Its run history will be removed too.')).then(function (ok) {
+      if (!ok) return;
+      return api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'DELETE' })
+        .then(function () { toast(T('已删除', 'Deleted')); return boot(); })
+        .catch(function (error) { toast(error.message, true); });
+    });
   }
 
   function openHistory(id) {
@@ -792,8 +865,8 @@ ${ZEUS_FAVICON_LINK}
     if (!prompt) return;
     state.historyId = id;
     document.getElementById('history').classList.remove('hidden');
-    document.getElementById('h-heading').textContent = prompt.name + ' · 运行历史';
-    document.getElementById('h-body').textContent = '加载中…';
+    document.getElementById('h-heading').textContent = prompt.name + T(' · 运行历史', ' · Run history');
+    document.getElementById('h-body').textContent = T('加载中…', 'Loading…');
     markSeen(prompt);
     render();
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs')
@@ -805,7 +878,7 @@ ${ZEUS_FAVICON_LINK}
         if (!runs.length) {
           var none = document.createElement('div');
           none.className = 'none';
-          none.textContent = '还没有跑过。';
+          none.textContent = T('还没有跑过。', 'No runs yet.');
           host.append(none);
           return;
         }
@@ -817,7 +890,7 @@ ${ZEUS_FAVICON_LINK}
           when.textContent = fmtInZone(run.firedAt, prompt.timezone);
           var tag = document.createElement('span');
           tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : '');
-          tag.textContent = run.trigger === 'manual' ? '手动' : '定时';
+          tag.textContent = run.trigger === 'manual' ? T('手动', 'Manual') : T('定时', 'Scheduled');
           row.append(when, tag);
           if (run.output || run.error) {
             var link = document.createElement('a');
@@ -825,8 +898,8 @@ ${ZEUS_FAVICON_LINK}
             // hover title, and the dialog's failure branch was unreachable from
             // history. Both kinds open the same pane now.
             link.textContent = run.output
-              ? '查看 ' + run.output.length + ' 字' + (run.runtime ? ' · ' + run.runtime : '')
-              : '查看失败详情' + (run.failureLabel ? '（' + run.failureLabel + '）' : '');
+              ? T('查看 ', 'View ') + run.output.length + T(' 字', ' chars') + (run.runtime ? ' · ' + run.runtime : '')
+              : T('查看失败详情', 'View failure details') + (run.failureLabel ? ' (' + run.failureLabel + ')' : '');
             link.setAttribute('data-run', run.id);
             row.append(link);
           }
@@ -843,14 +916,14 @@ ${ZEUS_FAVICON_LINK}
             var blank = document.createElement('span');
             blank.className = 'none';
             // Rows written before 0029 only carry the card they used to create.
-            blank.textContent = run.cardId ? '旧版卡片运行 · ' + run.cardId : '无输出';
+            blank.textContent = run.cardId ? T('旧版卡片运行 · ', 'Legacy card run · ') + run.cardId : T('无输出', 'No output');
             row.append(blank);
           }
           host.append(row);
         });
       })
       .catch(function (error) {
-        document.getElementById('h-body').textContent = '读取失败：' + error.message;
+        document.getElementById('h-body').textContent = T('读取失败：', 'Failed to load: ') + error.message;
       });
   }
   function closeHistory() {
@@ -922,7 +995,7 @@ ${ZEUS_FAVICON_LINK}
       para.push(lines[i]);
     }
     flush();
-    return html || '<p>（无输出）</p>';
+    return html || '<p>' + T('（无输出）', '(No output)') + '</p>';
   }
 
   // A run's answer lives on the run row, so reading it needs no board round-trip:
@@ -935,13 +1008,13 @@ ${ZEUS_FAVICON_LINK}
     document.getElementById('result').classList.remove('hidden');
     document.getElementById('r-heading').textContent = prompt.name;
     document.getElementById('r-meta').textContent = '';
-    document.getElementById('r-body').textContent = '加载中…';
+    document.getElementById('r-body').textContent = T('加载中…', 'Loading…');
     function pick(runs) {
       var run = runId
         ? runs.filter(function (r) { return r.id === runId; })[0]
         : runs[0];
       if (!run) {
-        document.getElementById('r-body').textContent = '还没有跑过。';
+        document.getElementById('r-body').textContent = T('还没有跑过。', 'No runs yet.');
         state.currentRunId = null;
         document.getElementById('r-export').disabled = true;
         return;
@@ -949,20 +1022,20 @@ ${ZEUS_FAVICON_LINK}
       state.currentRunId = run.id;
       document.getElementById('r-export').disabled = false;
       document.getElementById('r-meta').textContent =
-        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? '手动' : '定时') +
+        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? T('手动', 'Manual') : T('定时', 'Scheduled')) +
         (run.runtime ? ' · ' + run.runtime : '') +
-        (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + ' 秒' : '');
+        (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + T(' 秒', 's') : '');
       state.currentOutput = run.output || '';
       state.currentPromptId = promptId;
       document.getElementById('r-body').innerHTML = run.error
-        ? '<p>运行失败' + (run.failureLabel ? '（' + esc(run.failureLabel) + '）' : '') +
-          '：' + esc(run.error) + '</p>' +
-          (run.failureHint ? '<p class="hint">怎么处理：' + esc(run.failureHint) + '</p>' : '')
+        ? '<p>' + T('运行失败', 'Run failed') + (run.failureLabel ? ' (' + esc(run.failureLabel) + ')' : '') +
+          T('：', ': ') + esc(run.error) + '</p>' +
+          (run.failureHint ? '<p class="hint">' + T('怎么处理：', 'How to fix: ') + esc(run.failureHint) + '</p>' : '')
         : renderMarkdownLite(state.currentOutput);
       var retry = document.getElementById('r-retry');
       var canSwap = !!run.error && (prompt.runtime || 'doubao') !== 'doubao';
       retry.hidden = !canSwap;
-      retry.textContent = '换 doubao 重跑';
+      retry.textContent = T('换 doubao 重跑', 'Retry with doubao');
     }
     var cached = state.runs.filter(function (r) { return r.promptId === promptId; });
     if (cached.length) { pick(cached); return; }
@@ -973,7 +1046,7 @@ ${ZEUS_FAVICON_LINK}
         pick(runs);
       })
       .catch(function (error) {
-        document.getElementById('r-body').textContent = '读取失败：' + error.message;
+        document.getElementById('r-body').textContent = T('读取失败：', 'Failed to load: ') + error.message;
       });
   }
 
@@ -989,14 +1062,14 @@ ${ZEUS_FAVICON_LINK}
       if (!id) return;
       document.getElementById('result').classList.add('hidden');
       api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'PATCH', body: { runtime: 'doubao' } })
-        .then(function () { toast('已切到 doubao，开始重跑'); return loadPrompts(); })
+        .then(function () { toast(T('已切到 doubao，开始重跑', 'Switched to doubao — retrying')); return loadPrompts(); })
         .then(function () { runNow(id, null); })
         .catch(function (error) { toast(error.message, true); });
     });
     document.getElementById('r-copy').addEventListener('click', function () {
       var text = state.currentOutput || '';
       if (!text) return;
-      var done = function () { toast('已复制 ' + text.length + ' 字'); };
+      var done = function () { toast(T('已复制 ', 'Copied ') + text.length + T(' 字', ' chars')); };
       // 三层兜底：clipboard API → execCommand → 选中正文等用户自己按 ⌘C。
       var fallback = function () {
         try {
@@ -1020,7 +1093,7 @@ ${ZEUS_FAVICON_LINK}
           sel.removeAllRanges();
           sel.addRange(range);
         } catch (error) { /* nothing else to try */ }
-        toast('已选中正文，按 ⌘/Ctrl+C 复制', true);
+        toast(T('已选中正文，按 ⌘/Ctrl+C 复制', 'Body text selected — press ⌘/Ctrl+C to copy'), true);
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done, fallback);
@@ -1060,9 +1133,9 @@ ${ZEUS_FAVICON_LINK}
           a.click();
           document.body.removeChild(a);
           setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-          toast('已下载 ' + file.name);
+          toast(T('已下载 ', 'Downloaded ') + file.name);
         })
-        .catch(function (error) { toast('下载失败：' + error.message, true); });
+        .catch(function (error) { toast(T('下载失败：', 'Download failed: ') + error.message, true); });
     });
     document.getElementById('h-close').addEventListener('click', closeHistory);
     // A history row opens that exact run's answer.
@@ -1097,11 +1170,11 @@ ${ZEUS_FAVICON_LINK}
             tzSel.value = parsed.timezone;
           }
           document.getElementById('e-holidays').checked = !!parsed.skipHolidays;
-          toast('已识别：每' + (parsed.weekdays && parsed.weekdays.length
+          toast(T('已识别：', 'Parsed: ') + (parsed.weekdays && parsed.weekdays.length
             ? parsed.weekdays.map(function (d) { return WEEK[d]; }).join('/')
-            : '天') + ' ' + hh + ':' + mm +
+            : T('每天', 'Daily')) + ' ' + hh + ':' + mm +
             (parsed.timezone ? ' · ' + parsed.timezone : '') +
-            (parsed.skipHolidays ? ' · 跳过法定节假日' : ''));
+            (parsed.skipHolidays ? T(' · 跳过法定节假日', ' · skips public holidays') : ''));
         })
         .catch(function (error) { toast(error.message, true); });
     });
@@ -1162,14 +1235,19 @@ ${ZEUS_FAVICON_LINK}
         return;
       }
       if (event.key !== 'Escape') return;
+      if (!document.getElementById('confirm').classList.contains('hidden')) { closeConfirm(false); return; }
       closeEditor();
       closeHistory();
       document.getElementById('result').classList.add('hidden');
     });
   }
 
+  document.getElementById('confirm-cancel').addEventListener('click', function () { closeConfirm(false); });
+  document.getElementById('confirm-ok').addEventListener('click', function () { closeConfirm(true); });
+  document.getElementById('confirm').addEventListener('click', function (event) { if (event.target === document.getElementById('confirm')) closeConfirm(false); });
   loadSeen();
   wire();
+  applyPageLanguage(window.__ZEUS_PAGE_LANG__ || (document.documentElement.lang === 'en' ? 'en' : 'zh-CN'));
   initOrgScope();
   if (hubAuth) {
     document.getElementById('token-btn').style.display = 'none';

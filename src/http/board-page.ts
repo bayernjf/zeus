@@ -376,7 +376,7 @@ ${ZEUS_FAVICON_LINK}
 </head>
 <body>
 <header class="top">
-  <a id="back" class="back" href="#" hidden>← 监督台</a>
+  <a id="back" class="back" href="#" hidden data-en="← Supervisor">← 监督台</a>
   <div class="brand">
     <span class="dot"></span>
     <div>
@@ -385,54 +385,54 @@ ${ZEUS_FAVICON_LINK}
     </div>
   </div>
   <nav class="nav">
-    <a href="/board" class="active" id="nav-board">项目看板</a>
-    <a href="/scheduled" id="nav-scheduled">定时任务</a>
+    <a href="/board" class="active" id="nav-board" data-en="Project board">项目看板</a>
+    <a href="/scheduled" id="nav-scheduled" data-en="Scheduled">定时任务</a>
   </nav>
   <div class="tools">
-    <select id="org-select" title="组织" hidden></select>
-    <input id="search" placeholder="搜索标题 / ID / 描述 / 来源" style="width: 200px">
+    <select id="org-select" title="组织" data-en-title="Organization" hidden></select>
+    <input id="search" placeholder="搜索标题 / ID / 描述 / 来源" data-en-ph="Search title / ID / description / source" data-en-aria="Search tasks" aria-label="搜索任务" style="width: 200px">
     <div id="assignee-filter" class="assignee filter-assignee"></div>
-    <select id="runtime-filter" title="按运行时过滤"><option value="">全部运行时</option></select>
-    <select id="repo-filter" title="按仓库过滤"><option value="">全部仓库</option></select>
-    <button id="new-btn" class="primary">＋ 新建任务</button>
-    <button id="token-btn" class="ghost" title="设置访问令牌">设置令牌</button>
+    <select id="runtime-filter" title="按运行时过滤" data-en-title="Filter by runtime"><option value="" data-en="All runtimes">全部运行时</option></select>
+    <select id="repo-filter" title="按仓库过滤" data-en-title="Filter by repository"><option value="" data-en="All repositories">全部仓库</option></select>
+    <button id="new-btn" class="primary" data-en="＋ New task">＋ 新建任务</button>
+    <button id="token-btn" class="ghost" title="设置访问令牌" data-en-title="Set access token" data-en="Set token">设置令牌</button>
   </div>
 </header>
 <main id="board" class="board"></main>
 <section id="view-scheduled" hidden>
-  <iframe id="scheduled-frame" title="定时任务"></iframe>
+  <iframe id="scheduled-frame" title="定时任务" data-en-title="Scheduled"></iframe>
 </section>
 <div id="toast" class="toast"></div>
 
 <div id="auth" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
   <div class="modal">
-    <h2 id="auth-title">连接 zeus</h2>
-    <p class="hint">输入 zeus 的 operator 令牌（ZEUS_INTERNAL_TOKEN）。令牌只保存在本机浏览器。</p>
+    <h2 id="auth-title" data-en="Connect to zeus">连接 zeus</h2>
+    <p class="hint" data-en="Enter the zeus operator token (ZEUS_INTERNAL_TOKEN). It is stored only in this browser.">输入 zeus 的 operator 令牌（ZEUS_INTERNAL_TOKEN）。令牌只保存在本机浏览器。</p>
     <div class="field"><label for="auth-token">Bearer token</label><input id="auth-token" type="password" placeholder="token"></div>
-    <div class="actions"><button id="auth-save" class="primary">连接</button></div>
+    <div class="actions"><button id="auth-save" class="primary" data-en="Connect">连接</button></div>
   </div>
 </div>
 
 <div id="create" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="create-title">
   <div class="modal">
-    <h2 id="create-title">新建任务</h2>
-    <p class="hint">未指派时可作为个人追踪卡，随时自由切换状态；指派 Agent 员工并填好仓库后进入 Todo，可勾选「创建后立即派发」建卡即开工，也可以只建卡稍后再派发。</p>
-    <div class="field"><label for="c-title">标题</label><input id="c-title" placeholder="例如：给看板加上时间本地化"></div>
-    <div class="field"><label for="c-desc">描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么"></textarea></div>
-    <div class="field"><label for="c-accept">验收标准</label><textarea id="c-accept" placeholder="怎样算完成"></textarea></div>
+    <h2 id="create-title" data-en="New task">新建任务</h2>
+    <p class="hint" data-en="Unassigned cards are personal tracking cards whose status can change freely. Assign an Agent employee and a repository to enter Todo; tick “Dispatch after creation” to start immediately, or just create the card and dispatch later.">未指派时可作为个人追踪卡，随时自由切换状态；指派 Agent 员工并填好仓库后进入 Todo，可勾选「创建后立即派发」建卡即开工，也可以只建卡稍后再派发。</p>
+    <div class="field"><label for="c-title" data-en="Title">标题</label><input id="c-title" placeholder="例如：给看板加上时间本地化" data-en-ph="e.g. Add time localization to the board"></div>
+    <div class="field"><label for="c-desc" data-en="Description">描述</label><textarea id="c-desc" placeholder="要做什么、边界是什么" data-en-ph="What to do and where the boundaries are"></textarea></div>
+    <div class="field"><label for="c-accept" data-en="Acceptance criteria">验收标准</label><textarea id="c-accept" placeholder="怎样算完成" data-en-ph="What counts as done"></textarea></div>
     <div class="field">
-      <label for="c-repo">仓库</label>
+      <label for="c-repo" data-en="Repository">仓库</label>
       <select id="c-repo"></select>
       <p class="hint" id="c-repo-hint"></p>
     </div>
-    <div class="field"><label>负责人</label><div id="c-assignee" class="assignee"></div></div>
+    <div class="field"><label data-en="Assignee">负责人</label><div id="c-assignee" class="assignee"></div></div>
     <div class="field">
-      <label class="check-field"><input id="c-autorun" type="checkbox" checked> 创建后立即派发（建卡即进入执行）</label>
+      <label class="check-field"><input id="c-autorun" type="checkbox" checked> <span data-en="Dispatch after creation (start execution as soon as the card is created)">创建后立即派发（建卡即进入执行）</span></label>
       <p class="hint" id="c-autorun-hint"></p>
     </div>
     <div class="actions">
-      <button id="c-cancel" class="ghost">取消</button>
-      <button id="c-submit" class="primary">创建</button>
+      <button id="c-cancel" class="ghost" data-en="Cancel">取消</button>
+      <button id="c-submit" class="primary" data-en="Create">创建</button>
     </div>
   </div>
 </div>
@@ -448,7 +448,7 @@ ${ZEUS_FAVICON_LINK}
     </div>
 
     <section class="next-step" id="d-next" aria-live="polite">
-      <div class="next-title">现在该做什么</div>
+      <div class="next-title" data-en="What to do now">现在该做什么</div>
       <div class="next-status" id="d-next-status">—</div>
       <div class="next-detail" id="d-next-detail"></div>
       <div id="d-next-pre"></div>
@@ -465,46 +465,46 @@ ${ZEUS_FAVICON_LINK}
       <div class="next-moves" id="d-next-moves"></div>
     </section>
 
-    <div class="detail-tabs" role="tablist" aria-label="卡片详情分区">
-      <button type="button" class="detail-tab" id="d-tab-detail" role="tab" aria-controls="d-panel-detail" data-tab="detail">详情</button>
-      <button type="button" class="detail-tab" id="d-tab-comments" role="tab" aria-controls="d-panel-comments" data-tab="comments">留言</button>
-      <button type="button" class="detail-tab" id="d-tab-runs" role="tab" aria-controls="d-panel-runs" data-tab="runs">运行</button>
+    <div class="detail-tabs" role="tablist" aria-label="卡片详情分区" data-en-aria="Card detail sections">
+      <button type="button" class="detail-tab" id="d-tab-detail" role="tab" aria-controls="d-panel-detail" data-tab="detail" data-en="Details">详情</button>
+      <button type="button" class="detail-tab" id="d-tab-comments" role="tab" aria-controls="d-panel-comments" data-tab="comments" data-en="Comments">留言</button>
+      <button type="button" class="detail-tab" id="d-tab-runs" role="tab" aria-controls="d-panel-runs" data-tab="runs" data-en="Runs">运行</button>
     </div>
 
     <section class="tab-panel" id="d-panel-detail" role="tabpanel" aria-labelledby="d-tab-detail">
       <div id="d-source" class="source-box hidden"></div>
-      <div class="field"><label for="d-title">标题</label><input id="d-title"></div>
-      <div class="field"><label for="d-desc">描述</label><textarea id="d-desc"></textarea></div>
-      <div class="field"><label for="d-accept">验收标准</label><textarea id="d-accept"></textarea></div>
-      <div class="field"><label>负责人</label><div id="d-assignee" class="assignee"></div></div>
+      <div class="field"><label for="d-title" data-en="Title">标题</label><input id="d-title"></div>
+      <div class="field"><label for="d-desc" data-en="Description">描述</label><textarea id="d-desc"></textarea></div>
+      <div class="field"><label for="d-accept" data-en="Acceptance criteria">验收标准</label><textarea id="d-accept"></textarea></div>
+      <div class="field"><label data-en="Assignee">负责人</label><div id="d-assignee" class="assignee"></div></div>
     </section>
 
     <section class="tab-panel" id="d-panel-comments" role="tabpanel" aria-labelledby="d-tab-comments" hidden>
       <div class="field">
-        <label>留言</label>
+        <label data-en="Comments">留言</label>
         <div id="d-comments" class="comments">还没有留言</div>
         <div class="comment-row">
-          <input id="d-comment-input" aria-label="写留言（人和 agent 都能在这张卡上留言）" placeholder="写留言…（人和 agent 都能在这张卡上留言）">
-          <button id="d-comment-send" class="ghost">留言</button>
+          <input id="d-comment-input" aria-label="写留言（人和 agent 都能在这张卡上留言）" data-en-aria="Write a comment (humans and agents can both comment on this card)" placeholder="写留言…（人和 agent 都能在这张卡上留言）" data-en-ph="Write a comment… (humans and agents can both comment)">
+          <button id="d-comment-send" class="ghost" data-en="Comment">留言</button>
         </div>
       </div>
     </section>
 
     <section class="tab-panel" id="d-panel-runs" role="tabpanel" aria-labelledby="d-tab-runs" hidden>
-      <div class="field"><label>证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
-      <div class="field"><label>产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
-      <div class="field"><label for="d-repo">运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
+      <div class="field"><label data-en="Evidence / run summary">证据 / 运行摘要</label><div id="d-evidence" class="pre">还没有运行记录</div></div>
+      <div class="field"><label data-en="Artifacts (gate reports, downloadable)">产物（门报告，可下载）</label><div id="d-artifacts" class="pre">暂无</div></div>
+      <div class="field"><label for="d-repo" data-en="Run: repository path">运行：仓库路径</label><input id="d-repo" placeholder="/Users/you/code/repo"></div>
       <div class="run-grid">
         <div class="field"><label for="d-ref">Base ref</label><input id="d-ref" placeholder="HEAD"></div>
-        <div class="field"><label for="d-ins">本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行"></div>
+        <div class="field"><label for="d-ins" data-en="Instruction for this run (optional)">本次指令（可选）</label><input id="d-ins" placeholder="覆盖描述，只用于本次运行" data-en-ph="Overrides the description for this run only"></div>
       </div>
-      <div class="field"><label><input id="d-review" type="checkbox" checked> 跑完进入待审（不由 Agent 直接判定完成）</label></div>
+      <div class="field"><label><input id="d-review" type="checkbox" checked> <span data-en="Require review after the run (the Agent cannot mark it done directly)">跑完进入待审（不由 Agent 直接判定完成）</span></label></div>
     </section>
 
     <div class="actions">
-      <button id="d-close" class="ghost">关闭</button>
+      <button id="d-close" class="ghost" data-en="Close">关闭</button>
       <span style="flex:1"></span>
-      <button id="d-save">保存</button>
+      <button id="d-save" data-en="Save">保存</button>
     </div>
   </div>
 </div>
@@ -514,26 +514,42 @@ ${ZEUS_FAVICON_LINK}
   function applyTheme(th) { if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; }
   try { applyTheme(new URLSearchParams(location.search).get('theme')); } catch (e) {}
   try { if (window.parent && window.parent !== window) applyTheme(window.parent.document.documentElement.dataset.theme); } catch (e) {}
+  function setPageLang(lang) {
+    var next = lang === 'en' ? 'en' : 'zh-CN';
+    window.__ZEUS_PAGE_LANG__ = next;
+    document.documentElement.lang = next;
+    if (window.__ZEUS_ON_LANG__) window.__ZEUS_ON_LANG__(next);
+  }
   window.addEventListener('message', function (ev) {
     if (ev.origin !== location.origin || !ev.data) return;
     if (ev.data.type === 'zeus-theme') applyTheme(ev.data.theme);
+    if (ev.data.type === 'zeus-lang') setPageLang(ev.data.lang);
   });
+  try {
+    if (window.parent && window.parent !== window) {
+      applyTheme(window.parent.document.documentElement.dataset.theme);
+      setPageLang(window.parent.document.documentElement.lang === 'en' ? 'en' : 'zh-CN');
+    }
+  } catch (e) {}
 })();
 (function () {
   /* Embedded in the supervisor's #/board view: keep the board's own toolbar
      but drop its title/nav/back-link so there are not two shells. */
   var embedded = new URLSearchParams(location.search).get('embed') === '1';
   if (embedded) document.body.classList.add('embedded');
+  var pageLang = window.__ZEUS_PAGE_LANG__ === 'en' ? 'en' : 'zh-CN';
+  function T(zh, en) { return pageLang === 'en' ? en : zh; }
 
   /* 视图切换：定时任务是这个面板里的一个菜单，点开在面板内展开，
      不整页跳走；看板的 DOM、筛选与滚动位都留在内存里。 */
-  var VIEWS = {
-    board: ['zeus 交付看板 · 人 + Agent 项目管理', 'Apollo · 项目看板'],
-    scheduled: ['到点出文本 · 不进看板', 'zeus · 定时任务']
-  };
+  function viewLabels(name) {
+    return name === 'scheduled'
+      ? [T('到点出文本 · 不进看板', 'Text on schedule · not on the board'), T('zeus · 定时任务', 'zeus · Scheduled')]
+      : [T('zeus 交付看板 · 人 + Agent 项目管理', 'zeus delivery board · human + Agent project management'), T('Apollo · 项目看板', 'Apollo · Project board')];
+  }
   function showView(name) {
     var sched = name === 'scheduled';
-    var v = VIEWS[sched ? 'scheduled' : 'board'];
+    var v = viewLabels(sched ? 'scheduled' : 'board');
     document.getElementById('board').hidden = sched;
     document.querySelector('.tools').hidden = sched;
     document.getElementById('view-scheduled').hidden = !sched;
@@ -587,19 +603,69 @@ ${ZEUS_FAVICON_LINK}
   };
   var COL_LABEL = {};
   COLS.forEach(function (col) { COL_LABEL[col[0]] = col[1]; });
-  var MOVE_LABELS = {
-    backlog: { todo: '移到 Todo' },
-    todo: { blocked: '标记阻塞' },
-    in_progress: { in_review: '提交评审', todo: '移回 Todo', blocked: '标记阻塞' },
-    in_review: { in_progress: '退回进行中', blocked: '标记阻塞' },
-    blocked: { todo: '移回 Todo', in_progress: '移到进行中' }
+  var COL_EN = {
+    backlog: 'Backlog', todo: 'Todo', in_progress: 'In Progress',
+    in_review: 'In Review', blocked: 'Blocked', done: 'Done'
   };
+  function colLabel(key) { return pageLang === 'en' ? (COL_EN[key] || key) : (COL_LABEL[key] || key); }
+  function moveLabels() {
+    return {
+      backlog: { todo: T('移到 Todo', 'Move to Todo') },
+      todo: { blocked: T('标记阻塞', 'Mark blocked') },
+      in_progress: { in_review: T('提交评审', 'Submit for review'), todo: T('移回 Todo', 'Move back to Todo'), blocked: T('标记阻塞', 'Mark blocked') },
+      in_review: { in_progress: T('退回进行中', 'Return to In Progress'), blocked: T('标记阻塞', 'Mark blocked') },
+      blocked: { todo: T('移回 Todo', 'Move back to Todo'), in_progress: T('移到进行中', 'Move to In Progress') }
+    };
+  }
   var boardEl = document.getElementById('board');
   var toastTimer = null;
   // Hub mode: the cookie is the credential and /api/auth/me hands over the
   // CSRF half. Token mode stays exactly as it was.
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
   var hubCsrf = '';
+
+  function translateStatic() {
+    var en = pageLang === 'en';
+    document.querySelectorAll('[data-en]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh')) el.setAttribute('data-zh', el.textContent);
+      el.textContent = en ? el.getAttribute('data-en') : el.getAttribute('data-zh');
+    });
+    document.querySelectorAll('[data-en-ph]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-ph')) el.setAttribute('data-zh-ph', el.getAttribute('placeholder') || '');
+      el.setAttribute('placeholder', en ? el.getAttribute('data-en-ph') : el.getAttribute('data-zh-ph'));
+    });
+    document.querySelectorAll('[data-en-title]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-title')) el.setAttribute('data-zh-title', el.getAttribute('title') || '');
+      el.setAttribute('title', en ? el.getAttribute('data-en-title') : el.getAttribute('data-zh-title'));
+    });
+    document.querySelectorAll('[data-en-aria]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-aria')) el.setAttribute('data-zh-aria', el.getAttribute('aria-label') || '');
+      el.setAttribute('aria-label', en ? el.getAttribute('data-en-aria') : el.getAttribute('data-zh-aria'));
+    });
+    document.querySelectorAll('[data-en-html]').forEach(function (el) {
+      if (!el.hasAttribute('data-zh-html')) el.setAttribute('data-zh-html', el.innerHTML);
+      el.innerHTML = en ? el.getAttribute('data-en-html') : el.getAttribute('data-zh-html');
+    });
+    document.title = T('Apollo Board · zeus', 'Apollo Board · zeus');
+  }
+  function applyPageLanguage(next) {
+    pageLang = next === 'en' ? 'en' : 'zh-CN';
+    document.documentElement.lang = pageLang;
+    translateStatic();
+    showView(location.hash === '#scheduled' ? 'scheduled' : 'board');
+    if (state.tasks.length) render();
+    if (state.detailId) openDetail(state.detailId, true);
+    if (state.participants.length) {
+      var filterPick = filterCombo.selected();
+      filterCombo.reset();
+      if (filterPick && state.assignee) filterCombo.select(filterPick, true);
+      var detailPick = assigneeCombo.selected();
+      assigneeCombo.select(detailPick, true);
+      var createPick = createCombo.selected();
+      createCombo.select(createPick, true);
+    }
+  }
+  window.__ZEUS_ON_LANG__ = applyPageLanguage;
 
   function token() { return window.__ZEUS_PAGE_TOKEN__ || localStorage.getItem('zeus_board_token') || ''; }
 
@@ -688,20 +754,34 @@ ${ZEUS_FAVICON_LINK}
     var t = new Date(iso).getTime();
     if (Number.isNaN(t)) return '—';
     var seconds = Math.max(0, Math.floor((Date.now() - t) / 1000));
-    if (seconds < 60) return '刚刚';
-    if (seconds < 3600) return Math.floor(seconds / 60) + ' 分钟';
-    if (seconds < 86400) return Math.floor(seconds / 3600) + ' 小时';
-    return Math.floor(seconds / 86400) + ' 天';
+    if (seconds < 60) return T('刚刚', 'just now');
+    if (seconds < 3600) return Math.floor(seconds / 60) + T(' 分钟', 'm');
+    if (seconds < 86400) return Math.floor(seconds / 3600) + T(' 小时', 'h');
+    return Math.floor(seconds / 86400) + T(' 天', 'd');
   }
   function fmtDuration(ms) {
     if (typeof ms !== 'number' || Number.isNaN(ms)) return '';
     var seconds = Math.max(0, Math.round(ms / 1000));
-    if (seconds < 60) return seconds + ' 秒';
-    if (seconds < 3600) return Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
-    return Math.floor(seconds / 3600) + ' 小时 ' + Math.floor((seconds % 3600) / 60) + ' 分';
+    if (seconds < 60) return seconds + T(' 秒', 's');
+    if (seconds < 3600) return Math.floor(seconds / 60) + T(' 分 ', 'm ') + (seconds % 60) + T(' 秒', 's');
+    return Math.floor(seconds / 3600) + T(' 小时 ', 'h ') + Math.floor((seconds % 3600) / 60) + T(' 分', 'm');
   }
   function toast(message, isError) {
     var el = document.getElementById('toast');
+    if (pageLang === 'en') {
+      if (message.indexOf('已创建 ') === 0 && message.indexOf(' 并开始执行') > 0) {
+        message = 'Created ' + message.slice(4, message.indexOf(' 并开始执行')) + ' and started';
+      } else if (message === '已通过审查并合并到主分支') message = 'Approved and merged into the main branch';
+      else if (message === '已驳回，卡片回到 Todo') message = 'Rejected; card returned to Todo';
+      else if (message.indexOf('派发失败：') === 0) message = 'Dispatch failed: ' + message.slice(5);
+      else if (message.indexOf('合并被阻塞：') === 0) message = 'Merge blocked: ' + message.slice(6);
+      else if (message.indexOf('运行状态：') === 0) message = 'Run status: ' + message.slice(5);
+      else if (message.indexOf('仓库列表读取失败：') === 0) message = 'Failed to load repositories: ' + message.slice(9);
+      else if (message.indexOf('已创建 ') === 0 && message.indexOf('，但自动派发失败：') > 0) {
+        var at = message.indexOf('，但自动派发失败：');
+        message = 'Created ' + message.slice(4, at) + ', but auto-dispatch failed: ' + message.slice(at + 9);
+      } else if (message === '标题不能为空') message = 'Title is required';
+    }
     el.textContent = message;
     el.className = 'toast show' + (isError ? ' err' : '');
     clearTimeout(toastTimer);
@@ -748,8 +828,8 @@ ${ZEUS_FAVICON_LINK}
   }
 
   function participantLabel(ref) {
-    if (!ref) return '未分配';
-    var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? '岗位 ' : '';
+    if (!ref) return T('未分配', 'Unassigned');
+    var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? T('岗位 ', 'role ') : '';
     var label = prefix + (ref.name || ref.id);
     // A Profile is listed as an agent; the suffix says which CLI will run.
     return ref.baseAgentId ? label + ' · ' + ref.baseAgentId : label;
@@ -767,7 +847,7 @@ ${ZEUS_FAVICON_LINK}
   }
   function shortAssignee(ref) {
     if (!ref) return '';
-    var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? '岗位 ' : '';
+    var prefix = ref.type === 'agent' ? '@' : ref.type === 'role' ? T('岗位 ', 'role ') : '';
     return prefix + (ref.name || ref.id);
   }
   function localSource(task) {
@@ -787,23 +867,23 @@ ${ZEUS_FAVICON_LINK}
     var ev = task.evidence || '';
     if (/audit gate failed/i.test(ev)) {
       var m = /audit gate failed[^\\n]*/i.exec(ev);
-      return '门禁失败' + (m ? '：' + m[0].slice(0, 80) : '');
+      return T('门禁失败', 'Gate failed') + (m ? T('：', ': ') + m[0].slice(0, 80) : '');
     }
-    if (/dispatch failed/i.test(ev)) return '派发失败';
-    if (/timed out|timeout/i.test(ev)) return '运行超时';
+    if (/dispatch failed/i.test(ev)) return T('派发失败', 'Dispatch failed');
+    if (/timed out|timeout/i.test(ev)) return T('运行超时', 'Run timed out');
     var exit = /exited with code\\s+(\\d+)/i.exec(ev);
-    if (exit) return 'CLI 退出码 ' + exit[1];
-    return '运行失败';
+    if (exit) return T('CLI 退出码 ', 'CLI exit code ') + exit[1];
+    return T('运行失败', 'Run failed');
   }
   function cardStatus(task) {
     if (task.status === 'in_review' && state.mergeBlocked[task.id]) {
-      return { cls: 'merge', label: '合并阻塞', title: '合并被阻塞：打开卡片查看原因' };
+      return { cls: 'merge', label: T('合并阻塞', 'Merge blocked'), title: T('合并被阻塞：打开卡片查看原因', 'Merge blocked: open the card for details') };
     }
-    if (task.status === 'in_progress') return { cls: 'running', label: '运行中', title: '运行中' };
-    if (task.status === 'in_review') return { cls: 'review', label: '待审', title: '等待评审' };
+    if (task.status === 'in_progress') return { cls: 'running', label: T('运行中', 'Running'), title: T('运行中', 'Running') };
+    if (task.status === 'in_review') return { cls: 'review', label: T('待审', 'In review'), title: T('等待评审', 'Awaiting review') };
     if (task.status === 'blocked') {
       var brief = failureBrief(task);
-      return { cls: 'failed', label: '失败', title: brief };
+      return { cls: 'failed', label: T('失败', 'Failed'), title: brief };
     }
     return null;
   }
@@ -837,8 +917,8 @@ ${ZEUS_FAVICON_LINK}
     });
     runtimes.sort();
     repos.sort();
-    state.runtime = fillFilterSelect('runtime-filter', '全部运行时', runtimes);
-    state.repo = fillFilterSelect('repo-filter', '全部仓库', repos, shortRepo);
+    state.runtime = fillFilterSelect('runtime-filter', T('全部运行时', 'All runtimes'), runtimes);
+    state.repo = fillFilterSelect('repo-filter', T('全部仓库', 'All repositories'), repos, shortRepo);
   }
   function matchesFilters(task, query) {
     if (state.assignee && (!task.assignee || task.assignee.id !== state.assignee)) return false;
@@ -859,19 +939,19 @@ ${ZEUS_FAVICON_LINK}
     var dot = cardStatus(task);
     var top = '<span class="tid">' + esc(task.id) + '</span>';
     if (src.kind === 'nudge') {
-      top += '<span class="chip source nudge" title="来自 nudge 页面标注">nudge</span>';
+      top += '<span class="chip source nudge" title="' + T('来自 nudge 页面标注', 'Reported from the nudge page') + '">nudge</span>';
     } else if (src.kind === 'origin') {
-      top += '<span class="chip source" title="来源">' + esc(src.label) + '</span>';
+      top += '<span class="chip source" title="' + T('来源', 'Source') + '">' + esc(src.label) + '</span>';
     }
-    if (rt) top += '<span class="chip runtime" title="运行时">' + esc(rt) + '</span>';
+    if (rt) top += '<span class="chip runtime" title="' + T('运行时', 'Runtime') + '">' + esc(rt) + '</span>';
     if (dot) {
       top += '<span class="card-status ' + dot.cls + '" title="' + esc(dot.title) + '"><i class="dot"></i>' + esc(dot.label) + '</span>';
     }
     var assignee = task.assignee
       ? '<span class="chip ' + esc(task.assignee.type) + '">' + esc(shortAssignee(task.assignee)) + '</span>'
-      : '<span class="card-assignee muted">未指派</span>';
-    var time = '<span class="card-time" title="更新于 ' + esc(fmtDateTime(task.updatedAt)) + '">'
-      + esc(fmtShort(task.updatedAt)) + ' · 停留 ' + esc(fmtElapsed(task.updatedAt)) + '</span>';
+      : '<span class="card-assignee muted">' + T('未指派', 'Unassigned') + '</span>';
+    var time = '<span class="card-time" title="' + T('更新于 ', 'Updated ') + esc(fmtDateTime(task.updatedAt)) + '">'
+      + esc(fmtShort(task.updatedAt)) + T(' · 停留 ', ' · idle ') + esc(fmtElapsed(task.updatedAt)) + '</span>';
     return '<article class="card" tabindex="0" role="button" data-id="' + esc(task.id) + '">'
       + '<div class="card-top">' + top + '</div>'
       + '<h3 title="' + esc(task.title) + '">' + esc(task.title) + '</h3>'
@@ -890,8 +970,8 @@ ${ZEUS_FAVICON_LINK}
       var cards = tasks.map(cardHtml).join('');
       return '<section class="col" data-status="' + key + '">'
         + '<div class="col-head"><span class="swatch" style="background:' + col[2] + '"></span>'
-        + '<span class="name">' + col[1] + '</span><span class="count">' + tasks.length + '</span></div>'
-        + '<div class="col-body">' + (cards || '<div class="empty">' + (activeFilter ? '没有匹配的任务' : '暂无任务') + '</div>') + '</div>'
+        + '<span class="name">' + esc(colLabel(key)) + '</span><span class="count">' + tasks.length + '</span></div>'
+        + '<div class="col-body">' + (cards || '<div class="empty">' + (activeFilter ? T('没有匹配的任务', 'No matching tasks') : T('暂无任务', 'No tasks')) + '</div>') + '</div>'
         + '</section>';
     }).join('');
   }
@@ -903,6 +983,7 @@ ${ZEUS_FAVICON_LINK}
    * page's palette. Structure and keyboard model follow nudge's combobox.
    */
   function createAssigneeCombo(config) {
+    function emptyText() { return typeof config.emptyLabel === 'function' ? config.emptyLabel() : config.emptyLabel; }
     var host = document.getElementById(config.hostId);
     host.textContent = '';
     var button = document.createElement('button');
@@ -912,7 +993,7 @@ ${ZEUS_FAVICON_LINK}
     button.setAttribute('aria-expanded', 'false');
     var value = document.createElement('span');
     value.className = 'assignee-value';
-    value.textContent = config.emptyLabel;
+    value.textContent = emptyText();
     var caret = document.createElement('span');
     caret.className = 'assignee-caret';
     caret.setAttribute('aria-hidden', 'true');
@@ -925,7 +1006,7 @@ ${ZEUS_FAVICON_LINK}
     var search = document.createElement('input');
     search.type = 'text';
     search.className = 'assignee-search';
-    search.placeholder = '搜索负责人…';
+    search.placeholder = T('搜索负责人…', 'Search assignees…');
     search.autocomplete = 'off';
     search.spellcheck = false;
     var list = document.createElement('div');
@@ -965,7 +1046,7 @@ ${ZEUS_FAVICON_LINK}
         clearMark.textContent = '✓';
         var clearName = document.createElement('span');
         clearName.className = 'assignee-name';
-        clearName.textContent = config.emptyLabel;
+        clearName.textContent = emptyText();
         clearRow.append(clearMark, clearName);
         list.append(clearRow);
       }
@@ -973,7 +1054,7 @@ ${ZEUS_FAVICON_LINK}
       if (!visible.length) {
         var empty = document.createElement('div');
         empty.className = 'assignee-empty';
-        empty.textContent = term ? '没有匹配的负责人' : '还没有角色：先到「运行时」基于 CLI 建角色';
+        empty.textContent = term ? T('没有匹配的负责人', 'No matching assignees') : T('还没有角色：先到「运行时」基于 CLI 建角色', 'No roles yet: create one from a CLI under Runtimes');
         list.append(empty);
         return;
       }
@@ -1045,7 +1126,7 @@ ${ZEUS_FAVICON_LINK}
 
     function select(participant, silent) {
       picked = participant;
-      value.textContent = participant ? participantLabel(participant) : config.emptyLabel;
+      value.textContent = participant ? participantLabel(participant) : emptyText();
       if (silent) return;
       close();
       button.focus();
@@ -1105,7 +1186,7 @@ ${ZEUS_FAVICON_LINK}
     return {
       select: function (participant, silent) { select(participant, silent); },
       selected: function () { return picked; },
-      reset: function () { picked = null; value.textContent = config.emptyLabel; },
+      reset: function () { picked = null; value.textContent = emptyText(); },
       /**
        * Pre-pick an agent by name when nothing is chosen yet. The create dialog
        * uses this for the roster default: filing a card should not need a second
@@ -1133,15 +1214,15 @@ ${ZEUS_FAVICON_LINK}
   // The detail panel picks who will run a card; the toolbar picks whose cards
   // are shown; the create dialog picks an assignee up front. Same widget, so the
   // three can never drift apart again.
-  var assigneeCombo = createAssigneeCombo({ hostId: 'd-assignee', emptyLabel: '未分配' });
+  var assigneeCombo = createAssigneeCombo({ hostId: 'd-assignee', emptyLabel: function () { return T('未分配', 'Unassigned'); } });
   var createCombo = createAssigneeCombo({
     hostId: 'c-assignee',
-    emptyLabel: '未分配',
+    emptyLabel: function () { return T('未分配', 'Unassigned'); },
     onChange: function () { syncAutorunHint(); },
   });
   var filterCombo = createAssigneeCombo({
     hostId: 'assignee-filter',
-    emptyLabel: '全部负责人',
+    emptyLabel: function () { return T('全部负责人', 'All assignees'); },
     onChange: function (participant) {
       state.assignee = participant ? participant.id : '';
       render();
@@ -1210,25 +1291,25 @@ ${ZEUS_FAVICON_LINK}
 
   function moveTask(id, to) {
     api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/move', { method: 'POST', body: { status: to } })
-      .then(function () { toast('已移动到 ' + to); return loadAll(); })
+      .then(function () { toast(T('已移动到 ', 'Moved to ') + colLabel(to)); return loadAll(); })
       .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
   function loadArtifacts(id) {
     var el = document.getElementById('d-artifacts');
-    el.textContent = '加载中…';
+    el.textContent = T('加载中…', 'Loading…');
     api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/artifacts').then(function (res) {
       if (state.detailId !== id) return;
       var items = (res && res.artifacts) || [];
       state.detailArtifacts = items;
       renderDetailArtifacts();
-      if (!items.length) { el.textContent = '暂无（该 run 未产生门报告）'; return; }
+      if (!items.length) { el.textContent = T('暂无（该 run 未产生门报告）', 'None (this run produced no gate reports)'); return; }
       el.innerHTML = items.map(function (a) {
         var size = a.bytes ? ' · ' + Math.max(1, Math.round(a.bytes / 1024)) + ' KB' : '';
         var href = '/api/v1/board/tasks/' + encodeURIComponent(id) + '/artifacts/' + encodeURIComponent(a.name);
         return '<a href="' + href + '" download="' + a.name + '">' + a.name + '</a>' + size;
       }).join('<br>');
-    }).catch(function () { el.textContent = '加载失败'; });
+    }).catch(function () { el.textContent = T('加载失败', 'Failed to load'); });
   }
 
   function loadComments(id) {
@@ -1237,14 +1318,14 @@ ${ZEUS_FAVICON_LINK}
     api('/api/v1/board/tasks/' + encodeURIComponent(id) + '/comments').then(function (data) {
       if (state.detailId !== id) return;
       var list = (data && data.comments) || [];
-      if (!list.length) { el.textContent = '还没有留言'; return; }
+      if (!list.length) { el.textContent = T('还没有留言', 'No comments yet'); return; }
       el.innerHTML = list.map(function (c) {
         var who = c.authorKind === 'agent' ? c.authorName + ' · agent' : c.authorName;
         return '<div class="comment"><div class="comment-meta">' + esc(who) + ' · ' + fmtDateTime(c.createdAt) + '</div>'
           + '<div class="comment-body">' + esc(c.content) + '</div></div>';
       }).join('');
       el.scrollTop = el.scrollHeight;
-    }).catch(function () { el.textContent = '加载失败'; });
+    }).catch(function () { el.textContent = T('加载失败', 'Failed to load'); });
   }
 
   function sendComment() {
@@ -1279,7 +1360,7 @@ ${ZEUS_FAVICON_LINK}
 
   function gateHtml(gate, label) {
     if (!gate) return '';
-    var text = (label || '门禁') + '：' + gate.profile + ' · ' + gate.status;
+    var text = (label || T('门禁', 'Gate')) + T('：', ': ') + gate.profile + ' · ' + gate.status;
     if (typeof gate.total === 'number') {
       var passed = typeof gate.passed === 'number'
         ? gate.passed
@@ -1288,6 +1369,9 @@ ${ZEUS_FAVICON_LINK}
       if (typeof gate.failed === 'number') text += ' · ' + gate.failed + ' 失败';
     }
     if (gate.exitCode !== undefined && gate.exitCode !== null) text += ' · 退出码 ' + gate.exitCode;
+    if (pageLang === 'en') {
+      text = text.replace(/ 通过/g, ' passed').replace(/ 失败/g, ' failed').replace(/退出码 /g, 'exit code ');
+    }
     if (gate.error) text += ' · ' + gate.error;
     var cls = gate.status === 'passed' ? ' passed' : gate.status === 'failed' ? ' failed' : '';
     return '<div class="next-gate' + cls + '">' + esc(text) + '</div>';
@@ -1305,10 +1389,10 @@ ${ZEUS_FAVICON_LINK}
   function missingPrereqs(task) {
     var list = [];
     var who = task && task.assignee;
-    if (!who) list.push('缺负责人：在「详情」Tab 选择 Agent 员工并保存');
-    else if (who.type !== 'agent') list.push('负责人不是 Agent 员工（当前：' + shortAssignee(who) + '），无法派发运行');
-    else if (!runtimeOf(task)) list.push('缺运行时：请确认该员工绑定了 Agent 运行时');
-    if (!effectiveRepo(task)) list.push('缺仓库：在「运行」Tab 填写仓库路径，或新建任务时选择仓库');
+    if (!who) list.push(T('缺负责人：在「详情」Tab 选择 Agent 员工并保存', 'Missing assignee: pick an Agent employee in the Details tab and save'));
+    else if (who.type !== 'agent') list.push(T('负责人不是 Agent 员工（当前：', 'Assignee is not an Agent employee (current: ') + shortAssignee(who) + T('），无法派发运行', '); cannot dispatch'));
+    else if (!runtimeOf(task)) list.push(T('缺运行时：请确认该员工绑定了 Agent 运行时', 'Missing runtime: make sure the employee has an Agent runtime bound'));
+    if (!effectiveRepo(task)) list.push(T('缺仓库：在「运行」Tab 填写仓库路径，或新建任务时选择仓库', 'Missing repository: fill in the path in the Runs tab, or choose a repository when creating the task'));
     return list;
   }
 
@@ -1317,14 +1401,14 @@ ${ZEUS_FAVICON_LINK}
   }
 
   function readableBoardError(error) {
-    var msg = (error && error.message) || '未知错误';
-    if (/repo is required/i.test(msg)) return '缺少仓库：请填写仓库路径后再派发';
-    if (/card has no assignee/i.test(msg)) return '缺负责人：先选择 Agent 员工并保存';
-    if (/cannot run/i.test(msg) || /is human; assign an agent/i.test(msg)) return '负责人不是 Agent 员工：请改派 Agent 后再派发';
-    if (/is not a roster employee/i.test(msg)) return '负责人已不在员工名册：请重新选择负责人';
-    if (/is disabled/i.test(msg)) return '负责人已停用：请启用或改派其他 Agent';
-    if (/no profile\.runtimeId/i.test(msg)) return '该员工没有绑定 Agent 运行时：先补 runtimeId';
-    if (/repo path|allow-list|not allowed/i.test(msg)) return '仓库不在允许列表或路径不可用：请重新选择仓库';
+    var msg = (error && error.message) || T('未知错误', 'Unknown error');
+    if (/repo is required/i.test(msg)) return T('缺少仓库：请填写仓库路径后再派发', 'Missing repository: enter a repository path before dispatching');
+    if (/card has no assignee/i.test(msg)) return T('缺负责人：先选择 Agent 员工并保存', 'Missing assignee: pick an Agent employee and save first');
+    if (/cannot run/i.test(msg) || /is human; assign an agent/i.test(msg)) return T('负责人不是 Agent 员工：请改派 Agent 后再派发', 'Assignee is not an Agent employee: reassign an Agent before dispatching');
+    if (/is not a roster employee/i.test(msg)) return T('负责人已不在员工名册：请重新选择负责人', 'Assignee is not in the roster: pick another assignee');
+    if (/is disabled/i.test(msg)) return T('负责人已停用：请启用或改派其他 Agent', 'Assignee is disabled: enable it or assign another Agent');
+    if (/no profile\.runtimeId/i.test(msg)) return T('该员工没有绑定 Agent 运行时：先补 runtimeId', 'This employee has no Agent runtime bound: set runtimeId first');
+    if (/repo path|allow-list|not allowed/i.test(msg)) return T('仓库不在允许列表或路径不可用：请重新选择仓库', 'Repository is not allow-listed or the path is unavailable: choose another repository');
     return msg;
   }
 
@@ -1333,9 +1417,9 @@ ${ZEUS_FAVICON_LINK}
     if (!el) return;
     var items = state.detailArtifacts;
     if (!items) { el.textContent = ''; return; }
-    if (!items.length) { el.textContent = '产物：暂无（该 run 未产生门报告）'; return; }
-    el.innerHTML = '<b>产物：</b>' + items.map(function (a) {
-      var size = a.bytes ? '（' + Math.max(1, Math.round(a.bytes / 1024)) + ' KB）' : '';
+    if (!items.length) { el.textContent = T('产物：暂无（该 run 未产生门报告）', 'Artifacts: none (this run produced no gate reports)'); return; }
+    el.innerHTML = '<b>' + T('产物：', 'Artifacts:') + '</b>' + items.map(function (a) {
+      var size = a.bytes ? ' (' + Math.max(1, Math.round(a.bytes / 1024)) + ' KB)' : '';
       var href = '/api/v1/board/tasks/' + encodeURIComponent(state.detailId) + '/artifacts/' + encodeURIComponent(a.name);
       return '<a href="' + esc(href) + '" download="' + esc(a.name) + '">' + esc(a.name) + '</a>' + esc(size);
     }).join(' · ');
@@ -1363,20 +1447,20 @@ ${ZEUS_FAVICON_LINK}
         var pageHtml = safeUrl
           ? '<a href="' + esc(safeUrl) + '" target="_top" rel="noopener noreferrer">' + esc(nudge.pageUrl) + '</a>'
           : esc(nudge.pageUrl);
-        rows.push('<dt>页面</dt><dd>' + pageHtml + '</dd>');
+        rows.push('<dt>' + T('页面', 'Page') + '</dt><dd>' + pageHtml + '</dd>');
       }
-      addRow('元素', nudge.element, true);
-      addRow('文本', nudge.text, false);
-      addRow('视口', nudge.viewport, false);
-      addRow('仓库', nudge.repo, true);
-      addRow('截图', nudge.screenshot, true);
+      addRow(T('元素', 'Element'), nudge.element, true);
+      addRow(T('文本', 'Text'), nudge.text, false);
+      addRow(T('视口', 'Viewport'), nudge.viewport, false);
+      addRow(T('仓库', 'Repository'), nudge.repo, true);
+      addRow(T('截图', 'Screenshot'), nudge.screenshot, true);
     }
     var originName = task && task.origin ? (task.origin.name || task.origin.id) : '';
-    var head = '<div class="source-head"><span class="chip source' + (info.kind === 'nudge' ? ' nudge' : '') + '">来源：'
+    var head = '<div class="source-head"><span class="chip source' + (info.kind === 'nudge' ? ' nudge' : '') + '">' + T('来源：', 'Source: ')
       + esc(info.label || info.kind) + '</span>'
       + (info.kind === 'nudge' && originName && !/nudge/i.test(originName) ? '<span>origin ' + esc(originName) + '</span>' : '')
-      + (info.implicit ? '<span class="source-note">origin 未写入，按描述中的定位/证据结构识别（只读）</span>' : '')
-      + (info.kind === 'nudge' && !nudge ? '<span class="source-note">卡片描述未包含可解析的定位字段</span>' : '')
+      + (info.implicit ? '<span class="source-note">' + T('origin 未写入，按描述中的定位/证据结构识别（只读）', 'origin not recorded; inferred from the Where/Evidence headings in the description (read-only)') + '</span>' : '')
+      + (info.kind === 'nudge' && !nudge ? '<span class="source-note">' + T('卡片描述未包含可解析的定位字段', 'Card description has no parseable locator fields') + '</span>' : '')
       + '</div>';
     box.innerHTML = head + (rows.length ? '<dl class="source-grid">' + rows.join('') + '</dl>' : '');
     box.classList.remove('hidden');
@@ -1407,7 +1491,7 @@ ${ZEUS_FAVICON_LINK}
 
     runBtn.classList.add('hidden');
     runBtn.disabled = false;
-    runBtn.textContent = '派发运行';
+    runBtn.textContent = T('派发运行', 'Dispatch run');
     runBtn.title = '';
     syncBtn.classList.add('hidden');
     acceptBtn.classList.add('hidden');
@@ -1419,9 +1503,9 @@ ${ZEUS_FAVICON_LINK}
     var failure = diag && diag.failure;
     var run = diag && diag.run;
     var missing = missingPrereqs(task);
-    var who = task.assignee ? participantLabel(task.assignee) : '未指派';
-    var rt = runtimeOf(task) || '未设置';
-    var repo = repoOf(task) || '未设置';
+    var who = task.assignee ? participantLabel(task.assignee) : T('未指派', 'Unassigned');
+    var rt = runtimeOf(task) || T('未设置', 'Not set');
+    var repo = repoOf(task) || T('未设置', 'Not set');
     var rows = [];
     function addRow(label, value) {
       if (!value) return;
@@ -1436,35 +1520,35 @@ ${ZEUS_FAVICON_LINK}
 
     var personal = isPersonalBoardTask(task);
     if (personal) {
-      nextStatus.textContent = '未指派：个人追踪卡，可用上方状态下拉任意切换';
-      addRow('负责人', who);
-      addRow('仓库', repo);
-      addRow('运行时', rt);
+      nextStatus.textContent = T('未指派：个人追踪卡，可用上方状态下拉任意切换', 'Unassigned: personal tracking card — use the status dropdown above to switch freely');
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('仓库', 'Repository'), repo);
+      addRow(T('运行时', 'Runtime'), rt);
       detail.innerHTML = rows.join('');
     } else if (status === 'backlog') {
-      nextStatus.textContent = '等待整理：补全信息后移到 Todo';
-      addRow('负责人', who);
-      addRow('仓库', repo);
-      addRow('运行时', rt);
+      nextStatus.textContent = T('等待整理：补全信息后移到 Todo', 'Waiting to be refined: fill in the details, then move to Todo');
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('仓库', 'Repository'), repo);
+      addRow(T('运行时', 'Runtime'), rt);
       detail.innerHTML = rows.join('');
     } else if (status === 'todo') {
-      nextStatus.textContent = missing.length ? '下一步：先补齐派发前置条件' : '下一步：派发运行';
-      addRow('负责人', who);
-      addRow('仓库', repo);
-      addRow('运行时', rt);
-      if (execution) addRow('上次运行', execution.orgTaskId + ' · ' + execution.runtimeId);
+      nextStatus.textContent = missing.length ? T('下一步：先补齐派发前置条件', 'Next: complete the dispatch prerequisites') : T('下一步：派发运行', 'Next: dispatch a run');
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('仓库', 'Repository'), repo);
+      addRow(T('运行时', 'Runtime'), rt);
+      if (execution) addRow(T('上次运行', 'Last run'), execution.orgTaskId + ' · ' + execution.runtimeId);
       detail.innerHTML = rows.join('') + missingHtml();
       runBtn.classList.remove('hidden');
-      runBtn.textContent = '派发运行';
+      runBtn.textContent = T('派发运行', 'Dispatch run');
       runBtn.disabled = missing.length > 0;
-      runBtn.title = missing.join('；');
+      runBtn.title = missing.join(T('；', '; '));
     } else if (status === 'in_progress') {
-      nextStatus.textContent = '正在运行：可同步状态，或提交评审 / 移回待办';
+      nextStatus.textContent = T('正在运行：可同步状态，或提交评审 / 移回待办', 'Running: sync status, submit for review, or move back to Todo');
       if (execution) addRow('Run', execution.orgTaskId);
-      addRow('负责人', who);
-      addRow('运行时', rt);
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('运行时', 'Runtime'), rt);
       var started = run && run.startedAt ? run.startedAt : '';
-      addRow('已运行', started ? fmtElapsed(started) : '—');
+      addRow(T('已运行', 'Running for'), started ? fmtElapsed(started) : '—');
       if (execution) addRow('Base ref', execution.baseRef);
       detail.innerHTML = rows.join('');
       var wt = run && run.worktree ? run.worktree : '';
@@ -1474,74 +1558,74 @@ ${ZEUS_FAVICON_LINK}
       syncBtn.classList.remove('hidden');
     } else if (status === 'in_review') {
       nextStatus.textContent = state.detailReviewable
-        ? '等待评审：通过并合并，或驳回退回'
-        : '等待评审（缺少运行记录，无法通过/驳回）';
+        ? T('等待评审：通过并合并，或驳回退回', 'Awaiting review: approve and merge, or reject and return')
+        : T('等待评审（缺少运行记录，无法通过/驳回）', 'Awaiting review (no run record; cannot approve/reject)');
       if (execution) addRow('Run', execution.orgTaskId);
-      addRow('负责人', who);
-      addRow('运行时', rt);
-      if (run && typeof run.durationMs === 'number') addRow('运行耗时', fmtDuration(run.durationMs));
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('运行时', 'Runtime'), rt);
+      if (run && typeof run.durationMs === 'number') addRow(T('运行耗时', 'Duration'), fmtDuration(run.durationMs));
       detail.innerHTML = rows.join('');
-      gateEl.innerHTML = gateHtml(gate, '门禁结果');
+      gateEl.innerHTML = gateHtml(gate, T('门禁结果', 'Gate result'));
       var blockedMsg = state.mergeBlocked[task.id] || state.detailMergeBlocked;
       if (blockedMsg) {
-        mergeEl.textContent = '合并被阻塞：' + blockedMsg
-          + '。处理方式：worktree 已保留，解决冲突后再次点「通过并合并」，或先驳回退回 / 退回进行中重新运行。';
+        mergeEl.textContent = T('合并被阻塞：', 'Merge blocked: ') + blockedMsg
+          + T('。处理方式：worktree 已保留，解决冲突后再次点「通过并合并」，或先驳回退回 / 退回进行中重新运行。', '. How to proceed: the worktree is preserved; resolve the conflict and click “Approve and merge” again, or reject / return to In Progress and re-run.');
         mergeEl.classList.remove('hidden');
       }
       if (gate && gate.status === 'failed') {
-        gateEl.innerHTML += '<div class="next-alert">门禁未通过：'
-          + esc(failure ? failure.detail : '查看运行输出或产物中的门禁报告，修复后重新派发。') + '</div>';
+        gateEl.innerHTML += '<div class="next-alert">' + T('门禁未通过：', 'Gate failed: ')
+          + esc(failure ? failure.detail : T('查看运行输出或产物中的门禁报告，修复后重新派发。', 'Check the run output or gate report in the artifacts, fix the issue, then dispatch again.')) + '</div>';
       }
       if (state.detailReviewable) {
         acceptBtn.classList.remove('hidden');
         rejectBtn.classList.remove('hidden');
-        acceptBtn.textContent = '通过并合并';
-        rejectBtn.textContent = '驳回退回';
+        acceptBtn.textContent = T('通过并合并', 'Approve & merge');
+        rejectBtn.textContent = T('驳回退回', 'Reject & return');
       }
       var tail = run && run.outputTail ? run.outputTail : '';
       if (tail) {
-        outputEl.innerHTML = '<details class="next-output"><summary>运行输出摘要（末尾）</summary>'
+        outputEl.innerHTML = '<details class="next-output"><summary>' + T('运行输出摘要（末尾）', 'Run output tail') + '</summary>'
           + '<pre class="pre">' + esc(tail) + '</pre></details>';
       }
     } else if (status === 'blocked') {
-      nextStatus.textContent = '已阻塞：查看原因，处理后重新派发';
+      nextStatus.textContent = T('已阻塞：查看原因，处理后重新派发', 'Blocked: check the cause, resolve it, then dispatch again');
       if (failure) {
         var raw = failure.raw || (run && run.outputTail) || '';
-        pre.innerHTML = '<div class="next-failure"><div class="ftitle">' + esc(failure.title || '运行失败') + '</div>'
+        pre.innerHTML = '<div class="next-failure"><div class="ftitle">' + esc(failure.title || T('运行失败', 'Run failed')) + '</div>'
           + (failure.detail ? '<div class="fdetail">' + esc(failure.detail) + '</div>' : '')
           + (failure.hint ? '<div class="fhint">' + esc(failure.hint) + '</div>' : '')
           + '</div>'
-          + (raw ? '<details class="next-output"><summary>原始输出 / 证据</summary><pre class="pre">' + esc(raw) + '</pre></details>' : '');
+          + (raw ? '<details class="next-output"><summary>' + T('原始输出 / 证据', 'Raw output / evidence') + '</summary><pre class="pre">' + esc(raw) + '</pre></details>' : '');
       } else {
-        pre.innerHTML = '<div class="next-failure"><div class="ftitle">卡片被阻塞</div>'
-          + '<div class="fdetail">' + esc(task.evidence || '暂无运行失败记录。') + '</div>'
-          + '<div class="fhint">补充负责人与仓库后可重新派发。</div></div>';
+        pre.innerHTML = '<div class="next-failure"><div class="ftitle">' + T('卡片被阻塞', 'Card blocked') + '</div>'
+          + '<div class="fdetail">' + esc(task.evidence || T('暂无运行失败记录。', 'No failure record yet.')) + '</div>'
+          + '<div class="fhint">' + T('补充负责人与仓库后可重新派发。', 'Fill in assignee and repository, then dispatch again.') + '</div></div>';
       }
-      addRow('负责人', who);
-      addRow('仓库', repo);
-      if (run && typeof run.attempts === 'number') addRow('尝试次数', String(run.attempts));
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('仓库', 'Repository'), repo);
+      if (run && typeof run.attempts === 'number') addRow(T('尝试次数', 'Attempts'), String(run.attempts));
       detail.innerHTML = rows.join('') + missingHtml();
-      gateEl.innerHTML = gateHtml(gate, '上次门禁结果');
+      gateEl.innerHTML = gateHtml(gate, T('上次门禁结果', 'Last gate result'));
       runBtn.classList.remove('hidden');
-      runBtn.textContent = '重新派发';
+      runBtn.textContent = T('重新派发', 'Dispatch again');
       runBtn.disabled = missing.length > 0;
-      runBtn.title = missing.join('；');
+      runBtn.title = missing.join(T('；', '; '));
     } else if (status === 'done') {
-      nextStatus.textContent = '已完成：结果、证据与产物';
+      nextStatus.textContent = T('已完成：结果、证据与产物', 'Done: results, evidence and artifacts');
       if (execution) addRow('Run', execution.orgTaskId);
-      addRow('负责人', who);
-      addRow('运行时', rt);
-      if (run && typeof run.durationMs === 'number') addRow('运行耗时', fmtDuration(run.durationMs));
+      addRow(T('负责人', 'Assignee'), who);
+      addRow(T('运行时', 'Runtime'), rt);
+      if (run && typeof run.durationMs === 'number') addRow(T('运行耗时', 'Duration'), fmtDuration(run.durationMs));
       detail.innerHTML = rows.join('');
-      gateEl.innerHTML = gateHtml(gate, '门禁结果');
+      gateEl.innerHTML = gateHtml(gate, T('门禁结果', 'Gate result'));
       if (task.evidence) {
-        outputEl.innerHTML = '<details class="next-output"><summary>证据 / 运行摘要</summary>'
+        outputEl.innerHTML = '<details class="next-output"><summary>' + T('证据 / 运行摘要', 'Evidence / run summary') + '</summary>'
           + '<pre class="pre">' + esc(task.evidence) + '</pre></details>';
       }
     }
 
     if (!personal && status !== 'done') {
-      var moves = MOVE_LABELS[status] || {};
+      var moves = moveLabels()[status] || {};
       Object.keys(moves).forEach(function (to) {
         var btn = document.createElement('button');
         btn.type = 'button';
@@ -1579,7 +1663,7 @@ ${ZEUS_FAVICON_LINK}
     state.detailArtifacts = null;
     state.detailMergeBlocked = state.mergeBlocked[id] || null;
     document.getElementById('d-heading').textContent = id + ' · ' + task.title;
-    document.getElementById('d-meta').textContent = '创建 ' + fmtDateTime(task.createdAt) + ' · 更新 ' + fmtDateTime(task.updatedAt);
+    document.getElementById('d-meta').textContent = T('创建 ', 'Created ') + fmtDateTime(task.createdAt) + T(' · 更新 ', ' · updated ') + fmtDateTime(task.updatedAt);
     document.getElementById('d-title').value = task.title;
     document.getElementById('d-desc').value = task.description || '';
     document.getElementById('d-accept').value = task.acceptance || '';
@@ -1587,10 +1671,10 @@ ${ZEUS_FAVICON_LINK}
     for (var c = 0; c < COLS.length; c++) if (COLS[c][0] === task.status) dot.style.background = COLS[c][2];
     var statusSelect = document.getElementById('d-status');
     var personal = isPersonalBoardTask(task);
-    statusSelect.title = personal ? '个人追踪卡：可任意切换状态' : '';
+    statusSelect.title = personal ? T('个人追踪卡：可任意切换状态', 'Personal tracking card: any status can be selected') : '';
     statusSelect.innerHTML = COLS.map(function (col) {
       var disabled = !personal && col[0] !== task.status && TRANS[task.status].indexOf(col[0]) < 0;
-      return '<option value="' + col[0] + '"' + (disabled ? ' disabled' : '') + '>' + col[1] + '</option>';
+      return '<option value="' + col[0] + '"' + (disabled ? ' disabled' : '') + '>' + colLabel(col[0]) + '</option>';
     }).join('');
     statusSelect.value = task.status;
     var held = task.assignee;
@@ -1602,7 +1686,7 @@ ${ZEUS_FAVICON_LINK}
     // A silent repaint comes from the 8s poll. Closing here would slam the
     // picker shut while the user is scrolling it.
     assigneeCombo.select(roster || (held ? { type: held.type, id: held.id, name: held.name || held.id } : null), silent);
-    document.getElementById('d-evidence').textContent = task.evidence || '还没有运行记录';
+    document.getElementById('d-evidence').textContent = task.evidence || T('还没有运行记录', 'No run record yet');
     loadArtifacts(id);
     loadComments(id);
     var reviewable = task.status === 'in_review' && !!task.execution;
@@ -1665,7 +1749,7 @@ ${ZEUS_FAVICON_LINK}
         acceptance: document.getElementById('d-accept').value,
         assignee: assignee || null
       }
-    }).then(function () { toast('已保存'); return loadAll(); })
+    }).then(function () { toast(T('已保存', 'Saved')); return loadAll(); })
       .catch(function (error) { if (error.message !== 'unauthorized') toast(error.message, true); });
   }
 
@@ -1675,7 +1759,7 @@ ${ZEUS_FAVICON_LINK}
     var missing = task ? missingPrereqs(task) : [];
     if (missing.length) { toast(missing[0], true); return; }
     var repo = repoOf(task) || document.getElementById('d-repo').value.trim();
-    if (!repo) { toast('先填仓库路径', true); return; }
+    if (!repo) { toast(T('先填仓库路径', 'Enter a repository path first'), true); return; }
     var detailRepo = document.getElementById('d-repo').value.trim();
     if (detailRepo) repo = detailRepo;
     // Remember what the operator ran with so the card can default the next run.
@@ -1696,7 +1780,7 @@ ${ZEUS_FAVICON_LINK}
     }).then(function (dispatched) {
       delete state.mergeBlocked[state.detailId];
       state.detailMergeBlocked = null;
-      toast('已派发 ' + (dispatched.execution ? dispatched.execution.orgTaskId : ''));
+      toast(T('已派发 ', 'Dispatched ') + (dispatched.execution ? dispatched.execution.orgTaskId : ''));
       return loadAll();
     }).catch(function (error) {
       if (error.message !== 'unauthorized') toast('派发失败：' + readableBoardError(error), true);
@@ -1726,7 +1810,7 @@ ${ZEUS_FAVICON_LINK}
     }).catch(function (error) {
       if (error.message === 'unauthorized') return;
       if (kind === 'accept' && isMergeBlocked(error)) {
-        state.mergeBlocked[id] = error.message || 'merge blocked';
+        state.mergeBlocked[id] = error.message || T('merge blocked', 'merge blocked');
         if (state.detailId === id) state.detailMergeBlocked = state.mergeBlocked[id];
         render();
         renderDetailNext(state.detailTask, state.detailDiagnostics);
@@ -1757,14 +1841,14 @@ ${ZEUS_FAVICON_LINK}
     select.textContent = '';
     var blank = document.createElement('option');
     blank.value = '';
-    blank.textContent = '（暂不指定，运行前再填）';
+    blank.textContent = T('（暂不指定，运行前再填）', '(Leave unset; fill in before running)');
     select.append(blank);
     repoCatalogue.forEach(function (repo) {
       var option = document.createElement('option');
       option.value = repo.path;
       var label = repo.name + (repo.branch ? ' · ' + repo.branch : '');
-      if (!repo.exists) label += ' · 路径不存在';
-      else if (repo.dirty) label += ' · 有未提交改动';
+      if (!repo.exists) label += T(' · 路径不存在', ' · path does not exist');
+      else if (repo.dirty) label += T(' · 有未提交改动', ' · uncommitted changes');
       option.textContent = label;
       option.disabled = !repo.exists;
       select.append(option);
@@ -1782,7 +1866,7 @@ ${ZEUS_FAVICON_LINK}
     // A worktree is cut from HEAD, so uncommitted work in the base repo never
     // reaches the task. Saying it here is cheaper than debugging it later.
     hint.textContent = repo && repo.dirty
-      ? '该仓有未提交改动，worktree 从 ' + (repo.branch || 'HEAD') + ' 的 HEAD 拉出，这些改动不会带进去。'
+      ? T('该仓有未提交改动，worktree 从 ', 'This repository has uncommitted changes; the worktree is cut from HEAD of ') + (repo.branch || 'HEAD') + T(' 的 HEAD 拉出，这些改动不会带进去。', ' and those changes are not carried over.')
       : '';
     syncAutorunHint();
   }
@@ -1803,14 +1887,14 @@ ${ZEUS_FAVICON_LINK}
     var repo = document.getElementById('c-repo').value;
     var can = createCanAutorun();
     var reason = '';
-    if (!picked) reason = '未选择负责人：当前只建卡，卡片先落 Backlog';
-    else if (picked.type !== 'agent') reason = '负责人不是 Agent 员工：当前只建卡，无法派发运行';
-    else if (!repo) reason = '未选择仓库：当前只建卡，卡片进入 Todo 等待派发';
+    if (!picked) reason = T('未选择负责人：当前只建卡，卡片先落 Backlog', 'No assignee selected: the card is created only and starts in Backlog');
+    else if (picked.type !== 'agent') reason = T('负责人不是 Agent 员工：当前只建卡，无法派发运行', 'Assignee is not an Agent employee: the card is created only and cannot be dispatched');
+    else if (!repo) reason = T('未选择仓库：当前只建卡，卡片进入 Todo 等待派发', 'No repository selected: the card is created only and enters Todo to wait for dispatch');
     box.disabled = !can;
     box.checked = can && createAutorunIntent;
     hint.textContent = reason || (box.checked
-      ? '创建成功后会自动调用派发运行，卡片进入 In Progress。'
-      : '已关闭自动派发：只建卡，之后可在卡片详情里手动派发。');
+      ? T('创建成功后会自动调用派发运行，卡片进入 In Progress。', 'After creation, dispatch runs automatically and the card enters In Progress.')
+      : T('已关闭自动派发：只建卡，之后可在卡片详情里手动派发。', 'Auto-dispatch is off: the card is created only; dispatch manually from the card details later.'));
   }
 
   function loadRepoCatalogue() {
@@ -1852,7 +1936,7 @@ ${ZEUS_FAVICON_LINK}
       createCombo.reset();
       createCombo.close();
       if (!autorun || !created || !created.id) {
-        toast(created && created.id ? '已创建 ' + created.id : '已创建');
+        toast(created && created.id ? T('已创建 ', 'Created ') + created.id : T('已创建', 'Created'));
         return loadAll();
       }
       return api('/api/v1/board/tasks/' + encodeURIComponent(created.id) + '/run', {
@@ -1994,6 +2078,7 @@ ${ZEUS_FAVICON_LINK}
 
   initOrgScope();
   wireBackLink();
+  applyPageLanguage(window.__ZEUS_PAGE_LANG__ || (document.documentElement.lang === 'en' ? 'en' : 'zh-CN'));
 
   if (hubAuth) {
     // Hide the token controls: pasting a bearer into localStorage while a
