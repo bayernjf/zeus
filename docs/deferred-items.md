@@ -393,13 +393,15 @@
 - **触发条件**：出现"新 runtime / 新员工上岗前必须先考核才允许接活"的真实需求，或多 runtime 之间要做技能交接。
 - **建议做法（决定后）**：把 provider 拆成 `declared`（装技能时自报，注册面可写）与 `certified`（只能经 `grantProvider`），派发池取并集但审计能分辨来源；`POST /api/skills` 不再能写 `certified`。在此之前，E2.5 整体冻结（handoff E2.5 行）。
 
-### #48 看板 accept 对未跟踪产物 / 无提交运行的处理语义（审查 2026-12-20 线索 #3）
+### #48 看板 accept 对未跟踪产物 / 无提交运行的处理语义（审查 2026-12-20 线索 #3）— 已决 2026-12-20
+- **决定（owner 拍板）**：采用「建议做法」——accept 前要求 worktree 存在相对 base 的 commit；无 commit（含只留未跟踪文件、无提交）判为 `no-commit` 阻断态，`acceptTaskReview` 返回 409 `TASK_CONFLICT` 并提示，不自动提交未知文件。提交 `fbe2828`（`git-worktree.ts` 的 `merge` 把 `commit === baseHead` 拆出 `no-commit`，`manager.ts` 状态联合类型，`accept-merge.test.ts` 旧断言改判为阻断）。合法 `up-to-date`（worktree commit 已并入基仓）不变；apollo 的 `acceptRun` 先 `commitWorktree` 产生真 commit，走 `merged`，不受影响。
 - **缺口**：`src/core/org/workspace/git-worktree.ts` 的 `merge` 用 `git status --porcelain --untracked-files=no` 做脏检查，未跟踪文件不计入 dirty；若一次运行只在 worktree 留下未跟踪文件而没有 commit，worktree HEAD 等于基线，`merge` 返回 `up-to-date`，`acceptTaskReview` 直接把任务置 `done`，产物没有进入基仓。apollo 的 `acceptRun` 在合并前调用 `commitWorktree`（`git add -A`），看板路径直接合并，两条 accept 路径的产物语义不一致。
 - **为什么登记不做**：修复需要先定产品语义——看板 agent 必须自行 commit（不 commit 就拒绝验收并提示），还是验收时自动 `git add -A && commit` 未跟踪文件（可能把临时物、凭据或构建产物带入），或仅把未跟踪文件判为 dirty 要求人工处理。`--untracked-files=no` 是有意忽略运行残留还是遗漏，需要 owner 决定；本轮审查按「需要取舍行为的只记录」处理。
 - **触发条件**：① 任一卡片运行只留下未跟踪文件或无 commit 却被 accept；② 准备统一 apollo 与看板的 accept 路径。
 - **建议做法（决定后）**：优先「accept 前要求 worktree 存在相对 base 的 commit；无 commit 但存在未跟踪/已跟踪变更时判为 dirty 并返回 409 说明」，不自动提交未知文件；若要允许自动提交，应同时增加路径白名单/忽略规则并写入审计。
 
-### #49 ACP 单请求超时未设置（审查 2026-12-20 线索 #7）
+### #49 ACP 单请求超时未设置（审查 2026-12-20 线索 #7）— 已决 2026-12-20
+- **决定（owner 拍板）**：initialize / 会话管理（`session/new|load|resume`）/ 权限应答走 30 秒单请求超时；`session/prompt` 不加单请求超时，继承整轮 `maxWallSeconds`（10 分钟）与 AbortSignal。提交 `124413a`（`acp-client.ts` 的 `call()`：未显式设 `callTimeoutSeconds` 时管理面 RPC 套 30s 默认、`session/prompt` 豁免；显式设置仍对全部 RPC 生效，保留 B-5/B-6 进程组回收语义）。fake-timer 测试覆盖「挂起的 initialize 30s 拒答」与「挂起的 prompt 不套管理默认」。
 - **缺口**：`src/core/org/acp-client.ts` 的 `AcpClientOptions.callTimeoutSeconds` 是可选项，`ChatTurnService` 等生产调用方均未设置，只有整轮 10 分钟墙钟。一个挂起的 `initialize`、`session/new`、`session/load` 或权限应答 RPC 会一直等到整轮超时，期间占用员工并发槽与 SSE 连接。
 - **为什么登记不做**：超时值需要按 ACP 请求类型区分（初始化/会话管理短超时，`session/prompt` 允许长推理并继承整轮剩余时间）；统一短超时会错误终止长推理，当前也没有真实挂起样本，不凭猜测定值。
 - **触发条件**：① 出现 ACP 单请求挂起并拖满 10 分钟的真实故障；② 需要收紧聊天并发上限或排队体验，必须更快释放并发槽。
