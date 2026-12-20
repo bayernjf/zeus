@@ -103,7 +103,7 @@ function scriptedSpawn(behaviors: Behavior[], records: Records): typeof import('
       }
       if (method === 'session/prompt') {
         const blocks = (params?.prompt ?? []) as { type?: string; text?: string }[];
-        records.prompts.push({ sessionId: String(params?.sessionId ?? ''), blocks });
+        records.prompts.push({ sessionId: typeof params?.sessionId === 'string' ? params.sessionId : '', blocks });
         if (behavior.promptTool) {
           pushUpdate({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Run', kind: 'execute', status: 'pending' });
         }
@@ -118,7 +118,7 @@ function scriptedSpawn(behaviors: Behavior[], records: Records): typeof import('
     };
 
     const stdin = new Writable({
-      write(chunk, _encoding, callback) {
+      write(chunk: Buffer, _encoding, callback) {
         try {
           const parsed = JSON.parse(chunk.toString()) as {
             id?: number | string;
@@ -325,8 +325,9 @@ describe('ChatTurnService session generations (T0-M10d)', () => {
     const newParams = h.records.newSessions[0]!;
     expect(newParams.systemPrompt).toMatchObject({
       mode: 'append',
-      content: [{ type: 'text', text: expect.stringContaining('你是小豆。') }],
+      content: [{ type: 'text' }],
     });
+    expect(JSON.stringify(newParams.systemPrompt)).toContain('你是小豆。');
     expect(promptTexts(h.records.prompts[0]).join('\n')).not.toContain('[员工身份上下文]');
 
     // Mid-conversation profile edit: the next turn arrives with a new prompt,
@@ -352,8 +353,9 @@ describe('ChatTurnService session generations (T0-M10d)', () => {
     });
     expect(h.records.loads[0]?.systemPrompt).toMatchObject({
       mode: 'append',
-      content: [{ type: 'text', text: expect.stringContaining('你是小豆。') }],
+      content: [{ type: 'text' }],
     });
+    expect(JSON.stringify(h.records.loads[0]?.systemPrompt)).toContain('你是小豆。');
     expect(JSON.stringify(h.records.loads[0]?.systemPrompt)).not.toContain('改版提示词');
 
     const secondPrompt = h.records.prompts[1]!;

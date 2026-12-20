@@ -14,6 +14,7 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { guardedFetch } from './util/outbound-dns.js';
+import { unknownText } from './util/unknown-text.js';
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 
@@ -31,7 +32,7 @@ type ToolDef = {
   readOnly: boolean;
 };
 
-const id = (args: ToolArgs): string => String(args.taskId ?? args.id ?? '');
+const id = (args: ToolArgs): string => unknownText(args.taskId ?? args.id ?? '');
 const taskId = { taskId: { type: 'string', description: 'Apollo task id.' } };
 const boardTaskId = {
   taskId: {

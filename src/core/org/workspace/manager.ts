@@ -26,6 +26,13 @@ export type WorkspacePolicy = 'archive' | 'discard';
 export type WorkspaceMergeStatus =
   | 'merged'
   | 'up-to-date'
+  /**
+   * The worktree HEAD equals the base checkout HEAD: the run produced no commit
+   * beyond base (e.g. only untracked files, which the dirty check ignores). A
+   * review must not silently settle this as done — it is a blocked state the
+   * operator must resolve (commit the work or reject the run).
+   */
+  | 'no-commit'
   | 'conflict'
   | 'dirty'
   | 'skipped';

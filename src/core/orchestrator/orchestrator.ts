@@ -1174,7 +1174,9 @@ export class Orchestrator {
     this.intents = new Map(snapshot.intents.map(intent => [intent.intentId, structuredClone(intent)]));
     this.requests = new Map(snapshot.requests.map(({ intentId, request }) => [intentId, structuredClone(request)]));
     // S4: absent in snapshots written by older versions — fresh counters then.
-    this.budgets = snapshot.budgets ? new Map(Object.entries(snapshot.budgets)) : new Map();
+    this.budgets = snapshot.budgets
+      ? new Map<string, IntentBudget>(Object.entries<IntentBudget>(snapshot.budgets))
+      : new Map<string, IntentBudget>();
   }
 
   /** E6.2: write the operator's conflict settlement back into the stored intent. */
@@ -1319,7 +1321,7 @@ export class Orchestrator {
     const memberExecutors = new Set(members.map(member => member.executor));
     const others = previous.branches.filter(existing => !memberExecutors.has(existing.executor));
     const branches = [...others, ...outcomes];
-    const recomputed = recomputeResult(previous, branches, original.aggregation, this.now);
+    const recomputed = recomputeResult(previous, branches, original.aggregation, () => this.now());
     const arbitrated = await this.maybeArbitrate(recomputed);
     const judged = await this.maybeJudge(arbitrated);
     this.intents.set(intentId, judged);

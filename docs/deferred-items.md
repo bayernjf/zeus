@@ -369,7 +369,7 @@
 - **触发条件**：① 首个真实执行 Agent 长期运行、积累可统计失败样本（同 #9 的 ≥3 真实 Agent 压测数据面，即 #40 触发条件 ①）；② 同一类失败反复发生、操作者只能靠人工翻审计的报障（#40 触发条件 ②）。
 - **建议做法（决定后）**：触发后——按真实分布定 `factor` 取值档位（当前默认 `∈(0.1,1]` fail-soft）；D2 的熔断/预算阈值开闸仍待 #9 真实压测。
 
-### #45 `src` 剩余 type-checked lint 真债（57 条，本轮不修）
+### #45 `src` 剩余 type-checked lint 真债（57 条，本轮不修）✅ 已销项（2026-12-20）
 - **现状**：`no-floating-promises` / `no-misused-promises` 已于 2026-11-05 在 `src/**`、`tests/**` 启用并清零。在仓库根用临时 `eslint.typechecked.tmp.mjs`（`recommendedTypeChecked` + `projectService`，只跑 `src`，跑完即删）复测，`src` 仍有 **57 条**本轮明确不修的告警：
   - `no-base-to-string` **32** 条：`src/core/decision-service/service.ts:361`、`src/core/persistence/sqlite-decision-store.ts:99` / `:112`——把对象或 `unknown` 直接拼进字符串，可能得到 `[object Object]`。
   - `unsafe-*` **21** 条（assignment 8 / argument 11 / call 1 / member 1）：`src/core/orchestrator/orchestrator.ts:1131`、`src/core/orchestrator/plan-flow.ts:322`、`src/mcp/stdio-client.ts:146`、`src/core/org/org-service.test.ts:60`。
@@ -378,6 +378,12 @@
 - **另计**：同一临时配置还会报 `require-await` 69 条、`restrict-template-expressions` 3 条、`no-redundant-type-constituents` 1 条、`no-unnecessary-type-assertion` 1 条；`no-unused-vars` 16 条已被现有配置关闭，不计入。这些属于“风格噪音 / 待设计”面，`src` 全量切 `recommendedTypeChecked` 前需先定口径。
 - **为什么本轮不做**：已拍板先清 promise 族与机械可修部分；上述 57 条要逐条判断是真实缺陷还是类型设计问题（尤其 `no-base-to-string` 需要补序列化而不是强转）。
 - **建议做法**：按规则分批——先修 `no-base-to-string` 32 条（补 `JSON.stringify` 或结构化访问），再处理 3 条 `prefer-promise-reject-errors` 与 1 条 `unbound-method`，最后按目录迁移 `unsafe-*`；每批单独提交并跑全量门禁。
+- **销项（2026-12-20，本条已销项）**：用同一临时 `recommendedTypeChecked` 配置复测，审查修复与新增测试后实际为 **155 条**（原 57 条为旧口径）：`no-base-to-string` 50、`unsafe-*` 99（assignment 22 / argument 56 / member 12 / call 7 / return 2）、`prefer-promise-reject-errors` 5、`unbound-method` 1。四族全部清零：
+  - `ec9c008` `no-base-to-string`：新增 `src/util/unknown-text.ts`（原始值保持 `String`，对象/数组走 `JSON.stringify`，循环结构回退标签），SQLite 行读取统一走 `unknownText`；请求 body、runtime/group、choice/level 等先窄化或拒绝非字符串，避免把 `[object Object]` 写入数据或错误消息。
+  - `0d5c033` `prefer-promise-reject-errors`：ACP / MCP stdio 客户端与 watch 通知器在 reject 前包装非 `Error` 值（分别落 `AcpError` / `McpStdioError` / `Error`）。
+  - `b76626e` `unbound-method`：orchestrator 给 `recomputeResult` 传 `() => this.now()` 箭头包装。
+  - `60de3d0` `unsafe-*`：JSON.parse 结果先作 `unknown` 校验、流事件 chunk 标 `Buffer`、预算 Map 显式泛型、plan-flow 类型谓词返回 `value is DagNode`、roster skills 用类型守卫收窄，测试侧以 `thrownMatching` 类型化非对称匹配器并补 `Array.from`/解析类型。
+  - 复测同配置 `src` 目标四族 **0 条**；剩余仅风格/设计面：`require-await` 150、`no-unnecessary-type-assertion` 51、`restrict-template-expressions` 7、`no-redundant-type-constituents` 3、`no-duplicate-type-constituents` 1（不在本条范围）。临时配置已删除，全量门禁见 handoff Recent changes。
 
 ### #46 多 Agent 上岗/席位授权（seatGrant + 首日简报）语义重设计
 - 背景：`src/onboarding/`（seatGrant 五层闸 + briefing，728 行）与 `/api/org/departments/:id/seatGrants|briefing|first-task` 在 2026-12-14（P3-09）随部门面整体退役。它服务的是"多 Agent 招聘/席位管理"：席位 → 账户 → 授权 → 带教 → 上岗五段门，外加首日简报。
@@ -393,14 +399,18 @@
 - **触发条件**：出现"新 runtime / 新员工上岗前必须先考核才允许接活"的真实需求，或多 runtime 之间要做技能交接。
 - **建议做法（决定后）**：把 provider 拆成 `declared`（装技能时自报，注册面可写）与 `certified`（只能经 `grantProvider`），派发池取并集但审计能分辨来源；`POST /api/skills` 不再能写 `certified`。在此之前，E2.5 整体冻结（handoff E2.5 行）。
 
-### #48 看板 accept 对未跟踪产物 / 无提交运行的处理语义（审查 2026-12-20 线索 #3）
+### #48 看板 accept 对未跟踪产物 / 无提交运行的处理语义（审查 2026-12-20 线索 #3）✅ 已销项（2026-12-20）
+- **决定（owner 拍板）**：采用「建议做法」——accept 前要求 worktree 存在相对 base 的 commit；无 commit 但**留下未跟踪产物**（agent 没提交、产物进不了基仓）判为 `no-commit` 阻断态，`acceptTaskReview` 返回 409 `TASK_CONFLICT` 并提示，不自动提交未知文件。提交 `fbe2828`（`merge` 把 `commit === baseHead` 拆出 `no-commit`）、`d2b708e`（把 `no-commit` 限定为「HEAD 等于 base 且留有未跟踪残留」；干净的空 no-op 仍回落 `up-to-date`，避免误伤幂等的 pipeline 重跑）。合法 `up-to-date`（worktree commit 已并入基仓）不变；apollo 的 `acceptRun` 先 `commitWorktree` 产生真 commit 走 `merged`，不受影响。
 - **缺口**：`src/core/org/workspace/git-worktree.ts` 的 `merge` 用 `git status --porcelain --untracked-files=no` 做脏检查，未跟踪文件不计入 dirty；若一次运行只在 worktree 留下未跟踪文件而没有 commit，worktree HEAD 等于基线，`merge` 返回 `up-to-date`，`acceptTaskReview` 直接把任务置 `done`，产物没有进入基仓。apollo 的 `acceptRun` 在合并前调用 `commitWorktree`（`git add -A`），看板路径直接合并，两条 accept 路径的产物语义不一致。
 - **为什么登记不做**：修复需要先定产品语义——看板 agent 必须自行 commit（不 commit 就拒绝验收并提示），还是验收时自动 `git add -A && commit` 未跟踪文件（可能把临时物、凭据或构建产物带入），或仅把未跟踪文件判为 dirty 要求人工处理。`--untracked-files=no` 是有意忽略运行残留还是遗漏，需要 owner 决定；本轮审查按「需要取舍行为的只记录」处理。
 - **触发条件**：① 任一卡片运行只留下未跟踪文件或无 commit 却被 accept；② 准备统一 apollo 与看板的 accept 路径。
 - **建议做法（决定后）**：优先「accept 前要求 worktree 存在相对 base 的 commit；无 commit 但存在未跟踪/已跟踪变更时判为 dirty 并返回 409 说明」，不自动提交未知文件；若要允许自动提交，应同时增加路径白名单/忽略规则并写入审计。
+- **销项验证（2026-12-20）**：`scripts/e2e-employee.mjs`（`npm run e2e:employee`，真实 `dist/http/serve.js` + 临时 SQLite + 隔离 worktree，57 条断言全过）补第 8 组：`E2E-NO-COMMIT` 假 CLI 写下未跟踪产物但不提交 → accept 返回 **409 `TASK_CONFLICT`**、`details.workspaceMerge.status=no-commit`、消息含 `workspace merge blocked (no-commit: worktree has untracked files but no commit beyond the base ref)`，卡片保持 `in_review`、org task 保持 `review`、worktree 保留、基仓不出现该文件；`E2E-NO-OP` 干净空跑 → accept 200、`workspaceMerge.status=up-to-date`、基仓 HEAD 不变；已提交路径仍走 `merged`（第 6 组）。
 
-### #49 ACP 单请求超时未设置（审查 2026-12-20 线索 #7）
+### #49 ACP 单请求超时未设置（审查 2026-12-20 线索 #7）✅ 已销项（2026-12-20）
+- **决定（owner 拍板）**：initialize / 会话管理（`session/new|load|resume`）/ 权限应答走 30 秒单请求超时；`session/prompt` 不加单请求超时，继承整轮 `maxWallSeconds`（10 分钟）与 AbortSignal。提交 `124413a`（`acp-client.ts` 的 `call()`：未显式设 `callTimeoutSeconds` 时管理面 RPC 套 30s 默认、`session/prompt` 豁免；显式设置仍对全部 RPC 生效，保留 B-5/B-6 进程组回收语义）。fake-timer 测试覆盖「挂起的 initialize 30s 拒答」与「挂起的 prompt 不套管理默认」。
 - **缺口**：`src/core/org/acp-client.ts` 的 `AcpClientOptions.callTimeoutSeconds` 是可选项，`ChatTurnService` 等生产调用方均未设置，只有整轮 10 分钟墙钟。一个挂起的 `initialize`、`session/new`、`session/load` 或权限应答 RPC 会一直等到整轮超时，期间占用员工并发槽与 SSE 连接。
 - **为什么登记不做**：超时值需要按 ACP 请求类型区分（初始化/会话管理短超时，`session/prompt` 允许长推理并继承整轮剩余时间）；统一短超时会错误终止长推理，当前也没有真实挂起样本，不凭猜测定值。
 - **触发条件**：① 出现 ACP 单请求挂起并拖满 10 分钟的真实故障；② 需要收紧聊天并发上限或排队体验，必须更快释放并发槽。
 - **建议做法**：除 `session/prompt` 继续由整轮超时与 AbortSignal 控制外，初始化、会话打开/加载/关闭、权限应答设置 30–60 秒级单请求超时，允许用环境变量覆盖；在 `AcpClient` 测试中覆盖超时分类与进程组清理。
+- **销项验证（2026-12-20）**：新增 `scripts/e2e-chat-acp.mjs` + `scripts/fixtures/fake-acp-cli.mjs`（`npm run e2e:chat-acp`，约 66 秒，真实 serve + 临时 SQLite + PATH 上假 `codebuddy` ACP 夹具，20 条断言全过）：正常流式回答；`hang-initialize` 在约 30s 被管理面默认超时终止（`ACP request 'initialize' timed out after 30s`、`failureKind=timeout`、无 agent 回答）；`slow-prompt` 31s 后成功，证明 `session/prompt` 豁免 30s 管理默认；重启后 `ZEUS_CHAT_TURN_TIMEOUT_MS=3000` + `hang-prompt` 在约 3s 被整轮墙钟终止并分类 timeout（非 30s 请求超时）。脚本用临时目录/临时端口并清 `NODE_ENV` / `ZEUS_AUDIT_GATE_*` / `ZEUS_APOLLO_ARM`，不触碰 8787 常驻服务与生产库。

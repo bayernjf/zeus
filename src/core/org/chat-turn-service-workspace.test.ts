@@ -98,7 +98,7 @@ function makeFakeSpawn(config: FakeConfig = {}) {
     };
 
     const stdin = new Writable({
-      write(chunk, _encoding, callback) {
+      write(chunk: Buffer, _encoding, callback) {
         try {
           const parsed = JSON.parse(chunk.toString()) as {
             id?: number | string;
@@ -305,7 +305,7 @@ describe('ChatTurnService workspace (M10c)', () => {
     await until(() => store.listEvents(turn.id).filter(e => e.kind === 'permission').every(e => e.status === 'answered'));
     const second = store.listEvents(turn.id).find(e => e.kind === 'permission' && e.payloadJson.includes('perm-2'))!;
     expect(second.status).toBe('answered');
-    expect(JSON.parse(second.payloadJson).detail.auto).toBe('session-grant');
+    expect((JSON.parse(second.payloadJson) as { detail?: { auto?: unknown } }).detail?.auto).toBe('session-grant');
     await done;
     expect(fake.state.answers.some(a => a.permissionId === 'perm-2')).toBe(true);
 
@@ -355,7 +355,7 @@ describe('ChatTurnService workspace (M10c)', () => {
     ]);
     const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
     expect(permission?.status).toBe('answered');
-    expect(JSON.parse(permission!.payloadJson).detail.auto).toBe('allowed');
+    expect((JSON.parse(permission!.payloadJson) as { detail?: { auto?: unknown } }).detail?.auto).toBe('allowed');
   });
 
   it.each([
@@ -380,7 +380,7 @@ describe('ChatTurnService workspace (M10c)', () => {
     expect(fake.state.answers).toEqual([]);
     const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
     expect(permission?.status).toBe('pending');
-    expect(JSON.parse(permission!.payloadJson).detail.auto).toBeUndefined();
+    expect((JSON.parse(permission!.payloadJson) as { detail?: { auto?: unknown } }).detail?.auto).toBeUndefined();
 
     const done = settle(hub, turn.id);
     expect(service.answerPermission(turn.id, 'perm-no-once', 'selected', 'reject')).toBe(true);
@@ -402,7 +402,7 @@ describe('ChatTurnService workspace (M10c)', () => {
 
     const permission = store.listEvents(turn.id).find(e => e.kind === 'permission');
     expect(permission?.status).toBe('cancelled');
-    expect(JSON.parse(permission!.payloadJson).detail.auto).toBe('denied');
+    expect((JSON.parse(permission!.payloadJson) as { detail?: { auto?: unknown } }).detail?.auto).toBe('denied');
     expect(fake.state.answers[0]).toMatchObject({
       permissionId: 'perm-sensitive',
       result: { outcome: { outcome: 'selected', optionId: 'reject' } },

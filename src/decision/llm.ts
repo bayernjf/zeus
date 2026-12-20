@@ -12,6 +12,7 @@ import type {
 } from './types.js';
 import { DecisionBackendFailure } from './types.js';
 import { guardedFetch } from '../util/outbound-dns.js';
+import { unknownText } from '../util/unknown-text.js';
 import { assertRanged, createTraceSink, estimateTokens, failureFromStatus, prepareState, timedFetch } from './shared.js';
 
 /**
@@ -223,7 +224,7 @@ export function createLlmBackend(config: LlmConfig): DecisionBackend {
         `Question: ${request.question}\nOptions: ${request.options.join(' | ')}\nReturn {"choice": <one option>, "probabilities": {<option>: <0..1>}, "confidence": <0..1>}.`,
         estimateTokens(request.question)
       );
-      const choice = String(parsed.choice ?? '');
+      const choice = unknownText(parsed.choice ?? '');
       if (!request.options.includes(choice)) {
         throw new DecisionBackendFailure('invalid', 'LLM returned a choice outside the provided options');
       }
@@ -262,7 +263,7 @@ export function createLlmBackend(config: LlmConfig): DecisionBackend {
           if (Number.isFinite(v)) distribution[level] = v;
         }
       }
-      if (parsed.level !== undefined && !request.levels.includes(String(parsed.level))) {
+      if (parsed.level !== undefined && !request.levels.includes(unknownText(parsed.level))) {
         // Fail closed, same as `choice` above: the distribution map is
         // filtered to the declared bands, so the headline level must not
         // carry a label the caller never offered.
@@ -270,7 +271,7 @@ export function createLlmBackend(config: LlmConfig): DecisionBackend {
       }
       const result: ScoreResult = {
         score,
-        ...(parsed.level !== undefined ? { level: String(parsed.level) } : {}),
+        ...(parsed.level !== undefined ? { level: unknownText(parsed.level) } : {}),
         distribution,
         confidence: assertRanged(parsed.confidence, 'confidence'),
         calibrated: false,
@@ -301,7 +302,7 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   const end = candidate.lastIndexOf('}');
   if (start === -1 || end === -1 || end <= start) return null;
   try {
-    const parsed = JSON.parse(candidate.slice(start, end + 1));
+    const parsed: unknown = JSON.parse(candidate.slice(start, end + 1));
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;

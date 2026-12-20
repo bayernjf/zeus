@@ -372,3 +372,37 @@ WantedBy=multi-user.target
 ```
 
 注意：watch 注册/撤销仍由操作者经 Web 监督台或 HTTP 面完成，调度器只负责周期性评估，不持有任何注册能力。
+
+## 9. macOS 本机 Tier 0 launchd（开发 / 自用）
+
+本机开发环境的常驻服务与每日卡由 launchd 管理，包装脚本与 plist 已纳入 `scripts/launchd/` 版本控制，不再依赖 `~/Library/LaunchAgents` 里的手工副本：
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/launchd/tier0-serve.sh` | 常驻服务包装：读取仓库 `.env`、固定 PATH、监听 `127.0.0.1:8787`，SQLite / 审计 / workspace / 门报告都指向仓库 `data/` |
+| `scripts/launchd/tier0-daily.sh` | 每日 09:00 包装：读取 `.env`，设置 `TIER0_DAILY_ACCEPT=1` 后执行 `scripts/tier0-daily-card.mjs` |
+| `scripts/launchd/com.bayjf.zeus.tier0.serve.plist` | `KeepAlive` LaunchAgent，日志写 `data/logs/serve.log` |
+| `scripts/launchd/com.bayjf.zeus.tier0.daily.plist` | `StartCalendarInterval` 每天 09:00 触发，日志写 `data/logs/daily.log` |
+
+两个脚本都把 Node 固定为 fnm 安装的 **Node 22.23.4**（`~/.local/share/fnm/node-versions/v22.23.4/installation/bin/node`，与 `.nvmrc` 和 Docker `node:22-slim` 基线一致）；需要临时覆盖时导出 `ZEUS_NODE_BIN` 指向别的可执行文件，脚本会在启动前检查可执行性。仓库根由脚本自身位置推导，不依赖调用方 cwd。
+
+安装或更新 LaunchAgent：
+
+```bash
+cp scripts/launchd/com.bayjf.zeus.tier0.*.plist ~/Library/LaunchAgents/
+launchctl bootout gui/$(id -u)/com.bayjf.zeus.tier0.serve 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.bayjf.zeus.tier0.serve.plist
+launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve
+launchctl bootout gui/$(id -u)/com.bayjf.zeus.tier0.daily 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.bayjf.zeus.tier0.daily.plist
+```
+
+兼容说明：`data/tier0-serve.sh` 与 `data/tier0-daily.sh`（被 `.gitignore` 忽略）保留为兼容 shim，会被 `exec` 到 `scripts/launchd/` 下的规范脚本；新机器或重建环境直接使用 `scripts/launchd/` 即可。修改常驻服务脚本后需重启 LaunchAgent 才生效；验证命令：
+
+```bash
+launchctl print gui/$(id -u)/com.bayjf.zeus.tier0.serve | grep -E 'state|pid|arguments' -A6
+curl -fsS http://127.0.0.1:8787/healthz
+ps -p $(launchctl print gui/$(id -u)/com.bayjf.zeus.tier0.serve | awk '/pid =/{print $3}') -o pid=,command=
+```
+
+`serve.log` 启动行里应看到 `listening` 到 `127.0.0.1:8787`，进程命令应是 fnm Node 22.23.4 路径而不是 `/opt/homebrew/bin/node`。

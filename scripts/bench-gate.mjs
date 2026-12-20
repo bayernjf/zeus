@@ -124,7 +124,7 @@ function compareReport(report, baseline, rows) {
   return verdict;
 }
 
-async function main() {
+function main() {
   // 1. 跑 bench（正确性硬闸在 bench 脚本内部：非 completed / 取消丢失 / 泄漏即非零退出）
   const bench = spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'bench-capacity.mjs'), '--json'], {
     encoding: 'utf8',
@@ -180,7 +180,9 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((/** @type {unknown} */ error) => {
+try {
+  main();
+} catch (error) {
   console.error(error);
   process.exit(1);
-});
+}

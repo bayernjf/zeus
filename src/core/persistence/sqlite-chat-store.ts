@@ -6,6 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { unknownText } from '../../util/unknown-text.js';
 import {
   DEFAULT_CONVERSATION_TITLE,
   type AppendChatEventInput,
@@ -48,104 +49,104 @@ const optionalNumber = (value: unknown): number | undefined =>
 function rowToConversation(row: Row): Conversation {
   const workspaceKind = row.workspace_kind === 'repo' ? 'repo' : 'private';
   return {
-    id: String(row.id),
-    employeeId: String(row.employee_id),
-    ...(optionalText(row.organization_id) ? { organizationId: String(row.organization_id) } : {}),
-    runtimeId: String(row.runtime_id ?? 'doubao'),
-    title: String(row.title ?? DEFAULT_CONVERSATION_TITLE),
-    ...(optionalText(row.harness_session_id) ? { harnessSessionId: String(row.harness_session_id) } : {}),
+    id: unknownText(row.id),
+    employeeId: unknownText(row.employee_id),
+    ...(optionalText(row.organization_id) ? { organizationId: unknownText(row.organization_id) } : {}),
+    runtimeId: unknownText(row.runtime_id ?? 'doubao'),
+    title: unknownText(row.title ?? DEFAULT_CONVERSATION_TITLE),
+    ...(optionalText(row.harness_session_id) ? { harnessSessionId: unknownText(row.harness_session_id) } : {}),
     workspaceKind,
-    ...(optionalText(row.workspace_dir) ? { workspaceDir: String(row.workspace_dir) } : {}),
-    ...(optionalText(row.workspace_label) ? { workspaceLabel: String(row.workspace_label) } : {}),
+    ...(optionalText(row.workspace_dir) ? { workspaceDir: unknownText(row.workspace_dir) } : {}),
+    ...(optionalText(row.workspace_label) ? { workspaceLabel: unknownText(row.workspace_label) } : {}),
     permissionMode: 'ask',
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: unknownText(row.created_at),
+    updatedAt: unknownText(row.updated_at),
   };
 }
 
 function rowToTurn(row: Row): ChatTurn {
   return {
-    id: String(row.id),
-    conversationId: String(row.conversation_id),
-    employeeId: String(row.employee_id),
-    ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
-    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
-    status: String(row.status) as TurnStatus,
+    id: unknownText(row.id),
+    conversationId: unknownText(row.conversation_id),
+    employeeId: unknownText(row.employee_id),
+    ...(optionalText(row.requested_runtime) ? { requestedRuntime: unknownText(row.requested_runtime) } : {}),
+    ...(optionalText(row.runtime) ? { runtime: unknownText(row.runtime) } : {}),
+    status: unknownText(row.status) as TurnStatus,
     attemptCount: Number(row.attempt_count ?? 0),
-    ...(optionalText(row.current_attempt_id) ? { currentAttemptId: String(row.current_attempt_id) } : {}),
-    ...(optionalText(row.client_request_id) ? { clientRequestId: String(row.client_request_id) } : {}),
-    ...(optionalText(row.started_at) ? { startedAt: String(row.started_at) } : {}),
-    ...(optionalText(row.ended_at) ? { endedAt: String(row.ended_at) } : {}),
+    ...(optionalText(row.current_attempt_id) ? { currentAttemptId: unknownText(row.current_attempt_id) } : {}),
+    ...(optionalText(row.client_request_id) ? { clientRequestId: unknownText(row.client_request_id) } : {}),
+    ...(optionalText(row.started_at) ? { startedAt: unknownText(row.started_at) } : {}),
+    ...(optionalText(row.ended_at) ? { endedAt: unknownText(row.ended_at) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
-    ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
+    ...(optionalText(row.failure_kind) ? { failureKind: unknownText(row.failure_kind) } : {}),
     cancelRequested: Number(row.cancel_requested ?? 0) === 1,
-    ...(optionalText(row.skill_ids_json) ? { skillIdsJson: String(row.skill_ids_json) } : {}),
+    ...(optionalText(row.skill_ids_json) ? { skillIdsJson: unknownText(row.skill_ids_json) } : {}),
   };
 }
 
 function rowToTurnAttempt(row: Row): ChatTurnAttempt {
   return {
-    id: String(row.id),
-    turnId: String(row.turn_id),
+    id: unknownText(row.id),
+    turnId: unknownText(row.turn_id),
     attempt: Number(row.attempt),
-    ...(optionalText(row.agent_message_id) ? { agentMessageId: String(row.agent_message_id) } : {}),
-    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
-    ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
-    ...(optionalText(row.cwd) ? { cwd: String(row.cwd) } : {}),
-    ...(optionalText(row.generation_id) ? { generationId: String(row.generation_id) } : {}),
-    ...(optionalText(row.acp_session_id) ? { acpSessionId: String(row.acp_session_id) } : {}),
-    ...(optionalText(row.close_reason) ? { closeReason: String(row.close_reason) as TurnCloseReason } : {}),
-    ...(optionalText(row.started_at) ? { startedAt: String(row.started_at) } : {}),
-    ...(optionalText(row.ended_at) ? { endedAt: String(row.ended_at) } : {}),
+    ...(optionalText(row.agent_message_id) ? { agentMessageId: unknownText(row.agent_message_id) } : {}),
+    ...(optionalText(row.runtime) ? { runtime: unknownText(row.runtime) } : {}),
+    ...(optionalText(row.requested_runtime) ? { requestedRuntime: unknownText(row.requested_runtime) } : {}),
+    ...(optionalText(row.cwd) ? { cwd: unknownText(row.cwd) } : {}),
+    ...(optionalText(row.generation_id) ? { generationId: unknownText(row.generation_id) } : {}),
+    ...(optionalText(row.acp_session_id) ? { acpSessionId: unknownText(row.acp_session_id) } : {}),
+    ...(optionalText(row.close_reason) ? { closeReason: unknownText(row.close_reason) as TurnCloseReason } : {}),
+    ...(optionalText(row.started_at) ? { startedAt: unknownText(row.started_at) } : {}),
+    ...(optionalText(row.ended_at) ? { endedAt: unknownText(row.ended_at) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
-    ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
+    ...(optionalText(row.failure_kind) ? { failureKind: unknownText(row.failure_kind) } : {}),
   };
 }
 
 function rowToChatEvent(row: Row): ChatEvent {
   return {
-    id: String(row.id),
-    ...(optionalText(row.turn_id) ? { turnId: String(row.turn_id) } : {}),
-    ...(optionalText(row.attempt_id) ? { attemptId: String(row.attempt_id) } : {}),
-    conversationId: String(row.conversation_id),
-    kind: String(row.kind) as ChatEventKind,
-    ...(optionalText(row.status) ? { status: String(row.status) as ChatEventStatus } : {}),
-    payloadJson: String(row.payload_json),
-    createdAt: String(row.created_at),
-    ...(optionalText(row.answered_at) ? { answeredAt: String(row.answered_at) } : {}),
+    id: unknownText(row.id),
+    ...(optionalText(row.turn_id) ? { turnId: unknownText(row.turn_id) } : {}),
+    ...(optionalText(row.attempt_id) ? { attemptId: unknownText(row.attempt_id) } : {}),
+    conversationId: unknownText(row.conversation_id),
+    kind: unknownText(row.kind) as ChatEventKind,
+    ...(optionalText(row.status) ? { status: unknownText(row.status) as ChatEventStatus } : {}),
+    payloadJson: unknownText(row.payload_json),
+    createdAt: unknownText(row.created_at),
+    ...(optionalText(row.answered_at) ? { answeredAt: unknownText(row.answered_at) } : {}),
   };
 }
 
 function rowToSessionGeneration(row: Row): ChatSessionGeneration {
   return {
-    id: String(row.id),
-    conversationId: String(row.conversation_id),
-    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
-    ...(optionalText(row.cwd) ? { cwd: String(row.cwd) } : {}),
-    ...(optionalText(row.acp_session_id) ? { acpSessionId: String(row.acp_session_id) } : {}),
-    kind: String(row.kind) as SessionGenerationKind,
-    ...(optionalText(row.closed_reason) ? { closedReason: String(row.closed_reason) as SessionGenerationClosedReason } : {}),
-    ...(optionalText(row.profile_snapshot_json) ? { profileSnapshotJson: String(row.profile_snapshot_json) } : {}),
-    ...(optionalText(row.system_prompt_hash) ? { systemPromptHash: String(row.system_prompt_hash) } : {}),
-    createdAt: String(row.created_at),
-    ...(optionalText(row.closed_at) ? { closedAt: String(row.closed_at) } : {}),
+    id: unknownText(row.id),
+    conversationId: unknownText(row.conversation_id),
+    ...(optionalText(row.runtime) ? { runtime: unknownText(row.runtime) } : {}),
+    ...(optionalText(row.cwd) ? { cwd: unknownText(row.cwd) } : {}),
+    ...(optionalText(row.acp_session_id) ? { acpSessionId: unknownText(row.acp_session_id) } : {}),
+    kind: unknownText(row.kind) as SessionGenerationKind,
+    ...(optionalText(row.closed_reason) ? { closedReason: unknownText(row.closed_reason) as SessionGenerationClosedReason } : {}),
+    ...(optionalText(row.profile_snapshot_json) ? { profileSnapshotJson: unknownText(row.profile_snapshot_json) } : {}),
+    ...(optionalText(row.system_prompt_hash) ? { systemPromptHash: unknownText(row.system_prompt_hash) } : {}),
+    createdAt: unknownText(row.created_at),
+    ...(optionalText(row.closed_at) ? { closedAt: unknownText(row.closed_at) } : {}),
   };
 }
 
 function rowToMessage(row: Row): ChatMessage {
   return {
-    id: String(row.id),
-    conversationId: String(row.conversation_id),
-    role: String(row.role) as ChatRole,
-    content: String(row.content),
-    ...(optionalText(row.runtime) ? { runtime: String(row.runtime) } : {}),
-    ...(optionalText(row.requested_runtime) ? { requestedRuntime: String(row.requested_runtime) } : {}),
+    id: unknownText(row.id),
+    conversationId: unknownText(row.conversation_id),
+    role: unknownText(row.role) as ChatRole,
+    content: unknownText(row.content),
+    ...(optionalText(row.runtime) ? { runtime: unknownText(row.runtime) } : {}),
+    ...(optionalText(row.requested_runtime) ? { requestedRuntime: unknownText(row.requested_runtime) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
-    ...(optionalText(row.failure_kind) ? { failureKind: String(row.failure_kind) } : {}),
-    ...(optionalText(row.turn_id) ? { turnId: String(row.turn_id) } : {}),
+    ...(optionalText(row.failure_kind) ? { failureKind: unknownText(row.failure_kind) } : {}),
+    ...(optionalText(row.turn_id) ? { turnId: unknownText(row.turn_id) } : {}),
     ...(optionalNumber(row.attempt) !== undefined ? { attempt: Number(row.attempt) } : {}),
-    ...(optionalText(row.status) ? { status: String(row.status) as MessageStatus } : {}),
-    createdAt: String(row.created_at),
+    ...(optionalText(row.status) ? { status: unknownText(row.status) as MessageStatus } : {}),
+    createdAt: unknownText(row.created_at),
   };
 }
 

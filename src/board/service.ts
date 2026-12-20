@@ -121,7 +121,8 @@ function normalizeClientRef(value: unknown): string | undefined {
 
 function isClientRefUniqueViolation(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  const text = `${error.message} ${String((error as { code?: unknown }).code ?? '')}`;
+  const code = (error as { code?: unknown }).code;
+  const text = `${error.message} ${typeof code === 'string' ? code : ''}`;
   return /UNIQUE constraint failed/i.test(text) && /client_ref/.test(text);
 }
 

@@ -151,7 +151,7 @@ export async function createBoardTaskRoute(
     const assignee = await normalizeAssignee(board, body.assignee, 'assignee', organizationId);
     const origin = await normalizeAssignee(board, body.origin, 'origin');
     const { task: created, duplicate } = await board.createOrGet({
-      title: String(body.title ?? ''),
+      title: typeof body.title === 'string' ? body.title : '',
       ...(typeof body.description === 'string' ? { description: body.description } : {}),
       ...(typeof body.acceptance === 'string' ? { acceptance: body.acceptance } : {}),
       ...(typeof body.repo === 'string' ? { repo: body.repo } : {}),

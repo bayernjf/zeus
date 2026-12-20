@@ -21,11 +21,20 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { unknownText } from '../../util/unknown-text.js';
 
 const JSONRPC = '2.0' as const;
 const PROTOCOL_VERSION = 1;
 /** Bounded stderr ring kept on errors for local diagnostics (process memory only). */
 const STDERR_TAIL_BYTES = 4000;
+/**
+ * Per-request bound for management RPCs (initialize, session/new|load|resume)
+ * when the caller does not set `callTimeoutSeconds`. A wedged handshake or
+ * session-management call would otherwise hold the whole turn slot until the
+ * wall-clock bound; `session/prompt` is deliberately exempt because it runs the
+ * model for the whole turn and is already capped by `maxWallSeconds`.
+ */
+const MANAGEMENT_CALL_TIMEOUT_SECONDS = 30;
 /** Grace period between SIGTERM and the SIGKILL escalation. */
 const SIGKILL_ESCALATION_MS = 2000;
 
@@ -192,7 +201,12 @@ export interface AcpClientOptions {
   envAllowList?: string[];
   /** Wall-clock bound; the child is killed when exceeded. */
   maxWallSeconds?: number;
-  /** Per-request bound: a wedged call rejects and the child process is killed. */
+  /**
+   * Per-request bound: a wedged call rejects and the child process is killed.
+   * Applies to every call when set. When left unset, management RPCs
+   * (initialize, session/new|load|resume) fall back to the 30s default while
+   * `session/prompt` is governed by `maxWallSeconds` instead.
+   */
   callTimeoutSeconds?: number;
   /** Injection seam for tests; defaults to node:child_process spawn. */
   spawnImpl?: typeof spawn;
@@ -335,7 +349,7 @@ export class AcpClient {
     child.stdin.on('error', error => {
       this.failAll(new AcpError(`ACP stdin error: ${error.message}`));
     });
-    child.stderr.on('data', chunk => {
+    child.stderr.on('data', (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-STDERR_TAIL_BYTES);
     });
     child.on('exit', code => {
@@ -556,7 +570,7 @@ export class AcpClient {
         return {
           kind: 'tool_call',
           sessionId,
-          toolCallId: String(update.toolCallId ?? ''),
+          toolCallId: unknownText(update.toolCallId ?? ''),
           ...(typeof update.title === 'string' ? { title: update.title } : {}),
           ...(typeof update.kind === 'string' ? { toolKind: update.kind } : {}),
           ...(typeof update.status === 'string' ? { status: update.status } : {}),
@@ -565,7 +579,7 @@ export class AcpClient {
         return {
           kind: 'tool_call_update',
           sessionId,
-          toolCallId: String(update.toolCallId ?? ''),
+          toolCallId: unknownText(update.toolCallId ?? ''),
           ...(typeof update.status === 'string' ? { status: update.status } : {}),
         };
       case 'plan':
@@ -585,7 +599,7 @@ export class AcpClient {
     try {
       child = this.start();
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(error instanceof Error ? error : new AcpError(unknownText(error)));
     }
     if (this.startError) return Promise.reject(this.startError);
     const id = ++this.requestCounter;
@@ -593,7 +607,17 @@ export class AcpClient {
     return new Promise<T>((resolve, reject) => {
       const entry: Pending = { resolve: resolve as (value: unknown) => void, reject };
       this.pending.set(key, entry);
-      const seconds = this.options.callTimeoutSeconds;
+      // A per-request bound: an explicit `callTimeoutSeconds` applies to every
+      // call (including prompt). When it is unset, management RPCs fall back to
+      // the default; `session/prompt` is left to the turn's `maxWallSeconds` so
+      // a long model run is not cut short by a per-request timer.
+      const explicit = this.options.callTimeoutSeconds;
+      const seconds =
+        explicit !== undefined
+          ? explicit
+          : method === 'session/prompt'
+            ? undefined
+            : MANAGEMENT_CALL_TIMEOUT_SECONDS;
       if (seconds !== undefined && seconds > 0) {
         entry.timer = setTimeout(() => {
           if (!this.pending.delete(key)) return;
@@ -602,10 +626,10 @@ export class AcpClient {
         }, seconds * 1000);
         entry.timer.unref();
       }
-      void this.writeLine(child, `${JSON.stringify({ jsonrpc: JSONRPC, id, method, params })}\n`).catch(error => {
+      void this.writeLine(child, `${JSON.stringify({ jsonrpc: JSONRPC, id, method, params })}\n`).catch((error: unknown) => {
         if (!this.pending.delete(key)) return;
         clearTimeout(entry.timer);
-        reject(error);
+        reject(error instanceof Error ? error : new AcpError(unknownText(error)));
       });
     });
   }

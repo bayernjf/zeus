@@ -333,12 +333,15 @@ export class RosterService {
     if (!Array.isArray(skills)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.skills must be an array of skill ids');
     }
-    const trimmed = skills.map(skill => (typeof skill === 'string' ? skill.trim() : skill));
-    if (trimmed.some(skill => typeof skill !== 'string' || skill === '')) {
+    if (!skills.every((skill): skill is string => typeof skill === 'string')) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.skills must be non-empty skill ids');
+    }
+    const trimmed = skills.map(skill => skill.trim());
+    if (trimmed.some(skill => skill === '')) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'profile.skills must be non-empty skill ids');
     }
     const unique: string[] = [];
-    for (const id of trimmed as string[]) {
+    for (const id of trimmed) {
       if (!unique.includes(id)) unique.push(id);
     }
     if (unique.length === 0) return [];

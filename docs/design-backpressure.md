@@ -33,7 +33,7 @@ E1.5 已落地**闸门**（`Orchestrator` 的 `maxConcurrentBranches` + `branchQ
 | 历史失败率 `failureRate` | `ConcurrencyMetrics.perExecutor[v].failureRate`（metrics.ts:161-174） | 可靠度排序 |
 | 历史延迟 `latency.p50Ms / p95Ms` | 同上 `latency`（metrics.ts:29-36） | 延迟排序 |
 | 存活探针 `healthCheck(name)` | `registry.healthCheck`（registry.ts:185） | 过滤不可用方 |
-| 吊销状态 `ExecutorStatus` | `src/registry/registry.ts:27-27 #ExecutorStatus`（active/revoked） | 过滤已吊销方 |
+| 吊销状态 `ExecutorStatus` | `src/registry/registry.ts:28-28 #ExecutorStatus`（active/revoked） | 过滤已吊销方 |
 | 候选提供方 `activeProviders(id)` | `SkillGovernor.activeProviders`（skills/registry.ts:289，三态：undefined 未注册 / `[]` 拒派 / `[names]` 活跃） | 取同技能备选集 |
 | 显式靶 `request.executors` | `FanOutRequest.executors`（types.ts:63） | 硬钉判定（一等旁路） |
 

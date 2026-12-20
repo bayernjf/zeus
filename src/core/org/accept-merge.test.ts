@@ -109,25 +109,42 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
     expect(existsSync(result.workspaceArtifact!)).toBe(true);
   });
 
-  it('records up-to-date when the agent made no commit and still archives', async () => {
+  it('blocks accept when the agent left untracked work but made no commit (deferred #48)', async () => {
     const repo = makeRepo();
     const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
     const { service, org } = setupService(manager);
     const task = service.createTask({
       organizationId: org.id,
-      title: '无改动',
+      title: '只留未跟踪文件',
       payload: {},
       employeeId: MERGE_EMPLOYEE_ID,
       reviewRequired: true,
       workspace: { baseRepo: repo, policy: 'archive' },
     });
 
-    await service.dispatch(task.id, { run: async () => ({ outcome: 'complete' }) });
-    const done = service.acceptTaskReview(task.id);
-    const result = done.result as { workspaceMerge?: { status?: string } };
+    // The agent writes a deliverable but never commits it: the worktree HEAD
+    // stays equal to the base ref while untracked files sit behind it. That is
+    // exactly the case a review must not settle as done, because the work would
+    // never reach the base repo.
+    await service.dispatch(task.id, {
+      run: async ctx => {
+        writeFileSync(join(ctx.task.workspacePath!, 'deliverable.txt'), 'uncommitted work\n');
+        return { outcome: 'complete' };
+      },
+    });
 
-    expect(done.status).toBe('done');
-    expect(result.workspaceMerge?.status).toBe('up-to-date');
+    let thrown: unknown;
+    try {
+      service.acceptTaskReview(task.id);
+    } catch (err) {
+      thrown = err;
+    }
+    const still = service.getTask(task.id);
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain('workspace merge blocked (no-commit: worktree has untracked files but no commit beyond the base ref)');
+    expect(still.status).toBe('review');
+    expect(still.result).toBeUndefined();
   });
 
   it('blocks accept on a conflicting merge, keeps the worktree and reports the files', async () => {

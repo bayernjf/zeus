@@ -251,10 +251,12 @@ async function memoryRecall(
   // (no implicit default — the internal bearer face requires dataDomainId too).
   // Claiming another namespace is the same cross-dataDomain read the store refuses
   // everywhere else, so the refusal reuses MemoryBoundaryError itself.
-  const requested = args.namespace === undefined ? undefined : String(args.namespace);
-  if (requested !== undefined && requested.trim() === '') {
-    throw new McpParamError('namespace must be a non-empty string when present');
+  if (args.namespace !== undefined) {
+    if (typeof args.namespace !== 'string' || args.namespace.trim() === '') {
+      throw new McpParamError('namespace must be a non-empty string when present');
+    }
   }
+  const requested = typeof args.namespace === 'string' ? args.namespace : undefined;
   let namespace: string;
   if (deps.actor.kind === 'operator') {
     if (requested === undefined) throw new McpParamError('namespace is required');

@@ -1,4 +1,5 @@
 import { canonicalDigest } from '../signing.js';
+import { unknownText } from '../../util/unknown-text.js';
 import { gradeDecision, modeForGrade } from '../grading/grade.js';
 import {
   DECISION_ERROR_CODES,
@@ -575,7 +576,7 @@ export class DecisionService {
     const lines = [
       `decision ${record.id} [${record.grade}/${record.mode}] ${record.status}`,
       `created ${record.createdAt} rule=${record.ruleId} policy=v${record.policyVersion} reason=${record.gradeReason}`,
-      ...r.events.slice(1).map(e => `${e.at} ${e.type}${e.detail?.approver ? ` by ${String(e.detail.approver)}` : ''}`),
+      ...r.events.slice(1).map(e => `${e.at} ${e.type}${e.detail?.approver ? ` by ${unknownText(e.detail.approver)}` : ''}`),
     ];
     return lines.join('\n');
   }

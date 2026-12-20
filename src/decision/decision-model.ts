@@ -11,6 +11,7 @@ import type {
 } from './types.js';
 import { DecisionBackendFailure } from './types.js';
 import { guardedFetch } from '../util/outbound-dns.js';
+import { unknownText } from '../util/unknown-text.js';
 import { assertRanged, createTraceSink, estimateTokens, failureFromStatus, prepareState, timedFetch } from './shared.js';
 
 /**
@@ -110,7 +111,7 @@ export function createJevBackend(config: JevConfig): DecisionBackend {
     },
     async choice(request: ChoiceRequest): Promise<ChoiceResult> {
       const answer = await ask<Record<string, unknown>>('choice', request, { options: request.options });
-      const choice = String(answer.choice ?? '');
+      const choice = unknownText(answer.choice ?? '');
       if (!request.options.includes(choice)) {
         throw new DecisionBackendFailure('invalid', 'decision model returned a choice outside the provided options');
       }
@@ -131,7 +132,7 @@ export function createJevBackend(config: JevConfig): DecisionBackend {
       }
       return {
         score,
-        ...(answer.level !== undefined ? { level: String(answer.level) } : {}),
+        ...(answer.level !== undefined ? { level: unknownText(answer.level) } : {}),
         distribution: normalizeDistribution(answer.distribution, request.levels),
         confidence: assertRanged(answer.confidence, 'confidence'),
         calibrated: true,

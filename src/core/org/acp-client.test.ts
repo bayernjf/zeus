@@ -131,7 +131,7 @@ function fakeAcpSpawn(
     };
 
     const stdin = new Writable({
-      write(chunk, _encoding, callback) {
+      write(chunk: Buffer, _encoding, callback) {
         const text = chunk.toString();
         sent.push(text);
         try {
@@ -450,6 +450,49 @@ describe('AcpClient', () => {
     } finally {
       client.close();
       killSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds a wedged management RPC with the 30s default when callTimeoutSeconds is unset (#49)', async () => {
+    vi.useFakeTimers();
+    const { spawnImpl } = fakeAcpSpawn({ hangOn: 'initialize' });
+    const client = new AcpClient({ command: 'codebuddy', spawnImpl });
+    try {
+      const promise = client.initialize({ name: 'zeus' });
+      let settled = false;
+      promise.catch(() => {
+        settled = true;
+      });
+      // Below the management default the call is still in flight.
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(settled).toBe(false);
+      // At 30s the default per-request bound fires on initialize.
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(promise).rejects.toThrow(/timed out after 30s/);
+    } finally {
+      client.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves session/prompt to maxWallSeconds, not the 30s management default (#49)', async () => {
+    vi.useFakeTimers();
+    const { spawnImpl } = fakeAcpSpawn({ hangOn: 'session/prompt' });
+    const client = new AcpClient({ command: 'codebuddy', spawnImpl });
+    try {
+      const promise = client.prompt('fake-session-1', [{ type: 'text', text: 'hi' }]);
+      let rejected = false;
+      promise.catch(() => {
+        rejected = true;
+      });
+      // A hung prompt must NOT trip a per-request timer: with no
+      // callTimeoutSeconds and no maxWallSeconds the 30s management default is
+      // deliberately not applied, so the turn stays in flight at 30s.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(rejected).toBe(false);
+    } finally {
+      client.close();
       vi.useRealTimers();
     }
   });

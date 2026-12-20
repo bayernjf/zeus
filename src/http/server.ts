@@ -3198,7 +3198,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
             predicate: {
               source: p.source as never,
               op: p.op as never,
-              field: String(p.field ?? ''),
+              field: typeof p.field === 'string' ? p.field : '',
               ...(p.value !== undefined ? { value: p.value as string | number } : {}),
             },
             intent: {

@@ -84,7 +84,7 @@
 | 了解 AI 协作 / commit 约定 | [AGENTS.md](../AGENTS.md) + [git-commit-message.md](../git-commit-message.md) |
 | 查 2026-11 及更早的日期段，或 handoff 已滚出的变更记录（2026-12-14 之前的 179 条） | [handoff-archive-2026-12-20.md](handoff-archive-2026-12-20.md)（2026-12-20 滚出，原样搬运、冻结只读；handoff.md 只保留最新 5 条变更） |
 | 接手或跨模块排查：看板、组织、对话各由哪些文件组成、怎么依赖、关键路径怎么走 | [architecture-chat-org-apollo.md](architecture-chat-org-apollo.md) v1.1（2026-12-20：模块总览、依赖方向、三个模块的规则与路径、连接层、测试覆盖；含审查修复后的函数与边界） |
-| 查看看板 / 组织 / 对话三模块的代码审查发现与处置 | [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)（审查加修复：20 条发现已处置，2 条登记 deferred #48/#49，另有 2 条保留边界） |
+| 查看看板 / 组织 / 对话三模块的代码审查发现与处置 | [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)（审查加修复：20 条发现已处置，deferred #48/#49 已销项并有隔离 E2E 覆盖，另有 2 条保留边界） |
 
 ## 文档状态约定
 

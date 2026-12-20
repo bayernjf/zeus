@@ -11,6 +11,9 @@ import { ORG_ERROR_CODES as EC } from './types.js';
 import type { Organization } from './types.js';
 import type { Team } from './roster.js';
 
+const thrownMatching = (shape: Record<string, unknown>): Error =>
+  expect.objectContaining(shape) as unknown as Error;
+
 const AT = '2026-12-14T00:00:00.000Z';
 
 function setup(code = 'tst') {
@@ -53,7 +56,7 @@ describe('RosterService teams', () => {
     const { service } = setup();
     makeTeam(service, 'Engineering');
     expect(() => makeTeam(service, '  ENGINEERING ')).toThrow(
-      expect.objectContaining({ code: EC.TEAM_NAME_CONFLICT }),
+      thrownMatching({ code: EC.TEAM_NAME_CONFLICT }),
     );
   });
 
@@ -62,7 +65,7 @@ describe('RosterService teams', () => {
     makeTeam(service, 'A');
     const b = makeTeam(service, 'B');
     expect(() => service.updateTeam(b.id, { name: 'a' })).toThrow(
-      expect.objectContaining({ code: EC.TEAM_NAME_CONFLICT }),
+      thrownMatching({ code: EC.TEAM_NAME_CONFLICT }),
     );
   });
 
@@ -71,7 +74,7 @@ describe('RosterService teams', () => {
     const existing = makeTeam(service, 'Engineering');
     expect(() =>
       service.createTeam({ organizationId: 'org-1', id: existing.id, name: 'Renamed' }),
-    ).toThrow(expect.objectContaining({ code: EC.TEAM_CONFLICT }));
+    ).toThrow(thrownMatching({ code: EC.TEAM_CONFLICT }));
   });
 });
 
@@ -109,7 +112,7 @@ describe('RosterService employees', () => {
     });
     expect(() =>
       service.createEmployee({ organizationId: 'org-1', name: 'jordan', type: 'human' }),
-    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_NAME_CONFLICT }));
+    ).toThrow(thrownMatching({ code: EC.EMPLOYEE_NAME_CONFLICT }));
   });
 
   it('refuses to create an employee whose id already exists in the same org', () => {
@@ -121,7 +124,7 @@ describe('RosterService employees', () => {
     });
     expect(() =>
       service.createEmployee({ organizationId: 'org-1', id: existing.id, name: 'Alice Renamed', type: 'human' }),
-    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_CONFLICT }));
+    ).toThrow(thrownMatching({ code: EC.EMPLOYEE_CONFLICT }));
     expect(service.getEmployee(existing.id)?.name).toBe('Alice');
   });
 
@@ -143,7 +146,7 @@ describe('RosterService employees', () => {
     });
     expect(() =>
       service.createEmployee({ organizationId: 'org-2', id: existing.id, name: 'Bob', type: 'human' }),
-    ).toThrow(expect.objectContaining({ code: EC.EMPLOYEE_CONFLICT }));
+    ).toThrow(thrownMatching({ code: EC.EMPLOYEE_CONFLICT }));
     // The stolen row must stay in its original org with its original name.
     const stolen = service.getEmployee(existing.id)!;
     expect(stolen.organizationId).toBe('org-1');
@@ -207,7 +210,7 @@ describe('RosterService employees', () => {
       profile: { runtimeId: 'codex' },
     });
     expect(() => service.updateEmployee(a.id, { reportTo: a.id })).toThrow(
-      expect.objectContaining({ code: EC.REPORT_TO_CYCLE }),
+      thrownMatching({ code: EC.REPORT_TO_CYCLE }),
     );
 
     const b = service.createEmployee({
@@ -219,7 +222,7 @@ describe('RosterService employees', () => {
       reportTo: a.id,
     });
     expect(() => service.updateEmployee(a.id, { reportTo: b.id })).toThrow(
-      expect.objectContaining({ code: EC.REPORT_TO_CYCLE }),
+      thrownMatching({ code: EC.REPORT_TO_CYCLE }),
     );
   });
 
@@ -254,7 +257,7 @@ describe('RosterService employees', () => {
         type: 'human',
         authority: { org: 'owner' },
       }),
-    ).toThrow(expect.objectContaining({ code: EC.OWNER_CONFLICT }));
+    ).toThrow(thrownMatching({ code: EC.OWNER_CONFLICT }));
   });
 
   it('rejects an invalid authority', () => {
@@ -314,7 +317,7 @@ describe('RosterService employees', () => {
         teamId: 'team-ghost',
         profile: { runtimeId: 'codex' },
       }),
-    ).toThrow(expect.objectContaining({ code: EC.TEAM_NOT_FOUND }));
+    ).toThrow(thrownMatching({ code: EC.TEAM_NOT_FOUND }));
 
     // An existing employee cannot be moved onto a missing team either; before
     // C-4 the update silently wrote the dangling reference.
@@ -327,7 +330,7 @@ describe('RosterService employees', () => {
       profile: { runtimeId: 'codex' },
     });
     expect(() => service.updateEmployee(b.id, { teamId: 'team-ghost' })).toThrow(
-      expect.objectContaining({ code: EC.TEAM_NOT_FOUND }),
+      thrownMatching({ code: EC.TEAM_NOT_FOUND }),
     );
   });
 
@@ -351,7 +354,7 @@ describe('RosterService employees', () => {
         teamId: otherTeam.id,
         profile: { runtimeId: 'codex' },
       }),
-    ).toThrow(expect.objectContaining({ code: EC.VALIDATION_FAILED }));
+    ).toThrow(thrownMatching({ code: EC.VALIDATION_FAILED }));
   });
 });
 
@@ -410,7 +413,7 @@ describe('RosterService skills_json', () => {
   it('rejects an id that is not in the catalog', () => {
     const service = withCatalog([spec('docs')]);
     expect(() => agent(service, ['docs', 'ghost'])).toThrow(
-      expect.objectContaining({
+      thrownMatching({
         code: EC.VALIDATION_FAILED,
         message: expect.stringContaining('unknown skill "ghost"'),
       }),
@@ -420,7 +423,7 @@ describe('RosterService skills_json', () => {
   it('rejects a deprecated skill id', () => {
     const service = withCatalog([spec('docs', 'deprecated')]);
     expect(() => agent(service, ['docs'])).toThrow(
-      expect.objectContaining({ message: expect.stringContaining('deprecated skill "docs"') }),
+      thrownMatching({ message: expect.stringContaining('deprecated skill "docs"') }),
     );
   });
 
@@ -435,7 +438,7 @@ describe('RosterService skills_json', () => {
         teamId: 'team-1',
         profile: { runtimeId: 'codex', skills: ['docs'] },
       }),
-    ).toThrow(expect.objectContaining({ message: expect.stringContaining('no skill catalog is configured') }));
+    ).toThrow(thrownMatching({ message: expect.stringContaining('no skill catalog is configured') }));
 
     const empty = service.createEmployee({
       organizationId: 'org-1',
@@ -457,7 +460,7 @@ describe('RosterService skills_json', () => {
       profile: { runtimeId: 'codex', skills: ['docs'] },
     });
     expect(() => service.updateEmployee(created.id, { profile: { skills: ['ghost'] } })).toThrow(
-      expect.objectContaining({ message: expect.stringContaining('unknown skill "ghost"') }),
+      thrownMatching({ message: expect.stringContaining('unknown skill "ghost"') }),
     );
   });
 
@@ -471,7 +474,7 @@ describe('RosterService skills_json', () => {
         teamId: 'team-1',
         profile: { runtimeId: 'codex', skills: 'docs' as unknown as string[] },
       }),
-    ).toThrow(expect.objectContaining({ message: expect.stringContaining('must be an array of skill ids') }));
+    ).toThrow(thrownMatching({ message: expect.stringContaining('must be an array of skill ids') }));
   });
 });
 
@@ -510,7 +513,7 @@ describe('RosterService credentialRefs', () => {
         teamId: 'team-1',
         profile: { runtimeId: 'codex', credentialRefs: 'x' as unknown as string[] },
       }),
-    ).toThrow(expect.objectContaining({ message: expect.stringContaining('must be an array of credential refs') }));
+    ).toThrow(thrownMatching({ message: expect.stringContaining('must be an array of credential refs') }));
   });
 
   it('refuses credentialRefs on a human profile', () => {
@@ -523,6 +526,6 @@ describe('RosterService credentialRefs', () => {
         type: 'human',
         profile: { credentialRefs: ['agent-world:service-token'] },
       }),
-    ).toThrow(expect.objectContaining({ message: expect.stringContaining('human employee profile may only carry role/contact/bio') }));
+    ).toThrow(thrownMatching({ message: expect.stringContaining('human employee profile may only carry role/contact/bio') }));
   });
 });

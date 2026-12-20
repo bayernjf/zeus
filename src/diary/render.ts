@@ -6,6 +6,7 @@
  * empty content becomes an explicit placeholder.
  */
 import type { ClaimContent } from '../memory/types.js';
+import { unknownText } from '../util/unknown-text.js';
 
 export const NO_CONTENT = '(no content)';
 
@@ -41,7 +42,7 @@ export function renderObject(object: unknown, maxLength: number): string {
     return json.length > maxLength ? `${json.slice(0, maxLength)}…(truncated)` : json;
   }
   if (object === null) return 'null';
-  return String(object);
+  return unknownText(object);
 }
 
 /** Render an event's content per the safe, deterministic rules. */

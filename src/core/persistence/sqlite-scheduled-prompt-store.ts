@@ -24,7 +24,7 @@ type Row = Record<string, unknown>;
 const parseWeekdays = (value: unknown): number[] | undefined => {
   if (typeof value !== 'string' || value === '') return undefined;
   try {
-    const parsed = JSON.parse(value);
+    const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return undefined;
     const days = parsed.filter((day): day is number => typeof day === 'number' && Number.isInteger(day));
     return days.length > 0 ? days : undefined;
@@ -39,7 +39,7 @@ const optionalText = (value: unknown): string | undefined =>
 const parseTags = (value: unknown): string[] | undefined => {
   if (typeof value !== 'string' || value === '') return undefined;
   try {
-    const parsed = JSON.parse(value);
+    const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return undefined;
     const tags = parsed.filter((tag): tag is string => typeof tag === 'string' && tag.trim() !== '');
     return tags.length > 0 ? tags : undefined;

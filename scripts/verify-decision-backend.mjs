@@ -145,8 +145,8 @@ const escalated = [];
 const orchestrator = new Orchestrator(
   { findBySkill: () => [{ name: 'loom' }, { name: 'atlas' }] },
   {
-    async dispatch(req) {
-      return req.executor === 'loom' ? branchResult('loom', 'approve') : branchResult('atlas', 'reject');
+    dispatch(req) {
+      return Promise.resolve(req.executor === 'loom' ? branchResult('loom', 'approve') : branchResult('atlas', 'reject'));
     },
     async cancel() {},
   },

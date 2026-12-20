@@ -11,6 +11,9 @@ import type { Employee } from './roster.js';
 import type { SkillLookup, SkillSourceSpec } from './skill-catalog.js';
 import type { ExecutorContext, OrgTaskExecutorV2 } from './execution/index.js';
 
+const thrownMatching = (shape: Record<string, unknown>): Error =>
+  expect.objectContaining(shape) as unknown as Error;
+
 const AT = '2026-12-14T00:00:00.000Z';
 const ORG_ID = 'org:acme';
 
@@ -130,7 +133,7 @@ describe('employee dispatch fail-closed', () => {
     const { service } = harness([employee({ status: 'disabled' })]);
     const task = createTask(service);
     expect(() => service.claim(task.id)).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.EMPLOYEE_INACTIVE }),
+      thrownMatching({ code: ORG_ERROR_CODES.EMPLOYEE_INACTIVE }),
     );
     expect(service.getTask(task.id).status).toBe('pending');
   });
@@ -141,7 +144,7 @@ describe('employee dispatch fail-closed', () => {
     ]);
     const task = createTask(service, { employeeId: 'emp-human', payload: { system: 'apollo', runtimeId: 'codex', instruction: 'x' } });
     expect(() => service.claim(task.id)).toThrow(
-      expect.objectContaining({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
+      thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }),
     );
   });
 
@@ -161,7 +164,7 @@ describe('employee dispatch fail-closed', () => {
         employeeId: 'emp-ops-1',
         payload: { system: 'apollo', runtimeId: 'codex', instruction: 'x' },
       }),
-    ).toThrow(expect.objectContaining({ code: ORG_ERROR_CODES.EMPLOYEE_NOT_FOUND }));
+    ).toThrow(thrownMatching({ code: ORG_ERROR_CODES.EMPLOYEE_NOT_FOUND }));
   });
 });
 

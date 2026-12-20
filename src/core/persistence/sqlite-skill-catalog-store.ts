@@ -12,7 +12,7 @@ type Row = Record<string, unknown>;
 const parseTags = (v: unknown): string[] => {
   if (typeof v !== 'string' || v === '') return [];
   try {
-    const parsed = JSON.parse(v);
+    const parsed: unknown = JSON.parse(v);
     return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
   } catch {
     return [];

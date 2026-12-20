@@ -22,7 +22,7 @@ import type { Artifact, Part } from '../../a2a/types.js';
 import type { SkillSpec } from '../../skills/types.js';
 import type { Conflict } from './types.js';
 import type { DagResult, DagRunner } from './dag-runner.js';
-import type { DagSpec } from './dag.js';
+import type { DagSpec, DagNode } from './dag.js';
 import type { Escalation } from '../../oversight/types.js';
 import type { OversightDesk } from '../../oversight/oversight.js';
 import { scorePlans, selectPlan } from './planning.js';
@@ -326,7 +326,7 @@ function planFromPart(part: Part): DagSpec | undefined {
   };
 }
 
-function isDagNodeShape(value: unknown): boolean {
+function isDagNodeShape(value: unknown): value is DagNode {
   if (typeof value !== 'object' || value === null) return false;
   const node = value as Record<string, unknown>;
   return typeof node.id === 'string' && typeof node.skill === 'string';
