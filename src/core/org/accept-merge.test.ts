@@ -109,7 +109,7 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
     expect(existsSync(result.workspaceArtifact!)).toBe(true);
   });
 
-  it('records up-to-date when the agent made no commit and still archives', async () => {
+  it('blocks accept when the agent made no commit beyond the base ref (deferred #48)', async () => {
     const repo = makeRepo();
     const manager = new GitWorktreeManager({ root: tempDir('zeus-merge-root-'), allowedRepos: [repo] });
     const { service, org } = setupService(manager);
@@ -123,11 +123,19 @@ describe('acceptTaskReview merges the worktree (T0-M3 follow-up)', () => {
     });
 
     await service.dispatch(task.id, { run: async () => ({ outcome: 'complete' }) });
-    const done = service.acceptTaskReview(task.id);
-    const result = done.result as { workspaceMerge?: { status?: string } };
 
-    expect(done.status).toBe('done');
-    expect(result.workspaceMerge?.status).toBe('up-to-date');
+    let thrown: unknown;
+    try {
+      service.acceptTaskReview(task.id);
+    } catch (err) {
+      thrown = err;
+    }
+    const still = service.getTask(task.id);
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain('workspace merge blocked (no-commit: worktree has no commit beyond the base ref)');
+    expect(still.status).toBe('review');
+    expect(still.result).toBeUndefined();
   });
 
   it('blocks accept on a conflicting merge, keeps the worktree and reports the files', async () => {

@@ -172,7 +172,14 @@ export class GitWorktreeManager implements WorkspaceManager {
     }
     const commit = this.out(path, ['rev-parse', 'HEAD']);
     const baseHead = this.out(base, ['rev-parse', 'HEAD']);
-    if (commit === baseHead || this.isAncestor(base, commit, baseHead)) {
+    if (commit === baseHead) {
+      // The worktree never produced a commit beyond the base ref it was cut
+      // from (often because the agent only left untracked files, which the
+      // dirty check above ignores). Accepting this as done would settle a run
+      // whose work never landed; block it so the operator commits or rejects.
+      return { status: 'no-commit', baseBranch, commit, detail: 'worktree has no commit beyond the base ref' };
+    }
+    if (this.isAncestor(base, commit, baseHead)) {
       return { status: 'up-to-date', baseBranch, commit };
     }
     try {
