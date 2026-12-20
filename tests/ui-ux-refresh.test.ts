@@ -110,3 +110,41 @@ describe('dialog semantics, focus traps and reduced motion', () => {
     expect(SCHEDULED).toContain('@media (prefers-reduced-motion: reduce)');
   });
 });
+
+describe('embedded pages follow the supervisor language and avoid native confirms', () => {
+  it('posts the active language from the supervisor and consumes it in both frames', () => {
+    expect(SUPERVISOR).toContain("postToFrames({ type: 'zeus-lang', lang: lang })");
+    expect(SUPERVISOR).toContain("postToFrame(frame, { type: 'zeus-lang', lang: lang })");
+    for (const html of [BOARD, SCHEDULED]) {
+      expect(html).toContain("ev.data.type === 'zeus-lang'");
+      expect(html).toContain('window.__ZEUS_ON_LANG__');
+      expect(html).toContain('window.parent.document.documentElement.lang === \'en\'');
+    }
+  });
+
+  it('ships English chrome in the embedded pages while keeping Chinese as the default', () => {
+    expect(BOARD).toContain('data-en="＋ New task"');
+    expect(BOARD).toContain("function T(zh, en) { return pageLang === 'en' ? en : zh; }");
+    expect(BOARD).toContain('function colLabel(key)');
+    expect(SCHEDULED).toContain('data-en="＋ New scheduled task"');
+    expect(SCHEDULED).toContain("function T(zh, en) { return pageLang === 'en' ? en : zh; }");
+    expect(SCHEDULED).toContain('id="confirm"');
+  });
+
+  it('replaces window.confirm in the scheduled console with an in-page confirm dialog', () => {
+    expect(SCHEDULED).not.toContain('window.confirm(');
+    expect(SCHEDULED).toContain('function confirmDialog(message)');
+    expect(SCHEDULED).toContain('role="alertdialog" aria-modal="true"');
+    expect(SCHEDULED).toContain("document.getElementById('confirm-cancel').addEventListener('click'");
+    expect(SCHEDULED).toContain("document.getElementById('confirm-ok').addEventListener('click'");
+  });
+
+  it('renders org employee tables as labelled cards on phones and hides the chat placeholder rail', () => {
+    expect(SUPERVISOR).toContain('class="org-table"');
+    expect(SUPERVISOR).toContain('data-label="${esc(t(\'col.staff\'))}"');
+    expect(SUPERVISOR).toContain('#orgBody .org-table td::before');
+    expect(SUPERVISOR).toContain('#orgBody .org-table tr { display: grid;');
+    expect(SUPERVISOR).toContain('.chat-artifact-rail { display: none;');
+    expect(SUPERVISOR).toContain('if (head) head.hidden = !emp;');
+  });
+});
