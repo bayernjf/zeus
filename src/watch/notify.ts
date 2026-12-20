@@ -14,6 +14,7 @@
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { unknownText } from '../util/unknown-text.js';
 
 /** Mirrors the TickReport shape POST /api/watch-tick returns. */
 export type TickReport = {
@@ -85,7 +86,10 @@ export async function selectChannel(deps: NotifyDeps = {}): Promise<NotifyChanne
 /** Default execFile promise wrapper. */
 function defaultExecFile(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: 5_000 }, error => (error ? reject(error) : resolve()));
+    execFile(cmd, args, { timeout: 5_000 }, error => {
+      if (error) reject(error instanceof Error ? error : new Error(unknownText(error)));
+      else resolve();
+    });
   });
 }
 

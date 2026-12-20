@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { unknownText } from '../util/unknown-text.js';
 import type { ConnectorCapabilities } from './types.js';
 
 /**
@@ -216,7 +217,7 @@ export class McpStdioClient {
     try {
       child = this.start();
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(error instanceof Error ? error : new McpStdioError(unknownText(error)));
     }
     if (this.startError) return Promise.reject(this.startError);
     const id = ++this.requestCounter;
@@ -235,10 +236,10 @@ export class McpStdioClient {
         }, seconds * 1000);
         entry.timer.unref();
       }
-      void this.writeLine(child, `${JSON.stringify({ jsonrpc: JSONRPC, id, method, params })}\n`).catch(error => {
+      void this.writeLine(child, `${JSON.stringify({ jsonrpc: JSONRPC, id, method, params })}\n`).catch((error: unknown) => {
         if (!this.pending.delete(key)) return;
         clearTimeout(entry.timer);
-        reject(error);
+        reject(error instanceof Error ? error : new McpStdioError(unknownText(error)));
       });
     });
   }
