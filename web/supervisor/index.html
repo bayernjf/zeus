@@ -251,7 +251,7 @@
     .btn, .btn.small, .cm-gate, .nav-item { min-height: 44px; }
     .btn.small, .cm-gate { padding: 8px 12px; }
     /* Keep inputs at 16px on phones so iOS Safari does not auto-zoom on focus. */
-    input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), select, textarea { font-size: 16px; }
+    input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=file]):not([type=color]), select, textarea { font-size: 16px; }
   }
 
   /* ===== T0-M10a a5: icon rail + grouped feature menu ===== */
@@ -510,6 +510,16 @@
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  }
+  @media (max-width: 760px) {
+    /* Phone-only overflow guards for dialog/command surfaces added after the base rules. */
+    input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=file]):not([type=color]), select, textarea { font-size: 16px; }
+    .command-head input { min-height: 44px; font-size: 16px; }
+    .command-close { width: 44px; height: 44px; flex: none; }
+    .command-item { min-height: 44px; }
+    .feature-menu-close { width: 44px; height: 44px; }
+    .dlg .dlg-input { min-height: 44px; font-size: 16px; }
+    .audit-filter select, .audit-filter input { font-size: 16px; }
   }
 </style>
 </head>
@@ -3434,17 +3444,24 @@
   }
   window.addEventListener('hashchange', route);
 
+  let featureReturnFocus = null;
   function openFeatureMenu() {
     const mask = $('featureMenu');
     if (!mask) return;
+    featureReturnFocus = document.activeElement && document.activeElement !== document.body
+      ? document.activeElement
+      : document.querySelector('[data-open-features]');
     mask.hidden = false;
     const first = mask.querySelector('.nav-item');
     if (first) first.focus();
   }
-  function closeFeatureMenu() {
+  function closeFeatureMenu(restoreFocus) {
     const mask = $('featureMenu');
     if (!mask || mask.hidden) return;
     mask.hidden = true;
+    const returnTo = featureReturnFocus;
+    featureReturnFocus = null;
+    if (restoreFocus !== false && returnTo && returnTo.isConnected && returnTo.offsetParent !== null) returnTo.focus();
   }
   document.querySelectorAll('[data-open-features]').forEach(button => button.addEventListener('click', openFeatureMenu));
   $('featureMenuClose').addEventListener('click', closeFeatureMenu);
@@ -3469,6 +3486,7 @@
   ];
   let commandItems = [];
   let commandActive = 0;
+  let commandReturnFocus = null;
   function commandCatalogue() {
     const items = commandNavItems.map(function (entry) {
       return { kind: 'nav', label: t(entry[1]), hint: t('cmd.nav'), keywords: entry[0] + ' ' + t(entry[1]), run: function () { location.hash = '#/' + entry[0]; } };
@@ -3514,7 +3532,10 @@
   function openCommandMenu() {
     const mask = $('commandMenu');
     if (!mask) return;
-    closeFeatureMenu();
+    if (mask.hidden) {
+      commandReturnFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    }
+    closeFeatureMenu(false);
     mask.hidden = false;
     const input = $('commandInput');
     if (input) { input.value = ''; }
@@ -3522,14 +3543,18 @@
     renderCommandList('');
     if (input) input.focus();
   }
-  function closeCommandMenu() {
+  function closeCommandMenu(restoreFocus) {
     const mask = $('commandMenu');
-    if (mask) mask.hidden = true;
+    if (!mask || mask.hidden) return;
+    mask.hidden = true;
+    const returnTo = commandReturnFocus;
+    commandReturnFocus = null;
+    if (restoreFocus !== false && returnTo && returnTo.isConnected && returnTo.offsetParent !== null) returnTo.focus();
   }
   function runCommandAt(index) {
     const item = commandItems[index];
     if (!item) return;
-    closeCommandMenu();
+    closeCommandMenu(false);
     item.run();
   }
   window.addEventListener('message', function (event) {
@@ -3538,6 +3563,10 @@
     else if (event.data.type === 'zeus-scheduled-toolbar') {
       state.scheduledToolbar = event.data;
       syncHostScheduledToolbar();
+    }
+    else if (event.data.type === 'zeus-scheduled-focus') {
+      const trigger = $('hostScheduledNew');
+      if (trigger && !trigger.hidden && trigger.offsetParent !== null) trigger.focus();
     }
   });
   function syncHostScheduledToolbar() {

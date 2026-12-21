@@ -412,6 +412,10 @@ ${ZEUS_FAVICON_LINK}
     .modal { padding: 16px; }
     .detail-tabs { overflow-x: auto; }
     .task-table-wrap { padding: 12px; }
+    .task-table td { padding: 12px 10px; }
+    .task-table tbody tr { min-height: 44px; }
+    .field label.check-field { min-height: 44px; align-items: center; }
+    .field label.check-field input { margin-top: 0; width: 18px; height: 18px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -1283,6 +1287,9 @@ ${ZEUS_FAVICON_LINK}
   }
   var colScrollQueued = false;
   var colNavArrowQueued = false;
+  var detailReturnFocus = null;
+  var detailReturnId = null;
+  var createReturnFocus = null;
   boardEl.addEventListener('scroll', function () {
     if (colScrollQueued) return;
     colScrollQueued = true;
@@ -1997,6 +2004,12 @@ ${ZEUS_FAVICON_LINK}
     var task = null;
     for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) task = state.tasks[i];
     if (!task) return;
+    var detailHost = document.getElementById('detail');
+    if (!silent && detailHost && detailHost.classList.contains('hidden')) {
+      detailReturnId = id;
+      var opener = document.activeElement;
+      detailReturnFocus = opener && opener !== document.body && opener.closest && opener.closest('#board, #table-wrap') ? opener : null;
+    }
     var switching = state.detailId !== id;
     state.detailId = id;
     state.detailTask = task;
@@ -2074,6 +2087,8 @@ ${ZEUS_FAVICON_LINK}
   }
 
   function closeDetail() {
+    var detailEl = document.getElementById('detail');
+    if (!detailEl || detailEl.classList.contains('hidden')) return;
     state.detailId = null;
     state.detailTask = null;
     state.detailDiagnostics = null;
@@ -2082,7 +2097,33 @@ ${ZEUS_FAVICON_LINK}
     state.detailReviewable = false;
     state.detailTab = 'detail';
     assigneeCombo.close();
-    document.getElementById('detail').classList.add('hidden');
+    detailEl.classList.add('hidden');
+    var returnTo = detailReturnFocus;
+    var returnId = detailReturnId;
+    detailReturnFocus = null;
+    detailReturnId = null;
+    if (returnTo && returnTo.isConnected && returnTo.offsetParent !== null) {
+      returnTo.focus();
+      return;
+    }
+    if (returnId) {
+      var openers = document.querySelectorAll('.card[data-id], tr[data-id]');
+      for (var oi = 0; oi < openers.length; oi++) {
+        if (openers[oi].getAttribute('data-id') === String(returnId) && openers[oi].offsetParent !== null) {
+          openers[oi].focus();
+          break;
+        }
+      }
+    }
+  }
+  function closeCreate(restoreFocus) {
+    var el = document.getElementById('create');
+    if (!el || el.classList.contains('hidden')) return;
+    el.classList.add('hidden');
+    createCombo.close();
+    var returnTo = createReturnFocus;
+    createReturnFocus = null;
+    if (restoreFocus !== false && returnTo && returnTo.isConnected && returnTo.offsetParent !== null) returnTo.focus();
   }
 
   function saveDetail() {
@@ -2276,7 +2317,7 @@ ${ZEUS_FAVICON_LINK}
     submit.disabled = true;
     api('/api/v1/board/tasks', { method: 'POST', body: body }).then(function (created) {
       if (repo) localStorage.setItem('zeus_board_repo', repo);
-      document.getElementById('create').classList.add('hidden');
+      closeCreate();
       document.getElementById('c-title').value = '';
       document.getElementById('c-desc').value = '';
       document.getElementById('c-accept').value = '';
@@ -2304,6 +2345,7 @@ ${ZEUS_FAVICON_LINK}
   }
 
   document.getElementById('new-btn').addEventListener('click', function () {
+    createReturnFocus = this;
     createAutorunIntent = true;
     createCombo.reset();
     createCombo.prefer('doubao');
@@ -2344,8 +2386,7 @@ ${ZEUS_FAVICON_LINK}
     render();
   });
   document.getElementById('c-cancel').addEventListener('click', function () {
-    createCombo.close();
-    document.getElementById('create').classList.add('hidden');
+    closeCreate();
   });
   document.getElementById('c-submit').addEventListener('click', createTask);
   document.getElementById('d-close').addEventListener('click', closeDetail);
@@ -2396,6 +2437,7 @@ ${ZEUS_FAVICON_LINK}
     for (var i = 0; i < panels.length; i++) {
       var el = document.getElementById(panels[i]);
       if (el && !el.classList.contains('hidden')) {
+        if (panels[i] === 'create') { closeCreate(); return; }
         el.classList.add('hidden');
         // The popovers live on <body>, so hiding their dialog does not take the
         // open menu with it.
@@ -2417,7 +2459,7 @@ ${ZEUS_FAVICON_LINK}
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') {
       closeDetail();
-      document.getElementById('create').classList.add('hidden');
+      closeCreate();
       hideAuth();
     }
   });

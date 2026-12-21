@@ -383,3 +383,37 @@ describe('second UI review fixes', () => {
     expect(SUPERVISOR).toContain('td.cell-skill.is-empty { display: none; }');
   });
 });
+
+describe('mobile a11y verification follow-ups', () => {
+  it('keeps phone inputs at 16px and dialog targets at 44px', () => {
+    expect(SUPERVISOR).toContain('.command-close { width: 44px; height: 44px; flex: none; }');
+    expect(SUPERVISOR).toContain('.command-item { min-height: 44px; }');
+    expect(SUPERVISOR).toContain('.audit-filter select, .audit-filter input { font-size: 16px; }');
+    expect(BOARD).toContain('.task-table td { padding: 12px 10px; }');
+    expect(BOARD).toContain('.field label.check-field { min-height: 44px; align-items: center; }');
+    expect(SCHEDULED).toContain('.day { min-width: 44px; min-height: 44px; padding: 7px 0; }');
+    expect(SCHEDULED).toContain('.check { min-height: 44px; align-items: center; }');
+  });
+
+  it('restores focus when command, feature, detail, create, editor, history and result dialogs close', () => {
+    expect(SUPERVISOR).toContain('let featureReturnFocus = null;');
+    expect(SUPERVISOR).toContain('let commandReturnFocus = null;');
+    expect(SUPERVISOR).toContain('closeCommandMenu(false);');
+    expect(SUPERVISOR).toContain("event.data.type === 'zeus-scheduled-focus'");
+    expect(BOARD).toContain('var detailReturnFocus = null;');
+    expect(BOARD).toContain('var detailReturnId = null;');
+    expect(BOARD).toContain('var createReturnFocus = null;');
+    expect(BOARD).toContain('function closeCreate(restoreFocus)');
+    expect(BOARD).toContain("var openers = document.querySelectorAll('.card[data-id], tr[data-id]');");
+    expect(BOARD).toContain('openers[oi].focus();');
+    expect(SCHEDULED).toContain('var editorReturnFocus = null;');
+    expect(SCHEDULED).toContain('var historyReturnFocus = null;');
+    expect(SCHEDULED).toContain('var resultReturnFocus = null;');
+    expect(SCHEDULED).toContain('function restoreEditorFocus()');
+    expect(SCHEDULED).toContain('function restoreRowFocus(trigger, id)');
+    expect(SCHEDULED).toContain('historyReturnId');
+    expect(SCHEDULED).toContain('resultReturnId');
+    expect(SCHEDULED).toContain('function closeResult(restoreFocus)');
+    expect(SCHEDULED).toContain("location.origin);\n      return;");
+  });
+});
