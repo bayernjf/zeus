@@ -228,7 +228,10 @@ ${ZEUS_FAVICON_LINK}
     #editor .editor-head { padding: 16px 16px 0; }
     #editor .editor-scroll { padding: 0 16px 4px; }
     #editor .editor-modal > .actions { padding: 10px 16px 14px; }
-    .day { min-height: 44px; }
+    .days { gap: 4px; }
+    .day { min-width: 44px; min-height: 44px; padding: 7px 0; }
+    .check { min-height: 44px; align-items: center; }
+    .check input[type=checkbox] { width: 18px; height: 18px; min-height: 0; }
     button, input:not([type=checkbox]), select { min-height: 44px; }
     textarea { min-height: 96px; }
     input, select, textarea { font-size: 16px; }
@@ -434,6 +437,11 @@ ${ZEUS_FAVICON_LINK}
     currentRunId: null
   };
   var hubAuth = !!window.__ZEUS_HUB_AUTH__;
+  var editorReturnFocus = null;
+  var historyReturnFocus = null;
+  var historyReturnId = null;
+  var resultReturnFocus = null;
+  var resultReturnId = null;
   var hubCsrf = '';
   var toastTimer = null;
   var pageLang = window.__ZEUS_PAGE_LANG__ === 'en' ? 'en' : 'zh-CN';
@@ -708,6 +716,7 @@ ${ZEUS_FAVICON_LINK}
   function buildRow(p) {
       var row = document.createElement('div');
       row.className = 'row' + (p.enabled ? '' : ' off');
+      row.dataset.id = p.id;
       var last = '';
       if (p.lastError) {
         last = '<span class="err">' + T('上次触发失败：', 'Last run failed: ') + esc(p.lastError) + '</span>';
@@ -824,7 +833,11 @@ ${ZEUS_FAVICON_LINK}
       if (target) target.focus();
     }
   }
-  function openEditor(prompt) {
+  function openEditor(prompt, trigger) {
+    if (document.getElementById('editor').classList.contains('hidden')) {
+      var opener = trigger || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
+      editorReturnFocus = opener || document.getElementById('new-btn');
+    }
     state.editingId = prompt ? prompt.id : null;
     document.getElementById('e-heading').textContent = prompt ? T('编辑定时任务', 'Edit scheduled task') : T('新建定时任务', 'New scheduled task');
     document.getElementById('e-name').value = prompt ? prompt.name : '';
@@ -856,9 +869,24 @@ ${ZEUS_FAVICON_LINK}
     editorSnapshot = serializeEditor();
     document.getElementById('e-name').focus();
   }
+  function restoreEditorFocus() {
+    var returnTo = editorReturnFocus;
+    editorReturnFocus = null;
+    if (returnTo && returnTo.isConnected && returnTo.offsetParent !== null) {
+      returnTo.focus();
+      return;
+    }
+    if (hostToolbar && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'zeus-scheduled-focus' }, location.origin);
+      return;
+    }
+    var newBtn = document.getElementById('new-btn');
+    if (newBtn && newBtn.offsetParent !== null) newBtn.focus();
+  }
   function closeEditor() {
     document.getElementById('editor').classList.add('hidden');
     editorSnapshot = '';
+    restoreEditorFocus();
   }
   function requestCloseEditor() {
     if (document.getElementById('editor').classList.contains('hidden')) return;
@@ -975,15 +1003,19 @@ ${ZEUS_FAVICON_LINK}
     });
   }
 
-  function openHistory(id) {
+  function openHistory(id, trigger) {
     var prompt = findPrompt(id);
     if (!prompt) return;
     state.historyId = id;
+    historyReturnFocus = trigger || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null) || document.getElementById('new-btn');
+    historyReturnId = id;
     document.getElementById('history').classList.remove('hidden');
     document.getElementById('h-heading').textContent = prompt.name + T(' · 运行历史', ' · Run history');
     document.getElementById('h-body').textContent = T('加载中…', 'Loading…');
     markSeen(prompt);
     render();
+    var hClose = document.getElementById('h-close');
+    if (hClose) hClose.focus();
     api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs')
       .then(function (body) {
         var runs = (body && body.runs) || [];
@@ -1041,9 +1073,37 @@ ${ZEUS_FAVICON_LINK}
         document.getElementById('h-body').textContent = T('读取失败：', 'Failed to load: ') + error.message;
       });
   }
+  function restoreRowFocus(trigger, id) {
+    if (trigger && trigger.isConnected && trigger.offsetParent !== null) {
+      trigger.focus();
+      return true;
+    }
+    var row = trigger && trigger.closest ? trigger.closest('.row') : null;
+    if ((!row || !row.isConnected) && id) {
+      var rows = document.querySelectorAll('.row[data-id]');
+      for (var ri = 0; ri < rows.length; ri++) {
+        if (rows[ri].getAttribute('data-id') === String(id)) { row = rows[ri]; break; }
+      }
+    }
+    var summary = row && row.querySelector('.row-more summary');
+    if (summary && summary.offsetParent !== null) {
+      summary.focus();
+      return true;
+    }
+    var newBtn = document.getElementById('new-btn');
+    if (newBtn && newBtn.offsetParent !== null) { newBtn.focus(); return true; }
+    return false;
+  }
   function closeHistory() {
-    document.getElementById('history').classList.add('hidden');
+    var el = document.getElementById('history');
+    if (!el || el.classList.contains('hidden')) return;
+    el.classList.add('hidden');
     state.historyId = null;
+    var returnTo = historyReturnFocus;
+    var returnId = historyReturnId;
+    historyReturnFocus = null;
+    historyReturnId = null;
+    restoreRowFocus(returnTo, returnId);
   }
 
   // Runtimes answer in Markdown. Rendering headings and tables makes the text
@@ -1115,12 +1175,18 @@ ${ZEUS_FAVICON_LINK}
 
   // A run's answer lives on the run row, so reading it needs no board round-trip:
   // open the newest run, or the one the history row named.
-  function openRunOutput(promptId, runId) {
+  function openRunOutput(promptId, runId, trigger) {
     var prompt = findPrompt(promptId);
     if (!prompt) return;
+    if (document.getElementById('result').classList.contains('hidden')) {
+      resultReturnFocus = trigger || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null) || document.getElementById('new-btn');
+      resultReturnId = promptId;
+    }
     markSeen(prompt);
     render();
     document.getElementById('result').classList.remove('hidden');
+    var rClose = document.getElementById('r-close');
+    if (rClose) rClose.focus();
     document.getElementById('r-heading').textContent = prompt.name;
     document.getElementById('r-meta').textContent = '';
     document.getElementById('r-body').textContent = T('加载中…', 'Loading…');
@@ -1165,8 +1231,19 @@ ${ZEUS_FAVICON_LINK}
       });
   }
 
+  function closeResult(restoreFocus) {
+    var el = document.getElementById('result');
+    if (!el || el.classList.contains('hidden')) return;
+    el.classList.add('hidden');
+    var returnTo = resultReturnFocus;
+    var returnId = resultReturnId;
+    resultReturnFocus = null;
+    resultReturnId = null;
+    if (restoreFocus !== false) restoreRowFocus(returnTo, returnId);
+  }
+
   function wire() {
-    document.getElementById('new-btn').addEventListener('click', function () { openEditor(null); });
+    document.getElementById('new-btn').addEventListener('click', function () { openEditor(null, this); });
     document.getElementById('e-cancel').addEventListener('click', requestCloseEditor);
     document.getElementById('e-save').addEventListener('click', save);
     ['e-name', 'e-prompt'].forEach(function (id) {
@@ -1181,12 +1258,12 @@ ${ZEUS_FAVICON_LINK}
       if (event.target === this) requestCloseEditor();
     });
     document.getElementById('r-close').addEventListener('click', function () {
-      document.getElementById('result').classList.add('hidden');
+      closeResult();
     });
     document.getElementById('r-retry').addEventListener('click', function () {
       var id = state.currentPromptId;
       if (!id) return;
-      document.getElementById('result').classList.add('hidden');
+      closeResult(false);
       api('/api/v1/scheduled-prompts/' + encodeURIComponent(id), { method: 'PATCH', body: { runtime: 'doubao' } })
         .then(function () { toast(T('已切到 doubao，开始重跑', 'Switched to doubao — retrying')); return loadPrompts(); })
         .then(function () { runNow(id, null); })
@@ -1267,7 +1344,7 @@ ${ZEUS_FAVICON_LINK}
     // A history row opens that exact run's answer.
     document.getElementById('h-body').addEventListener('click', function (event) {
       var run = event.target && event.target.getAttribute && event.target.getAttribute('data-run');
-      if (run && state.historyId) openRunOutput(state.historyId, run);
+      if (run && state.historyId) openRunOutput(state.historyId, run, event.target);
     });
     document.getElementById('e-nl-parse').addEventListener('click', function () {
       var text = document.getElementById('e-nl').value.trim();
@@ -1332,16 +1409,16 @@ ${ZEUS_FAVICON_LINK}
       var target = event.target;
       if (!target) return;
       var open = target.getAttribute && target.getAttribute('data-open');
-      if (open) { openRunOutput(open); return; }
+      if (open) { openRunOutput(open, null, target); return; }
       var act = target.getAttribute && target.getAttribute('data-act');
       if (!act) return;
       var id = target.getAttribute('data-id');
       var details = target.closest ? target.closest('details.row-more') : null;
       if (details) details.removeAttribute('open');
       if (act === 'run') runNow(id, target);
-      else if (act === 'history') openHistory(id);
+      else if (act === 'history') openHistory(id, target);
       else if (act === 'toggle') toggle(id);
-      else if (act === 'edit') openEditor(findPrompt(id));
+      else if (act === 'edit') openEditor(findPrompt(id), target);
       else if (act === 'delete') remove(id);
     });
     document.getElementById('auth-save').addEventListener('click', function () {
@@ -1371,7 +1448,7 @@ ${ZEUS_FAVICON_LINK}
       if (!document.getElementById('confirm').classList.contains('hidden')) { closeConfirm(false); return; }
       if (!document.getElementById('editor').classList.contains('hidden')) { requestCloseEditor(); return; }
       closeHistory();
-      document.getElementById('result').classList.add('hidden');
+      closeResult();
     });
   }
 
