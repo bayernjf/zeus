@@ -590,6 +590,9 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      // D3 escalation walks only when roster + decisions are both wired; report
+      // the skip instead of failing open in silence when the roster is absent.
+      onEscalationSkipped: reason => log.warn('org-service', reason),
       // Phase-2: employee-assigned tasks resolve their profile runtime here.
       ...(rosterService ? { roster: rosterService } : {}),
       // Phase-3: declared employee skills resolve to SKILL.md Instructions here.
