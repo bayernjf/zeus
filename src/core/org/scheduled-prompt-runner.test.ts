@@ -120,4 +120,35 @@ describe('ScheduledPromptRunner', () => {
     expect(finished.fired).toHaveLength(1);
     expect(fire).toHaveBeenCalledTimes(1);
   });
+
+  it('warns once per uncovered year when a skipHolidays prompt runs past coverage', async () => {
+    const store = makeStore();
+    store.create(
+      {
+        organizationId: 'org:test',
+        name: '工作日简报',
+        prompt: '生成今日简报',
+        hourLocal: 9,
+        minuteLocal: 0,
+        timezone: 'Asia/Shanghai',
+        weekdays: [1, 2, 3, 4, 5],
+        skipHolidays: true,
+      },
+      new Date('2028-01-01T00:00:00Z'),
+    );
+    const onCalendarCoverageGap = vi.fn();
+    const runner = new ScheduledPromptRunner({
+      store,
+      fire: vi.fn(async () => answer),
+      onCalendarCoverageGap,
+    });
+
+    // 10:00 Shanghai, outside the 09:00 window, so nothing fires; only the
+    // coverage gap is reported. The calendar carries no 2028 entries.
+    await runner.tick(new Date('2028-02-16T02:00:00Z'));
+    await runner.tick(new Date('2028-02-16T02:00:30Z'));
+
+    expect(onCalendarCoverageGap).toHaveBeenCalledTimes(1);
+    expect(String(onCalendarCoverageGap.mock.calls[0]?.[0])).toContain('2028');
+  });
 });

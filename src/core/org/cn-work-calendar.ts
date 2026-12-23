@@ -60,3 +60,42 @@ export function isCnHoliday(day: string): boolean {
 export function isCnMakeupWorkday(day: string): boolean {
   return CN_MAKEUP_WORKDAYS.has(day);
 }
+
+const YEAR_RE = /^(\d{4})-/;
+
+/** Years the statutory calendar has entries for, derived from the data itself. */
+export interface CnCalendarCoverage {
+  firstYear: number;
+  lastYear: number;
+}
+
+/** First and last year present in either the holiday or the makeup-workday set. */
+export function cnCalendarCoverage(): CnCalendarCoverage {
+  let firstYear = Number.POSITIVE_INFINITY;
+  let lastYear = Number.NEGATIVE_INFINITY;
+  for (const day of [...CN_HOLIDAYS, ...CN_MAKEUP_WORKDAYS]) {
+    const match = YEAR_RE.exec(day);
+    if (!match) continue;
+    const year = Number(match[1]);
+    if (year < firstYear) firstYear = year;
+    if (year > lastYear) lastYear = year;
+  }
+  return { firstYear, lastYear };
+}
+
+/**
+ * True when the statutory calendar carries any entry for `year`. A year past
+ * the last published notice returns false — the signal that `skipHolidays`
+ * prompts have silently degraded to the plain weekday rule and this file needs
+ * extending for the next notice.
+ */
+export function cnCalendarCovers(year: number): boolean {
+  const prefix = `${year}-`;
+  for (const day of CN_HOLIDAYS) {
+    if (day.startsWith(prefix)) return true;
+  }
+  for (const day of CN_MAKEUP_WORKDAYS) {
+    if (day.startsWith(prefix)) return true;
+  }
+  return false;
+}

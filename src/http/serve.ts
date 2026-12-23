@@ -971,6 +971,7 @@ async function main(): Promise<void> {
               name: prompt.name,
               error: error instanceof Error ? error.message : String(error),
             }),
+          onCalendarCoverageGap: message => log.warn('scheduled-prompt', message),
         });
         scheduledPromptRunner.start();
         log.info('scheduled-prompt', 'runner started', {

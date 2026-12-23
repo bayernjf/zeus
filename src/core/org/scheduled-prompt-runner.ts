@@ -9,9 +9,11 @@
 import {
   fireKey,
   isDue,
+  localParts,
   type ScheduledPrompt,
 } from './scheduled-prompts.js';
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
+import { cnCalendarCovers } from './cn-work-calendar.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 /** What one fire produced: the runtime's answer, not a card. */
@@ -32,6 +34,12 @@ export interface ScheduledPromptRunnerDeps {
   store: ScheduledPromptStore;
   fire: ScheduledPromptFire;
   onError?: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  /**
+   * Warn sink for a `skipHolidays` prompt whose local year has no statutory
+   * calendar entries (the notice has not been extended into `cn-work-calendar.ts`
+   * yet). Fired once per uncovered year per process, not once per tick.
+   */
+  onCalendarCoverageGap?: ((message: string) => void) | undefined;
   clock?: (() => Date) | undefined;
   intervalMs?: number | undefined;
   setIntervalFn?: ((fn: () => void, ms: number) => ReturnType<typeof setInterval>) | undefined;
@@ -45,10 +53,12 @@ export class ScheduledPromptRunner {
   private readonly store: ScheduledPromptStore;
   private readonly fire: ScheduledPromptFire;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  private readonly onCalendarCoverageGap: ((message: string) => void) | undefined;
   private readonly clock: () => Date;
   private readonly intervalMs: number;
   private readonly setIntervalFn: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   private readonly clearIntervalFn: (handle: ReturnType<typeof setInterval>) => void;
+  private readonly warnedYears = new Set<number>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private running = false;
   private started = false;
@@ -57,6 +67,7 @@ export class ScheduledPromptRunner {
     this.store = deps.store;
     this.fire = deps.fire;
     this.onError = deps.onError;
+    this.onCalendarCoverageGap = deps.onCalendarCoverageGap;
     this.clock = deps.clock ?? (() => new Date());
     this.intervalMs = deps.intervalMs ?? DEFAULT_PROMPT_TICK_MS;
     this.setIntervalFn = deps.setIntervalFn ?? setInterval;
@@ -91,7 +102,9 @@ export class ScheduledPromptRunner {
     if (this.running) return result;
     this.running = true;
     try {
-      const due = this.store.list().filter(prompt => isDue(prompt, now));
+      const all = this.store.list();
+      this.warnCalendarCoverageGap(all, now);
+      const due = all.filter(prompt => isDue(prompt, now));
       for (const prompt of due) {
         const key = fireKey(prompt, now);
         try {
@@ -136,5 +149,31 @@ export class ScheduledPromptRunner {
       this.running = false;
     }
     return result;
+  }
+
+  /**
+   * `skipHolidays` is only as good as the statutory calendar it reads. When the
+   * prompt's local year has no entries (the notice has not been extended into
+   * `cn-work-calendar.ts`), the flag silently degrades to the plain weekday rule
+   * and the prompt will fire on holidays. Surface that gap once per uncovered
+   * year instead of letting it fail open in silence.
+   */
+  private warnCalendarCoverageGap(prompts: readonly ScheduledPrompt[], now: Date): void {
+    if (!this.onCalendarCoverageGap) return;
+    for (const prompt of prompts) {
+      if (!prompt.enabled || prompt.skipHolidays !== true) continue;
+      let year: number;
+      try {
+        year = Number(localParts(now, prompt.timezone).day.slice(0, 4));
+      } catch {
+        // An unknown zone surfaces elsewhere; this guard only reads years.
+        continue;
+      }
+      if (cnCalendarCovers(year) || this.warnedYears.has(year)) continue;
+      this.warnedYears.add(year);
+      this.onCalendarCoverageGap(
+        `statutory holiday calendar has no entries for ${year}; skipHolidays prompts will run on holidays until cn-work-calendar.ts is extended`,
+      );
+    }
   }
 }
