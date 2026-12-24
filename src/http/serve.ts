@@ -131,7 +131,7 @@ import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import { SqliteChatStore } from '../core/persistence/sqlite-chat-store.js';
 import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-comment-store.js';
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
-import { MemoryChatStore } from '../core/org/chat-store.js';
+import { MemoryChatStore, type ChatTrimEvent } from '../core/org/chat-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
 import { resolveChatAllowedRuntimes } from '../core/org/chat-runtime-policy.js';
 import { reconcileInterruptedTurns, TurnRegistry } from '../core/org/chat-turn-lifecycle.js';
@@ -1137,9 +1137,27 @@ async function main(): Promise<void> {
       const chatEventKeep = Number.isInteger(chatEventKeepRaw) && chatEventKeepRaw > 0 ? chatEventKeepRaw : undefined;
       const chatMessageKeepRaw = Number(process.env.ZEUS_CHAT_MESSAGE_KEEP);
       const chatMessageKeep = Number.isInteger(chatMessageKeepRaw) && chatMessageKeepRaw > 0 ? chatMessageKeepRaw : undefined;
+      // The caps are leak stoppers, not a capacity lever, so a trim that drops
+      // rows is worth surfacing — but a chatty conversation trims on every
+      // append once it is at cap, so throttle to one report per conversation
+      // and kind per minute.
+      const chatTrimReportedAt = new Map<string, number>();
       const chatRetention = {
         ...(chatEventKeep !== undefined ? { keepEvents: chatEventKeep } : {}),
         ...(chatMessageKeep !== undefined ? { keepMessages: chatMessageKeep } : {}),
+        onTrim: (trim: ChatTrimEvent) => {
+          const key = `${trim.conversationId}:${trim.kind}`;
+          const nowMs = Date.now();
+          const last = chatTrimReportedAt.get(key) ?? 0;
+          if (nowMs - last < 60_000) return;
+          chatTrimReportedAt.set(key, nowMs);
+          log.info('chat-retention', `trimmed ${trim.dropped} ${trim.kind} rows (keep ${trim.keep})`, {
+            conversationId: trim.conversationId,
+            kind: trim.kind,
+            dropped: trim.dropped,
+            keep: trim.keep,
+          });
+        },
       };
       // One store instance shared by the HTTP routes and the turn service, so the
       // rows the turn service writes are the rows the routes read back.

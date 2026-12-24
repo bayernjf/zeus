@@ -22,6 +22,7 @@ import {
   type ChatRole,
   type ChatSessionGeneration,
   type ChatStore,
+  type ChatTrimEvent,
   type ChatTurn,
   type ChatTurnAttempt,
   type Conversation,
@@ -157,6 +158,7 @@ function rowToMessage(row: Row): ChatMessage {
 export class SqliteChatStore implements ChatStore {
   private readonly keepEvents: number;
   private readonly keepMessages: number;
+  private readonly onTrim: ((trim: ChatTrimEvent) => void) | undefined;
 
   constructor(
     private readonly db: DatabaseSync,
@@ -165,6 +167,7 @@ export class SqliteChatStore implements ChatStore {
   ) {
     this.keepEvents = resolveChatKeep(options.keepEvents, DEFAULT_CHAT_EVENT_KEEP);
     this.keepMessages = resolveChatKeep(options.keepMessages, DEFAULT_CHAT_MESSAGE_KEEP);
+    this.onTrim = options.onTrim;
   }
 
   listConversations(filter: { employeeId?: string | undefined } = {}): Conversation[] {
@@ -708,7 +711,7 @@ export class SqliteChatStore implements ChatStore {
       .get(conversationId) as { n: number };
     const excess = Number(row.n) - this.keepEvents;
     if (excess <= 0) return;
-    this.db
+    const result = this.db
       .prepare(
         `DELETE FROM chat_events
          WHERE id IN (
@@ -723,6 +726,9 @@ export class SqliteChatStore implements ChatStore {
          )`,
       )
       .run(conversationId, conversationId, excess);
+    if (result.changes > 0) {
+      this.onTrim?.({ conversationId, kind: 'events', dropped: Number(result.changes), keep: this.keepEvents });
+    }
   }
 
   /** Keep the newest `keepMessages` rows of one conversation; oldest are dropped. */
@@ -732,7 +738,7 @@ export class SqliteChatStore implements ChatStore {
       .get(conversationId) as { n: number };
     const excess = Number(row.n) - this.keepMessages;
     if (excess <= 0) return;
-    this.db
+    const result = this.db
       .prepare(
         `DELETE FROM messages
          WHERE id IN (
@@ -740,6 +746,9 @@ export class SqliteChatStore implements ChatStore {
          )`,
       )
       .run(conversationId, excess);
+    if (result.changes > 0) {
+      this.onTrim?.({ conversationId, kind: 'messages', dropped: Number(result.changes), keep: this.keepMessages });
+    }
   }
 
   deleteConversation(id: string): boolean {

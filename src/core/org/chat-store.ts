@@ -369,6 +369,22 @@ export interface ChatRetentionOptions {
   keepEvents?: number | undefined;
   /** Newest `messages` rows kept per conversation (older rows trimmed on append). */
   keepMessages?: number | undefined;
+  /**
+   * Called when a trim actually drops rows, so the operator can see the caps
+   * being hit and tune `ZEUS_CHAT_EVENT_KEEP` / `ZEUS_CHAT_MESSAGE_KEEP`
+   * before they matter. Never called for a no-op trim.
+   */
+  onTrim?: ((trim: ChatTrimEvent) => void) | undefined;
+}
+
+/** One retention trim that actually removed rows. */
+export interface ChatTrimEvent {
+  conversationId: string;
+  kind: 'events' | 'messages';
+  /** Rows removed by this trim. */
+  dropped: number;
+  /** The cap that was exceeded (the knob the operator would tune). */
+  keep: number;
 }
 
 /** A positive finite number wins; anything else falls back to the default. */
@@ -386,6 +402,7 @@ export class MemoryChatStore implements ChatStore {
   private readonly generations = new Map<string, ChatSessionGeneration>();
   private readonly keepEvents: number;
   private readonly keepMessages: number;
+  private readonly onTrim: ((trim: ChatTrimEvent) => void) | undefined;
 
   constructor(
     private readonly now: () => Date = () => new Date(),
@@ -393,6 +410,7 @@ export class MemoryChatStore implements ChatStore {
   ) {
     this.keepEvents = resolveChatKeep(options.keepEvents, DEFAULT_CHAT_EVENT_KEEP);
     this.keepMessages = resolveChatKeep(options.keepMessages, DEFAULT_CHAT_MESSAGE_KEEP);
+    this.onTrim = options.onTrim;
   }
 
   listConversations(filter: { employeeId?: string | undefined } = {}): Conversation[] {
@@ -749,7 +767,9 @@ export class MemoryChatStore implements ChatStore {
   private trimMessages(conversationId: string): void {
     const list = this.messages.get(conversationId);
     if (!list || list.length <= this.keepMessages) return;
-    list.splice(0, list.length - this.keepMessages);
+    const dropped = list.length - this.keepMessages;
+    list.splice(0, dropped);
+    this.onTrim?.({ conversationId, kind: 'messages', dropped, keep: this.keepMessages });
   }
 
   /**
@@ -764,6 +784,7 @@ export class MemoryChatStore implements ChatStore {
     }
     let excess = mine.length - this.keepEvents;
     if (excess <= 0) return;
+    let dropped = 0;
     for (const event of mine) {
       if (excess <= 0) break;
       if (event.kind === 'permission' && (event.status ?? 'pending') === 'pending') continue;
@@ -773,6 +794,8 @@ export class MemoryChatStore implements ChatStore {
       }
       this.events.delete(event.id);
       excess -= 1;
+      dropped += 1;
     }
+    if (dropped > 0) this.onTrim?.({ conversationId, kind: 'events', dropped, keep: this.keepEvents });
   }
 }
