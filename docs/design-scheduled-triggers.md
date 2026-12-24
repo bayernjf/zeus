@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：v1（2026-12-24 首批落地）；§八「入站 webhook」为 v0.1 设计草案，待 owner 拍板后落码
+状态：v1（2026-12-24 首批落地）；§八「入站 webhook」已落码（P4-27，2026-12-24）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -150,9 +150,9 @@ v1 的 run 行在**运行时回答完之后**才落库。于是：卡移进待�
 - HTTP：创建事件任务不再要求 `hourLocal`/`minuteLocal`；未知事件名 400。
 - 控制台：能选触发类型与事件；列表显示事件徽标；运行历史区分「事件」。
 
-## 八、入站 webhook 触发（设计草案 v0.1，待 owner 拍板）
+## 八、入站 webhook 触发（P4-27，已落码 2026-12-24）
 
-> 状态：**仅设计稿，未落码**。目标是让外部系统（脚本、GitHub、n8n、另一台机器上的 cron）可以把「开始干活」递进来，但不把 `ZEUS_INTERNAL_TOKEN`（全量内部 API 凭证）交出去。
+> 状态：**已落码（P4-27，2026-12-24）**，按 §8.8 推荐项实现。目标是让外部系统（脚本、GitHub、n8n、另一台机器上的 cron）可以把「开始干活」递进来，但不把 `ZEUS_INTERNAL_TOKEN`（全量内部 API 凭证）交出去。
 >
 > **方向边界**：`decision-webhooks` 是 **Zeus 出站**投递（决策结果通知出去，带 HMAC 签名、重试、`x-zeus-delivery-id`）；本设计是 **Zeus 入站**（外部把任务递进来，带认证和调用方幂等键）。两者**不共用模块、不共用表、不共用 header 名、不共用投递器**；本设计统一使用 `scheduled-webhook` / `SCHEDULED_WEBHOOK_*` 命名，避免和 `decision-webhook` 混淆。
 
@@ -258,8 +258,8 @@ branch: main
 - 回归：`schedule` / `event` 行为不变；`events` 目录不变；运行历史导出、控制台、路由普查/operator-surface/doc-consistency 全绿。
 - 边界：不触碰 `decision-webhooks` 模块/表/header；不新增出站请求；不创建卡、不创建 org task。
 
-### 8.8 待 owner 拍板的三个点
+### 8.8 拍板结果（2026-12-24 已按推荐落码）
 
-1. **认证**：推荐甲——单环境变量 `ZEUS_SCHEDULED_WEBHOOK_TOKEN`；是否接受，还是直接上每任务独立 token（乙）？
-2. **禁用任务响应**：推荐 409 `SCHEDULED_PROMPT_DISABLED`（不消费 key）；是否改成 404 / 200 忽略？
-3. **幂等持久化**：推荐复用 `scheduled_prompt_runs` 加部分唯一索引（随 200 条 run 保留窗口）；是否要求独立 deliveries 表做固定 TTL 去重？
+1. **认证**：采用甲——单环境变量 `ZEUS_SCHEDULED_WEBHOOK_TOKEN`（<24 字符按未配置处理，路由不挂载）。
+2. **禁用任务响应**：采用 409 `SCHEDULED_PROMPT_DISABLED`（不消费 key）。
+3. **幂等持久化**：采用复用 `scheduled_prompt_runs` + `window_key='webhook:<key>'` + 迁移 0041 部分唯一索引（随 200 条 run 保留窗口）。
