@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.3**（2026-12-25，在 v1.2 基础更新：`src/http/server.ts` 的 memory / diary / skills / mentorships 共 31 个路由 handler 体外置为 `memory-routes.ts` / `diary-routes.ts` / `skills-routes.ts`，路由注册与 preHandler 保留在 `server.ts`）
+> 状态：**现行 v1.4**（2026-12-25，在 v1.3 基础更新：`src/http/server.ts` 再外置 39 个路由 handler 体为 `intents-routes.ts` / `escalations-routes.ts` / `connectors-routes.ts` / `data-domain-routes.ts` / `delegation-routes.ts` / `watches-routes.ts`，路由注册与 preHandler 仍保留在 `server.ts`）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -227,7 +227,13 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/http/server.ts` | 3454 | 全部路由注册（含 memory / diary / skills / mentorships 的路由字面量与 preHandler，handler 委托给对应 `*-routes.ts`）；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/server.ts` | 2363 | 全部路由注册（含 memory / diary / skills / mentorships / intents / escalations / connectors / data-domain / delegation / watches 的路由字面量与 preHandler，handler 委托给对应 `*-routes.ts`）；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/intents-routes.ts` | 344 | 意图编排 9 个 handler：`POST /api/intents`（含 DAG 意图）、`GET /api/intents/:id`、cancel、dag、`GET /api/active-intents`、`GET /api/cost`、replay、trace 与 A2A push 回调；`VALID_TASK_STATES` 常量随迁；事件流 `GET /api/intents/:id/events` 因共享 `liveSseStreams` 计数留在 `server.ts`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/escalations-routes.ts` | 226 | 升级队列 7 个 handler（列表/单条/approve/reject/approve-resume/approve-contract/resolve）与 `ESCALATION_STATUSES` / `ESCALATION_KINDS`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/connectors-routes.ts` | 158 | 连接器面 6 个 handler（列表/单条/declare/connect/revoke/tools call，令牌始终脱敏）与 `CONNECTOR_STATUSES`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/data-domain-routes.ts` | 280 | 数据域治理 8 个 handler（`/api/domains`、access 干跑、grants 签发/撤销、dataDomains disconnect / retarget-tenant、write-grants、execution-delegations）与共用 `dataDomainScopeOf(deps, id)`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/delegation-routes.ts` | 129 | 委托契约 4 个 handler（签发/列表/单条/撤销）；2026-12-25 自 `server.ts` 外置 |
+| `src/http/watches-routes.ts` | 141 | watch 触发面 5 个 handler（注册/列表/单条/撤销与手动 tick）；2026-12-25 自 `server.ts` 外置 |
 | `src/http/memory-routes.ts` | 400 | 记忆面 14 个 handler 函数：操作者面 events/facts/replay/recall/retract/forget-subject/retractions/integrity/snapshot/reconcile 与 MemoryPort v1 §7 服务面 recall/remember/forget/counts；2026-12-25 自 `server.ts` 外置 |
 | `src/http/diary-routes.ts` | 108 | 日记面 3 个 handler 函数（E8.3 读取/导出/生成，生成经 DataDomain.write 落盘）；2026-12-25 自 `server.ts` 外置 |
 | `src/http/skills-routes.ts` | 284 | 技能目录 9 个 + 师徒关系 5 个 handler 函数（E2.1–E2.5 注册/版本/安装/卸载/废弃/加固/组队与授徒/授课/考核/解散）及状态白名单常量；2026-12-25 自 `server.ts` 外置 |
