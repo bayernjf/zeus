@@ -5,15 +5,11 @@ import { projectInternalRoster, projectPublicRoster } from '../registry/roster.j
 import { publishRootKey, sealSnapshot, type RosterSigner, type SignedRosterSnapshot } from '../registry/signing.js';
 import type { Orchestrator } from '../core/orchestrator/orchestrator.js';
 import type { FanOutRequest } from '../core/orchestrator/types.js';
-import { DagValidationError, topologicalLayers, type DagSpec } from '../core/orchestrator/dag.js';
 import type { DagRunner } from '../core/orchestrator/dag-runner.js';
 import type { OversightDesk } from '../oversight/oversight.js';
-import type { EscalationKind, EscalationStatus } from '../oversight/types.js';
 import type { ConcurrencyMetrics } from '../core/orchestrator/metrics.js';
 import { ProgressHub } from '../core/orchestrator/progress.js';
-import { settledCounts, streamViewFromProgress } from '../core/orchestrator/progress-view.js';
-import { ReplayError, renderReplay, replayDecision, type DecisionReplay } from '../core/orchestrator/replay.js';
-import { buildTraceTree, type DecisionTraceBuffer } from '../observability/trace.js';
+import { type DecisionTraceBuffer } from '../observability/trace.js';
 import type { JsonlTraceExporter } from '../observability/exporter.js';
 import { MAX_QUERY_LIMIT, queryTraceTrees } from '../observability/trace-query.js';
 import type { JsonlEvalRunsStore } from '../evals/runs-store.js';
@@ -22,8 +18,7 @@ import type { MetricsHistory } from '../observability/metrics-history.js';
 import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from '../observability/prometheus.js';
 import type { SkillRegistry } from '../skills/registry.js';
 import type { MentorshipLedger } from '../skills/mentor.js';
-import { ConnectorError, type ConnectorRegistry } from '../mcp/connectors.js';
-import type { ConnectorStatus } from '../mcp/types.js';
+import { type ConnectorRegistry } from '../mcp/connectors.js';
 import type { DecisionBackend, DecisionBackendKind } from '../decision/types.js';
 import type { HubTestPort } from '../decision/hub-backend.js';
 import { recognizeIntent } from '../intent/recognize.js';
@@ -32,134 +27,20 @@ import { authorizeServiceCredential, verifyServiceCredential } from './service-i
 import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
 import type { ApolloRunStore, OrgService, OrgTaskExecutor, RosterService, TaskLifecycleService, TaskWorker } from '../core/index.js';
-import {
-  addWebhookRoute,
-  approvalRoute,
-  createDecisionRoute,
-  deleteWebhookRoute,
-  getDecisionRoute,
-  getPolicyRoute,
-  listDecisionsRoute,
-  listWebhooksRoute,
-  putPolicyRoute,
-  replayRoute,
-} from './decision-v1.js';
-import {
-  advanceRoute as advanceMeetingRoute,
-  conveneRoute as conveneMeetingRoute,
-  decideRoute as decideMeetingRoute,
-  getMeetingRoute,
-  listMeetingsRoute,
-  markdownRoute as markdownMeetingRoute,
-  openMeetingRoute,
-  sayRoute as sayMeetingRoute,
-} from './meetings-v1.js';
+import { addWebhookRoute, approvalRoute, createDecisionRoute, deleteWebhookRoute, getDecisionRoute, getPolicyRoute, listDecisionsRoute, listWebhooksRoute, putPolicyRoute, replayRoute } from './decision-v1.js';
+import { advanceRoute as advanceMeetingRoute, conveneRoute as conveneMeetingRoute, decideRoute as decideMeetingRoute, getMeetingRoute, listMeetingsRoute, markdownRoute as markdownMeetingRoute, openMeetingRoute, sayRoute as sayMeetingRoute } from './meetings-v1.js';
 import type { MeetingStore } from '../meeting/store.js';
 import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
-import {
-  applyThresholdsRoute,
-  cancelTaskRoute,
-  createEmployeeRoute,
-  createOrganizationRoute,
-  createTaskRoute,
-  createTeamRoute,
-  dispatchTaskRoute,
-  getOrganizationRoute,
-  getTaskRoute,
-  createGoalRoute,
-  deleteGoalRoute,
-  getGoalRoute,
-  listEmployeesRoute,
-  listExperienceRoute,
-  listGoalsRoute,
-  listOrganizationsRoute,
-  listSopsRoute,
-  listTasksRoute,
-  listTeamsRoute,
-  listGoalTemplatesRoute,
-  promoteExperienceRoute,
-  resumeTaskRoute,
-  updateEmployeeRoute,
-  updateGoalRoute,
-  updateTeamRoute,
-} from './org-v1.js';
-import {
-  acceptBoardReviewRoute,
-  createBoardTaskRoute,
-  deleteBoardTaskRoute,
-  getBoardArtifactRoute,
-  getBoardTaskRoute,
-  listBoardArtifactsRoute,
-  listBoardParticipantsRoute,
-  listBoardTaskCommentsRoute,
-  createBoardTaskCommentRoute,
-  listBoardTasksRoute,
-  moveBoardTaskRoute,
-  patchBoardTaskRoute,
-  rejectBoardReviewRoute,
-  runBoardTaskRoute,
-  syncBoardTaskRoute,
-} from './board-v1.js';
+import { applyThresholdsRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
+import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, getBoardArtifactRoute, getBoardTaskRoute, listBoardArtifactsRoute, listBoardParticipantsRoute, listBoardTaskCommentsRoute, createBoardTaskCommentRoute, listBoardTasksRoute, moveBoardTaskRoute, patchBoardTaskRoute, rejectBoardReviewRoute, runBoardTaskRoute, syncBoardTaskRoute } from './board-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
-import {
-  createScheduledPromptRoute,
-  deleteScheduledPromptRoute,
-  getScheduledPromptRoute,
-  exportScheduledPromptRunRoute,
-  listScheduledPromptRunsRoute,
-  listScheduledPromptsRoute,
-  parseScheduledPromptTextRoute,
-  patchScheduledPromptRoute,
-  receiveScheduledWebhookRoute,
-  runScheduledPromptRoute,
-} from './scheduled-prompts-v1.js';
+import { createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import {
-  answerChatPermissionRoute,
-  cancelChatTurnRoute,
-  createChatConversationRoute,
-  deleteChatConversationRoute,
-  getChatConversationRoute,
-  listChatConversationsRoute,
-  listChatEmployeesRoute,
-  listChatSkillsRoute,
-  listChatMessagesRoute,
-  patchChatConversationRoute,
-  postChatMessageRoute,
-  retryChatTurnRoute,
-  switchChatWorkspaceRoute,
-} from './chat-v1.js';
+import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, switchChatWorkspaceRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { streamChatTurnEvents } from '../core/org/chat-stream.js';
 import { isTerminalTurnStatus } from '../core/org/chat-turn-lifecycle.js';
-import {
-  apolloMetricsRoute,
-  apolloTaskBudgetRoute,
-  cancelApolloTaskRoute,
-  createApolloTaskRoute,
-  deleteApolloTaskRoute,
-  provisionApolloTaskRoute,
-  releaseApolloTaskRoute,
-  updateApolloTaskRoute,
-  exportApolloTaskRoute,
-  getApolloTaskRoute,
-  getApolloPipelineRoute,
-  executeApolloPipelineRoute,
-  executeApolloPipelineDagRoute,
-  executeApolloParallelRoute,
-  selectApolloFinalLaneRoute,
-  retryApolloPipelineRoute,
-  rerunApolloPipelineRoute,
-  getApolloCoordinatorRoute,
-  planApolloCoordinatorRoute,
-  applyApolloCoordinatorRoute,
-  approveApolloPipelineRoute,
-  rejectApolloPipelineRoute,
-  listApolloHandoffsRoute,
-  listApolloRunEventsRoute,
-  listApolloRunsRoute,
-  listApolloTasksRoute,
-} from './apollo-v1.js';
+import { apolloMetricsRoute, apolloTaskBudgetRoute, cancelApolloTaskRoute, createApolloTaskRoute, deleteApolloTaskRoute, provisionApolloTaskRoute, releaseApolloTaskRoute, updateApolloTaskRoute, exportApolloTaskRoute, getApolloTaskRoute, getApolloPipelineRoute, executeApolloPipelineRoute, executeApolloPipelineDagRoute, executeApolloParallelRoute, selectApolloFinalLaneRoute, retryApolloPipelineRoute, rerunApolloPipelineRoute, getApolloCoordinatorRoute, planApolloCoordinatorRoute, applyApolloCoordinatorRoute, approveApolloPipelineRoute, rejectApolloPipelineRoute, listApolloHandoffsRoute, listApolloRunEventsRoute, listApolloRunsRoute, listApolloTasksRoute } from './apollo-v1.js';
 import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
@@ -171,62 +52,31 @@ import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
 import type { IntentArchiveLookup, RetentionMode } from '../state/archive.js';
 import type { MemoryStore } from '../memory/memory-store.js';
-import type { DataDomainActor, DataDomainStore } from '../dataDomain/types.js';
-import { DataDomainError } from '../dataDomain/types.js';
+import type { DataDomainStore } from '../dataDomain/types.js';
 import { createDataDomainMcpHandler, JSONRPC_VERSION, type DataDomainMcpActor } from '../dataDomain/mcp.js';
 import { createRuntimeToolsMcpHandler, RUNTIME_MCP_PROTOCOL_VERSION, type RuntimeMcpActor } from '../mcp/runtime-tools.js';
-import { SUPPORTED_HANDSHAKE_VERSIONS, type AgentCard, type Task, type TaskState } from '../a2a/types.js';
+import { SUPPORTED_HANDSHAKE_VERSIONS, type AgentCard } from '../a2a/types.js';
 import { handshakeOathProblem } from '../registry/registry.js';
 import { isReadOnlyTagged, trustTierOf } from '../trust/tier.js';
 import { buildRosterAnchor } from '../trust/rosterAnchor.js';
-import {
-  decideDataDomainAccess,
-  type DomainGrantRegistry,
-} from '../dataDomain/authorization.js';
-import { DataDomainSourceError, resolveDataDomainSource, type DataDomainAuditEntry } from '../dataDomain/source.js';
-import {
-  OperatorGrantError,
-  issueOperatorWriteGrant,
-  type OperatorGrantAuditEntry,
-  type OperatorGrantLedger,
-} from '../dataDomain/grant.js';
-import {
-  ExecutionDelegationError,
-  issueExecutionDelegation,
-  type ExecutionDelegationAuditEntry,
-} from '../delegation/execution-delegation.js';
-import {
-  DelegationContractError,
-  issueDelegationContract,
-  type DelegationContractAuditEntry,
-  type DelegationContractRegistry,
-} from '../delegation/delegation-contract.js';
-import { WatchError, type WatchRegistry, type WatchTickReport } from '../watch/watch.js';
-import { formatTenant } from '../dataDomain/tenant.js';
+import { type DomainGrantRegistry } from '../dataDomain/authorization.js';
+import { type DataDomainAuditEntry } from '../dataDomain/source.js';
+import { type OperatorGrantAuditEntry, type OperatorGrantLedger } from '../dataDomain/grant.js';
+import { type ExecutionDelegationAuditEntry } from '../delegation/execution-delegation.js';
+import { type DelegationContractAuditEntry, type DelegationContractRegistry } from '../delegation/delegation-contract.js';
+import { type WatchRegistry, type WatchTickReport } from '../watch/watch.js';
 import { DomainError } from '../util/domain-error.js';
-import {
-  buildActor,
-  constantTimeEqual,
-  error,
-  isNonEmptyString,
-  isSafeMethod,
-  mapConnectorError,
-  mapDataDomainQueryError,
-  mapGrantError,
-  mapInboundFanOutState,
-  mapRuntimeError,
-  optionalNote,
-  parseDagSpec,
-  parseDataDomainSource,
-  parsePositiveInt,
-  readCookie,
-  redactConnector,
-  validAggregation,
-} from './route-support.js';
+import { constantTimeEqual, error, isNonEmptyString, isSafeMethod, mapInboundFanOutState, mapRuntimeError, parsePositiveInt, readCookie } from './route-support.js';
 import { streamIntentProgress } from './sse.js';
 import * as memoryRoutes from './memory-routes.js';
 import * as diaryRoutes from './diary-routes.js';
 import * as skillsRoutes from './skills-routes.js';
+import * as intentsRoutes from './intents-routes.js';
+import * as escalationsRoutes from './escalations-routes.js';
+import * as connectorsRoutes from './connectors-routes.js';
+import * as dataDomainRoutes from './data-domain-routes.js';
+import * as delegationRoutes from './delegation-routes.js';
+import * as watchesRoutes from './watches-routes.js';
 
 /**
  * HTTP service face (docs/design-http-transport.md): a thin Fastify adapter.
@@ -255,11 +105,7 @@ export const DEFAULT_ATTESTATION_TTL_SECONDS = 24 * 60 * 60;
  * longer park a socket forever. The process entry may override the value.
  */
 export const DEFAULT_SSE_ATTACH_GRACE_MS = 30_000;
-const ESCALATION_STATUSES: EscalationStatus[] = ['pending', 'approved', 'rejected'];
-const ESCALATION_KINDS: EscalationKind[] = ['task-input', 'intent-conflict', 'memory-dispute', 'delegation-limit'];
 /** E4.11: the terminal states a push callback may land. */
-const VALID_TASK_STATES = new Set<TaskState>(['submitted', 'working', 'input-required', 'completed', 'failed', 'canceled']);
-const CONNECTOR_STATUSES: ConnectorStatus[] = ['declared', 'connected', 'revoked'];
 export type HttpDeps = {
   registry: ExecutorRegistry;
   signer: RosterSigner;
@@ -1233,189 +1079,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // into the intent result / audit spine / E6.1 queue. This block only
       // exists when the internal token is set, so an unconfigured key leaves
       // the endpoint unmounted (same convention as the rest of the operator face).
-      app.post('/api/a2a/push-notifications', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const raw = request.body;
-        const candidate = raw as { id?: unknown; status?: { state?: unknown } };
-        if (
-          candidate === null || typeof candidate !== 'object' ||
-          typeof candidate.id !== 'string' || candidate.id.length === 0 ||
-          candidate.status === null || typeof candidate.status !== 'object' ||
-          typeof candidate.status.state !== 'string' ||
-          !VALID_TASK_STATES.has(candidate.status.state as TaskState)
-        ) {
-          return error(reply, 400, 'invalid_push', 'body must be an A2A task with a non-empty id and a known status.state');
-        }
-        const result = await deps.orchestrator!.receivePushNotification(candidate as unknown as Task);
-        if (!result.ok) {
-          return error(reply, 404, 'unknown_task', 'no push-armed branch is waiting for this task id');
-        }
-        reply.code(200);
-        return { ok: true, idempotent: result.idempotent, state: result.state, at: result.at };
-      });
+      app.post('/api/a2a/push-notifications', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.receivePushNotification(deps, request, reply));
       // H2: fan one intent out to the executors providing a skill.
-      app.post('/api/intents', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Partial<FanOutRequest>;
-        // S3: a multi-stage dependency intent. Runs as one DAG (wave by wave)
-        // instead of a single fan-out. Mutually exclusive with body.skill.
-        const dagInput = (request.body as { dag?: unknown } | undefined)?.dag;
-        if (dagInput !== undefined) {
-          if (body.skill !== undefined) {
-            return error(reply, 400, 'invalid_request', 'body.dag and body.skill are mutually exclusive');
-          }
-          if (body.dataDomain !== 'personal' && body.dataDomain !== 'enterprise') {
-            return error(reply, 400, 'invalid_request', 'body.dataDomain must be "personal" or "enterprise"');
-          }
-          const parsedDag = parseDagSpec(dagInput);
-          if (typeof parsedDag === 'string') return error(reply, 400, 'invalid_request', parsedDag);
-          if (!deps.dagRunner) {
-            return error(reply, 503, 'unavailable', 'the DAG runner is not assembled in this process');
-          }
-          const spec: DagSpec = { ...parsedDag, dataDomain: body.dataDomain };
-          try {
-            const result = await deps.dagRunner.run(spec);
-            reply.code(200);
-            // Include the wave plan so the operator sees layering at submission.
-            return { ...result, layers: topologicalLayers(spec.nodes) };
-          } catch (thrown) {
-            if (thrown instanceof DagValidationError) return error(reply, 400, 'invalid_dag', thrown.message);
-            if (thrown instanceof DomainError) return mapRuntimeError(reply, thrown);
-            throw thrown;
-          }
-        }
-        if (typeof body.skill !== 'string' || body.skill.trim() === '') {
-          return error(reply, 400, 'invalid_request', 'body.skill is required');
-        }
-        if (body.dataDomain !== 'personal' && body.dataDomain !== 'enterprise') {
-          return error(reply, 400, 'invalid_request', 'body.dataDomain must be "personal" or "enterprise"');
-        }
-        if (body.executors !== undefined && !(Array.isArray(body.executors) && body.executors.every(v => typeof v === 'string'))) {
-          return error(reply, 400, 'invalid_request', 'body.executors must be an array of executor names');
-        }
-        // Caller-asserted dataDomain content must at least be shaped like a list; the
-        // per-item fields are the operator's to assert (they are the data
-        // sovereign), and the dispatch gate decides by origin whether they may
-        // go out at all.
-        if (body.dataDomainHits !== undefined && !Array.isArray(body.dataDomainHits)) {
-          return error(reply, 400, 'invalid_request', 'body.dataDomainHits must be an array of dataDomain hits');
-        }
-        if (body.aggregation !== undefined && !validAggregation(body.aggregation)) {
-          return error(reply, 400, 'invalid_request', 'body.aggregation must be { kind: "unanimous" | "majority" | "weighted" }');
-        }
-        if (body.branchTimeoutMs !== undefined && (typeof body.branchTimeoutMs !== 'number' || body.branchTimeoutMs <= 0)) {
-          return error(reply, 400, 'invalid_request', 'body.branchTimeoutMs must be a positive number');
-        }
-        // deferred #33: execute mode needs a mode value we understand; the
-        // delegation itself is shape-checked inside the runtime gate (fail-closed,
-        // consumed once) rather than re-implemented here.
-        if (body.mode !== undefined && body.mode !== 'plan' && body.mode !== 'execute') {
-          return error(reply, 400, 'invalid_request', 'body.mode must be "plan" or "execute"');
-        }
-        if (body.executionDelegation !== undefined && (typeof body.executionDelegation !== 'object' || body.executionDelegation === null || Array.isArray(body.executionDelegation))) {
-          return error(reply, 400, 'invalid_request', 'body.executionDelegation must be an execution delegation object');
-        }
-        const params = body.params && typeof body.params === 'object' && !Array.isArray(body.params) ? body.params : {};
-        // E6.4: runtime-resolved dataDomain content. Preferred over pasted dataDomainHits,
-        // because then the runtime knows which dataDomain the content came from and can
-        // gate the crossing, instead of trusting a caller's provenance claim.
-        const sourceSpec = (request.body as { dataDomainSource?: unknown } | undefined)?.dataDomainSource;
-        let resolved: Awaited<ReturnType<typeof resolveDataDomainSource>> | undefined;
-        if (sourceSpec !== undefined) {
-          if (!deps.dataDomainStore) {
-            return error(reply, 400, 'invalid_request', 'dataDomainSource requires the dataDomain store to be assembled');
-          }
-          if (body.dataDomainHits) {
-            return error(reply, 400, 'invalid_request', 'send either dataDomainSource or dataDomainHits, not both');
-          }
-          const parsed = parseDataDomainSource(sourceSpec);
-          if (typeof parsed === 'string') return error(reply, 400, 'invalid_request', parsed);
-          try {
-            resolved = await resolveDataDomainSource({
-              store: deps.dataDomainStore,
-              actor: parsed.onBehalfOf ?? { kind: 'operator', id: 'operator' },
-              source: parsed,
-              declaredDataDomain: body.dataDomain,
-              ...(deps.domainGrants ? { grants: deps.domainGrants.list() } : {}),
-              ...(deps.dataDomainAudit ? { audit: deps.dataDomainAudit } : {}),
-            });
-          } catch (thrown) {
-            if (thrown instanceof DataDomainSourceError) {
-              return error(reply, 403, 'dataDomain_source_refused', thrown.message);
-            }
-            return mapDataDomainQueryError(reply, thrown);
-          }
-        }
-        const fanOutRequest: FanOutRequest = {
-          skill: body.skill,
-          dataDomain: body.dataDomain,
-          params,
-          ...(typeof body.intentId === 'string' ? { intentId: body.intentId } : {}),
-          ...(body.executors ? { executors: body.executors } : {}),
-          ...(body.aggregation ? { aggregation: body.aggregation } : {}),
-          ...(typeof body.branchTimeoutMs === 'number' ? { branchTimeoutMs: body.branchTimeoutMs } : {}),
-          ...(body.dataDomainHits ? { dataDomainHits: body.dataDomainHits, dataDomainHitsOrigin: 'caller-asserted' as const } : {}),
-          ...(body.runId ? { runId: body.runId } : {}),
-          ...(typeof body.dataDomainId === 'string' ? { dataDomainId: body.dataDomainId } : {}),
-          ...(body.mode === 'execute' ? { mode: 'execute' as const } : {}),
-          ...(body.executionDelegation ? { executionDelegation: body.executionDelegation } : {}),
-          ...(resolved
-            ? {
-                dataDomainId: resolved.dataDomainId,
-                dataDomainHits: resolved.hits,
-                dataDomainHitsOrigin: 'runtime-resolved' as const,
-              }
-            : {}),
-        };
-        let result;
-        try {
-          result = await deps.orchestrator!.fanOut(fanOutRequest);
-        } catch (thrown) {
-          // A domain error is the caller's problem, not ours: an idempotency key
-          // reused with different fields is a conflict (409), never a 500.
-          // Anything else keeps propagating so a real bug still surfaces as one.
-          if (thrown instanceof DomainError) return mapRuntimeError(reply, thrown);
-          throw thrown;
-        }
-        reply.code(200);
-        return result;
-      });
+      app.post('/api/intents', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.createIntent(deps, request, reply));
 
       // H2: read a stored intent decision.
-      app.get('/api/intents/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const result = deps.orchestrator!.getIntent(id);
-        if (!result) return error(reply, 404, 'not_found', `unknown intent: ${id}`);
-        return result;
-      });
+      app.get('/api/intents/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.getIntent(deps, request, reply));
 
       // H2: cancel every non-terminal branch of an intent.
-      app.post('/api/intents/:id/cancel', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {        const { id } = request.params as { id: string };
-        try {
-          return await deps.orchestrator!.cancelIntent(id);
-        } catch (e) {
-          return mapRuntimeError(reply, e);
-        }
-      });
+      app.post('/api/intents/:id/cancel', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.cancelIntent(deps, request, reply));
 
       // S3: read back a run DAG by id — its wave layering and critical path,
       // plus each node's last state. The node intents themselves are reachable
       // through GET /api/intents/:id (their ids are `${dagId}::${node}`).
-      app.get('/api/intents/:id/dag', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        if (!deps.dagRunner) return error(reply, 503, 'unavailable', 'the DAG runner is not assembled in this process');
-        const dag = deps.dagRunner.getDag(id);
-        if (!dag) return error(reply, 404, 'not_found', `unknown dag: ${id}`);
-        return {
-          dagId: dag.result.dagId,
-          state: dag.result.state,
-          criticalPath: dag.result.criticalPath,
-          layers: topologicalLayers(dag.spec.nodes),
-          nodes: dag.result.nodes.map(node => ({
-            nodeId: node.nodeId,
-            state: node.state,
-            ...(node.skippedReason ? { skippedReason: node.skippedReason } : {}),
-          })),
-        };
-      });
+      app.get('/api/intents/:id/dag', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.getIntentDag(deps, request, reply));
 
       // H3: server-sent events for one intent's real-time progress. An intent
       // that has already finished is replayed as one event and closed; an
@@ -1475,69 +1152,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // active intent (fan-out running, or parked needs-operator) carries the
       // StreamView projected from retained progress events plus N/M settled
       // counts. Previews are projections only and never enter a decision path.
-      app.get('/api/active-intents', { preHandler: requireBearer }, async () => {
-        const intents = deps.orchestrator!.activeIntents().map(entry => {
-          const events = deps.progressHub ? deps.progressHub.eventsOf(entry.intentId) : [];
-          const view = streamViewFromProgress(events);
-          const { settled, total } = settledCounts(view);
-          return { ...entry, settledCount: settled, totalCount: total, view };
-        });
-        return { intents };
-      });
+      app.get('/api/active-intents', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.listActiveIntents(deps, request, reply));
 
       // E6.5: the cost gate's account — per-intent window spend, the configured
       // limits and the refusals since boot. Aggregates only: no branch payload,
       // credential or endpoint reaches this face. An unconfigured gate says so
       // rather than reporting an empty account as if it were a spent one.
-      app.get('/api/cost', { preHandler: requireBearer }, async () => deps.orchestrator!.costReadout());
+      app.get('/api/cost', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.readCost(deps, request, reply));
 
       // E1.6: offline replay of one stored decision — participants, dispatch
       // input, stances, aggregation, arbitration/judge and the operator's
       // settlement, rebuilt read-only from the persisted records. Nothing is
       // re-dispatched and no conclusion is re-derived. ?format=text renders the
       // human-readable timeline instead of JSON.
-      app.get('/api/intents/:id/replay', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const { format } = request.query as { format?: unknown };
-        if (format !== undefined && format !== 'json' && format !== 'text') {
-          return error(reply, 400, 'invalid_request', 'query.format must be json | text');
-        }
-        const stored = deps.orchestrator!.getIntent(id);
-        let replay: DecisionReplay;
-        if (stored) {
-          try {
-            replay = replayDecision(stored, deps.orchestrator!.getRequest(id));
-          } catch (e) {
-            // An unreplayable record is a corrupt stored decision, not a bad
-            // request: fail loud instead of serving a partial timeline.
-            if (e instanceof ReplayError) return error(reply, 500, 'replay_failed', e.message);
-            throw e;
-          }
-        } else {
-          // deferred #42: a settled intent may live in the out-window archive.
-          const archived = await deps.intentArchive?.find(id);
-          if (archived) {
-            try {
-              replay = replayDecision(archived.result, archived.request);
-            } catch (e) {
-              // An archived record that cannot rebuild a timeline is an honest
-              // 501, not a half timeline (design §4.3).
-              if (e instanceof ReplayError) return error(reply, 501, 'replay_failed', e.message);
-              throw e;
-            }
-          } else {
-            // Eviction mode deletes out-window records instead of archiving
-            // them; a miss then cannot tell "never existed" from "evicted", so
-            // the mode is surfaced rather than silently guessed (design §4.5).
-            return error(reply, 404, 'not_found', `unknown intent: ${id}`, deps.retention === 'evict' ? { archived: false, evicted: true } : undefined);
-          }
-        }
-        if (format === 'text') {
-          reply.type('text/plain; charset=utf-8');
-          return renderReplay(replay);
-        }
-        return replay;
-      });
+      app.get('/api/intents/:id/replay', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.replayIntent(deps, request, reply));
 
       // S6 V2 (design-observability §5): one intent's machine-readable span
       // tree, rebuilt read-only from the audit spine + retained progress
@@ -1545,47 +1173,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // conclusion is re-derived (trace is a projection, design §2). A
       // retention-evicted intent returns 404 — the tree facts are gone with
       // the buffer, and guessing an empty tree would mislead.
-      app.get('/api/intents/:id/trace', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const progress = deps.progressHub ? deps.progressHub.eventsOf(id) : [];
-        if (progress.length === 0 || !deps.auditFile) {
-          return error(reply, 404, 'not_found', `unknown intent or retention-evicted: ${id}`);
-        }
-        const runIds = new Set<string>();
-        for (const e of progress) {
-          if ('runId' in e && e.runId !== undefined) runIds.add(e.runId);
-        }
-        let audit: AuditEntry[];
-        try {
-          audit = readAuditLog(deps.auditFile);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-            audit = [];
-          } else {
-            log('audit-trail-unreadable', e instanceof Error ? e.message : String(e), { file: deps.auditFile });
-            return error(reply, 500, 'audit_unreadable', 'audit trail is not readable');
-          }
-        }
-        const scoped = audit.filter(a => a.runId !== undefined && runIds.has(a.runId));
-        // TracePort v1 §2: model spans from the intent's DecisionTrace records
-        // and decision-step spans from the settled decision layer's facts.
-        const result = deps.orchestrator?.getIntent(id);
-        const conclusion = result?.decision.conclusion;
-        return buildTraceTree({
-          audit: scoped,
-          progress,
-          ...(deps.decisionTraceBuffer ? { traces: deps.decisionTraceBuffer.forRuns(runIds) } : {}),
-          ...(result
-            ? {
-                steps: {
-                  ...(result.backendArbitration ? { arbitration: result.backendArbitration } : {}),
-                  ...(result.judgeReview ? { judge: result.judgeReview } : {}),
-                  ...(conclusion !== null && conclusion !== undefined ? { conclusion } : {}),
-                },
-              }
-            : {}),
-        });
-      });
+      app.get('/api/intents/:id/trace', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.getIntentTrace(deps, request, reply));
     }
 
     // TracePort v1 §5 (D-5): cross-intent trace query over the JSONL export's
@@ -1681,52 +1269,17 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
 
     if (deps.oversight) {
       // H2: list the escalation queue (optionally narrowed by status and/or kind).
-      app.get('/api/escalations', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { status, kind } = request.query as { status?: string; kind?: string };
-        if (status !== undefined && !ESCALATION_STATUSES.includes(status as EscalationStatus)) {
-          return error(reply, 400, 'invalid_request', `status must be one of ${ESCALATION_STATUSES.join(', ')}`);
-        }
-        if (kind !== undefined && !ESCALATION_KINDS.includes(kind as EscalationKind)) {
-          return error(reply, 400, 'invalid_request', `kind must be one of ${ESCALATION_KINDS.join(', ')}`);
-        }
-        return {
-          escalations: deps.oversight!.list(
-            status as EscalationStatus | undefined,
-            kind as EscalationKind | undefined,
-          ),
-        };
-      });
+      app.get('/api/escalations', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.listEscalations(deps, request, reply));
 
       // H2: read one escalation (a caller polling a known id should not have to
       // refetch the whole queue).
-      app.get('/api/escalations/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const escalation = deps.oversight!.get(id);
-        if (!escalation) return error(reply, 404, 'not_found', `unknown escalation: ${id}`);
-        return escalation;
-      });
+      app.get('/api/escalations/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.getEscalation(deps, request, reply));
 
       // H2: approve a task-input escalation (records the decision; re-dispatch is the caller's job).
-      app.post('/api/escalations/:id/approve', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const note = optionalNote(request.body);
-        try {
-          return deps.oversight!.approve(id, note);
-        } catch (e) {
-          return mapRuntimeError(reply, e);
-        }
-      });
+      app.post('/api/escalations/:id/approve', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.approveEscalation(deps, request, reply));
 
       // H2: reject a task-input escalation (cancels the executor-side task).
-      app.post('/api/escalations/:id/reject', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const note = optionalNote(request.body);
-        try {
-          return await deps.oversight!.reject(id, note);
-        } catch (e) {
-          return mapRuntimeError(reply, e);
-        }
-      });
+      app.post('/api/escalations/:id/reject', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.rejectEscalation(deps, request, reply));
 
       // H2 (E6.3): one-click approve-and-resume — resume a task-input branch
       // with human-supplied parameters, then mark the escalation approved.
@@ -1734,36 +1287,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // failed resume leaves the escalation permanently approved with no retry.
       // Execute-mode intents require a fresh execution delegation; the one
       // carried by the original fan-out was consumed at first dispatch.
-      app.post('/api/escalations/:id/approve-resume', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { params?: unknown; note?: unknown; executionDelegation?: unknown };
-        if (!body.params || typeof body.params !== 'object' || Array.isArray(body.params)) {
-          return error(reply, 400, 'invalid_request', 'body.params object is required');
-        }
-        if (body.executionDelegation !== undefined && (typeof body.executionDelegation !== 'object' || body.executionDelegation === null || Array.isArray(body.executionDelegation))) {
-          return error(reply, 400, 'invalid_request', 'body.executionDelegation must be an execution delegation object');
-        }
-        const escalation = deps.oversight!.get(id);
-        if (!escalation) return error(reply, 404, 'not_found', `unknown escalation: ${id}`);
-        if (escalation.kind !== 'task-input') {
-          return error(reply, 400, 'invalid_request', `escalation ${id} is ${escalation.kind}; only task-input can resume`);
-        }
-        const intentId = await deps.orchestrator!.findIntentForBranchRun(escalation.runId, escalation.executor);
-        if (!intentId) return error(reply, 409, 'conflict', `no stored intent branch matches escalation ${id}`);
-        const note = typeof body.note === 'string' ? body.note : undefined;
-        try {
-          const intent = await deps.orchestrator!.resumeBranch(
-            intentId,
-            escalation.executor,
-            body.params as Record<string, unknown>,
-            body.executionDelegation as FanOutRequest['executionDelegation'],
-          );
-          const approved = deps.oversight!.approve(id, note);
-          return { escalation: approved, intent };
-        } catch (e) {
-          return mapRuntimeError(reply, e);
-        }
-      });
+      app.post('/api/escalations/:id/approve-resume', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.approveResumeEscalation(deps, request, reply));
 
       // Self-host loop step 5: approving a delegation-limit row means issuing a
       // fresh bounded contract (the human widening authority), then rebinding
@@ -1771,115 +1295,13 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // the refused fire — the next evaluation decides whether the condition still
       // holds, which is the trigger contract from §3.2.
       if (deps.delegationContracts && deps.watches) {
-        app.post('/api/escalations/:id/approve-contract', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id } = request.params as { id: string };
-          const body = (request.body ?? {}) as { grantedBy?: unknown; limits?: unknown; reason?: unknown; executor?: unknown };
-          const escalation = deps.oversight!.get(id);
-          if (!escalation) return error(reply, 404, 'not_found', `unknown escalation: ${id}`);
-          if (escalation.kind !== 'delegation-limit') {
-            return error(reply, 400, 'invalid_request', `escalation ${id} is ${escalation.kind}; only delegation-limit can approve a contract`);
-          }
-          if (!escalation.watchId) {
-            return error(reply, 409, 'conflict', `escalation ${id} names no watch to rebind`);
-          }
-          const watch = deps.watches!.get(escalation.watchId);
-          if (!watch) return error(reply, 409, 'conflict', `watch no longer registered: ${escalation.watchId}`);
-          if (!isNonEmptyString(body.grantedBy)) return error(reply, 400, 'invalid_request', 'body.grantedBy is required');
-          const limits = body.limits as Record<string, unknown> | undefined;
-          if (!limits || typeof limits !== 'object') {
-            return error(reply, 400, 'invalid_request', 'body.limits { maxChildTickets, maxConcurrent, windowEndsAt } is required');
-          }
-          if (!Number.isInteger(limits.maxChildTickets) || (limits.maxChildTickets as number) <= 0) {
-            return error(reply, 400, 'invalid_request', 'body.limits.maxChildTickets must be a positive integer');
-          }
-          if (!Number.isInteger(limits.maxConcurrent) || (limits.maxConcurrent as number) <= 0) {
-            return error(reply, 400, 'invalid_request', 'body.limits.maxConcurrent must be a positive integer');
-          }
-          if ((limits.maxConcurrent as number) > (limits.maxChildTickets as number)) {
-            return error(reply, 400, 'invalid_request', 'body.limits.maxConcurrent cannot exceed maxChildTickets');
-          }
-          if (!isNonEmptyString(limits.windowEndsAt) || Number.isNaN(Date.parse(limits.windowEndsAt))) {
-            return error(reply, 400, 'invalid_request', 'body.limits.windowEndsAt must be a parseable future date');
-          }
-          if (body.executor !== undefined && !isNonEmptyString(body.executor)) {
-            return error(reply, 400, 'invalid_request', 'body.executor must be a non-empty string');
-          }
-          try {
-            const contract = await issueDelegationContract(
-              {
-                grantedBy: body.grantedBy,
-                skill: escalation.skill,
-                // An execute contract must cover the execute gate's capability;
-                // the caller cannot widen past what this escalation needs.
-                capabilities: ['execute'],
-                ...(isNonEmptyString(body.executor) ? { executor: body.executor } : {}),
-                limits: {
-                  maxChildTickets: limits.maxChildTickets as number,
-                  maxConcurrent: limits.maxConcurrent as number,
-                  windowEndsAt: limits.windowEndsAt,
-                },
-              },
-              { signer: deps.signer, ...(deps.now ? { now: deps.now } : {}) },
-            );
-            deps.delegationContracts!.add(contract);
-            deps.watches!.bindDelegation(watch.id, contract.id);
-            deps.delegationContractAudit?.({
-              at: contract.issuedAt,
-              decision: 'delegation-contract-issued',
-              contractId: contract.id,
-              grantedBy: contract.grantedBy,
-              skill: contract.skill,
-              ...(contract.executor ? { executor: contract.executor } : {}),
-              capabilities: contract.capabilities,
-              keyId: contract.keyId,
-              windowEndsAt: contract.limits.windowEndsAt,
-              maxChildTickets: contract.limits.maxChildTickets,
-              maxConcurrent: contract.limits.maxConcurrent,
-              reason: `approved from escalation ${id} (watch ${watch.id}${escalation.limitReason ? `, was ${escalation.limitReason}` : ''})`,
-            });
-            const approved = deps.oversight!.approve(
-              id,
-              isNonEmptyString(body.reason)
-                ? (body.reason)
-                : `new contract ${contract.id} bound to watch ${watch.id}`,
-            );
-            reply.code(201);
-            return { escalation: approved, contract, watch: deps.watches!.get(watch.id) };
-          } catch (thrown) {
-            if (thrown instanceof DelegationContractError) return error(reply, 400, 'invalid_request', thrown.message);
-            return mapRuntimeError(reply, thrown);
-          }
-        });
+        app.post('/api/escalations/:id/approve-contract', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.approveContractEscalation(deps, request, reply));
       }
 
       // H2 (E6.2): settle an intent-conflict by accepting a stance; writes the
       // operator's decision back into the aggregated result.
       if (deps.orchestrator) {
-        app.post('/api/escalations/:id/resolve', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const { id } = request.params as { id: string };
-          const body = (request.body ?? {}) as { stance?: unknown; note?: unknown };
-          if (typeof body.stance !== 'string' || body.stance.trim() === '') {
-            return error(reply, 400, 'invalid_request', 'body.stance is required');
-          }
-          const escalation = deps.oversight!.get(id);
-          if (!escalation) return error(reply, 404, 'not_found', `unknown escalation: ${id}`);
-          if (escalation.kind !== 'intent-conflict') {
-            return error(reply, 400, 'invalid_request', `escalation ${id} is ${escalation.kind}; use approve/reject`);
-          }
-          if (!escalation.intentId) return error(reply, 409, 'conflict', `escalation ${id} is not linked to an intent`);
-          const note = typeof body.note === 'string' ? body.note : undefined;
-          try {
-            const decided = deps.oversight!.decideConflict(id, body.stance, note);
-            const intent = deps.orchestrator!.resolveIntent(escalation.intentId, {
-              escalationId: id,
-              stance: body.stance,
-              ...(note ? { note } : {}),
-            });
-            return { escalation: decided, intent };
-          } catch (e) {
-            return mapRuntimeError(reply, e);
-          }
-        });
+        app.post('/api/escalations/:id/resolve', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => escalationsRoutes.resolveEscalation(deps, request, reply));
       }
     }
 
@@ -2076,133 +1498,26 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // E7: the connector face. Declarations are the minimum-privilege boundary,
       // so the operator can see what was declared, attempt the handshake and revoke
       // — but never read back the token a connector presents upstream.
-      app.get('/api/connectors', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { status?: unknown };
-        if (query.status !== undefined && !CONNECTOR_STATUSES.includes(query.status as ConnectorStatus)) {
-          return error(reply, 400, 'invalid_request', `query.status must be one of ${CONNECTOR_STATUSES.join(', ')}`);
-        }
-        return {
-          connectors: deps.connectorRegistry!
-            .list(query.status as ConnectorStatus | undefined)
-            .map(redactConnector),
-        };
-      });
+      app.get('/api/connectors', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => connectorsRoutes.listConnectors(deps, request, reply));
 
-      app.get('/api/connectors/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const record = deps.connectorRegistry!.get(id);
-        if (!record) return error(reply, 404, 'not_found', `unknown connector: ${id}`);
-        return redactConnector(record);
-      });
+      app.get('/api/connectors/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => connectorsRoutes.getConnector(deps, request, reply));
 
       // Declare takes the token in — that is the one place it is written, and the
       // response never echoes it.
-      app.post('/api/connectors', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as {
-          id?: unknown; name?: unknown; endpoint?: unknown; permissions?: unknown; token?: unknown;
-          command?: unknown; args?: unknown; env?: unknown;
-          envAllowList?: unknown; maxWallSeconds?: unknown;
-        };
-        if (!isNonEmptyString(body.id)) {
-          return error(reply, 400, 'invalid_request', 'body.id is required');
-        }
-        if (!isNonEmptyString(body.name)) {
-          return error(reply, 400, 'invalid_request', 'body.name is required');
-        }
-        if (!(Array.isArray(body.permissions) && body.permissions.every(c => typeof c === 'string'))) {
-          return error(reply, 400, 'invalid_request', 'body.permissions must be an array of permission claims');
-        }
-        if (body.token !== undefined && !isNonEmptyString(body.token)) {
-          return error(reply, 400, 'invalid_request', 'body.token must be a string');
-        }
-        const hasEndpoint = isNonEmptyString(body.endpoint);
-        const hasCommand = isNonEmptyString(body.command);
-        if (!hasEndpoint && !hasCommand) {
-          return error(reply, 400, 'invalid_request', 'one of body.endpoint (http) or body.command (stdio) is required');
-        }
-        if (hasEndpoint && hasCommand) {
-          return error(reply, 400, 'invalid_request', 'body.endpoint and body.command are mutually exclusive');
-        }
-        if (body.args !== undefined && !(Array.isArray(body.args) && body.args.every(a => typeof a === 'string'))) {
-          return error(reply, 400, 'invalid_request', 'body.args must be an array of strings');
-        }
-        if (body.env !== undefined && !(typeof body.env === 'object' && body.env !== null
-          && Object.entries(body.env).every(([k, v]) => typeof k === 'string' && typeof v === 'string'))) {
-          return error(reply, 400, 'invalid_request', 'body.env must be an object of string values');
-        }
-        if (body.envAllowList !== undefined
-          && !(Array.isArray(body.envAllowList)
-            && body.envAllowList.every(v => typeof v === 'string' && v.trim().length > 0))) {
-          return error(reply, 400, 'invalid_request', 'body.envAllowList must be an array of non-empty strings');
-        }
-        if (body.maxWallSeconds !== undefined
-          && !(typeof body.maxWallSeconds === 'number'
-            && Number.isFinite(body.maxWallSeconds) && body.maxWallSeconds > 0)) {
-          return error(reply, 400, 'invalid_request', 'body.maxWallSeconds must be a finite positive number');
-        }
-        try {
-          const record = deps.connectorRegistry!.declare({
-            id: body.id,
-            name: body.name,
-            ...(hasEndpoint ? { endpoint: body.endpoint as string } : {}),
-            ...(hasCommand
-              ? {
-                  command: body.command as string,
-                  ...(Array.isArray(body.args) ? { args: body.args } : {}),
-                  ...(body.env ? { env: body.env as Record<string, string> } : {}),
-                  ...(Array.isArray(body.envAllowList) ? { envAllowList: body.envAllowList as string[] } : {}),
-                  ...(typeof body.maxWallSeconds === 'number' ? { maxWallSeconds: body.maxWallSeconds } : {}),
-                }
-              : {}),
-            permissions: body.permissions,
-            ...(isNonEmptyString(body.token) ? { token: body.token } : {}),
-          });
-          return reply.code(201).send(redactConnector(record));
-        } catch (e) {
-          return mapConnectorError(reply, e, 400);
-        }
-      });
+      app.post('/api/connectors', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => connectorsRoutes.declareConnector(deps, request, reply));
 
       // Connect runs the MCP handshake. A connector that cannot be reached or
       // negotiated with is a bad gateway — the upstream failed, not the request.
-      app.post('/api/connectors/:id/connect', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        try {
-          const record = await deps.connectorRegistry!.connect(id);
-          return redactConnector(record);
-        } catch (e) {
-          return mapConnectorError(reply, e, 502);
-        }
-      });
+      app.post('/api/connectors/:id/connect', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => connectorsRoutes.connectConnector(deps, request, reply));
 
-      app.delete('/api/connectors/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        try {
-          return redactConnector(deps.connectorRegistry!.revoke(id));
-        } catch (e) {
-          return mapConnectorError(reply, e, 400);
-        }
-      });
+      app.delete('/api/connectors/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => connectorsRoutes.revokeConnector(deps, request, reply));
 
       // Active work 47 §E-4: invoke a discovered tool. The registry already
       // bounds the call to the handshake capability list (narrowed by the
       // declaration's minimum-privilege boundary), so a tool the server never
       // advertised cannot be reached. An upstream failure is a bad gateway —
       // the connected system failed, not the request.
-      app.post('/api/connectors/:id/tools/:name/call', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id, name } = request.params as { id: string; name: string };
-        const body = (request.body ?? {}) as { arguments?: unknown };
-        if (body.arguments !== undefined && (typeof body.arguments !== 'object' || body.arguments === null || Array.isArray(body.arguments))) {
-          return error(reply, 400, 'invalid_request', 'body.arguments must be an object');
-        }
-        try {
-          const result = await deps.connectorRegistry!.callTool(id, name, body.arguments as Record<string, unknown> | undefined);
-          return { result };
-        } catch (e) {
-          if (e instanceof ConnectorError) return mapConnectorError(reply, e, 400);
-          return mapConnectorError(reply, e, 502);
-        }
-      });
+      app.post('/api/connectors/:id/tools/:name/call', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => connectorsRoutes.callConnectorTool(deps, request, reply));
     }
 
     if (deps.decisionStatus) {
@@ -2277,145 +1592,24 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // E6.4: the data domains as the operator sees them — what is mounted and at
       // which tenant level, what is authorized across the personal/enterprise
       // edge, and whether one specific crossing would be allowed right now.
-      const dataDomainScopeOf = (dataDomainId: string) =>
-        deps.dataDomainStore!.connections().find(entry => entry.dataDomainId === dataDomainId);
 
-      app.get('/api/domains', { preHandler: requireBearer }, async () => {
-        const dataDomains = [];
-        for (const connection of deps.dataDomainStore!.connections()) {
-          const manifest = await deps.dataDomainStore!.manifest(connection.dataDomainId);
-          dataDomains.push({
-            dataDomainId: connection.dataDomainId,
-            type: connection.type,
-            ...(connection.tenant ? { tenant: connection.tenant } : {}),
-            readOnly: connection.readOnly,
-            itemCount: manifest.itemCount,
-            contentDigest: manifest.contentDigest,
-          });
-        }
-        return { dataDomains, grants: deps.domainGrants!.list() };
-      });
+      app.get('/api/domains', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.listDomains(deps, request, reply));
 
       // Dry run: answer "would this be allowed" without touching dataDomain content,
       // so an operator can check a boundary before a task trips over it.
-      app.get('/api/domains/access', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { dataDomainId?: unknown; subject?: unknown; kind?: unknown; tenant?: unknown; access?: unknown };
-        if (!isNonEmptyString(query.dataDomainId)) return error(reply, 400, 'invalid_request', 'query.dataDomainId is required');
-        if (!isNonEmptyString(query.subject)) return error(reply, 400, 'invalid_request', 'query.subject is required');
-        if (query.kind !== 'executor' && query.kind !== 'agent' && query.kind !== 'operator') {
-          return error(reply, 400, 'invalid_request', 'query.kind must be operator | executor | agent');
-        }
-        if (query.access !== undefined && query.access !== 'read' && query.access !== 'write') {
-          return error(reply, 400, 'invalid_request', 'query.access must be read | write');
-        }
-        const dataDomain = dataDomainScopeOf(query.dataDomainId);
-        if (!dataDomain) return error(reply, 404, 'not_found', `dataDomain not connected: ${query.dataDomainId}`);
-        let actor: DataDomainActor;
-        try {
-          actor = buildActor(query.kind, query.subject, query.tenant);
-        } catch (e) {
-          return error(reply, 400, 'invalid_request', (e as Error).message);
-        }
-        return decideDataDomainAccess({
-          actor,
-          dataDomain,
-          access: (query.access ?? 'read'),
-          grants: deps.domainGrants!.list(),
-        });
-      });
+      app.get('/api/domains/access', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.probeDomainAccess(deps, request, reply));
 
-      app.post('/api/domains/grants', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        for (const field of ['subject', 'dataDomainId', 'grantedBy'] as const) {
-          if (!isNonEmptyString(body[field])) {
-            return error(reply, 400, 'invalid_request', `body.${field} is required`);
-          }
-        }
-        if (body.access !== 'read' && body.access !== 'write') {
-          return error(reply, 400, 'invalid_request', 'body.access must be "read" or "write"');
-        }
-        if (body.expiresAt !== undefined && (typeof body.expiresAt !== 'string' || Number.isNaN(Date.parse(body.expiresAt)))) {
-          return error(reply, 400, 'invalid_request', 'body.expiresAt must be an ISO date string');
-        }
-        const dataDomain = dataDomainScopeOf(body.dataDomainId as string);
-        if (!dataDomain) return error(reply, 404, 'not_found', `dataDomain not connected: ${String(body.dataDomainId)}`);
-        // A grant only ever opens personal -> enterprise. Asking for one against
-        // a personal dataDomain has no meaning: the other direction is never grantable.
-        if (dataDomain.type !== 'enterprise') {
-          return error(reply, 400, 'invalid_request', `grants authorize enterprise dataDomains, not '${dataDomain.type}' dataDomains`);
-        }
-        try {
-          const grant = deps.domainGrants!.issue({
-            subject: body.subject as string,
-            dataDomainId: body.dataDomainId as string,
-            access: body.access,
-            grantedBy: body.grantedBy as string,
-            ...(isNonEmptyString(body.reason) ? { reason: body.reason } : {}),
-            ...(typeof body.expiresAt === 'string' ? { expiresAt: body.expiresAt } : {}),
-            ...(isNonEmptyString(body.grantId) ? { grantId: body.grantId } : {}),
-            ...(isNonEmptyString(body.nonce) ? { nonce: body.nonce } : {}),
-          });
-          reply.code(201);
-          return grant;
-        } catch (thrown) {
-          return mapGrantError(reply, thrown);
-        }
-      });
+      app.post('/api/domains/grants', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.issueDomainGrant(deps, request, reply));
 
-      app.delete('/api/domains/grants/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        try {
-          return deps.domainGrants!.revoke(id);
-        } catch (thrown) {
-          return mapGrantError(reply, thrown);
-        }
-      });
+      app.delete('/api/domains/grants/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.revokeDomainGrant(deps, request, reply));
 
       // deferred #17: explicit dataDomain boundary mutations. Before these, re-scoping
       // a tenant or tearing down a dataDomain had no executable path short of editing
       // runtime.json. disconnect removes a mount; retargetTenant re-scopes an
       // enterprise dataDomain's tenant with a compare-swap guard against stale "from".
-      app.post('/api/dataDomains/:id/disconnect', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const dataDomain = dataDomainScopeOf(id);
-        if (!dataDomain) return error(reply, 404, 'not_found', `dataDomain not connected: ${id}`);
-        await deps.dataDomainStore!.disconnect(id);
-        deps.dataDomainAudit?.({
-          ts: new Date().toISOString(),
-          executor: 'operator',
-          decision: 'dataDomain-disconnected',
-          dataDomain: dataDomain.type,
-          detail: `disconnected dataDomain ${id} (${dataDomain.type}${dataDomain.tenant ? ` tenant=${formatTenant(dataDomain.tenant)}` : ''})`,
-        });
-        return { dataDomainId: id, disconnected: true };
-      });
+      app.post('/api/dataDomains/:id/disconnect', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.disconnectDataDomain(deps, request, reply));
 
-      app.post('/api/dataDomains/:id/retarget-tenant', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        if (!isNonEmptyString(body.from)) return error(reply, 400, 'invalid_request', 'body.from is required');
-        if (!isNonEmptyString(body.to)) return error(reply, 400, 'invalid_request', 'body.to is required');
-        const dataDomain = dataDomainScopeOf(id);
-        if (!dataDomain) return error(reply, 404, 'not_found', `dataDomain not connected: ${id}`);
-        if (dataDomain.type !== 'enterprise') {
-          return error(reply, 400, 'invalid_request', `only enterprise dataDomains carry a tenant scope, not '${dataDomain.type}'`);
-        }
-        try {
-          await deps.dataDomainStore!.retargetTenant(id, body.from, body.to);
-        } catch (thrown) {
-          if (thrown instanceof DataDomainError) return error(reply, 409, 'conflict', thrown.message);
-          throw thrown;
-        }
-        const updated = dataDomainScopeOf(id);
-        deps.dataDomainAudit?.({
-          ts: new Date().toISOString(),
-          executor: 'operator',
-          decision: 'dataDomain-tenant-retargeted',
-          dataDomain: dataDomain.type,
-          detail: `retargeted ${id} tenant ${body.from} -> ${body.to}`,
-        });
-        return { dataDomainId: id, ...(updated?.tenant ? { tenant: updated.tenant } : {}) };
-      });
+      app.post('/api/dataDomains/:id/retarget-tenant', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.retargetDataDomainTenant(deps, request, reply));
     }
 
     if (deps.dataDomainStore && deps.operatorGrantLedger) {
@@ -2423,52 +1617,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // dataDomain. The runtime signs it and owns the nonce ledger, so a caller can
       // neither author its own authorization nor replay one it already spent -
       // which is what the shape-only check before this endpoint allowed.
-      app.post('/api/dataDomain/write-grants', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        if (!isNonEmptyString(body.dataDomainId)) return error(reply, 400, 'invalid_request', 'body.dataDomainId is required');
-        if (!isNonEmptyString(body.grantedBy)) return error(reply, 400, 'invalid_request', 'body.grantedBy is required');
-        if (body.reason !== undefined && !isNonEmptyString(body.reason)) {
-          return error(reply, 400, 'invalid_request', 'body.reason must be a string');
-        }
-        if (body.ttlSeconds !== undefined && (typeof body.ttlSeconds !== 'number' || !Number.isFinite(body.ttlSeconds) || body.ttlSeconds <= 0)) {
-          return error(reply, 400, 'invalid_request', 'body.ttlSeconds must be a positive number of seconds');
-        }
-        const dataDomain = deps.dataDomainStore!.connections().find(entry => entry.dataDomainId === body.dataDomainId);
-        if (!dataDomain) return error(reply, 404, 'not_found', `dataDomain not connected: ${String(body.dataDomainId)}`);
-        // Personal dataDomains are writable by their owner without a credential; asking
-        // for one means the caller pointed at the wrong dataDomain.
-        if (dataDomain.type !== 'enterprise') {
-          return error(reply, 400, 'invalid_request', `write grants authorize enterprise dataDomains, not '${dataDomain.type}' dataDomains`);
-        }
-        if (dataDomain.readOnly) {
-          return error(reply, 409, 'conflict', `dataDomain is connected read-only; no grant can authorize a write into it: ${dataDomain.dataDomainId}`);
-        }
-        try {
-          const grant = await issueOperatorWriteGrant(
-            {
-              dataDomainId: dataDomain.dataDomainId,
-              grantedBy: body.grantedBy,
-              ...(isNonEmptyString(body.reason) ? { reason: body.reason } : {}),
-              ...(typeof body.ttlSeconds === 'number' ? { ttlMs: body.ttlSeconds * 1000 } : {}),
-            },
-            { signer: deps.signer, ...(deps.now ? { now: deps.now } : {}) },
-          );
-          deps.operatorGrantAudit?.({
-            at: grant.grantedAt,
-            decision: 'operator-grant-issued',
-            dataDomainId: grant.dataDomainId,
-            grantedBy: grant.grantedBy,
-            keyId: grant.keyId,
-            expiresAt: grant.expiresAt,
-            ...(grant.reason ? { reason: grant.reason } : {}),
-          });
-          reply.code(201);
-          return { grant, authority: deps.operatorGrantAuthority ?? 'signed', spentNonces: deps.operatorGrantLedger!.size };
-        } catch (thrown) {
-          if (thrown instanceof OperatorGrantError) return error(reply, 400, 'invalid_request', thrown.message);
-          throw thrown;
-        }
-      });
+      app.post('/api/dataDomain/write-grants', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.issueWriteGrant(deps, request, reply));
     }
 
     // deferred #33: issue a one-time, bounded execution delegation. The dispatch
@@ -2476,160 +1625,20 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // ready; issuing, auditing and persisting spent nonces do not depend on it.
     // The signer is a required dependency of this face, so the route is always
     // mounted once the internal token is; its mounting condition is the token.
-    app.post('/api/execution-delegations', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      if (!isNonEmptyString(body.grantedBy)) return error(reply, 400, 'invalid_request', 'body.grantedBy is required');
-      if (!isNonEmptyString(body.skill)) return error(reply, 400, 'invalid_request', 'body.skill is required');
-      if (!Array.isArray(body.capabilities) || body.capabilities.some(c => !isNonEmptyString(c))) {
-        return error(reply, 400, 'invalid_request', 'body.capabilities must be a non-empty array of strings');
-      }
-      if (body.executor !== undefined && !isNonEmptyString(body.executor)) {
-        return error(reply, 400, 'invalid_request', 'body.executor must be a non-empty string');
-      }
-      if (body.reason !== undefined && !isNonEmptyString(body.reason)) {
-        return error(reply, 400, 'invalid_request', 'body.reason must be a string');
-      }
-      if (body.ttlSeconds !== undefined && (typeof body.ttlSeconds !== 'number' || !Number.isFinite(body.ttlSeconds) || body.ttlSeconds <= 0)) {
-        return error(reply, 400, 'invalid_request', 'body.ttlSeconds must be a positive number of seconds');
-      }
-      try {
-        const delegation = await issueExecutionDelegation(
-          {
-            grantedBy: body.grantedBy,
-            skill: body.skill,
-            capabilities: body.capabilities as string[],
-            ...(isNonEmptyString(body.executor) ? { executor: body.executor } : {}),
-            ...(isNonEmptyString(body.reason) ? { reason: body.reason } : {}),
-            ...(typeof body.ttlSeconds === 'number' ? { ttlMs: body.ttlSeconds * 1000 } : {}),
-          },
-          { signer: deps.signer, ...(deps.now ? { now: deps.now } : {}) },
-        );
-        deps.executionDelegationAudit?.({
-          at: delegation.issuedAt,
-          decision: 'execution-delegation-issued',
-          grantedBy: delegation.grantedBy,
-          skill: delegation.skill,
-          ...(delegation.executor ? { executor: delegation.executor } : {}),
-          capabilities: delegation.capabilities,
-          keyId: delegation.keyId,
-          nonce: delegation.nonce,
-          expiresAt: delegation.expiresAt,
-          ...(delegation.reason ? { reason: delegation.reason } : {}),
-        });
-        reply.code(201);
-        return { delegation };
-      } catch (thrown) {
-        if (thrown instanceof ExecutionDelegationError) return error(reply, 400, 'invalid_request', thrown.message);
-        throw thrown;
-      }
-    });
+    app.post('/api/execution-delegations', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => dataDomainRoutes.createExecutionDelegation(deps, request, reply));
 
     // Self-host loop step 5: issue a bounded, signed delegation contract that a
     // watch derives one-time execute tickets from later, with nobody present.
     // The signer is a required dependency of this face and the route is bearer
     // protected, so only the operator can widen unattended authority.
     if (deps.delegationContracts) {
-      app.post('/api/delegation-contracts', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        if (!isNonEmptyString(body.grantedBy)) return error(reply, 400, 'invalid_request', 'body.grantedBy is required');
-        if (!isNonEmptyString(body.skill)) return error(reply, 400, 'invalid_request', 'body.skill is required');
-        if (!Array.isArray(body.capabilities) || body.capabilities.length === 0 || body.capabilities.some(c => !isNonEmptyString(c))) {
-          return error(reply, 400, 'invalid_request', 'body.capabilities must be a non-empty array of strings');
-        }
-        if (body.executor !== undefined && !isNonEmptyString(body.executor)) {
-          return error(reply, 400, 'invalid_request', 'body.executor must be a non-empty string');
-        }
-        if (body.reason !== undefined && !isNonEmptyString(body.reason)) {
-          return error(reply, 400, 'invalid_request', 'body.reason must be a string');
-        }
-        const limits = body.limits as Record<string, unknown> | undefined;
-        if (!limits || typeof limits !== 'object') {
-          return error(reply, 400, 'invalid_request', 'body.limits { maxChildTickets, maxConcurrent, windowEndsAt } is required');
-        }
-        if (!Number.isInteger(limits.maxChildTickets) || (limits.maxChildTickets as number) <= 0) {
-          return error(reply, 400, 'invalid_request', 'body.limits.maxChildTickets must be a positive integer');
-        }
-        if (!Number.isInteger(limits.maxConcurrent) || (limits.maxConcurrent as number) <= 0) {
-          return error(reply, 400, 'invalid_request', 'body.limits.maxConcurrent must be a positive integer');
-        }
-        if ((limits.maxConcurrent as number) > (limits.maxChildTickets as number)) {
-          return error(reply, 400, 'invalid_request', 'body.limits.maxConcurrent cannot exceed maxChildTickets');
-        }
-        if (!isNonEmptyString(limits.windowEndsAt) || Number.isNaN(Date.parse(limits.windowEndsAt))) {
-          return error(reply, 400, 'invalid_request', 'body.limits.windowEndsAt must be a parseable future date');
-        }
-        try {
-          const contract = await issueDelegationContract(
-            {
-              grantedBy: body.grantedBy,
-              skill: body.skill,
-              capabilities: body.capabilities as string[],
-              ...(isNonEmptyString(body.executor) ? { executor: body.executor } : {}),
-              limits: {
-                maxChildTickets: limits.maxChildTickets as number,
-                maxConcurrent: limits.maxConcurrent as number,
-                windowEndsAt: limits.windowEndsAt,
-              },
-            },
-            { signer: deps.signer, ...(deps.now ? { now: deps.now } : {}) },
-          );
-          deps.delegationContracts!.add(contract);
-          deps.delegationContractAudit?.({
-            at: contract.issuedAt,
-            decision: 'delegation-contract-issued',
-            contractId: contract.id,
-            grantedBy: contract.grantedBy,
-            skill: contract.skill,
-            ...(contract.executor ? { executor: contract.executor } : {}),
-            capabilities: contract.capabilities,
-            keyId: contract.keyId,
-            windowEndsAt: contract.limits.windowEndsAt,
-            maxChildTickets: contract.limits.maxChildTickets,
-            maxConcurrent: contract.limits.maxConcurrent,
-            ...(isNonEmptyString(body.reason) ? { reason: body.reason } : {}),
-          });
-          reply.code(201);
-          return { contract };
-        } catch (thrown) {
-          if (thrown instanceof DelegationContractError) return error(reply, 400, 'invalid_request', thrown.message);
-          throw thrown;
-        }
-      });
+      app.post('/api/delegation-contracts', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => delegationRoutes.createDelegationContract(deps, request, reply));
 
-      app.get('/api/delegation-contracts', { preHandler: requireBearer }, async () => {
-        return { contracts: deps.delegationContracts!.list() };
-      });
+      app.get('/api/delegation-contracts', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => delegationRoutes.listDelegationContracts(deps, request, reply));
 
-      app.get('/api/delegation-contracts/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const contract = deps.delegationContracts!.get(id);
-        if (!contract) return error(reply, 404, 'not_found', `unknown delegation contract: ${id}`);
-        return { contract };
-      });
+      app.get('/api/delegation-contracts/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => delegationRoutes.getDelegationContract(deps, request, reply));
 
-      app.delete('/api/delegation-contracts/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const existing = deps.delegationContracts!.get(id);
-        if (!existing) return error(reply, 404, 'not_found', `unknown delegation contract: ${id}`);
-        const at = (deps.now ?? (() => new Date()))();
-        if (!deps.delegationContracts!.revoke(id, at)) {
-          return error(reply, 409, 'conflict', `delegation contract already revoked: ${id}`);
-        }
-        deps.delegationContractAudit?.({
-          at: at.toISOString(),
-          decision: 'delegation-contract-revoked',
-          contractId: existing.id,
-          grantedBy: existing.grantedBy,
-          skill: existing.skill,
-          ...(existing.executor ? { executor: existing.executor } : {}),
-          capabilities: existing.capabilities,
-          keyId: existing.keyId,
-          windowEndsAt: existing.limits.windowEndsAt,
-          maxChildTickets: existing.limits.maxChildTickets,
-          maxConcurrent: existing.limits.maxConcurrent,
-        });
-        return { contract: deps.delegationContracts!.get(id) };
-      });
+      app.delete('/api/delegation-contracts/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => delegationRoutes.revokeDelegationContract(deps, request, reply));
     }
 
     // Self-host loop, operator face for the trigger primitive: watches are
@@ -2637,108 +1646,13 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // caller-driven POST - the runtime holds no timers, so the cadence stays
     // with the operator's scheduler (design-self-host-loop §3.2).
     if (deps.watches) {
-      app.post('/api/watches', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        const predicate = body.predicate as Record<string, unknown> | undefined;
-        const intent = body.intent as Record<string, unknown> | undefined;
-        const budget = body.budget as Record<string, unknown> | undefined;
-        if (!predicate || typeof predicate !== 'object') {
-          return error(reply, 400, 'invalid_request', 'body.predicate { source, op, field, value? } is required');
-        }
-        if (!intent || typeof intent !== 'object') {
-          return error(reply, 400, 'invalid_request', 'body.intent { skill, subject, mode, maxFanOut } is required');
-        }
-        if (!budget || typeof budget !== 'object') {
-          return error(reply, 400, 'invalid_request', 'body.budget { fires, executes } is required');
-        }
-        const dataDomain = body.dataDomain;
-        if (dataDomain !== 'personal' && dataDomain !== 'enterprise') {
-          return error(reply, 400, 'invalid_request', "body.dataDomain must be 'personal' or 'enterprise'");
-        }
-        const mode = intent.mode;
-        if (mode !== 'plan' && mode !== 'execute') {
-          return error(reply, 400, 'invalid_request', "body.intent.mode must be 'plan' or 'execute'");
-        }
-        if (!isNonEmptyString(intent.skill)) {
-          return error(reply, 400, 'invalid_request', 'body.intent.skill is required');
-        }
-        if (!isNonEmptyString(intent.subject)) {
-          return error(reply, 400, 'invalid_request', 'body.intent.subject is required');
-        }
-        const maxFanOut = intent.maxFanOut;
-        if (!Number.isInteger(maxFanOut) || (maxFanOut as number) < 1) {
-          return error(reply, 400, 'invalid_request', 'body.intent.maxFanOut must be a positive integer');
-        }
-        if (!Number.isInteger(body.intervalSeconds) || (body.intervalSeconds as number) <= 0) {
-          return error(reply, 400, 'invalid_request', 'body.intervalSeconds must be a positive integer');
-        }
-        if (!Number.isInteger(budget.fires) || (budget.fires as number) <= 0) {
-          return error(reply, 400, 'invalid_request', 'body.budget.fires must be a positive integer');
-        }
-        if (!Number.isInteger(budget.executes) || (budget.executes as number) < 0) {
-          return error(reply, 400, 'invalid_request', 'body.budget.executes must be a non-negative integer');
-        }
-        const p = predicate;
-        const i = intent;
-        try {
-          const watch = deps.watches!.register({
-            owner: isNonEmptyString(body.owner) ? (body.owner) : 'operator',
-            dataDomain,
-            ...(isNonEmptyString(body.dataDomainId) ? { dataDomainId: body.dataDomainId } : {}),
-            ...(body.connector !== undefined ? { connector: body.connector as { id: string; tool: string; args?: Record<string, unknown> } } : {}),
-            predicate: {
-              source: p.source as never,
-              op: p.op as never,
-              field: typeof p.field === 'string' ? p.field : '',
-              ...(p.value !== undefined ? { value: p.value as string | number } : {}),
-            },
-            intent: {
-              skill: i.skill as string,
-              subject: i.subject as string,
-              mode,
-              maxFanOut: maxFanOut as number,
-            },
-            intervalSeconds: body.intervalSeconds as number,
-            startsAt: isNonEmptyString(body.startsAt) ? (body.startsAt) : (deps.now ?? (() => new Date()))().toISOString(),
-            expiresAt: isNonEmptyString(body.expiresAt)
-              ? (body.expiresAt)
-              : new Date((deps.now ?? (() => new Date()))().getTime() + 7 * 24 * 3600_000).toISOString(),
-            budget: {
-              fires: budget.fires as number,
-              executes: budget.executes as number,
-            },
-            ...(isNonEmptyString(body.delegationId) ? { delegationId: body.delegationId } : {}),
-          });
-          reply.code(201);
-          return { watch };
-        } catch (thrown) {
-          if (thrown instanceof WatchError) return error(reply, 400, 'invalid_request', thrown.message);
-          throw thrown;
-        }
-      });
+      app.post('/api/watches', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => watchesRoutes.registerWatch(deps, request, reply));
 
-      app.get('/api/watches', { preHandler: requireBearer }, async () => {
-        return { watches: deps.watches!.list() };
-      });
+      app.get('/api/watches', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => watchesRoutes.listWatches(deps, request, reply));
 
-      app.get('/api/watches/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const watch = deps.watches!.get(id);
-        if (!watch) return error(reply, 404, 'not_found', `unknown watch: ${id}`);
-        return { watch };
-      });
+      app.get('/api/watches/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => watchesRoutes.getWatch(deps, request, reply));
 
-      app.delete('/api/watches/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const existing = deps.watches!.get(id);
-        if (!existing) return error(reply, 404, 'not_found', `unknown watch: ${id}`);
-        // disable() and revoke() both settle enabled=false; a second revoke on a
-        // settled row is a conflict, not a fresh lifecycle act.
-        if (!existing.enabled) {
-          return error(reply, 409, 'conflict', `watch already settled: ${id}`);
-        }
-        return { watch: deps.watches!.revoke(id) };
-      });
+      app.delete('/api/watches/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => watchesRoutes.revokeWatch(deps, request, reply));
     }
 
     // The operator's scheduler calls this - cron curling it every interval is
@@ -2747,12 +1661,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // the trigger was not assembled, so "routed" and "assembled" are
     // distinguishable from outside (the same probe the DAG face uses).
     if (deps.watches) {
-      app.post('/api/watch-tick', { preHandler: requireServiceScope('zeus:watch:write') }, async (_request: FastifyRequest, reply: FastifyReply) => {
-        if (!deps.runWatchTick) {
-          return error(reply, 503, 'not_assembled', 'watch tick is not assembled in this process');
-        }
-        return { report: await deps.runWatchTick() };
-      });
+      app.post('/api/watch-tick', { preHandler: requireServiceScope('zeus:watch:write') }, (request: FastifyRequest, reply: FastifyReply) => watchesRoutes.runWatchTick(deps, request, reply));
     }
 
     // Decision API v1 (Tier0 T-M1-06, design §4.2): graded business decisions,
