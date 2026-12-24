@@ -63,6 +63,8 @@
 | P4-22 | 定时任务触发模型 v2：事件触发最小闭环（首批 `board.task.review`） | done | p1 | self | 下一批可扩事件目录或做入站 webhook（不与 decision-webhook 混用） | 触发类型 `schedule`/`event` + 封闭事件目录 + 去重键（事件名@本次发生）+ 事件上下文进指令；迁移 0039 落 `trigger_kind`/`event_name`；看板改列经 `onStatusChange` 广播、`scheduled-board-events.ts` 翻译、`ScheduledEventTrigger` 派发（失败写 run 不重放）；控制台可选触发方式与事件；新增测试 45 例（模型 7 / 派发 9 / store 5 / HTTP 4 / 看板 4 / 执行器 2 / 集成 4 / 控制台 5 / prompts 5），全量基线 3845 → 3890；设计稿 `docs/design-scheduled-triggers.md` | 2026-12-24 |
 | P4-23 | 定时任务运行生命周期：跑的时候看得见（running → done/failed） | done | p1 | self | 下一批可做：控制台自动轮询运行中的行、事件目录再扩一类、并发护栏 | run 行在运行时开始就落库（`status='running'`），结束后结算为 `done`/`failed`；任务行 `running_since` 标记「此刻有火在飞」；三条触发路径（定时／事件／手动）统一；失败分类加第八类 `interrupted`；boot reconcile 把上次进程遗留的 `running` 行归为 `failed`/`interrupted`（不留永远不会结束的「运行中」）；运行中的 run 不可导出（409 `SCHEDULED_RUN_RUNNING`）；迁移 0040 落 `status` 与 `running_since`。真机验证：卡移入待评审 1 秒后历史即出现 `running` 行、运行中的 run 导出 409、植入 `running` 行重启后被 reconcile 成 `interrupted`；残留已清理 | 2026-12-24 |
 | P4-24 | 同一任务同时只跑一个（单飞护栏）+ 控制台运行中自动轮询 | done | p1 | self | 下一批可做：事件目录再扩一类（卡片完成）、入站 webhook 设计 | 新增 `scheduled-fire-guard.ts`（进程内 in-flight 集合 + 任务行 `running_since` 双重真相）：手动跑撞上正在跑的任务 → 409 `SCHEDULED_PROMPT_RUNNING`（不排队）；定时路径这一轮跳过、窗口仍开着下个 tick 补上；事件路径丢弃本次发生并计入 `skipped`；控制台在有任务在跑时每 3 秒自动刷新列表。真机：事件触发在跑时手动跑返回 409。测试 +12 例（护栏 5 / runner 2 / 派发器 2 / HTTP 2 / 控制台 1） | 2026-12-24 |
+| P4-25 | 事件目录再扩一类：卡片完成 `board.task.done` | done | p1 | self | 下一批可做：入站 webhook 设计（不与 decision-webhook 混用） | 事件注册表 `SCHEDULED_EVENTS` 加 `board.task.done`；`scheduled-board-events.ts` 卡片进 `done` 列映射为完成事件；新增 `scheduled-board-events.test.ts` 5 例 + `scheduled-event-board.test.ts` 补完成事件全链 2 例；设计文档同步 | 2026-12-24 |
+| P4-26 | chat 保留策略节流日志 | done | p2 | self | - | 两个 chat store 加 `onTrim` 回调（裁剪真的删行才触发）；serve 接按「会话×类型」60 秒节流的 `chat-retention` 日志，量涨时可见该调哪个旋钮 | 2026-12-24 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
@@ -161,6 +163,20 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-24 事件目录再扩一类：卡片完成 `board.task.done`
+
+- **做什么**：把「事件触发」这层抽象从一种事件压成两种，验证目录可扩展。事件注册表 `SCHEDULED_EVENTS` 加 `board.task.done`（卡片进入「完成」列）。
+- **做法**：`scheduled-board-events.ts` 的 `boardStatusEvent` 从「只认 in_review」改成「in_review → review、done → done」两路映射，去重键仍是 `卡片号@改列时刻`（`done` 是终态但个人卡可重开，每次进列都是新一次发生）；控制台事件下拉由服务端下发，自动多出「卡片完成」无需改页面（有守卫测试盯着不硬编码）。
+- **测试**：新增 7 例——`scheduled-board-events.test.ts` 5（review/done/无关列/无组织/二次进列新发生）+ `scheduled-event-board.test.ts` 完成事件全链 2（done 唤起 done 任务并落 `trigger='event'` / review 移动不误触 done 任务）；`scheduled-triggers.test.ts` 补 `board.task.done` 解析断言。
+- **门禁**：typecheck ✅、eslint 改动文件 0 error、全量 **362 文件 / 3927 项** 绿（基线 3918，+9 含 P4-26）、doc-consistency 18/18、operator-surface 10/10、config-surface 3/3；`npm run build` 过。
+
+## 2026-12-24 chat 保留策略节流日志（可观测面）
+
+- **做什么**：`ZEUS_CHAT_EVENT_KEEP` / `ZEUS_CHAT_MESSAGE_KEEP` 此前只验证了「会裁剪」，没有裁剪日志——量涨起来只能靠猜该调哪个旋钮。补一条节流日志，比做长跑压测划算。
+- **做法**：`ChatRetentionOptions` 加 `onTrim` 回调（只在裁剪真的删行时触发）；`MemoryChatStore` / `SqliteChatStore` 两个实现都在 trim 后上报 `{conversationId, kind, dropped, keep}`；`serve.ts` 接一个按「会话×类型」60 秒节流的 `chat-retention` info 日志（一个话多的会话到顶后每次 append 都裁 1 条，不节流会刷屏）。
+- **测试**：新增 2 例——`chat-store.test.ts` 1（内存 store 裁剪才上报、未到顶不上报）+ `sqlite-chat-store.test.ts` 1（SQLite store 上报 dropped/keep）。
+- **门禁**：见 P4-25 同批（全量 362 文件 / 3927 项绿）。
 
 ## 2026-12-24 同一任务同时只跑一个（单飞护栏）+ 控制台运行中自动轮询
 
