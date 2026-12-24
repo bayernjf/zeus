@@ -28,6 +28,11 @@ export const SCHEDULED_EVENTS = {
     label: '卡片进入待评审',
     description: '看板上的卡片进入「待评审」列时触发一次。',
   },
+  'board.task.done': {
+    name: 'board.task.done',
+    label: '卡片完成',
+    description: '看板上的卡片进入「完成」列时触发一次。',
+  },
 } as const;
 
 export type ScheduledEventName = keyof typeof SCHEDULED_EVENTS;

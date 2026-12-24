@@ -1004,9 +1004,9 @@ async function main(): Promise<void> {
               error: error instanceof Error ? error.message : String(error),
             }),
         });
-        // A card entering the review column is the one event the first batch
-        // ships. The adapter decides what a column change means; the
-        // dispatcher decides which prompts answer it.
+        // The adapter decides what a column change means (a card entering
+        // review or done becomes an event); the dispatcher decides which
+        // prompts answer it.
         onBoardStatusChange = change => {
           const event = boardStatusEvent(change);
           if (!event) return;
