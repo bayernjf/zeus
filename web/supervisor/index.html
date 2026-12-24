@@ -60,6 +60,7 @@
   .panel h2 { margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; letter-spacing: .05em; }
   .panel h2 .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
   .panel h2 .h2-action { margin-left: 0; flex: none; text-decoration: none; }
+  .org-card-title { margin: 0; font-size: 12px; font-weight: 650; color: var(--text-2); letter-spacing: .05em; }
   .advanced-panel { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
   .advanced-panel > summary { cursor: pointer; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; list-style: none; }
   .advanced-panel > summary::-webkit-details-marker { display: none; }
@@ -952,7 +953,7 @@
     <!-- ===== 视图：组织（team / employee，操作者写面；P3-09 迁 v1，P4-28 补写面） ===== -->
     <section id="view-org" hidden>
       <div class="panel">
-        <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span><span class="h2-actions" style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button><a class="btn small" href="#/runtimes" data-i18n="org.newEmployee">＋ 新建员工</a></span></h2>
+        <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span><span class="h2-actions" style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button><button class="btn small" data-act="org-new-employee" data-i18n="org.newEmployee">＋ 新建员工</button></span></h2>
         <div class="body" style="padding-bottom:0"><p class="hint" style="margin:0 0 10px" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p></div>
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
@@ -1551,6 +1552,7 @@
       "org.teamSaved": "已保存团队 {name}",
       "org.noTeams": "尚未创建团队",
       "org.newEmployeeHere": "＋ 新建员工",
+      "org.newEmployeeNoOrg": "请先创建组织",
       "org.editEmployee": "编辑",
       "org.newEmpTitle": "新建员工",
       "org.editEmpTitle": "编辑员工 {name}",
@@ -2705,6 +2707,7 @@
       "org.teamSaved": "Saved team {name}",
       "org.noTeams": "No teams yet",
       "org.newEmployeeHere": "＋ New employee",
+      "org.newEmployeeNoOrg": "Create an organization first",
       "org.editEmployee": "Edit",
       "org.newEmpTitle": "New employee",
       "org.editEmpTitle": "Edit employee {name}",
@@ -4241,7 +4244,7 @@
       const teams = (data.teams || []).filter(x => x.organizationId === o.id);
       const emps = (data.employees || []).filter(x => x.organizationId === o.id);
       html += `<div class="panel" style="margin-bottom:14px;box-shadow:none;border:1px solid var(--line)">
-        <h2 style="border:none;padding:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${esc(o.name)} <span class="hint mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span>${o.code ? ` <span class="hint mono">${esc(t('org.codeLabel', { code: o.code }))}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="org-new-team" data-org="${esc(o.id)}">${esc(t('org.newTeam'))}</button><button class="btn small" data-act="org-new-employee" data-org="${esc(o.id)}">${esc(t('org.newEmployeeHere'))}</button></span></h2>
+        <h3 class="org-card-title" style="border:none;padding:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${esc(o.name)} <span class="hint mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span>${o.code ? ` <span class="hint mono">${esc(t('org.codeLabel', { code: o.code }))}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="org-new-team" data-org="${esc(o.id)}">${esc(t('org.newTeam'))}</button><button class="btn small" data-act="org-new-employee" data-org="${esc(o.id)}">${esc(t('org.newEmployeeHere'))}</button></span></h3>
         <div class="body"><div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: emps.length }))}</div>`;
       if (!teams.length) html += `<div class="empty" style="padding:10px 0;font-size:12px">${esc(t('org.noTeams'))}</div>`;
       for (const team of teams) {
@@ -6371,7 +6374,13 @@
       const team = (state.orgTeams || []).find(x => x.id === id);
       if (team) await openOrgTeamDialog(team.organizationId, team);
     } else if (act === 'org-new-employee') {
-      await openOrgEmployeeDialog(btn.getAttribute('data-org') || '', null);
+      let orgId = btn.getAttribute('data-org') || '';
+      if (!orgId) {
+        const orgs = state.orgOrgs || [];
+        if (!orgs.length) { toast(t('org.newEmployeeNoOrg'), 'bad'); return; }
+        orgId = orgs[0].id;
+      }
+      await openOrgEmployeeDialog(orgId, null);
     } else if (act === 'org-edit-employee') {
       const emp = (state.orgEmployees || []).find(x => x.id === id);
       if (emp) await openOrgEmployeeDialog(emp.organizationId, emp);
