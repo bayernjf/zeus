@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openSqlite, migrate } from './index.js';
 import { SqliteChatStore } from './sqlite-chat-store.js';
 
@@ -385,6 +385,30 @@ describe('SqliteChatStore', () => {
     }
     expect(store.listMessages(conversation.id).map(m => m.content)).toEqual(['m3', 'm4']);
     expect(store.listMessages(conversation.id).map(m => m.id)).toEqual(ids.slice(-2));
+  });
+
+  it('reports a trim through onTrim with the dropped count and cap', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const onTrim = vi.fn();
+    const store = new SqliteChatStore(db, () => now, { keepMessages: 2, onTrim });
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+
+    store.appendMessage({ conversationId: conversation.id, role: 'user', content: 'm0' });
+    expect(onTrim).not.toHaveBeenCalled();
+
+    for (let i = 1; i < 5; i += 1) {
+      now = new Date(`2026-12-18T08:00:0${i}.000Z`);
+      store.appendMessage({ conversationId: conversation.id, role: 'user', content: `m${i}` });
+    }
+    expect(onTrim).toHaveBeenCalledTimes(3);
+    expect(onTrim).toHaveBeenLastCalledWith({
+      conversationId: conversation.id,
+      kind: 'messages',
+      dropped: 1,
+      keep: 2,
+    });
   });
 
   it('persists workspace binding columns and permission mode (0036)', () => {
