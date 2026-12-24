@@ -60,3 +60,13 @@ describe('scheduled console run lifecycle', () => {
     expect(PAGE).toContain('This run is still working');
   });
 });
+
+describe('scheduled console polls while a run works', () => {
+  it('reloads the list while a prompt is running and stops when none is', () => {
+    expect(PAGE).toContain('function syncRunningPoll()');
+    expect(PAGE).toContain("state.prompts.some(function (p) { return !!p.runningSince; })");
+    expect(PAGE).toContain('}, 3000);');
+    expect(PAGE).toContain('clearTimeout(runningPoll);');
+    expect(PAGE).toContain('syncRunningPoll();');
+  });
+});

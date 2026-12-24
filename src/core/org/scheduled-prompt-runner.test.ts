@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledPromptRunner } from './scheduled-prompt-runner.js';
+import { ScheduledFireGuard } from './scheduled-fire-guard.js';
 
 function makeStore() {
   return new MemoryScheduledPromptStore();
@@ -95,7 +96,7 @@ describe('ScheduledPromptRunner', () => {
 
     const result = await runner.tick(new Date('2026-12-15T11:59:00Z'));
 
-    expect(result).toEqual({ fired: [], failed: [] });
+    expect(result).toEqual({ fired: [], failed: [], skipped: [] });
     expect(fire).not.toHaveBeenCalled();
   });
 
@@ -113,7 +114,7 @@ describe('ScheduledPromptRunner', () => {
 
     const inFlight = runner.tick(new Date('2026-12-15T12:00:00Z'));
     const overlapping = await runner.tick(new Date('2026-12-15T12:00:01Z'));
-    expect(overlapping).toEqual({ fired: [], failed: [] });
+    expect(overlapping).toEqual({ fired: [], failed: [], skipped: [] });
 
     release?.();
     const finished = await inFlight;
@@ -194,5 +195,39 @@ describe('ScheduledPromptRunner run lifecycle (P4-23)', () => {
     expect(run?.status).toBe('failed');
     expect(run?.failureKind).toBe('timeout');
     expect(store.get(created.id)?.runningSince).toBeUndefined();
+  });
+});
+
+describe('ScheduledPromptRunner single flight (P4-24)', () => {
+  it('leaves a prompt alone while another fire for it is running', async () => {
+    const store = makeStore();
+    const created = seed(store);
+    const guard = new ScheduledFireGuard();
+    // Another fire holds the prompt (the row says so).
+    store.markRunning(created.id, { at: '2026-12-15T11:59:00.000Z' });
+    const fire = vi.fn(async () => answer);
+    const runner = new ScheduledPromptRunner({ store, fire, guard });
+
+    const result = await runner.tick(new Date('2026-12-15T12:00:00Z'));
+
+    expect(fire).not.toHaveBeenCalled();
+    expect(result.fired).toEqual([]);
+    expect(result.skipped).toEqual([{ id: created.id, name: '每日英语单词' }]);
+    // The window is still open: the next tick picks it up.
+    expect(store.get(created.id)?.lastFiredKey).toBeUndefined();
+  });
+
+  it('takes the prompt again once the other fire finished', async () => {
+    const store = makeStore();
+    const created = seed(store);
+    const guard = new ScheduledFireGuard();
+    const fire = vi.fn(async () => answer);
+    const runner = new ScheduledPromptRunner({ store, fire, guard });
+
+    await runner.tick(new Date('2026-12-15T12:00:00Z'));
+
+    expect(fire).toHaveBeenCalledTimes(1);
+    expect(guard.isBusy(created.id)).toBe(false);
+    expect(store.get(created.id)?.lastFiredKey).toBe('2026-12-15T20:00');
   });
 });

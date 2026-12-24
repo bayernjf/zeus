@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledEventTrigger } from './scheduled-event-trigger.js';
+import { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptFire } from './scheduled-prompt-runner.js';
 import type { ScheduledEvent } from './scheduled-triggers.js';
 
@@ -228,5 +229,42 @@ describe('scheduled event trigger run lifecycle (P4-23)', () => {
     expect(run?.status).toBe('failed');
     expect(run?.failureKind).toBe('auth');
     expect(store.get(prompt.id)?.runningSince).toBeUndefined();
+  });
+});
+
+describe('scheduled event trigger single flight (P4-24)', () => {
+  it('drops an event that arrives while the prompt is still running', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = eventPrompt(store);
+    const guard = new ScheduledFireGuard();
+    // The prompt is busy with another fire.
+    store.markRunning(prompt.id, { at: '2026-12-24T09:59:00.000Z' });
+    const fire = vi.fn(async () => ({ output: '不该跑' }));
+    const trigger = new ScheduledEventTrigger({ store, fire, guard });
+
+    const result = await trigger.handle(event());
+
+    expect(fire).not.toHaveBeenCalled();
+    expect(result.fired).toHaveLength(0);
+    expect(result.skipped).toEqual([
+      { id: prompt.id, name: '评审要点', event: 'board.task.review' },
+    ]);
+    // The occurrence is not consumed: the prompt never answered it.
+    expect(store.listRuns(prompt.id)).toHaveLength(0);
+    expect(store.get(prompt.id)?.lastFiredKey).toBeUndefined();
+  });
+
+  it('takes the prompt again once the other fire finished', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = eventPrompt(store);
+    const guard = new ScheduledFireGuard();
+    const fire = vi.fn(async () => ({ output: '要点' }));
+    const trigger = new ScheduledEventTrigger({ store, fire, guard });
+
+    const result = await trigger.handle(event());
+
+    expect(result.fired).toHaveLength(1);
+    expect(guard.isBusy(prompt.id)).toBe(false);
+    expect(store.listRuns(prompt.id)[0]?.status).toBe('done');
   });
 });

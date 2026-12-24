@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../src/core/persistence/sqlite-scheduled-prompt-store.js';
+import { ScheduledFireGuard } from '../src/core/org/scheduled-fire-guard.js';
 import {
   createScheduledPromptRoute,
   exportScheduledPromptRunRoute,
@@ -358,5 +359,44 @@ describe('scheduled run lifecycle over HTTP (P4-23)', () => {
 
     expect(state.status).toBe(200);
     expect(String(state.payload)).toContain('答案正文');
+  });
+});
+
+describe('a manual run refuses a busy prompt (P4-24)', () => {
+  it('answers 409 instead of queueing behind the running fire', async () => {
+    const { store, prompt } = seed();
+    const guard = new ScheduledFireGuard();
+    // Another fire holds the prompt.
+    store.markRunning(prompt.id, { at: '2026-12-24T03:11:11.703Z' });
+    const fire = vi.fn(async () => ({ output: '不该跑', runtime: 'doubao', durationMs: 1 }));
+    const { reply, state } = fakeReply();
+
+    await runScheduledPromptRoute(
+      { store, fire, guard, defaultOrganizationId: 'org:test' },
+      request({}, prompt.id),
+      reply as never,
+    );
+
+    expect(state.status).toBe(409);
+    expect((state.payload as { code?: string }).code).toBe('SCHEDULED_PROMPT_RUNNING');
+    expect(fire).not.toHaveBeenCalled();
+    expect(store.listRuns(prompt.id)).toHaveLength(0);
+  });
+
+  it('runs normally once the prompt is free again', async () => {
+    const { store, prompt } = seed();
+    const guard = new ScheduledFireGuard();
+    const fire = vi.fn(async () => ({ output: '答案', runtime: 'doubao', durationMs: 1 }));
+    const { reply, state } = fakeReply();
+
+    await runScheduledPromptRoute(
+      { store, fire, guard, defaultOrganizationId: 'org:test' },
+      request({}, prompt.id),
+      reply as never,
+    );
+
+    expect(state.status).toBe(202);
+    await vi.waitFor(() => expect(store.listRuns(prompt.id)).toHaveLength(1));
+    expect(store.listRuns(prompt.id)[0]?.output).toBe('答案');
   });
 });
