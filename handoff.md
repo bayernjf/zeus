@@ -166,6 +166,16 @@
 
 
 
+## 2026-12-25 supervisor 监督台 UI 精修（org 卡标题 / chat presence 三态 / scheduled iframe 高度）
+
+- **做什么**：P4-18 二轮走查后补的 4 条精修，落在 `web/supervisor/index.html`，同步 1 条测试断言。
+- **org**：组织卡名从 `h2` 降为 `h3`（配 `.org-card-title` 样式）修正文档大纲层级；顶部「＋新建员工」从跳 `#/runtimes` 改为复用卡内 `data-act="org-new-employee"` 处理，无组织时 toast `org.newEmployeeNoOrg`（zh/en 已补）。
+- **chat**：员工 presence 从两态（online/running）扩为三态（online/offline/running）——`chatEnabled===false` 或无 runtime 的员工不再显示在线绿点，列表与详情面板同步加 disabled 分支并显示停用原因。
+- **scheduled**：iframe 高度基准从 `min-height:74vh` 统一为 `calc(100vh - 130px)`，与 board iframe 对齐。
+- **测试**：`web-supervisor-chat-layout.test.ts` presence 断言改三态 + 详情 disabled 分支断言。
+- **门禁**：`git diff --check` 干净；`chat-layout` + `i18n` 相关 45 例绿（改动不涉及 `src/`，typecheck/build 不受影响）。
+- **提交**：`ca81ef7`（org 卡标题 + 顶部按钮）/ `c52916b`（chat presence + iframe 高度）/ `7c91d12`（测试断言）。
+
 ## 2026-12-24 事件目录再扩一类：卡片完成 `board.task.done`
 
 - **做什么**：把「事件触发」这层抽象从一种事件压成两种，验证目录可扩展。事件注册表 `SCHEDULED_EVENTS` 加 `board.task.done`（卡片进入「完成」列）。
