@@ -51,6 +51,7 @@ export const MIGRATION_0036_CHAT_WORKSPACE = '0036_chat_workspace';
 export const MIGRATION_0037_BOARD_TASK_CLIENT_REF = '0037_board_task_client_ref';
 export const MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX = '0038_chat_events_conversation_index';
 export const MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS = '0039_scheduled_prompt_triggers';
+export const MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE = '0040_scheduled_run_lifecycle';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -206,6 +207,7 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   skip_holidays INTEGER NOT NULL DEFAULT 0,
   trigger_kind TEXT NOT NULL DEFAULT 'schedule',
   event_name TEXT,
+  running_since TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -224,7 +226,8 @@ CREATE TABLE IF NOT EXISTS scheduled_prompt_runs (
   output TEXT,
   runtime TEXT,
   duration_ms INTEGER,
-  trigger TEXT NOT NULL
+  trigger TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'done'
 );
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_prompt
@@ -1086,6 +1089,19 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     up: (db) => {
       addColumnIfMissing(db, 'scheduled_prompts', 'trigger_kind', "TEXT NOT NULL DEFAULT 'schedule'");
       addColumnIfMissing(db, 'scheduled_prompts', 'event_name', 'TEXT');
+    },
+  },
+  {
+    // Run lifecycle: a run row is written when the fire starts, so the
+    // operator can see that something is happening instead of staring at an
+    // empty history until the runtime answers. `status` is 'running' while
+    // the runtime works and 'done'/'failed' after it settles; old rows are
+    // finished runs, so they default to 'done'. `running_since` marks the
+    // prompt whose fire is in flight, so the list can say "running" too.
+    id: MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompt_runs', 'status', "TEXT NOT NULL DEFAULT 'done'");
+      addColumnIfMissing(db, 'scheduled_prompts', 'running_since', 'TEXT');
     },
   },
 ];

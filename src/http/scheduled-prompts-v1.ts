@@ -167,29 +167,36 @@ export async function runScheduledPromptRoute(
   const firedAt = new Date().toISOString();
 
   const runOnce = async (): Promise<{ ok: boolean; run: unknown; error?: string }> => {
+    // The row lands before the runtime is spawned: "run now" is answered with
+    // 202, and the history must show the run while it is still working.
+    const run = deps.store.recordRun({
+      promptId: prompt.id,
+      firedAt,
+      status: 'running',
+      trigger: 'manual',
+    });
+    deps.store.markRunning(prompt.id, { at: firedAt });
     try {
       const fired = await deps.fire(prompt);
       deps.store.recordManualRun(prompt.id, { at: firedAt });
-      const run = deps.store.recordRun({
-        promptId: prompt.id,
-        firedAt,
+      deps.store.finishRun(run.id, {
+        status: 'done',
         output: fired.output,
         ...(fired.runtime ? { runtime: fired.runtime } : {}),
         ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
-        trigger: 'manual',
       });
-      return { ok: true, run };
+      return { ok: true, run: deps.store.getRun(prompt.id, run.id) ?? run };
     } catch (thrown) {
       const message = thrown instanceof Error ? thrown.message : String(thrown);
       deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
-      const run = deps.store.recordRun({
-        promptId: prompt.id,
-        firedAt,
+      deps.store.finishRun(run.id, {
+        status: 'failed',
         error: message,
         failureKind: classifyRunFailure(thrown),
-        trigger: 'manual',
       });
-      return { ok: false, run, error: message };
+      return { ok: false, run: deps.store.getRun(prompt.id, run.id) ?? run, error: message };
+    } finally {
+      deps.store.clearRunning(prompt.id);
     }
   };
 
@@ -260,6 +267,13 @@ export function exportScheduledPromptRunRoute(
   const run = deps.store.getRun(id, runId);
   if (!run) {
     return reply.code(404).send({ code: 'SCHEDULED_RUN_NOT_FOUND', message: `scheduled run not found: ${runId}` });
+  }
+  // A run that is still working has no answer to export yet.
+  if (run.status === 'running') {
+    return reply.code(409).send({
+      code: 'SCHEDULED_RUN_RUNNING',
+      message: '这次运行还在进行中，结束后再来导出',
+    });
   }
   const filename = exportRunFilename(prompt, run);
   reply.header('content-type', 'text/markdown; charset=utf-8');

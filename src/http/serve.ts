@@ -951,6 +951,10 @@ async function main(): Promise<void> {
       // regression (cascade removed) shows up as a non-zero number next restart.
       const orphans = scheduledStore.deleteOrphans();
       if (orphans > 0) log.info('scheduled-prompts', 'dropped orphan runs', { orphans });
+      // A run left `running` by a dead process can never finish: its child is
+      // gone. Say so instead of letting the console claim it is still working.
+      const interrupted = scheduledStore.reconcileInterruptedRuns();
+      if (interrupted > 0) log.warn('scheduled-prompts', 'reconciled interrupted runs', { count: interrupted });
       const defaultOrganizationId =
         process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
       if (defaultOrganizationId) {

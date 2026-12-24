@@ -115,19 +115,27 @@ export class ScheduledPromptRunner {
       const due = all.filter(prompt => isDue(prompt, now));
       for (const prompt of due) {
         const key = fireKey(prompt, now);
+        const at = now.toISOString();
+        // The run row goes down as `running` before the runtime is spawned, so
+        // the operator sees that something is happening instead of an empty
+        // history until the answer lands.
+        const run = this.store.recordRun({
+          promptId: prompt.id,
+          firedAt: at,
+          windowKey: key,
+          status: 'running',
+          trigger: 'schedule',
+        });
+        this.store.markRunning(prompt.id, { at });
         try {
           const fired = await this.fire(prompt);
-          const at = now.toISOString();
-          this.store.markFired(prompt.id, { key, at });
-          this.store.recordRun({
-            promptId: prompt.id,
-            firedAt: at,
-            windowKey: key,
+          this.store.finishRun(run.id, {
+            status: 'done',
             output: fired.output,
             ...(fired.runtime ? { runtime: fired.runtime } : {}),
             ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
-            trigger: 'schedule',
           });
+          this.store.markFired(prompt.id, { key, at });
           result.fired.push({
             id: prompt.id,
             name: prompt.name,
@@ -139,18 +147,12 @@ export class ScheduledPromptRunner {
           const failureKind = classifyRunFailure(error);
           // Record the failure so a broken task does not retry every tick and
           // flood the board; the operator sees it on the row and next window.
-          const at = now.toISOString();
+          this.store.finishRun(run.id, { status: 'failed', error: message, failureKind });
           this.store.markFired(prompt.id, { key, at, error: message });
-          this.store.recordRun({
-            promptId: prompt.id,
-            firedAt: at,
-            windowKey: key,
-            error: message,
-            failureKind,
-            trigger: 'schedule',
-          });
           result.failed.push({ id: prompt.id, name: prompt.name, error: message, failureKind });
           this.onError?.(prompt, error);
+        } finally {
+          this.store.clearRunning(prompt.id);
         }
       }
     } finally {

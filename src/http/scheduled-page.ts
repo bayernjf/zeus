@@ -98,6 +98,8 @@ ${ZEUS_FAVICON_LINK}
   .row-last { margin-top: 10px; font-size: 12px; color: var(--muted); }
   .row-last a { color: var(--accent); cursor: pointer; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); display: inline-flex; align-items: center; min-height: 32px; padding: 0 4px; }
   .row-last .err { color: var(--bad); }
+  .row-last .running { color: var(--accent); }
+  .run .running { color: var(--accent); font-size: 12px; }
   .row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; width: 136px; }
   .row-actions button { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
   .row-actions button.danger { margin-top: 0; }
@@ -775,7 +777,11 @@ ${ZEUS_FAVICON_LINK}
       row.className = 'row' + (p.enabled ? '' : ' off');
       row.dataset.id = p.id;
       var last = '';
-      if (p.lastError) {
+      if (p.runningSince) {
+        // A fire is in flight: say so instead of showing the previous run.
+        last = '<span class="running">' + T('运行中 · ', 'Running · ') +
+          esc(fmtInZone(p.runningSince, p.timezone)) + '</span>';
+      } else if (p.lastError) {
         last = '<span class="err">' + T('上次触发失败：', 'Last run failed: ') + esc(p.lastError) + '</span>';
       } else if (p.lastFiredAt || p.lastCardId) {
         var when = p.lastFiredAt ? fmtInZone(p.lastFiredAt, p.timezone) : (p.lastFiredKey || '').replace('T', ' ');
@@ -1116,6 +1122,12 @@ ${ZEUS_FAVICON_LINK}
             ? T('手动', 'Manual')
             : run.trigger === 'event' ? T('事件', 'Event') : T('定时', 'Scheduled');
           row.append(when, tag);
+          if (run.status === 'running') {
+            var live = document.createElement('span');
+            live.className = 'running';
+            live.textContent = T('运行中', 'Running');
+            row.append(live);
+          }
           if (run.output || run.error) {
             var link = document.createElement('a');
             // A failed run used to be dead text: the hint lived only in the
@@ -1136,7 +1148,7 @@ ${ZEUS_FAVICON_LINK}
             err.textContent = (run.failureLabel ? '[' + run.failureLabel + '] ' : '') + run.error;
             row.append(err);
           }
-          if (!run.output && !run.error) {
+          if (!run.output && !run.error && run.status !== 'running') {
             var blank = document.createElement('span');
             blank.className = 'none';
             // Rows written before 0029 only carry the card they used to create.
@@ -1278,18 +1290,21 @@ ${ZEUS_FAVICON_LINK}
         return;
       }
       state.currentRunId = run.id;
-      document.getElementById('r-export').disabled = false;
+      // A run that is still working has no answer to download yet.
+      document.getElementById('r-export').disabled = run.status === 'running';
       document.getElementById('r-meta').textContent =
         fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? T('手动', 'Manual') : run.trigger === 'event' ? T('事件', 'Event') : T('定时', 'Scheduled')) +
         (run.runtime ? ' · ' + run.runtime : '') +
         (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + T(' 秒', 's') : '');
       state.currentOutput = run.output || '';
       state.currentPromptId = promptId;
-      document.getElementById('r-body').innerHTML = run.error
-        ? '<p>' + T('运行失败', 'Run failed') + (run.failureLabel ? ' (' + esc(run.failureLabel) + ')' : '') +
-          T('：', ': ') + esc(run.error) + '</p>' +
-          (run.failureHint ? '<p class="hint">' + T('怎么处理：', 'How to fix: ') + esc(run.failureHint) + '</p>' : '')
-        : renderMarkdownLite(state.currentOutput);
+      document.getElementById('r-body').innerHTML = run.status === 'running'
+        ? '<p>' + T('这次运行还在进行中，运行时回答完就会出现。', 'This run is still working; the answer appears when the runtime finishes.') + '</p>'
+        : run.error
+          ? '<p>' + T('运行失败', 'Run failed') + (run.failureLabel ? ' (' + esc(run.failureLabel) + ')' : '') +
+            T('：', ': ') + esc(run.error) + '</p>' +
+            (run.failureHint ? '<p class="hint">' + T('怎么处理：', 'How to fix: ') + esc(run.failureHint) + '</p>' : '')
+          : renderMarkdownLite(state.currentOutput);
       var retry = document.getElementById('r-retry');
       var canSwap = !!run.error && (prompt.runtime || 'doubao') !== 'doubao';
       retry.hidden = !canSwap;

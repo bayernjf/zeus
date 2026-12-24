@@ -32,6 +32,16 @@ type Row = Record<string, unknown>;
  */
 export type ScheduledPromptRunTrigger = 'schedule' | 'manual' | 'event';
 
+/**
+ * Where one run stands.
+ *
+ * `running` is written when the fire starts, so the operator sees that
+ * something is happening instead of an empty history until the runtime
+ * answers. A process that dies mid-run leaves the row `running`; the boot
+ * reconcile turns it into `failed` with the `interrupted` kind.
+ */
+export type ScheduledRunStatus = 'running' | 'done' | 'failed';
+
 const parseWeekdays = (value: unknown): number[] | undefined => {
   if (typeof value !== 'string' || value === '') return undefined;
   try {
@@ -82,6 +92,7 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     lastFiredAt: optionalText(row.last_fired_at),
     lastCardId: optionalText(row.last_card_id),
     lastError: optionalText(row.last_error),
+    runningSince: optionalText(row.running_since),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -103,6 +114,8 @@ export interface ScheduledPromptRun {
   runtime?: string | undefined;
   durationMs?: number | undefined;
   trigger: ScheduledPromptRunTrigger;
+  /** `running` while the runtime works; `done`/`failed` once it settles. */
+  status: ScheduledRunStatus;
 }
 
 export interface RecordRunInput {
@@ -116,6 +129,8 @@ export interface RecordRunInput {
   runtime?: string | undefined;
   durationMs?: number | undefined;
   trigger: ScheduledPromptRunTrigger;
+  /** Defaults to `done`; a fire writes `running` first and settles the row later. */
+  status?: ScheduledRunStatus | undefined;
 }
 
 export interface ScheduledPromptStore {
@@ -135,6 +150,32 @@ export interface ScheduledPromptStore {
   recordManualRun(id: string, ran: { at: string; cardId?: string; error?: string }): void;
   /** Append to the prompt's run history. Never throws on a missing prompt. */
   recordRun(run: RecordRunInput): ScheduledPromptRun;
+  /**
+   * Settle a run that was written as `running`: the answer and the timing on
+   * success, the error and its class on failure. Returns false when the row is
+   * gone (the prompt was deleted while the runtime was still working).
+   */
+  finishRun(
+    runId: string,
+    settled: {
+      status: 'done' | 'failed';
+      output?: string | undefined;
+      runtime?: string | undefined;
+      durationMs?: number | undefined;
+      error?: string | undefined;
+      failureKind?: RunFailureKind | undefined;
+    },
+  ): boolean;
+  /** Mark the prompt as having a fire in flight, so the list can say "running". */
+  markRunning(id: string, running: { at: string }): void;
+  /** Clear the in-flight marker when the fire settles. */
+  clearRunning(id: string): void;
+  /**
+   * Runs left `running` by a process that died cannot finish. Turn them into
+   * failed runs with the `interrupted` class and clear the in-flight markers.
+   * Returns how many rows were reconciled; boot calls it once.
+   */
+  reconcileInterruptedRuns(): number;
   /**
    * Drop run rows whose prompt no longer exists; returns how many went away.
    * Deleting a prompt already cascades, so this only repairs damage from before
@@ -236,6 +277,8 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     lastFiredAt: current.lastFiredAt,
     lastCardId: current.lastCardId,
     lastError: current.lastError,
+    // An in-flight fire is not something a patch may clear.
+    runningSince: current.runningSince,
   };
 }
 
@@ -425,8 +468,8 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     this.db
       .prepare(
         `INSERT INTO scheduled_prompt_runs
-          (id, prompt_id, fired_at, window_key, card_id, error, failure_kind, output, runtime, duration_ms, trigger)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, prompt_id, fired_at, window_key, card_id, error, failure_kind, output, runtime, duration_ms, trigger, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -440,9 +483,64 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         run.runtime ?? null,
         run.durationMs ?? null,
         run.trigger,
+        run.status ?? 'done',
       );
     this.trimRuns(run.promptId);
-    return { id, ...run };
+    return { id, ...run, status: run.status ?? 'done' };
+  }
+
+  finishRun(
+    runId: string,
+    settled: {
+      status: 'done' | 'failed';
+      output?: string | undefined;
+      runtime?: string | undefined;
+      durationMs?: number | undefined;
+      error?: string | undefined;
+      failureKind?: RunFailureKind | undefined;
+    },
+  ): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE scheduled_prompt_runs SET
+          status = ?, output = ?, runtime = ?, duration_ms = ?, error = ?, failure_kind = ?
+        WHERE id = ?`,
+      )
+      .run(
+        settled.status,
+        settled.output ?? null,
+        settled.runtime ?? null,
+        settled.durationMs ?? null,
+        settled.error ?? null,
+        settled.failureKind ?? null,
+        runId,
+      );
+    return Number(result.changes) > 0;
+  }
+
+  markRunning(id: string, running: { at: string }): void {
+    this.db
+      .prepare('UPDATE scheduled_prompts SET running_since = ?, updated_at = ? WHERE id = ?')
+      .run(running.at, running.at, id);
+  }
+
+  clearRunning(id: string): void {
+    this.db
+      .prepare('UPDATE scheduled_prompts SET running_since = NULL WHERE id = ?')
+      .run(id);
+  }
+
+  reconcileInterruptedRuns(): number {
+    const message = '进程在运行时退出了，这次运行没有跑完';
+    const result = this.db
+      .prepare(
+        `UPDATE scheduled_prompt_runs SET
+          status = 'failed', error = ?, failure_kind = 'interrupted'
+        WHERE status = 'running'`,
+      )
+      .run(message);
+    this.db.prepare('UPDATE scheduled_prompts SET running_since = NULL').run();
+    return Number(result.changes) || 0;
   }
 
   /** Keep the newest `keepRuns` rows of one prompt; ties break on insertion order. */
@@ -494,6 +592,7 @@ function runFromRow(row: Row): ScheduledPromptRun {
     runtime: optionalText(row.runtime),
     durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
     trigger: row.trigger === 'manual' ? 'manual' : row.trigger === 'event' ? 'event' : 'schedule',
+    status: row.status === 'running' ? 'running' : row.status === 'failed' ? 'failed' : 'done',
   };
 }
 
@@ -590,9 +689,63 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
     });
   }
 
+  finishRun(
+    runId: string,
+    settled: {
+      status: 'done' | 'failed';
+      output?: string | undefined;
+      runtime?: string | undefined;
+      durationMs?: number | undefined;
+      error?: string | undefined;
+      failureKind?: RunFailureKind | undefined;
+    },
+  ): boolean {
+    const at = this.runs.findIndex(run => run.id === runId);
+    if (at < 0) return false;
+    const current = this.runs[at]!;
+    this.runs[at] = {
+      ...current,
+      status: settled.status,
+      output: settled.output ?? current.output,
+      runtime: settled.runtime ?? current.runtime,
+      durationMs: settled.durationMs ?? current.durationMs,
+      error: settled.error ?? undefined,
+      failureKind: settled.failureKind ?? undefined,
+    };
+    return true;
+  }
+
+  markRunning(id: string, running: { at: string }): void {
+    const current = this.prompts.get(id);
+    if (!current) return;
+    this.prompts.set(id, { ...current, runningSince: running.at, updatedAt: running.at });
+  }
+
+  clearRunning(id: string): void {
+    const current = this.prompts.get(id);
+    if (!current) return;
+    this.prompts.set(id, { ...current, runningSince: undefined });
+  }
+
+  reconcileInterruptedRuns(): number {
+    const message = '进程在运行时退出了，这次运行没有跑完';
+    let reconciled = 0;
+    for (let at = 0; at < this.runs.length; at += 1) {
+      const run = this.runs[at];
+      if (!run || run.status !== 'running') continue;
+      this.runs[at] = { ...run, status: 'failed', error: message, failureKind: 'interrupted' };
+      reconciled += 1;
+    }
+    for (const [id, prompt] of this.prompts) {
+      if (prompt.runningSince === undefined) continue;
+      this.prompts.set(id, { ...prompt, runningSince: undefined });
+    }
+    return reconciled;
+  }
+
   recordRun(run: RecordRunInput): ScheduledPromptRun {
     const id = `spr-${Date.parse(run.firedAt).toString(36)}-${String(++counter).padStart(4, '0')}`;
-    const record: ScheduledPromptRun = { id, ...run };
+    const record: ScheduledPromptRun = { id, ...run, status: run.status ?? 'done' };
     this.runs.unshift(record);
     // Trim per prompt, not globally: one busy prompt must not evict another's
     // history (the old global cap of 500 did exactly that).

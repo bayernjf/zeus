@@ -64,6 +64,12 @@ export interface ScheduledPrompt {
   lastFiredAt?: string | undefined;
   lastCardId?: string | undefined;
   lastError?: string | undefined;
+  /**
+   * When this prompt's fire started and has not settled yet. The console says
+   * "running" while it is set; it is cleared when the run finishes (or when
+   * the boot reconcile finds a run the dead process left behind).
+   */
+  runningSince?: string | undefined;
   createdAt: string;
   updatedAt: string;
 }

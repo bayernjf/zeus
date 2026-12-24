@@ -99,18 +99,25 @@ export class ScheduledEventTrigger {
       if (this.recentKeys.has(handled) || prompt.lastFiredKey === key) continue;
       this.recentKeys.add(handled);
       this.trimRecentKeys();
+      // Same as the clock path: the row lands as `running` before the runtime
+      // starts, so the operator can see the event did something.
+      const run = this.store.recordRun({
+        promptId: prompt.id,
+        firedAt: event.at,
+        windowKey: key,
+        status: 'running',
+        trigger: 'event',
+      });
+      this.store.markRunning(prompt.id, { at: event.at });
       try {
         const fired = await this.fire(prompt, event);
-        this.store.markFired(prompt.id, { key, at: event.at });
-        this.store.recordRun({
-          promptId: prompt.id,
-          firedAt: event.at,
-          windowKey: key,
+        this.store.finishRun(run.id, {
+          status: 'done',
           output: fired.output,
           ...(fired.runtime ? { runtime: fired.runtime } : {}),
           ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
-          trigger: 'event',
         });
+        this.store.markFired(prompt.id, { key, at: event.at });
         result.fired.push({
           id: prompt.id,
           name: prompt.name,
@@ -120,19 +127,14 @@ export class ScheduledEventTrigger {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const failureKind = classifyRunFailure(error);
+        this.store.finishRun(run.id, { status: 'failed', error: message, failureKind });
         // The occurrence is still consumed: a failed event run is not replayed,
         // the operator re-runs it by hand like any other failed run.
         this.store.markFired(prompt.id, { key, at: event.at, error: message });
-        this.store.recordRun({
-          promptId: prompt.id,
-          firedAt: event.at,
-          windowKey: key,
-          error: message,
-          failureKind,
-          trigger: 'event',
-        });
         result.failed.push({ id: prompt.id, name: prompt.name, event: event.name, error: message, failureKind });
         this.onError?.(prompt, error);
+      } finally {
+        this.store.clearRunning(prompt.id);
       }
     }
     return result;
