@@ -450,6 +450,7 @@ ${ZEUS_FAVICON_LINK}
       <button type="button" id="view-table-btn" data-view-btn="table" aria-pressed="false" data-en="Table">表格</button>
     </div>
     <select id="saved-filter-select" title="保存的筛选" data-en-title="Saved filters"></select>
+    <button type="button" id="saved-filter-delete" class="ghost" title="删除当前筛选" data-en-title="Delete current filter" data-en="Delete" hidden>删除</button>
     <button id="new-btn" class="primary" data-en="＋ New task">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌" data-en-title="Set access token" data-en="Set token">设置令牌</button>
   </div>
@@ -1187,11 +1188,30 @@ ${ZEUS_FAVICON_LINK}
     });
     sel.innerHTML = html;
     sel.value = state.activeSavedFilter || '';
+    syncSavedFilterDelete();
   }
   function clearActiveSavedFilter() {
     state.activeSavedFilter = '';
     var sel = document.getElementById('saved-filter-select');
     if (sel && sel.value !== '__save') sel.value = '';
+    syncSavedFilterDelete();
+  }
+  function syncSavedFilterDelete() {
+    var del = document.getElementById('saved-filter-delete');
+    if (!del) return;
+    var active = false;
+    for (var i = 0; i < state.savedFilters.length; i++) {
+      if (state.savedFilters[i].id === state.activeSavedFilter) { active = true; break; }
+    }
+    del.hidden = !active;
+  }
+  function deleteCurrentFilter() {
+    if (!state.activeSavedFilter) return;
+    state.savedFilters = state.savedFilters.filter(function (f) { return f.id !== state.activeSavedFilter; });
+    state.activeSavedFilter = '';
+    persistSavedFilters();
+    renderSavedFilters();
+    toast(T('已删除筛选', 'Filter deleted'));
   }
   function saveCurrentFilter() {
     var f = currentFilter();
@@ -1270,6 +1290,8 @@ ${ZEUS_FAVICON_LINK}
       if (value === '__save') { saveCurrentFilter(); return; }
       applySavedFilter(value);
     });
+    var delBtn = document.getElementById('saved-filter-delete');
+    if (delBtn) delBtn.addEventListener('click', deleteCurrentFilter);
     var tableWrap = document.getElementById('table-wrap');
     if (tableWrap) {
       tableWrap.addEventListener('click', function (event) {
