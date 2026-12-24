@@ -114,6 +114,7 @@ import {
   listScheduledPromptsRoute,
   parseScheduledPromptTextRoute,
   patchScheduledPromptRoute,
+  receiveScheduledWebhookRoute,
   runScheduledPromptRoute,
 } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
@@ -697,6 +698,16 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       byDecision,
     };
   });
+
+  // Inbound scheduled-prompt webhooks (P4-27) are mounted only when their own
+  // token is configured. They sit before the internal-token gate because the
+  // caller is an external system holding X-Zeus-Scheduled-Webhook-Token, not
+  // the operator bearer; without the token the path is simply not registered.
+  if (deps.scheduledPrompts?.webhookToken && deps.scheduledPrompts.webhookTrigger) {
+    const webhookDeps = deps.scheduledPrompts;
+    app.post('/api/v1/scheduled-webhooks/:promptId', (request: FastifyRequest, reply: FastifyReply) =>
+      receiveScheduledWebhookRoute(webhookDeps, request, reply));
+  }
 
   if (deps.internalToken) {
     const expected = deps.internalToken;

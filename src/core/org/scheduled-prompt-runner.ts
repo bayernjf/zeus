@@ -14,7 +14,7 @@ import {
 } from './scheduled-prompts.js';
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
 import { cnCalendarCovers } from './cn-work-calendar.js';
-import type { ScheduledEvent } from './scheduled-triggers.js';
+import type { ScheduledTriggerContext } from './scheduled-triggers.js';
 import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
@@ -26,12 +26,12 @@ export interface ScheduledPromptFireResult {
 }
 
 /**
- * The fire action. `context` is the event that woke the prompt (trigger model
- * v2); schedule and manual fires leave it undefined.
+ * The fire action. `context` is the event or webhook occurrence that woke the
+ * prompt (trigger model v2); schedule and manual fires leave it undefined.
  */
 export type ScheduledPromptFire = (
   prompt: ScheduledPrompt,
-  context?: ScheduledEvent,
+  context?: ScheduledTriggerContext,
 ) => Promise<ScheduledPromptFireResult>;
 
 export interface ScheduledPromptTickResult {

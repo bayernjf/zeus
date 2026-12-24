@@ -150,7 +150,7 @@ ${ZEUS_FAVICON_LINK}
   #editor .editor-head .hint { margin-bottom: 12px; }
   /* The trigger switch hides the clock fields; an explicit rule keeps the
      attribute from being overridden by any future display declaration. */
-  #e-when[hidden], #e-event-field[hidden] { display: none; }
+  #e-when[hidden], #e-event-field[hidden], #e-webhook-field[hidden] { display: none; }
   #editor .editor-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 6px; }
   #editor .editor-modal > .actions { flex: none; margin-top: 0; padding: 12px 22px 18px; border-top: 1px solid var(--line-soft); background: var(--panel); }
   .pre {
@@ -181,6 +181,7 @@ ${ZEUS_FAVICON_LINK}
   .run .when { color: var(--muted); flex: none; width: 156px; }
   .run .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); flex: none; }
   .run .tag.manual { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .run .tag.webhook { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   .run a { color: var(--accent); cursor: pointer; }
   .run .err { color: var(--bad); }
   .runs .none { color: var(--muted); font-size: 13px; }
@@ -310,12 +311,18 @@ ${ZEUS_FAVICON_LINK}
       <select id="e-trigger">
         <option value="schedule" data-en="At a time (daily / weekly)">定时（按时间）</option>
         <option value="event" data-en="On an event">事件（按事件）</option>
+        <option value="webhook" data-en="On an inbound webhook">Webhook（外部调用）</option>
       </select>
     </div>
     <div class="field" id="e-event-field" hidden>
       <label for="e-event" data-en="Event">事件</label>
       <select id="e-event"></select>
       <p class="hint" id="e-event-hint"></p>
+    </div>
+    <div class="field" id="e-webhook-field" hidden>
+      <label for="e-webhook-url" data-en="Webhook URL">Webhook 地址</label>
+      <input id="e-webhook-url" readonly placeholder="保存后生成">
+      <p class="hint" data-en="POST JSON to this URL with X-Zeus-Scheduled-Webhook-Token and a required Idempotency-Key header. Body is optional: {&quot;summary&quot;: &quot;…&quot;, &quot;details&quot;: {&quot;repo&quot;: &quot;…&quot;}}.">向该地址 POST JSON，带请求头 X-Zeus-Scheduled-Webhook-Token 与必填的 Idempotency-Key。请求体可选：{&quot;summary&quot;: &quot;…&quot;, &quot;details&quot;: {&quot;repo&quot;: &quot;…&quot;}}。</p>
     </div>
     <div id="e-when">
     <div class="field">
@@ -599,6 +606,7 @@ ${ZEUS_FAVICON_LINK}
   function timeLabel(p) {
     // An event prompt has no wall clock; its label is the event it waits for.
     if (p.triggerKind === 'event') return T('事件 · ', 'Event · ') + eventLabel(p.eventName);
+    if (p.triggerKind === 'webhook') return T('Webhook', 'Webhook');
     var hh = String(p.hourLocal).padStart(2, '0');
     var mm = String(p.minuteLocal).padStart(2, '0');
     var days = p.weekdays || [];
@@ -639,15 +647,25 @@ ${ZEUS_FAVICON_LINK}
     var found = state.events.filter(function (event) { return event.name === select.value; })[0];
     hint.textContent = found ? found.description : '';
   }
-  // Time fields and the event picker are mutually exclusive: a prompt waits
-  // either for a moment or for something that happened, never both.
+  // Time fields, the event picker and the webhook URL are mutually exclusive:
+  // a prompt waits either for a moment, for an event or for an inbound call.
+  function updateWebhookUrl(prompt) {
+    var input = document.getElementById('e-webhook-url');
+    if (!input) return;
+    input.value = prompt && prompt.id
+      ? location.origin + '/api/v1/scheduled-webhooks/' + encodeURIComponent(prompt.id)
+      : T('保存后生成', 'Generated after saving');
+  }
   function applyTriggerVisibility() {
     var kind = document.getElementById('e-trigger').value;
     var when = document.getElementById('e-when');
     var eventField = document.getElementById('e-event-field');
-    if (when) when.hidden = kind === 'event';
+    var webhookField = document.getElementById('e-webhook-field');
+    if (when) when.hidden = kind !== 'schedule';
     if (eventField) eventField.hidden = kind !== 'event';
+    if (webhookField) webhookField.hidden = kind !== 'webhook';
     if (kind === 'event') updateEventHint();
+    if (kind === 'webhook') updateWebhookUrl(state.editingId ? findPrompt(state.editingId) : null);
   }
   function renderFilterChips(hostId, kind, all, current) {
     var host = document.getElementById(hostId);
@@ -802,8 +820,10 @@ ${ZEUS_FAVICON_LINK}
             '<span><b>' + esc(timeLabel(p)) + '</b></span>' +
             (p.triggerKind === 'event'
               ? '<span>' + T('事件触发，无下次时间', 'Event trigger, no next time') + '</span>'
-              : '<span>' + esc(p.timezone) + '</span>' +
-                '<span>' + (p.nextRunAt ? T('下次 ', 'Next ') + '<b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : T('已暂停', 'Paused')) + '</span>') +
+              : p.triggerKind === 'webhook'
+                ? '<span>' + T('Webhook 触发，无下次时间', 'Webhook trigger, no next time') + '</span>'
+                : '<span>' + esc(p.timezone) + '</span>' +
+                  '<span>' + (p.nextRunAt ? T('下次 ', 'Next ') + '<b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : T('已暂停', 'Paused')) + '</span>') +
             '<span>' + T('运行时 ', 'Runtime ') + esc(p.runtime || T('默认', 'default')) + '</span>' +
             tagsHtml +
           '</div>' +
@@ -949,10 +969,14 @@ ${ZEUS_FAVICON_LINK}
     state.days = prompt && prompt.weekdays ? prompt.weekdays.slice() : [];
     state.daily = state.days.length === 0;
     syncDayButtons();
-    // Trigger model v2: schedule keeps the clock, event waits for an event.
-    var kind = prompt && prompt.triggerKind === 'event' ? 'event' : 'schedule';
+    // Trigger model v2: schedule keeps the clock, event waits for an event,
+    // webhook waits for an inbound authenticated request.
+    var kind = prompt && prompt.triggerKind === 'webhook'
+      ? 'webhook'
+      : prompt && prompt.triggerKind === 'event' ? 'event' : 'schedule';
     document.getElementById('e-trigger').value = kind;
     fillEventOptions(prompt && prompt.eventName ? prompt.eventName : '');
+    updateWebhookUrl(prompt);
     applyTriggerVisibility();
     fillRuntimeOptions(prompt && prompt.runtime ? prompt.runtime : '');
     document.getElementById('e-nl').value = '';
@@ -996,7 +1020,8 @@ ${ZEUS_FAVICON_LINK}
   function save() {
     var name = document.getElementById('e-name').value.trim();
     var prompt = document.getElementById('e-prompt').value.trim();
-    var kind = document.getElementById('e-trigger').value === 'event' ? 'event' : 'schedule';
+    var triggerValue = document.getElementById('e-trigger').value;
+    var kind = triggerValue === 'event' ? 'event' : triggerValue === 'webhook' ? 'webhook' : 'schedule';
     var time = document.getElementById('e-time').value || '20:00';
     var parts = time.split(':');
     var body = {
@@ -1020,7 +1045,7 @@ ${ZEUS_FAVICON_LINK}
     if (!name) { setEditorError(T('名称不能为空', 'Name is required'), 'e-name'); return; }
     if (!prompt) { setEditorError(T('指令不能为空', 'Instruction is required'), 'e-prompt'); return; }
     if (kind === 'event' && !body.eventName) { setEditorError(T('请选择事件', 'Pick an event'), 'e-event'); return; }
-    if (!state.daily && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
+    if (kind === 'schedule' && !state.daily && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
     var request = state.editingId
@@ -1136,10 +1161,10 @@ ${ZEUS_FAVICON_LINK}
           when.className = 'when';
           when.textContent = fmtInZone(run.firedAt, prompt.timezone);
           var tag = document.createElement('span');
-          tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : '');
+          tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : run.trigger === 'webhook' ? ' webhook' : '');
           tag.textContent = run.trigger === 'manual'
             ? T('手动', 'Manual')
-            : run.trigger === 'event' ? T('事件', 'Event') : T('定时', 'Scheduled');
+            : run.trigger === 'event' ? T('事件', 'Event') : run.trigger === 'webhook' ? T('Webhook', 'Webhook') : T('定时', 'Scheduled');
           row.append(when, tag);
           if (run.status === 'running') {
             var live = document.createElement('span');
@@ -1312,7 +1337,7 @@ ${ZEUS_FAVICON_LINK}
       // A run that is still working has no answer to download yet.
       document.getElementById('r-export').disabled = run.status === 'running';
       document.getElementById('r-meta').textContent =
-        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? T('手动', 'Manual') : run.trigger === 'event' ? T('事件', 'Event') : T('定时', 'Scheduled')) +
+        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? T('手动', 'Manual') : run.trigger === 'event' ? T('事件', 'Event') : run.trigger === 'webhook' ? T('Webhook', 'Webhook') : T('定时', 'Scheduled')) +
         (run.runtime ? ' · ' + run.runtime : '') +
         (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + T(' 秒', 's') : '');
       state.currentOutput = run.output || '';

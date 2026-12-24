@@ -494,8 +494,8 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
   const eventName = normalizeEventName(input.eventName, triggerKind);
   // Event prompts have no wall clock; the columns are NOT NULL, so they keep 0/0
   // and the console hides the time fields for them.
-  const hourLocal = triggerKind === 'event' ? 0 : requireIntInRange(input.hourLocal, 'hourLocal', 0, 23);
-  const minuteLocal = triggerKind === 'event' ? 0 : requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59);
+  const hourLocal = triggerKind !== 'schedule' ? 0 : requireIntInRange(input.hourLocal, 'hourLocal', 0, 23);
+  const minuteLocal = triggerKind !== 'schedule' ? 0 : requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59);
   return {
     organizationId: requireText(input.organizationId, 'organizationId'),
     name: requireText(input.name, 'name'),

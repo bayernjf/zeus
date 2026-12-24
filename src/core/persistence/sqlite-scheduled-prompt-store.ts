@@ -27,10 +27,11 @@ import {
 type Row = Record<string, unknown>;
 
 /**
- * How one run came about. `manual` is an operator pressing "run now" and
- * `event` is a domain event waking the prompt; neither is the wall clock.
+ * How one run came about. `manual` is an operator pressing "run now", `event`
+ * is a domain event and `webhook` is an inbound HTTP occurrence; none of those
+ * is the wall clock.
  */
-export type ScheduledPromptRunTrigger = 'schedule' | 'manual' | 'event';
+export type ScheduledPromptRunTrigger = 'schedule' | 'manual' | 'event' | 'webhook';
 
 /**
  * Where one run stands.
@@ -78,7 +79,7 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     assignee: String(row.assignee),
     repo: optionalText(row.repo),
     runtime: optionalText(row.runtime),
-    triggerKind: row.trigger_kind === 'event' ? 'event' : 'schedule',
+    triggerKind: row.trigger_kind === 'event' ? 'event' : row.trigger_kind === 'webhook' ? 'webhook' : 'schedule',
     eventName: optionalText(row.event_name),
     hourLocal: Number(row.hour_local),
     minuteLocal: Number(row.minute_local),
@@ -189,6 +190,11 @@ export interface ScheduledPromptStore {
    * than the window would otherwise 404 on a perfectly valid id.
    */
   getRun(promptId: string, runId: string): ScheduledPromptRun | undefined;
+  /**
+   * Find a run by its prompt-level window key. Inbound webhooks use this to
+   * answer a repeated Idempotency-Key with the run it already produced.
+   */
+  findRunByWindowKey(promptId: string, windowKey: string): ScheduledPromptRun | undefined;
 }
 
 let counter = 0;
@@ -577,6 +583,13 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
       .get(promptId, runId) as Row | undefined;
     return row ? runFromRow(row) : undefined;
   }
+
+  findRunByWindowKey(promptId: string, windowKey: string): ScheduledPromptRun | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM scheduled_prompt_runs WHERE prompt_id = ? AND window_key = ? LIMIT 1')
+      .get(promptId, windowKey) as Row | undefined;
+    return row ? runFromRow(row) : undefined;
+  }
 }
 
 function runFromRow(row: Row): ScheduledPromptRun {
@@ -591,7 +604,13 @@ function runFromRow(row: Row): ScheduledPromptRun {
     output: optionalText(row.output),
     runtime: optionalText(row.runtime),
     durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
-    trigger: row.trigger === 'manual' ? 'manual' : row.trigger === 'event' ? 'event' : 'schedule',
+    trigger: row.trigger === 'manual'
+    ? 'manual'
+    : row.trigger === 'event'
+      ? 'event'
+      : row.trigger === 'webhook'
+        ? 'webhook'
+        : 'schedule',
     status: row.status === 'running' ? 'running' : row.status === 'failed' ? 'failed' : 'done',
   };
 }
@@ -766,5 +785,9 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
 
   getRun(promptId: string, runId: string): ScheduledPromptRun | undefined {
     return this.runs.find(run => run.promptId === promptId && run.id === runId);
+  }
+
+  findRunByWindowKey(promptId: string, windowKey: string): ScheduledPromptRun | undefined {
+    return this.runs.find(run => run.promptId === promptId && run.windowKey === windowKey);
   }
 }

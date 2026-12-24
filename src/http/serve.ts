@@ -123,8 +123,9 @@ import { MemoryScheduledPromptStore } from '../core/persistence/sqlite-scheduled
 import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
 import { ScheduledEventTrigger } from '../core/org/scheduled-event-trigger.js';
 import { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
+import { ScheduledWebhookTrigger } from '../core/org/scheduled-webhook-trigger.js';
 import { boardStatusEvent } from '../core/org/scheduled-board-events.js';
-import type { ScheduledEvent } from '../core/org/scheduled-triggers.js';
+import type { ScheduledTriggerContext } from '../core/org/scheduled-triggers.js';
 import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
 import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
@@ -977,18 +978,43 @@ async function main(): Promise<void> {
                 : 'doubao'
               : process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME.trim(),
         });
-        const fire = (prompt: ScheduledPrompt, context?: ScheduledEvent) =>
+        const fire = (prompt: ScheduledPrompt, context?: ScheduledTriggerContext) =>
           promptExecutor.run(prompt, context);
         // One fire per prompt at a time, shared by the clock, the events and
         // the manual button: the runtime CLI serializes concurrent calls
         // anyway, and a silent queue is worse than an explicit refusal.
         const fireGuard = new ScheduledFireGuard();
+        // Inbound webhooks need their own token; ZEUS_INTERNAL_TOKEN must not
+        // double as a public webhook credential. A too-short token is refused
+        // loudly and leaves the face unmounted (fail-closed).
+        const webhookTokenRaw = process.env.ZEUS_SCHEDULED_WEBHOOK_TOKEN?.trim() || '';
+        const webhookToken = webhookTokenRaw.length >= 24 ? webhookTokenRaw : undefined;
+        if (webhookTokenRaw && !webhookToken) {
+          log.warn(
+            'scheduled-webhook',
+            'ZEUS_SCHEDULED_WEBHOOK_TOKEN is shorter than 24 characters; inbound webhook face stays unmounted',
+          );
+        }
+        const webhookTrigger = webhookToken
+          ? new ScheduledWebhookTrigger({
+            store: scheduledStore,
+            fire,
+            guard: fireGuard,
+            onError: (prompt, error) =>
+              log.error('scheduled-webhook', 'fire failed', {
+                id: prompt.id,
+                name: prompt.name,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          })
+          : undefined;
         scheduledPrompts = {
           store: scheduledStore,
           fire,
           guard: fireGuard,
           defaultOrganizationId,
           runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+          ...(webhookToken && webhookTrigger ? { webhookToken, webhookTrigger } : {}),
         };
         // Trigger model v2: event prompts. The dispatcher matches the event to
         // the prompts that answer it and runs them; it never decides what an
