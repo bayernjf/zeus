@@ -193,3 +193,81 @@ describe('group, tags and holiday flag round-trip (P4-05 ③⑤)', () => {
     }
   });
 });
+
+describe('trigger model v2 persistence', () => {
+  const eventInput: CreateScheduledPromptInput = {
+    organizationId: 'org:test',
+    name: '评审要点',
+    prompt: '写一份这张卡的评审要点',
+    triggerKind: 'event',
+    eventName: 'board.task.review',
+  };
+
+  it('round-trips the trigger kind and the event name through SQLite', () => {
+    const store = sqliteStore();
+    const created = store.create(eventInput, new Date('2026-12-01T00:00:00Z'));
+    expect(created.triggerKind).toBe('event');
+    expect(created.eventName).toBe('board.task.review');
+
+    const read = store.get(created.id);
+    expect(read?.triggerKind).toBe('event');
+    expect(read?.eventName).toBe('board.task.review');
+  });
+
+  it('keeps old rows on the wall clock', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    expect(store.get(created.id)?.triggerKind).toBe('schedule');
+    expect(store.get(created.id)?.eventName).toBeUndefined();
+  });
+
+  it('switches the trigger type and moves the event name with it', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+
+    const toEvent = store.update(
+      created.id,
+      { triggerKind: 'event', eventName: 'board.task.review' },
+      new Date('2026-12-02T00:00:00Z'),
+    );
+    expect(toEvent.triggerKind).toBe('event');
+    expect(toEvent.eventName).toBe('board.task.review');
+    expect(store.get(created.id)?.eventName).toBe('board.task.review');
+
+    // Back to the clock: the event name is dropped, the time is kept.
+    const toSchedule = store.update(
+      created.id,
+      { triggerKind: 'schedule', eventName: null },
+      new Date('2026-12-03T00:00:00Z'),
+    );
+    expect(toSchedule.triggerKind).toBe('schedule');
+    expect(toSchedule.eventName).toBeUndefined();
+    expect(toSchedule.hourLocal).toBe(20);
+    expect(store.get(created.id)?.eventName).toBeUndefined();
+  });
+
+  it('refuses to turn a prompt into an event prompt without an event', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    expect(() =>
+      store.update(created.id, { triggerKind: 'event' }, new Date('2026-12-02T00:00:00Z')),
+    ).toThrow(/eventName is required/);
+  });
+
+  it('records a run that came from an event', () => {
+    const store = sqliteStore();
+    const created = store.create(eventInput, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:00:00.000Z',
+      windowKey: 'board.task.review:b-1@2026-12-24T10:00:00.000Z',
+      output: '要点：改动集中在鉴权路径',
+      runtime: 'doubao',
+      trigger: 'event',
+    });
+    const runs = store.listRuns(created.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.trigger).toBe('event');
+    expect(runs[0]?.output).toContain('鉴权');
+  });
+});

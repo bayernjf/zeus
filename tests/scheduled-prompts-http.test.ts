@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../src/core/persistence/sqlite-scheduled-prompt-store.js';
 import {
   createScheduledPromptRoute,
+  listScheduledPromptsRoute,
   parseScheduledPromptTextRoute,
+  patchScheduledPromptRoute,
   runScheduledPromptRoute,
 } from '../src/http/scheduled-prompts-v1.js';
 
@@ -173,5 +175,95 @@ describe('scheduled prompt editor fields (P4-05 ③⑤)', () => {
       timezone: 'America/New_York',
       skipHolidays: true,
     });
+  });
+});
+
+describe('scheduled prompt trigger kinds (trigger model v2)', () => {
+  it('creates an event prompt without asking for a time', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '评审要点',
+          prompt: '写一份这张卡的评审要点',
+          triggerKind: 'event',
+          eventName: 'board.task.review',
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as { triggerKind?: string; eventName?: string; nextRunAt?: string };
+    expect(created.triggerKind).toBe('event');
+    expect(created.eventName).toBe('board.task.review');
+    // An event prompt waits for an event: it has no next time.
+    expect(created.nextRunAt).toBeUndefined();
+  });
+
+  it('refuses an event name the catalog does not know', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '评审要点',
+          prompt: '写一份这张卡的评审要点',
+          triggerKind: 'event',
+          eventName: 'board.task.deleted',
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(400);
+    expect((state.payload as { code?: string }).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('ships the event catalog with the list so the console can offer it', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    listScheduledPromptsRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { query: {} } as never,
+      reply as never,
+    );
+    const events = (state.payload as { events?: { name: string; label: string }[] }).events ?? [];
+    expect(events.map(event => event.name)).toContain('board.task.review');
+    expect(events.every(event => event.label.length > 0)).toBe(true);
+  });
+
+  it('switches a prompt from the clock to an event and back', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(
+      {
+        organizationId: 'org:test',
+        name: '每日单词',
+        prompt: '列出十个单词',
+        hourLocal: 20,
+        minuteLocal: 0,
+      },
+      new Date('2026-12-01T00:00:00Z'),
+    );
+    const { reply, state } = fakeReply();
+    patchScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: created.id }, body: { triggerKind: 'event', eventName: 'board.task.review' } } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(200);
+    expect((state.payload as { triggerKind?: string }).triggerKind).toBe('event');
+
+    const back = fakeReply();
+    patchScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: created.id }, body: { triggerKind: 'schedule', eventName: null } } as never,
+      back.reply as never,
+    );
+    expect((back.state.payload as { triggerKind?: string; eventName?: string }).triggerKind).toBe('schedule');
+    expect((back.state.payload as { eventName?: string }).eventName).toBeUndefined();
   });
 });

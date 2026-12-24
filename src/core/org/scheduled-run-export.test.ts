@@ -9,6 +9,7 @@ const prompt: ScheduledPrompt = {
   name: '每日职场英语单词',
   prompt: '列出十个单词和例句',
   assignee: '',
+  triggerKind: 'schedule',
   hourLocal: 20,
   minuteLocal: 0,
   timezone: 'Asia/Shanghai',
