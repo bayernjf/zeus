@@ -125,11 +125,11 @@ export interface OrgServiceDeps {
   skills?: SkillLookup;
   decisions?: DecisionService;
   /**
-   * Optional escalation-guard warning sink. `claimResume` runs the D3 escalation
-   * walk only when both `roster` and `decisions` are wired; when a task resumes
-   * past a decision without the roster the walk cannot run, so the service keeps
-   * the pre-wiring skip (in-memory tests and the retired position path) but
-   * reports the gap here instead of failing open silently.
+   * Optional approval-authority warning sink. `claimResume` runs the D3
+   * escalation walk only when `roster`, `decisions` and the task's employee id
+   * are all present; when any of them is missing the service keeps the
+   * pre-wiring skip (in-memory tests and the retired position path) but reports
+   * the gap here instead of failing open silently.
    */
   onEscalationSkipped?: (reason: string) => void;
   clock?: () => string;
@@ -960,6 +960,14 @@ export class OrgService {
         );
       }
       await this.assertApprovalAuthority(task0, settledBy);
+    } else {
+      // No decision service is wired: the task is moved back to running without
+      // checking the decision it is parked on or who signed it. Keep the
+      // pre-wiring transition (in-memory tests) but report the gap instead of
+      // failing open in silence.
+      this.onEscalationSkipped?.(
+        `task ${task0.id} resumed from awaiting_decision without an approval check: decisions service is absent`,
+      );
     }
     // C-5: an owner cancel may have landed while we were awaiting the decision
     // verdict above. The transition must not be driven from the stale `task0`:
@@ -986,7 +994,15 @@ export class OrgService {
     // Position-path tasks (no employee id) predate the employee model: they carry
     // no ceiling to escalate from, so there is nothing to judge (retired with
     // P3-07). A missing decision id is defensive — the caller already requires it.
-    if (!task.employeeId || !task.decisionId) return;
+    // Report the skip instead of failing open in silence.
+    if (!task.employeeId || !task.decisionId) {
+      this.onEscalationSkipped?.(
+        `task ${task.id} resumed past decision ${task.decisionId ?? '(none)'} without an escalation check: ${
+          task.employeeId ? 'decision id is absent' : 'task has no employeeId (legacy position path)'
+        }`,
+      );
+      return;
+    }
     // `decisions` is guaranteed by the caller; `roster` is not. Without the roster
     // the D3 escalation walk cannot run. Keep the historical skip for in-memory
     // tests, but report the gap instead of failing open in silence.

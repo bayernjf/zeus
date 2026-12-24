@@ -49,6 +49,7 @@ export const MIGRATION_0034_CHAT_REQUESTED_RUNTIME = '0034_chat_requested_runtim
 export const MIGRATION_0035_CHAT_TURNS = '0035_chat_turns';
 export const MIGRATION_0036_CHAT_WORKSPACE = '0036_chat_workspace';
 export const MIGRATION_0037_BOARD_TASK_CLIENT_REF = '0037_board_task_client_ref';
+export const MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX = '0038_chat_events_conversation_index';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1062,6 +1063,15 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_board_tasks_client_ref
         ON board_tasks(COALESCE(organization_id, ''), client_ref)
         WHERE client_ref IS NOT NULL;`);
+    },
+  },
+  {
+    // Chat event retention trims the oldest rows per conversation on append;
+    // this index keeps the count and the trim from scanning the whole table.
+    id: MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX,
+    up: (db) => {
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_events_conversation
+        ON chat_events(conversation_id, created_at);`);
     },
   },
 ];

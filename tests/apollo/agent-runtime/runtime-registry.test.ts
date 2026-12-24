@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RuntimeRegistry, runtimeRegistry, getAgentAdapterStatus, getRuntimeAdapter } from '../../../src/execution/apollo/agent-runtime/runtime-registry.js';
+import { acpRuntimeIds, isAcpRuntime, resolveAcpRuntimeCommand } from '../../../src/core/org/acp-runtime.js';
 
 describe('RuntimeRegistry', () => {
   it('registers the built-in adapters with a queryable capability matrix', () => {
@@ -60,6 +61,27 @@ describe('RuntimeRegistry', () => {
     expect(getRuntimeAdapter('auriga')?.buildCommand('do x', '/ws')).toEqual(['auriga', '-p', '-C', '/ws', '--danger-level', '3', 'do x']);
     expect(getRuntimeAdapter('auriga')?.buildCommand('do x', '/ws', { readOnly: true, allowedTools: [], blockedTools: [] }))
       .toEqual(['auriga', '-p', '-C', '/ws', '--danger-level', '0', 'do x']);
+  });
+
+  it('keeps the acp capability bit in step with ACP_COMMANDS', () => {
+    // capabilities.acp tells the chat shell to take the ACP streaming path; the
+    // launch argv lives in acp-runtime.ts. A drift either claims streaming with
+    // no command behind it or leaves a command unreachable from the chat shell.
+    const flagged = runtimeRegistry
+      .list()
+      .filter(adapter => adapter.capabilities.acp === true)
+      .map(adapter => adapter.id)
+      .sort();
+    const withCommand = acpRuntimeIds().filter(id => runtimeRegistry.get(id) !== undefined).sort();
+    expect(flagged, 'registry acp bit vs ACP_COMMANDS').toEqual(withCommand);
+    // A command for an unregistered runtime id is equally a drift.
+    expect(acpRuntimeIds().filter(id => runtimeRegistry.get(id) === undefined)).toEqual([]);
+    for (const id of flagged) {
+      expect(isAcpRuntime(id), id).toBe(true);
+      const command = resolveAcpRuntimeCommand(id);
+      expect(command?.command.trim(), id).toBeTruthy();
+      expect(command?.args.length, id).toBeGreaterThan(0);
+    }
   });
 
   it('allows a new adapter to be registered without another kernel switch', () => {

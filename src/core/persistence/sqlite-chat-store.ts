@@ -8,13 +8,17 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { unknownText } from '../../util/unknown-text.js';
 import {
+  DEFAULT_CHAT_EVENT_KEEP,
+  DEFAULT_CHAT_MESSAGE_KEEP,
   DEFAULT_CONVERSATION_TITLE,
+  resolveChatKeep,
   type AppendChatEventInput,
   type AppendMessageInput,
   type ChatEvent,
   type ChatEventKind,
   type ChatEventStatus,
   type ChatMessage,
+  type ChatRetentionOptions,
   type ChatRole,
   type ChatSessionGeneration,
   type ChatStore,
@@ -151,10 +155,17 @@ function rowToMessage(row: Row): ChatMessage {
 }
 
 export class SqliteChatStore implements ChatStore {
+  private readonly keepEvents: number;
+  private readonly keepMessages: number;
+
   constructor(
     private readonly db: DatabaseSync,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+    options: ChatRetentionOptions = {},
+  ) {
+    this.keepEvents = resolveChatKeep(options.keepEvents, DEFAULT_CHAT_EVENT_KEEP);
+    this.keepMessages = resolveChatKeep(options.keepMessages, DEFAULT_CHAT_MESSAGE_KEEP);
+  }
 
   listConversations(filter: { employeeId?: string | undefined } = {}): Conversation[] {
     const rows = filter.employeeId
@@ -292,6 +303,7 @@ export class SqliteChatStore implements ChatStore {
         message.createdAt,
       );
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, input.conversationId);
+    this.trimMessages(input.conversationId);
     return message;
   }
 
@@ -558,6 +570,7 @@ export class SqliteChatStore implements ChatStore {
         event.createdAt,
         null,
       );
+    this.trimEvents(input.conversationId);
     return event;
   }
 
@@ -682,6 +695,51 @@ export class SqliteChatStore implements ChatStore {
       .prepare('UPDATE chat_session_generations SET closed_reason = ?, closed_at = ? WHERE id = ?')
       .run(reason, at, id);
     return { ...existing, closedReason: reason, closedAt: at };
+  }
+
+  /**
+   * Keep the newest `keepEvents` rows of one conversation. Pending permission
+   * events and a running turn's events are never dropped; the surplus is taken
+   * from the oldest eligible rows instead.
+   */
+  private trimEvents(conversationId: string): void {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM chat_events WHERE conversation_id = ?')
+      .get(conversationId) as { n: number };
+    const excess = Number(row.n) - this.keepEvents;
+    if (excess <= 0) return;
+    this.db
+      .prepare(
+        `DELETE FROM chat_events
+         WHERE id IN (
+           SELECT id FROM chat_events
+           WHERE conversation_id = ?
+             AND NOT (kind = 'permission' AND COALESCE(status, 'pending') = 'pending')
+             AND (turn_id IS NULL OR turn_id NOT IN (
+               SELECT id FROM chat_turns WHERE conversation_id = ? AND status = 'running'
+             ))
+           ORDER BY created_at ASC, rowid ASC
+           LIMIT ?
+         )`,
+      )
+      .run(conversationId, conversationId, excess);
+  }
+
+  /** Keep the newest `keepMessages` rows of one conversation; oldest are dropped. */
+  private trimMessages(conversationId: string): void {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?')
+      .get(conversationId) as { n: number };
+    const excess = Number(row.n) - this.keepMessages;
+    if (excess <= 0) return;
+    this.db
+      .prepare(
+        `DELETE FROM messages
+         WHERE id IN (
+           SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?
+         )`,
+      )
+      .run(conversationId, excess);
   }
 
   deleteConversation(id: string): boolean {

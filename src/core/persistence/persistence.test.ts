@@ -46,6 +46,7 @@ import {
   MIGRATION_0035_CHAT_TURNS,
   MIGRATION_0036_CHAT_WORKSPACE,
   MIGRATION_0037_BOARD_TASK_CLIENT_REF,
+  MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -153,6 +154,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0035_CHAT_TURNS,
       MIGRATION_0036_CHAT_WORKSPACE,
       MIGRATION_0037_BOARD_TASK_CLIENT_REF,
+      MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -193,6 +195,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       MIGRATION_0035_CHAT_TURNS,
       MIGRATION_0036_CHAT_WORKSPACE,
       MIGRATION_0037_BOARD_TASK_CLIENT_REF,
+      MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX,
     ]);
     db.close();
   });

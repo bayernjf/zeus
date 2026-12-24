@@ -590,8 +590,9 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
-      // D3 escalation walks only when roster + decisions are both wired; report
-      // the skip instead of failing open in silence when the roster is absent.
+      // Approval-authority checks only run when roster + decisions + employee id
+      // are all present. Report every skip path (roster or decisions absent,
+      // legacy position task) instead of failing open in silence.
       onEscalationSkipped: reason => log.warn('org-service', reason),
       // Phase-2: employee-assigned tasks resolve their profile runtime here.
       ...(rosterService ? { roster: rosterService } : {}),
@@ -1077,9 +1078,21 @@ async function main(): Promise<void> {
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
         env: () => ({ ZEUS_BOARD_URL: boardBaseUrl }),
       });
+      // Chat retention: the newest N rows per conversation survive, older rows
+      // are trimmed on write. Unset / non-positive keeps the store default.
+      const chatEventKeepRaw = Number(process.env.ZEUS_CHAT_EVENT_KEEP);
+      const chatEventKeep = Number.isInteger(chatEventKeepRaw) && chatEventKeepRaw > 0 ? chatEventKeepRaw : undefined;
+      const chatMessageKeepRaw = Number(process.env.ZEUS_CHAT_MESSAGE_KEEP);
+      const chatMessageKeep = Number.isInteger(chatMessageKeepRaw) && chatMessageKeepRaw > 0 ? chatMessageKeepRaw : undefined;
+      const chatRetention = {
+        ...(chatEventKeep !== undefined ? { keepEvents: chatEventKeep } : {}),
+        ...(chatMessageKeep !== undefined ? { keepMessages: chatMessageKeep } : {}),
+      };
       // One store instance shared by the HTTP routes and the turn service, so the
       // rows the turn service writes are the rows the routes read back.
-      const chatStore = db ? new SqliteChatStore(db) : new MemoryChatStore();
+      const chatStore = db
+        ? new SqliteChatStore(db, undefined, chatRetention)
+        : new MemoryChatStore(undefined, chatRetention);
       const chatHub = new ChatTurnEventHub();
       const turnRegistry = new TurnRegistry();
       const turnService = new ChatTurnService({
