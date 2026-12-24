@@ -68,6 +68,7 @@
 | P4-27 | 入站 webhook 触发 | done | p1 | self | - | 新增第三种触发类型 `webhook` + 独立端点 `POST /api/v1/scheduled-webhooks/:promptId`（`ZEUS_SCHEDULED_WEBHOOK_TOKEN`，<24 字符按未配置处理不挂载；`X-Zeus-Scheduled-Webhook-Token` 常量时间比较）；必填 `Idempotency-Key`（1..200 ASCII）以 `window_key='webhook:<key>'` 落 `scheduled_prompt_runs` 并由迁移 0041 部分唯一索引兜底，重复 key 200 duplicate、忙 409 `SCHEDULED_PROMPT_RUNNING`（不消费 key）、停用 409 `SCHEDULED_PROMPT_DISABLED`；`composeWebhookInstruction` 独立于事件文案；控制台增加 Webhook 选项/只读地址与历史标签；不与 decision-webhooks 出站投递混用。测试 +18：新增 `scheduled-webhook-trigger.test.ts` 5、`scheduled-webhooks-http.test.ts` 7，扩展 triggers +1、exec +1、store +2、scheduled-prompts-http +1、console +1、operator-surface +1；全量 **364 文件 / 3946 项** 绿、typecheck/lint(0 error)/build/doc-consistency 18/18 过。真机（2026-12-24 17:39，重启 launchd 后）：缺 token 401、缺 key 400、首次 202、同 key 200 同 runId、真 doubao 7.5s 跑完 `trigger=webhook` 输出「webhook 已收到。」、停用 409、列表 `triggerKind=webhook`/`nextRunAt=null`、DELETE 204；临时任务与 scratch 已清理。路由 237 → **238**（11 公开 + 227 bearer）；设计稿 §八 状态已改为已落码。**控制台浏览器验收（2026-12-24 18:0x，真实 8787，Playwright）**：新建 webhook 任务 → 编辑回显只读 URL `http://127.0.0.1:8787/api/v1/scheduled-webhooks/<id>` → 调用 202 `accepted:true` → 真实 doubao 跑完 → 历史标签 `Webhook`、结果 meta `Webhook · doubao` → 清理删除；0 console/page error（临时任务与 scratch 已清） | 2026-12-24 |
 | P4-28 | 组织写面 UI（监督台组织视图） | done | p1 | self | - | 监督台「组织」从只读升级为操作者写面（页面 v1.23）：新建组织、新建/编辑团队、新建/编辑员工（状态、团队、authority、reportTo，agent 的 runtime/skills/concurrency/systemPrompt，human 的 role/contact/bio）；显式表单 + 二次确认、不做拖拽；服务端仍由 `zeus:org:write` 兜底，员工与看板 MCP 令牌无该 scope；`PATCH /api/v1/org/employees/:id` 的 `authority: null` 清空权限、空对象归一化。口径 `docs/ui-surfaces.md` §9。测试：web-supervisor-i18n 40/40、roster-service 30/30。**浏览器验收（隔离 serve:8799 + 临时 SQLite + Playwright）**：新建组织（校验非法 code 留表单、重复团队名 409 在表单内显示）→ 新建/编辑团队 → 新建 human owner → 新建 agent（doubao/docs/并发 3，scope 字段随类型显隐）→ 编辑 agent（停用/并发 4/清空技能）→ 清空 human authority，全部通过；中英切换正常，0 pageerror；临时库已清理 | 2026-12-24 |
 | P4-29 | Apollo 表格视图排序（列头点击 · 升降序 · 偏好持久化） | done | p2 | self | - | 表格 7 列列头改为可点按钮：升序 → 降序 → 第三下清除；locale 感知字符串比较（`localeCompare(localeLang(), {numeric, sensitivity:'base'})`）、状态按看板列序、更新时间按 `Date.parse`、空单元格无论升降序都沉底、同值按 ID 稳定；表头 `aria-sort` + 箭头，重渲染后焦点回到原列头；排序偏好存 `localStorage zeus_board_sort`（`initBoardUi` 里 `loadSort()` 在首次渲染前读取，`applyViewMode` 同步 `persistSort()`）。`tests/board-page-m10e.test.ts` +1（11 例）；typecheck/build/eslint 改动文件 0 error、doc-consistency 18/18、operator-surface 11/11、全量 **364 文件 / 3950 项** 绿；隔离 serve:8789 + 临时 SQLite + Playwright 18/18（排序/箭头/空值沉底/刷新持久化/点列头不弹详情/点行仍开详情/切英文标签/0 pageerror） | 2026-12-25 |
+| P4-30 | 结构债 6.2 第一刀：server.ts / task-lifecycle.ts 拆出辅助模块 | done | p2 | self | 下一刀（未立项）：createHttpServer 路由块按域外置（需先引入 ServerContext）；task-lifecycle 流水线/DAG 方法群；内联页面脚本纳入类型/lint 范围 | `src/http/server.ts` 4503→4001 行：34 个错误映射、解析与响应工具迁 `src/http/route-support.ts`（470 行），SSE `streamIntentProgress` 迁 `src/http/sse.ts`（120 行）；`task-lifecycle.ts` 2629→2168 行：类型与纯解析迁 `task-lifecycle-model.ts`（525 行）；原公共导出名由 server.ts 与 task-lifecycle.ts 重导出；doc:anchors 163 锚点 0 漂移、doc-consistency 18/18、typecheck/eslint/build 过、全量 364 文件 / 3950 项绿 | 2026-12-25 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
@@ -166,6 +167,20 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-25 结构债 6.2 第一刀：server.ts / task-lifecycle.ts 拆出辅助模块
+
+- **做什么**：交接文档 6.2「结构性债务」第一轮——两个单体的纯辅助部分外置。动刀前确认 `npm run doc:anchors` 可用（163 个带词锚点 0 漂移），符合 12-20 记录里「拆分排在锚点工具之后」的前置条件；`createHttpServer` 的 238 条路由注册仍在 `server.ts`，路由块外置留待下一轮。
+- **HTTP（`src/http/server.ts` 4503 → 4001 行）**：
+  - `src/http/route-support.ts`（470 行）：34 个导出函数——错误分类/映射（`mapRuntimeError`、`mapDiaryError`、`mapDataDomainQueryError`、`mapConnectorError` 等）、响应信封（`error` / `problemDetails`）、请求形态解析（`parseDagSpec`、`parseDataDomainSource`、`parseDiarySelection` 等）与 `readCookie` / `isSafeMethod` / `constantTimeEqual`；`AGGREGATION_KINDS` 随 `validAggregation` 迁入。
+  - `src/http/sse.ts`（120 行）：`EventStreamSocket`、`StreamIntentProgressOptions`、`streamIntentProgress`（keepalive / attach grace / 幂等 teardown 原样搬移）。
+  - `server.ts` 以 `export { … } from` 重导出原先导出的公共名（`classify*`、`map*`、`streamIntentProgress` 等 14 个），测试与调用方零改动；内部 import 改为从两个新模块取 28 个辅助函数 + `streamIntentProgress`，原导入里不再使用的 12 个符号一并清掉。
+- **Apollo 执行臂（`src/execution/apollo/control-plane/task-lifecycle.ts` 2629 → 2168 行）**：类型、`TaskLifecycleDeps` 与纯解析（`parsePayload` / `parsePipeline` / `toTaskRecord` / `capturePipelineOutput` / `sumReported` 等）迁入 `task-lifecycle-model.ts`（525 行）；`task-lifecycle.ts` 重导出原公共类型（`src/execution/apollo/index.ts` 无需改动），并 import 服务实际用到的 7 个解析函数。
+- **搬移核验**：脚本比对确认迁出区间与原文逐字一致（仅加 `export` 前缀），未顺手改逻辑。
+- **锚点与文档**：`npm run doc:anchors:write` 重钉 3 处漂移（`#internalToken` ×2、`#content`）；2 处 `#setTimeout` 锚点（`docs/design-self-host-loop.md`、`docs/verify-self-host-pilot.md`）改指 `src/http/sse.ts:111-111`；`handoff.md` 两条历史记录里越界的裸行号引用改为不带行号的路径，避免 doc-consistency 判越界；模块地图升 v1.2（`docs/architecture-chat-org-apollo.md` 行数 4001 / 470 / 120 / 2168 / 525，`docs/README.md` 与 Project documents 同步）。`doc:anchors` 163 锚点 0 漂移、doc-consistency 18/18。
+- **门禁**：typecheck ✅、改动文件 eslint 0 error、`npm run build` ✅、全量 **364 文件 / 3950 项** 绿（测试数不变：纯搬移未加用例，原有 14 例 SSE 与 21 例 http-server 测试直接覆盖）。
+- **提交**：`8d63029`（refactor(http)：route-support + sse）、`9183e01`（refactor(apollo)：task-lifecycle-model）。
+- **下一轮 6.2 建议顺序**：① `createHttpServer` 引入 `ServerContext`（deps + 鉴权闭包 + 辅助函数）后按域外置路由块（memory → skills/connectors → intents/escalation → pages，每项独立验证）；② `task-lifecycle.ts` 的流水线/DAG 方法群继续外置；③ 三份内联页面脚本纳入类型/lint 范围（先评估抽取方式与 outbound fence 豁免）。
 
 ## 2026-12-25 Apollo 表格视图排序（P4-29）+ 前序两批补记
 
@@ -331,7 +346,7 @@
 ### 门禁
 
 - `npm run build` 过、`npx tsc --noEmit` 过；`acp-client.test.ts` 8/8 绿。
-- 全量 vitest **329 files / 3474 tests，3471 pass / 3 fail**——3 处为既有基线失败、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator，apollo 冻结遗留 P3-06）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点随删路由漂移）。
+- 全量 vitest **329 files / 3474 tests，3471 pass / 3 fail**——3 处为既有基线失败、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator，apollo 冻结遗留 P3-06）+ `doc-consistency.test.ts` ×1（`src/http/server.ts` 的 `#setTimeout` 锚点随删路由漂移）。
 
 ## 2026-12-17 T0-M10a a2：迁移 0035 四层基数模型 + chat_events + 快照落库
 
@@ -354,7 +369,7 @@
 ### 门禁
 
 - `npm run build` 过、`npx tsc --noEmit` 过。
-- 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点漂移）。
+- 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts` 的 `#setTimeout` 锚点漂移）。
 - 提交 `507f6c9`（feat persistence 0035）/ `cb210e2`（feat org 类型 + deleteConversation）/ `9519588`（test）。
 
 ## 2026-12-18 T0-M10a a3：turn 状态机 + 消息行生命周期
@@ -1346,7 +1361,7 @@ State of Zeus as of 2026-10-17.
 
 * [handoff-archive.md](handoff-archive.md) — 历史批次归档（Active work 1–212，2026-09-21 – 2026-10-10）：逐批原始记录与溯源，冻结只读、不再追加；当前实施进度以本文件 Active work 区（213 起）为准
 * [handoff-archive-2.md](handoff-archive-2.md) — 历史批次归档第二卷（Active work 213–276，2026-10-11 – 2026-10-27；274 留主文件）：逐批原始记录与溯源，冻结只读、不再追加；当前实施进度以本文件 Active work 区（274、277、278）为准
-* [docs/architecture-chat-org-apollo.md](docs/architecture-chat-org-apollo.md) — **聊天、组织结构、Apollo 任务管理模块地图（现行 v1.1，2026-12-20）**：三个模块的文件清单、规则与执行点、一轮对话与一张卡从运行到合并的路径、依赖方向与边界、测试覆盖；接手或跨模块排查时先读
+* [docs/architecture-chat-org-apollo.md](docs/architecture-chat-org-apollo.md) — **聊天、组织结构、Apollo 任务管理模块地图（现行 v1.2，2026-12-25）**：三个模块的文件清单、规则与执行点、一轮对话与一张卡从运行到合并的路径、依赖方向与边界、测试覆盖；接手或跨模块排查时先读
 * [docs/reviews/2026-12-20-chat-org-apollo-review.md](docs/reviews/2026-12-20-chat-org-apollo-review.md) — 三模块代码审查（2026-12-20，审查加修复）：审查重点、九条起始线索、20 条发现的严重度、触发条件、影响、复现与处置；2 条挂 deferred #48/#49 已决并落地
 * [handoff-archive-2026-12-20.md](docs/handoff-archive-2026-12-20.md) — 历史批次归档第三卷（2026-12-20 滚出：2026-11 的 18 个日期段，以及本文件「Recent changes」全表 184 条，2026-12-14 – 2026-10-01）：原样搬运、冻结只读、不再追加；本文件只保留最新 5 条变更
 * [docs/design-scheduled-triggers.md](docs/design-scheduled-triggers.md) — **定时任务触发模型 v2 设计稿（2026-12-24）**：任务级 `triggerKind`（`schedule`/`event`）与运行级 `run.trigger`；封闭事件目录（首批 `board.task.review`）；事件契约与去重键（事件名+本次发生标识）；上下文拼装；运行与失败语义（失败写 run、不重放）；五条明确边界（尽力而为不入队、首批只有一个事件、入站 webhook 不与 decision-webhook 出站投递混用、事件触发无时区/节假日概念、组织隔离）；数据与迁移 0039；验收清单

@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.1**（2026-12-20，依据 `dev` 分支提交 `35ede2e` 的代码梳理；审查修复后校正 §4–§7 的函数、行数与路径）
+> 状态：**现行 v1.2**（2026-12-25，在 v1.1 基础更新：`src/http/server.ts` 拆出 `route-support.ts` / `sse.ts`，`task-lifecycle.ts` 拆出 `task-lifecycle-model.ts`，校正 §四 / §七 的行数与文件清单）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -129,7 +129,8 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 执行臂 | `src/execution/apollo/agent-runtime/catalog.ts` | 394 | CLI 发现、版本探测、PATH 之外的目录回退 |
 | 执行臂 | `src/execution/apollo/agent-runtime/execution-preset.ts` | 61 | 运行时 → 适配器，叠加 profile 提示词前缀、env、命令覆盖 |
 | 执行臂 | `src/execution/apollo/agent-runtime/rate-limit.ts` | 73 | `detectRateLimit`：429 / 配额用尽的输出识别 |
-| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle.ts` | 2629 | apollo 任务投影、指标、预算、导出、`acceptRun` / `rejectRun`（`acceptRun` 先结算 org task 再写 run/audit）、DAG 与流水线 |
+| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle.ts` | 2168 | apollo 任务投影、指标、预算、导出、`acceptRun` / `rejectRun`（`acceptRun` 先结算 org task 再写 run/audit）、DAG 与流水线 |
+| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle-model.ts` | 525 | 任务 / 流水线 / 运行记录的类型与纯解析（`parsePayload` / `parsePipeline` / `toTaskRecord` 等）；2026-12-25 自 `task-lifecycle.ts` 拆出，后者重导出公共类型 |
 | 执行臂 | `src/execution/apollo/store/run-evidence.ts` | 325 | `ApolloRunStore` 端口、SQLite 实现、预算评估 |
 | 共享 | `src/core/org/audit-gate.ts` | 232 | `createAuditGate`：在 worktree 里运行 themis，保留报告；超时回收整组进程 |
 | 共享 | `src/core/org/workspace/git-worktree.ts` | 252 | worktree 的获取、归档、释放、合并 |
@@ -226,7 +227,9 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/http/server.ts` | 4492 | 全部路由注册；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/server.ts` | 4001 | 全部路由注册；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/route-support.ts` | 470 | 路由共用辅助：响应信封与错误分类/映射（`mapRuntimeError`、`mapDiaryError` 等）、请求形态解析（`parseDagSpec`、`parseDataDomainSource` 等）、cookie / bearer 工具；2026-12-25 自 `server.ts` 拆出，`server.ts` 原导出名不变 |
+| `src/http/sse.ts` | 120 | `streamIntentProgress` 与 `EventStreamSocket` / `StreamIntentProgressOptions`：意图进度 SSE 的 keepalive、attach grace 与幂等 teardown；2026-12-25 自 `server.ts` 拆出 |
 | `src/http/serve.ts` | 1497 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store；chat 注入 `runsRoot` 与 ACP MCP 配置 |
 | `src/state/boot.ts` | 1733 | 内核装配：决策后端、名册、连接器、记忆、监督 |
 | `src/core/persistence/schema.ts` | 1136 | 基线 DDL 与迁移 0001–0039；每个迁移在保存点内执行 up 与记录 |
