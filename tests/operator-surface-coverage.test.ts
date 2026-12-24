@@ -116,6 +116,13 @@ const writeRoutes: Route[] = [...SERVER.matchAll(/app\.(post|delete|patch|put)\(
 // human operator surface. They must never be under /api/.
 const PROTOCOL_FACES = new Set(['POST /mcp', 'POST /.well-known/agent-card.json']);
 
+// Inbound token-authenticated service faces: an external system calls them
+// with its own credential, not an operator session. Unlike PROTOCOL_FACES they
+// live under /api/ and are not mounted on the operator bearer token.
+const INBOUND_SERVICE_FACES = new Set([
+  'POST /api/v1/scheduled-webhooks/:promptId',
+]);
+
 // Deliberately HTTP-only operator actions: low-frequency, high-blast-radius or
 // flow-internal endpoints whose documented operator face IS the bearer API.
 // Every entry must cite the PRD line that settled the shape; an endpoint that
@@ -251,6 +258,12 @@ describe('operator surface coverage (every write route is drivable or explicitly
     }
   });
 
+  it('registers inbound service faces present in the route table', () => {
+    for (const key of INBOUND_SERVICE_FACES) {
+      expect(writeRoutes.some(route => route.key === key), `${key} vanished from server.ts`).toBe(true);
+    }
+  });
+
   it('keeps the HTTP-only table honest: every entry exists and is really undriven', () => {
     for (const key of Object.keys(HTTP_ONLY)) {
       const route = writeRoutes.find(r => r.key === key);
@@ -264,6 +277,7 @@ describe('operator surface coverage (every write route is drivable or explicitly
     const missing: string[] = [];
     for (const route of writeRoutes) {
       if (PROTOCOL_FACES.has(route.key)) continue;
+      if (INBOUND_SERVICE_FACES.has(route.key)) continue;
       if (Object.hasOwn(HTTP_ONLY, route.key)) continue;
       const operators = drivenIn(route.path);
       if (operators.length === 0) {

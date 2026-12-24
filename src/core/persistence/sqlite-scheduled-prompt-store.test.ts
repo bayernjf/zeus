@@ -387,3 +387,62 @@ describe('run lifecycle (P4-23)', () => {
     expect(store.listRuns(created.id)[0]?.failureKind).toBe('interrupted');
   });
 });
+
+describe('inbound webhook persistence (P4-27)', () => {
+  const webhookInput: CreateScheduledPromptInput = {
+    organizationId: 'org:test',
+    name: '部署通知',
+    prompt: '总结这次请求',
+    triggerKind: 'webhook',
+  };
+
+  it('round-trips the webhook trigger kind and a webhook run', () => {
+    for (const store of [new MemoryScheduledPromptStore(), sqliteStore()]) {
+      const created = store.create(webhookInput, new Date('2026-12-01T00:00:00Z'));
+      expect(created.triggerKind).toBe('webhook');
+      expect(created.eventName).toBeUndefined();
+      expect(created.hourLocal).toBe(0);
+      expect(created.minuteLocal).toBe(0);
+      expect(store.get(created.id)?.triggerKind).toBe('webhook');
+
+      const run = store.recordRun({
+        promptId: created.id,
+        firedAt: '2026-12-24T10:00:00.000Z',
+        windowKey: 'webhook:Evt-1',
+        status: 'running',
+        trigger: 'webhook',
+      });
+      expect(store.findRunByWindowKey(created.id, 'webhook:Evt-1')?.id).toBe(run.id);
+      expect(store.findRunByWindowKey(created.id, 'webhook:missing')).toBeUndefined();
+      expect(store.listRuns(created.id)[0]?.trigger).toBe('webhook');
+    }
+  });
+
+  it('enforces one webhook run per prompt and key in SQLite', () => {
+    const store = sqliteStore();
+    const created = store.create(webhookInput, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:00:00.000Z',
+      windowKey: 'webhook:Evt-1',
+      status: 'running',
+      trigger: 'webhook',
+    });
+    expect(() => store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:01:00.000Z',
+      windowKey: 'webhook:Evt-1',
+      status: 'running',
+      trigger: 'webhook',
+    })).toThrow();
+    // A different key on the same prompt is still allowed.
+    expect(() => store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:02:00.000Z',
+      windowKey: 'webhook:Evt-2',
+      status: 'running',
+      trigger: 'webhook',
+    })).not.toThrow();
+    expect(store.listRuns(created.id)).toHaveLength(2);
+  });
+});

@@ -11,29 +11,43 @@ import { describe, expect, it } from 'vitest';
 const PAGE = readFileSync('src/http/scheduled-page.ts', 'utf8');
 
 describe('scheduled console trigger controls', () => {
-  it('offers both trigger kinds and a picker for the events', () => {
+  it('offers all three trigger kinds and a picker for the events', () => {
     expect(PAGE).toContain('id="e-trigger"');
     expect(PAGE).toContain('<option value="schedule"');
     expect(PAGE).toContain('<option value="event"');
+    expect(PAGE).toContain('<option value="webhook"');
     expect(PAGE).toContain('id="e-event-field"');
     expect(PAGE).toContain('id="e-event"');
+    expect(PAGE).toContain('id="e-webhook-field"');
+    expect(PAGE).toContain('id="e-webhook-url"');
   });
 
-  it('hides the clock fields when the prompt waits for an event', () => {
-    expect(PAGE).toContain("if (when) when.hidden = kind === 'event';");
+  it('hides the clock fields unless the prompt runs on a schedule', () => {
+    expect(PAGE).toContain("if (when) when.hidden = kind !== 'schedule';");
     expect(PAGE).toContain("if (eventField) eventField.hidden = kind !== 'event';");
+    expect(PAGE).toContain("if (webhookField) webhookField.hidden = kind !== 'webhook';");
     // The clock fields live in one wrapper the toggle can hide as a whole.
     expect(PAGE).toContain('id="e-when"');
+  });
+
+  it('shows the fixed webhook URL only after the prompt exists', () => {
+    expect(PAGE).toContain("location.origin + '/api/v1/scheduled-webhooks/' + encodeURIComponent(prompt.id)");
+    expect(PAGE).toContain("T('保存后生成', 'Generated after saving')");
+    expect(PAGE).toContain('X-Zeus-Scheduled-Webhook-Token');
+    expect(PAGE).toContain('Idempotency-Key');
   });
 
   it('posts the trigger kind and the event name', () => {
     expect(PAGE).toContain('triggerKind: kind,');
     expect(PAGE).toContain("eventName: kind === 'event' ? document.getElementById('e-event').value : null,");
+    expect(PAGE).toContain("triggerValue === 'webhook'");
   });
 
-  it('labels an event prompt in the list and in the run history', () => {
+  it('labels an event or webhook prompt in the list and in the run history', () => {
     expect(PAGE).toContain("if (p.triggerKind === 'event') return T('事件 · ', 'Event · ') + eventLabel(p.eventName);");
+    expect(PAGE).toContain("if (p.triggerKind === 'webhook') return T('Webhook', 'Webhook');");
     expect(PAGE).toContain("run.trigger === 'event' ? T('事件', 'Event')");
+    expect(PAGE).toContain("run.trigger === 'webhook' ? T('Webhook', 'Webhook')");
   });
 
   it('takes the event catalog from the server instead of hard-coding names', () => {

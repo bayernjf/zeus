@@ -166,6 +166,26 @@ describe('event context reaches the runtime (trigger model v2)', () => {
     expect(instruction).toContain('卡片: b-1');
   });
 
+  it('appends a webhook occurrence without the event wording', async () => {
+    const spawn = vi.fn(async () => ok('webhook 已收到'));
+    await executor(spawn).run(prompt({ triggerKind: 'webhook' }), {
+      trigger: 'webhook',
+      key: 'Evt-1',
+      at: '2026-12-24T10:00:00.000Z',
+      summary: '部署完成',
+      details: { repo: 'zeus' },
+    });
+
+    const [argv] = spawn.mock.calls[0] as unknown as [string[]];
+    const instruction = argv[2] ?? '';
+    expect(instruction.startsWith('列出十个计算机行业职场英语单词并给例句')).toBe(true);
+    expect(instruction).toContain('触发 / trigger: webhook');
+    expect(instruction).toContain('请求 / request: Evt-1');
+    expect(instruction).toContain('摘要 / summary: 部署完成');
+    expect(instruction).toContain('repo: zeus');
+    expect(instruction).not.toContain('事件 / event:');
+  });
+
   it('leaves the instruction untouched when there is no event', async () => {
     const spawn = vi.fn(async () => ok('ok'));
     await executor(spawn).run(prompt());

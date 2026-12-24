@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   composeEventInstruction,
+  composeWebhookInstruction,
   eventKey,
   isScheduledEventName,
   normalizeEventName,
   normalizeTriggerKind,
+  normalizeWebhookIdempotencyKey,
+  normalizeWebhookPayload,
   scheduledEventDefinition,
   SCHEDULED_EVENTS,
+  webhookWindowKey,
 } from './scheduled-triggers.js';
 
 describe('scheduled trigger kinds', () => {
@@ -88,5 +92,44 @@ describe('composeEventInstruction', () => {
     });
     expect(text).not.toContain('标题:');
     expect(text).toContain('卡片: b-2');
+  });
+});
+
+describe('scheduled webhook trigger validation and instruction', () => {
+  it('accepts a third trigger kind and rejects event names on it', () => {
+    expect(normalizeTriggerKind('webhook')).toBe('webhook');
+    expect(normalizeEventName(undefined, 'webhook')).toBeUndefined();
+    expect(() => normalizeEventName('board.task.review', 'webhook')).toThrow(/only valid for event/);
+    expect(normalizeWebhookIdempotencyKey('  Evt-1  ')).toBe('Evt-1');
+    expect(() => normalizeWebhookIdempotencyKey(undefined)).toThrow(/Idempotency-Key is required/);
+    expect(() => normalizeWebhookIdempotencyKey('')).toThrow(/Idempotency-Key is required/);
+    expect(() => normalizeWebhookIdempotencyKey('a'.repeat(201))).toThrow(/at most 200/);
+    expect(() => normalizeWebhookIdempotencyKey('bad key')).toThrow(/printable ASCII/);
+    expect(webhookWindowKey('Evt-1')).toBe('webhook:Evt-1');
+    expect(normalizeWebhookPayload(undefined)).toEqual({});
+    expect(normalizeWebhookPayload({ summary: ' 部署完成 ', details: { repo: 'zeus', empty: '' } })).toEqual({
+      summary: '部署完成',
+      details: { repo: 'zeus' },
+    });
+    expect(() => normalizeWebhookPayload([])).toThrow(/JSON object/);
+    expect(() => normalizeWebhookPayload({ prompt: '覆盖' })).toThrow(/unknown field/);
+    expect(() => normalizeWebhookPayload({ summary: 'a\nb' })).toThrow(/single line/);
+    expect(() => normalizeWebhookPayload({ summary: 'a'.repeat(501) })).toThrow(/at most 500/);
+    expect(() => normalizeWebhookPayload({ details: { nested: { a: 1 } } })).toThrow(/must be strings/);
+    expect(() => normalizeWebhookPayload({ details: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`k${i}`, 'v'])) }))
+      .toThrow(/at most 20 keys/);
+    const instruction = composeWebhookInstruction('总结这次请求', {
+      trigger: 'webhook',
+      key: 'Evt-1',
+      at: '2026-12-24T10:00:00.000Z',
+      summary: '部署完成',
+      details: { repo: 'zeus' },
+    });
+    expect(instruction.startsWith('总结这次请求')).toBe(true);
+    expect(instruction).toContain('触发 / trigger: webhook');
+    expect(instruction).toContain('请求 / request: Evt-1');
+    expect(instruction).toContain('摘要 / summary: 部署完成');
+    expect(instruction).toContain('repo: zeus');
+    expect(instruction).not.toContain('事件 / event:');
   });
 });

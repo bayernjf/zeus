@@ -219,6 +219,36 @@ describe('scheduled prompt trigger kinds (trigger model v2)', () => {
     expect(created.nextRunAt).toBeUndefined();
   });
 
+  it('creates a webhook prompt without a time or event name', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '部署通知',
+          prompt: '总结这次 webhook 请求',
+          triggerKind: 'webhook',
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as {
+      triggerKind?: string;
+      eventName?: string;
+      hourLocal?: number;
+      minuteLocal?: number;
+      nextRunAt?: string;
+    };
+    expect(created.triggerKind).toBe('webhook');
+    expect(created.eventName).toBeUndefined();
+    expect(created.hourLocal).toBe(0);
+    expect(created.minuteLocal).toBe(0);
+    expect(created.nextRunAt).toBeUndefined();
+  });
+
   it('refuses an event name the catalog does not know', () => {
     const store = new MemoryScheduledPromptStore();
     const { reply, state } = fakeReply();
