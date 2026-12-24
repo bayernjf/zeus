@@ -629,7 +629,7 @@
 
     <!-- ===== 视图：监控 ===== -->
     <section id="view-scheduled" hidden>
-      <iframe id="scheduledFrame" title="定时任务" style="width:100%;min-height:74vh;border:0;display:block"></iframe>
+      <iframe id="scheduledFrame" title="定时任务" style="width:100%;min-height:calc(100vh - 130px);border:0;display:block"></iframe>
     </section>
     <section id="view-board" hidden>
       <iframe id="boardFrame" title="Apollo 看板" style="width:100%;height:calc(100vh - 130px);min-height:560px;border:0;display:block"></iframe>
@@ -6585,8 +6585,8 @@
       const disabled = e.chatEnabled === false || !e.runtimeAvailable;
       const reason = e.chatDisabledReason || (e.runtimeAvailable ? '' : t('chat.runtimeUnavailable'));
       const running = chatEmployeeRunning(e.id);
-      const presence = running ? ' running' : ' online';
-      const stateLabel = running ? t('chat.running') : t('chat.online');
+      const presence = running ? ' running' : (disabled ? ' offline' : ' online');
+      const stateLabel = running ? t('chat.running') : (disabled ? (reason || t('chat.offline')) : t('chat.online'));
       const role = e.role || t('chat.noRole');
       const team = e.teamName || e.teamId || t('chat.noTeam');
       const runtimeBadge = e.runtimeId && e.runtimeId !== e.name
@@ -6766,6 +6766,8 @@
     const runtimeId = chatEffectiveRuntime(state.chatConversation, emp);
     const fallback = chatFallbackFor(runtimeId, state.chatFallbackRuntime);
     const running = emp ? chatEmployeeRunning(emp.id) : false;
+    const disabled = emp ? (emp.chatEnabled === false || !emp.runtimeAvailable) : false;
+    const disabledReason = emp ? (emp.chatDisabledReason || (!emp.runtimeAvailable ? t('chat.runtimeUnavailable') : '')) : '';
     $('chatWho').textContent = emp ? emp.name : '—';
     $('chatAvatar').textContent = emp ? chatEmployeeInitial(emp.name) : '—';
     $('chatEmployeeRole').textContent = emp ? (emp.role || t('chat.noRole')) : '';
@@ -6777,8 +6779,8 @@
     $('chatRuntime').textContent = emp && runtimeId ? t('chat.runtimeValue', { id: runtimeId }) : '';
     $('chatFallback').textContent = emp && fallback ? t('chat.fallbackValue', { id: fallback }) : '';
     const presence = $('chatEmployeeState');
-    presence.className = 'chat-presence' + (emp ? (running ? ' running' : ' online') : '');
-    presence.title = running ? t('chat.running') : (emp ? t('chat.online') : t('chat.offline'));
+    presence.className = 'chat-presence' + (emp ? (running ? ' running' : (disabled ? ' offline' : ' online')) : '');
+    presence.title = running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : t('chat.offline'));
     presence.setAttribute('aria-label', presence.title);
     chatRuntimeOptions();
   }
