@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.2**（2026-12-25，在 v1.1 基础更新：`src/http/server.ts` 拆出 `route-support.ts` / `sse.ts`，`task-lifecycle.ts` 拆出 `task-lifecycle-model.ts`，校正 §四 / §七 的行数与文件清单）
+> 状态：**现行 v1.3**（2026-12-25，在 v1.2 基础更新：`src/http/server.ts` 的 memory / diary / skills / mentorships 共 31 个路由 handler 体外置为 `memory-routes.ts` / `diary-routes.ts` / `skills-routes.ts`，路由注册与 preHandler 保留在 `server.ts`）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -227,7 +227,10 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/http/server.ts` | 4001 | 全部路由注册；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/server.ts` | 3454 | 全部路由注册（含 memory / diary / skills / mentorships 的路由字面量与 preHandler，handler 委托给对应 `*-routes.ts`）；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/memory-routes.ts` | 400 | 记忆面 14 个 handler 函数：操作者面 events/facts/replay/recall/retract/forget-subject/retractions/integrity/snapshot/reconcile 与 MemoryPort v1 §7 服务面 recall/remember/forget/counts；2026-12-25 自 `server.ts` 外置 |
+| `src/http/diary-routes.ts` | 108 | 日记面 3 个 handler 函数（E8.3 读取/导出/生成，生成经 DataDomain.write 落盘）；2026-12-25 自 `server.ts` 外置 |
+| `src/http/skills-routes.ts` | 284 | 技能目录 9 个 + 师徒关系 5 个 handler 函数（E2.1–E2.5 注册/版本/安装/卸载/废弃/加固/组队与授徒/授课/考核/解散）及状态白名单常量；2026-12-25 自 `server.ts` 外置 |
 | `src/http/route-support.ts` | 470 | 路由共用辅助：响应信封与错误分类/映射（`mapRuntimeError`、`mapDiaryError` 等）、请求形态解析（`parseDagSpec`、`parseDataDomainSource` 等）、cookie / bearer 工具；2026-12-25 自 `server.ts` 拆出，`server.ts` 原导出名不变 |
 | `src/http/sse.ts` | 120 | `streamIntentProgress` 与 `EventStreamSocket` / `StreamIntentProgressOptions`：意图进度 SSE 的 keepalive、attach grace 与幂等 teardown；2026-12-25 自 `server.ts` 拆出 |
 | `src/http/serve.ts` | 1497 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store；chat 注入 `runsRoot` 与 ACP MCP 配置 |
