@@ -12,20 +12,24 @@ const NOW = new Date('2026-12-24T10:00:00.000Z');
  * The whole event path in one file: a card changes column, the change becomes
  * an event, the event wakes the prompt that waits for it.
  */
-function harness() {
+function harness(eventName: 'board.task.review' | 'board.task.done' = 'board.task.review') {
   const store = new MemoryScheduledPromptStore();
   const prompt = store.create(
     {
       organizationId: 'org:test',
-      name: '评审要点',
-      prompt: '写一份这张卡的评审要点',
+      name: eventName === 'board.task.review' ? '评审要点' : '完成收尾',
+      prompt: eventName === 'board.task.review' ? '写一份这张卡的评审要点' : '卡片完成后做一次收尾',
       triggerKind: 'event',
-      eventName: 'board.task.review',
+      eventName,
       runtime: 'doubao',
     },
     NOW,
   );
-  const fire = vi.fn(async () => ({ output: '要点：改动集中在鉴权路径', runtime: 'doubao', durationMs: 8 }));
+  const fire = vi.fn(async (_prompt: unknown, _context?: { name?: string }) => ({
+    output: '要点：改动集中在鉴权路径',
+    runtime: 'doubao',
+    durationMs: 8,
+  }));
   const trigger = new ScheduledEventTrigger({ store, fire: fire as unknown as ScheduledPromptFire });
   let tick = 0;
   const board = new BoardService({
@@ -88,5 +92,33 @@ describe('a card entering review wakes the review prompt', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(fire).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a card entering done wakes the done prompt', () => {
+  it('runs the prompt and records the answer with trigger event', async () => {
+    const { store, prompt, board, fire } = harness('board.task.done');
+    const card = await board.create({ title: '每日巡检', organizationId: 'org:test' });
+
+    board.setStatus(card.id, 'done');
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(fire).toHaveBeenCalledTimes(1);
+    // The fire mock takes (prompt, event); the event must be the done one.
+    const eventArg = fire.mock.calls[0]?.[1] ?? {};
+    expect(eventArg.name).toBe('board.task.done');
+    const runs = store.listRuns(prompt.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.trigger).toBe('event');
+  });
+
+  it('does not wake the done prompt for a review move', async () => {
+    const { board, fire } = harness('board.task.done');
+    const card = await board.create({ title: '每日巡检', organizationId: 'org:test' });
+
+    board.setStatus(card.id, 'in_review');
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(fire).not.toHaveBeenCalled();
   });
 });

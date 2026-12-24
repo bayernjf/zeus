@@ -23,8 +23,10 @@ describe('scheduled trigger kinds', () => {
 describe('scheduled event catalog', () => {
   it('is closed: a known name resolves, an unknown one does not', () => {
     expect(isScheduledEventName('board.task.review')).toBe(true);
+    expect(isScheduledEventName('board.task.done')).toBe(true);
     expect(isScheduledEventName('board.task.deleted')).toBe(false);
     expect(scheduledEventDefinition('board.task.review')?.label).toBeTruthy();
+    expect(scheduledEventDefinition('board.task.done')?.label).toBeTruthy();
     expect(scheduledEventDefinition('board.task.deleted')).toBeUndefined();
     // The catalog is the API contract; every entry needs a label and a sentence.
     for (const event of Object.values(SCHEDULED_EVENTS)) {
