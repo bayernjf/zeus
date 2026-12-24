@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-24
+> 最近同步：2026-12-25
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -67,6 +67,7 @@
 | P4-26 | chat 保留策略节流日志 | done | p2 | self | - | 两个 chat store 加 `onTrim` 回调（裁剪真的删行才触发）；serve 接按「会话×类型」60 秒节流的 `chat-retention` 日志，量涨时可见该调哪个旋钮 | 2026-12-24 |
 | P4-27 | 入站 webhook 触发 | done | p1 | self | - | 新增第三种触发类型 `webhook` + 独立端点 `POST /api/v1/scheduled-webhooks/:promptId`（`ZEUS_SCHEDULED_WEBHOOK_TOKEN`，<24 字符按未配置处理不挂载；`X-Zeus-Scheduled-Webhook-Token` 常量时间比较）；必填 `Idempotency-Key`（1..200 ASCII）以 `window_key='webhook:<key>'` 落 `scheduled_prompt_runs` 并由迁移 0041 部分唯一索引兜底，重复 key 200 duplicate、忙 409 `SCHEDULED_PROMPT_RUNNING`（不消费 key）、停用 409 `SCHEDULED_PROMPT_DISABLED`；`composeWebhookInstruction` 独立于事件文案；控制台增加 Webhook 选项/只读地址与历史标签；不与 decision-webhooks 出站投递混用。测试 +18：新增 `scheduled-webhook-trigger.test.ts` 5、`scheduled-webhooks-http.test.ts` 7，扩展 triggers +1、exec +1、store +2、scheduled-prompts-http +1、console +1、operator-surface +1；全量 **364 文件 / 3946 项** 绿、typecheck/lint(0 error)/build/doc-consistency 18/18 过。真机（2026-12-24 17:39，重启 launchd 后）：缺 token 401、缺 key 400、首次 202、同 key 200 同 runId、真 doubao 7.5s 跑完 `trigger=webhook` 输出「webhook 已收到。」、停用 409、列表 `triggerKind=webhook`/`nextRunAt=null`、DELETE 204；临时任务与 scratch 已清理。路由 237 → **238**（11 公开 + 227 bearer）；设计稿 §八 状态已改为已落码。**控制台浏览器验收（2026-12-24 18:0x，真实 8787，Playwright）**：新建 webhook 任务 → 编辑回显只读 URL `http://127.0.0.1:8787/api/v1/scheduled-webhooks/<id>` → 调用 202 `accepted:true` → 真实 doubao 跑完 → 历史标签 `Webhook`、结果 meta `Webhook · doubao` → 清理删除；0 console/page error（临时任务与 scratch 已清） | 2026-12-24 |
 | P4-28 | 组织写面 UI（监督台组织视图） | done | p1 | self | - | 监督台「组织」从只读升级为操作者写面（页面 v1.23）：新建组织、新建/编辑团队、新建/编辑员工（状态、团队、authority、reportTo，agent 的 runtime/skills/concurrency/systemPrompt，human 的 role/contact/bio）；显式表单 + 二次确认、不做拖拽；服务端仍由 `zeus:org:write` 兜底，员工与看板 MCP 令牌无该 scope；`PATCH /api/v1/org/employees/:id` 的 `authority: null` 清空权限、空对象归一化。口径 `docs/ui-surfaces.md` §9。测试：web-supervisor-i18n 40/40、roster-service 30/30。**浏览器验收（隔离 serve:8799 + 临时 SQLite + Playwright）**：新建组织（校验非法 code 留表单、重复团队名 409 在表单内显示）→ 新建/编辑团队 → 新建 human owner → 新建 agent（doubao/docs/并发 3，scope 字段随类型显隐）→ 编辑 agent（停用/并发 4/清空技能）→ 清空 human authority，全部通过；中英切换正常，0 pageerror；临时库已清理 | 2026-12-24 |
+| P4-29 | Apollo 表格视图排序（列头点击 · 升降序 · 偏好持久化） | done | p2 | self | - | 表格 7 列列头改为可点按钮：升序 → 降序 → 第三下清除；locale 感知字符串比较（`localeCompare(localeLang(), {numeric, sensitivity:'base'})`）、状态按看板列序、更新时间按 `Date.parse`、空单元格无论升降序都沉底、同值按 ID 稳定；表头 `aria-sort` + 箭头，重渲染后焦点回到原列头；排序偏好存 `localStorage zeus_board_sort`（`initBoardUi` 里 `loadSort()` 在首次渲染前读取，`applyViewMode` 同步 `persistSort()`）。`tests/board-page-m10e.test.ts` +1（11 例）；typecheck/build/eslint 改动文件 0 error、doc-consistency 18/18、operator-surface 11/11、全量 **364 文件 / 3950 项** 绿；隔离 serve:8789 + 临时 SQLite + Playwright 18/18（排序/箭头/空值沉底/刷新持久化/点列头不弹详情/点行仍开详情/切英文标签/0 pageerror） | 2026-12-25 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
@@ -165,6 +166,24 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-25 Apollo 表格视图排序（P4-29）+ 前序两批补记
+
+- **做什么**：收口 P4-18 已知限制「Apollo 表格无排序」（P4-29）；同时把同日稍早由前序会话推送、待办表尚未落账的两批补记在此（节假日日历过期告警 + 审批升级哨兵、保存筛选删除）。
+- **排序（`src/http/board-page.ts`）**：新增 `TABLE_SORT_COLS` / `statusOrder` / `sortValue` / `compareTableTasks` / `sortedTableTasks` / `tableHeadHtml` / `toggleSort` / `loadSort` / `persistSort`；`renderTable` 先 `sortedTableTasks(tasks)` 再渲染，空态与有数据共用 `tableHeadHtml()`。
+  - 点击列头三态：升序 → 降序 → 清除（回到接口原序）；`th[aria-sort]` + 箭头（↑/↓，未排序列 ↕ 低透明度）；列头是原生 `<button>`，支持键盘 Enter/Space；重渲染后焦点回到同一列头。
+  - 比较：ID / 标题 / 负责人 / 运行时 / 仓库走 `localeCompare(localeLang(), { numeric: true, sensitivity: 'base' })`（跟随中/英文页面）；状态按看板列序（backlog→todo→in_progress→in_review→blocked→done）；更新时间按 `Date.parse`（无效兜底 0）；同值按 ID 稳定；空单元格无论升/降序都沉底。
+  - 持久化：`localStorage['zeus_board_sort'] = {key, dir}`；`initBoardUi` 里 `loadSort()` 在首次渲染前读取，`applyViewMode` 非 silent 时同步 `persistSort()`。
+  - 样式：`.task-table th` padding 归零，`.th-sort` 按钮撑满单元格（hover / focus-visible 可见），`.sort-arrow` 只用 12px（守住 ui-ux-refresh 的 tiny-text 闸）；交互上点表头不会触发 `tr[data-id]` 的详情弹窗。
+- **补记（前序会话，未登记进待办表）**：
+  - `3a5a40a` scheduled 节假日日历过期告警：`cnCalendarCoverage()` / `cnCalendarCovers(year)` + runner `onCalendarCoverageGap`（未覆盖年份每年 warn 一次），不再静默退化成普通工作日规则。
+  - `3a9d7b5` org 审批升级哨兵：`onEscalationSkipped` 区分「position 遗留静默」与「roster 未接线告警」；`6c0e017` 重钉 serve.ts 锚点。
+  - `3703b36` / `ac2145f` 看板保存筛选补删除（`#saved-filter-delete` / `deleteCurrentFilter` / `syncSavedFilterDelete`；删除只移除已保存条目，不清当前视图条件）。
+  - P4-18 已知限制现状：保存筛选删除与表格排序均已收口；iOS Safari 真机 + 屏幕阅读器仍无法本地验证（无设备）。
+- **测试**：`tests/board-page-m10e.test.ts` +1（11 例；静态契约：表头 `aria-sort` / `data-sort`、三态切换、`localeCompare` / `Date.parse` / `statusOrder`、两处 `tableHeadHtml()`、`localStorage zeus_board_sort`、`loadSort()`、`.th-sort` 样式）。
+- **门禁**：typecheck ✅、eslint 改动文件 0 error、`npm run build` 过、全量 **364 文件 / 3950 项** 绿（接力实测基线 364 / 3949，+1）、doc-consistency 18/18、operator-surface 11/11、config-surface 3/3、`npm run doc:anchors` 0 漂移。
+- **浏览器验收（隔离 serve:8789 + 临时 SQLite + Playwright headless）**：18/18——7 个表头按钮、初始 aria-sort 全 none、标题升/降/清三态与原序还原、状态按看板列序、更新时间升/降、负责人空值升/降均沉底、ID 升序 + 刷新后保持（表格视图 + 排序偏好）、点表头不弹详情、点行仍开详情、切英文标签正确、0 pageerror；临时库与临时目录已删。
+- **提交**：`ed65d50`（feat：表格列头排序）/ `375be78`（test：静态契约）。
 
 ## 2026-12-25 supervisor 监督台 UI 精修（org 卡标题 / chat presence 三态 / scheduled iframe 高度）
 
