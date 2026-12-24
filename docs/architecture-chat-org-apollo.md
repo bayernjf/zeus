@@ -115,7 +115,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 层 | 文件 | 行数 | 职责 |
 |---|---|---|---|
-| 看板 | `src/board/service.ts` | 512 | 卡规则、负责人解析、`clientRef` 幂等、`move`、`setStatus`、`linkExecution` |
+| 看板 | `src/board/service.ts` | 557 | 卡规则、负责人解析、`clientRef` 幂等、`move`、`setStatus`、`linkExecution`；改列统一走 `applyStatus`，改列后经 `onStatusChange` 广播（看板自身不知道订阅者是谁） |
 | 看板 | `src/board/exec.ts` | 321 | `runBoardTask`（卡 → org task，`reclaimTask` 重认领 pending 关联任务，按已有任务数编号 run）、`syncBoardTask`、证据摘要 |
 | 看板 | `src/board/model.ts` | 159 | 六列、`BOARD_TRANSITIONS`、`mapOrgTaskStatus` |
 | 看板 | `src/board/insight.ts` | 444 | 只读的卡片诊断、nudge 来源识别、失败归因 |
@@ -134,6 +134,9 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 共享 | `src/core/org/audit-gate.ts` | 232 | `createAuditGate`：在 worktree 里运行 themis，保留报告；超时回收整组进程 |
 | 共享 | `src/core/org/workspace/git-worktree.ts` | 252 | worktree 的获取、归档、释放、合并 |
 | 共享 | `src/core/org/execution/runner.ts` | 302 | `runTask`：工具守卫、等级守卫、截止时间、重试、动作幂等 |
+| 定时 | `src/core/org/scheduled-triggers.ts` | 119 | 触发模型 v2：触发类型（`schedule`/`event`）、封闭事件目录、去重键、事件上下文拼装（设计稿 `docs/design-scheduled-triggers.md`） |
+| 定时 | `src/core/org/scheduled-event-trigger.ts` | 149 | 事件派发器：匹配同组织同事件的启用任务、去重、跑完写 run（`trigger='event'`） |
+| 定时 | `src/core/org/scheduled-board-events.ts` | 54 | 看板列变化 → 调度事件（只有「进入待评审」产出事件；无组织的卡不产出） |
 
 ### 5.2 一张卡从运行到合并
 
@@ -153,11 +156,14 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 定时任务是同一条执行面的简化分支：`ScheduledPromptRunner` 每 30 秒扫描，到点后在临时目录直接 spawn 运行时，10 分钟超时，遇限流换备用运行时重试一次；不建卡、不建 org task、不过门、不评审。
 
+触发模型 v2：定时任务除了墙上时间还可以等一个领域事件（首批只有「卡片进入待评审」，见 `docs/design-scheduled-triggers.md`）。看板改列后经 `BoardService.onStatusChange` 广播，`scheduled-board-events.ts` 把它翻译成事件，`ScheduledEventTrigger` 找到同组织、事件名相同、启用的任务跑一次；去重键是「事件名+本次发生标识」（卡片用 `卡号@改列时刻`），同一次发生只触发一次，失败也写 run 但不重放。
+
 ### 5.3 边界
 
 - **鉴权**：看板路由用 `zeus:board:read|write|admin`，apollo 路由用 `zeus:org:read|write`。`ZEUS_BOARD_AGENT_TOKEN` 只满足 board 的读写，删卡、评审、同步、移到 done 一律 403。
 - **MCP**：9 个 `board_*` 工具（`src/mcp-server.ts`）与路由一一对应，不含删卡、同步、评审、产物下载。
 - **nudge**：zeus 仓内没有 nudge 代码；nudge 持有 board 凭据建卡，zeus 按 `origin` 或描述形状识别它。
+- **看板 → 定时**：看板只广播「卡改了列」，不导入定时任务模块；事件的含义、匹配与运行都在定时侧（`scheduled-board-events.ts` + `scheduled-event-trigger.ts`）。事件触发是尽力而为：事件到达与运行之间进程崩溃则该次事件丢失，不补跑。
 - **冻结**：`task-lifecycle.ts` 里的流水线、DAG、lanes、coordinator 只能通过 `POST /api/v1/apollo/tasks` 建的任务触达，看板卡不经过它们；按 P3-06 冻结。`agent-runtime/pipeline.ts`、`policy/account-discovery.ts`、`policy/confirmations.ts` 等文件没有测试以外的引用方。
 
 ## 六、聊天（办公室对话）
@@ -211,7 +217,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 ### 6.4 边界
 
 - **与组织结构**：只依赖 `roster.ts` 的 `Employee`、`Team` 类型和 `skill-catalog.ts` 的类型，数据经 `ChatDeps` 闭包注入，不调用 `RosterService` 或 `OrgService`。
-- **与运行时**：运行时列表与 `acp` 能力位来自注册表；ACP 启动命令却写死在 `acp-runtime.ts`，两处需要人工保持一致。
+- **与运行时**：运行时列表与 `acp` 能力位来自注册表；ACP 启动命令写在 `acp-runtime.ts`。两处过去靠人工保持一致，2026-12-24 起由 `runtime-registry.test.ts` 的双向哨兵钉住（注册表 acp 位 ↔ `ACP_COMMANDS`）。
 - **与看板**：每次 ACP 会话都挂一个 `zeus-board` stdio MCP，令牌是 `ZEUS_BOARD_AGENT_TOKEN`（经 per-session `mcpServers` 的 `ZEUS_MCP_TOKEN` 注入，不进子进程环境）。对话里的 agent 因此能读看板、建卡、留言、移动、触发运行，但不能删卡、评审或调用对话与定时任务接口。MCP 里没有任何 chat 工具。一次性（非 ACP）路径不挂 MCP，只携带 `ZEUS_BOARD_URL`，不能调用看板工具。
 - **与定时任务**：互不导入，只借用 `scheduled-prompt-exec.ts` 的输出上限与横幅剥离两个工具。
 
@@ -220,13 +226,13 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 文件 | 行数 | 职责 |
 |---|---|---|
 | `src/http/server.ts` | 4492 | 全部路由注册；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
-| `src/http/serve.ts` | 1439 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store；chat 注入 `runsRoot` 与 ACP MCP 配置 |
+| `src/http/serve.ts` | 1497 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store；chat 注入 `runsRoot` 与 ACP MCP 配置 |
 | `src/state/boot.ts` | 1733 | 内核装配：决策后端、名册、连接器、记忆、监督 |
-| `src/core/persistence/schema.ts` | 1112 | 基线 DDL 与迁移 0001–0037；每个迁移在保存点内执行 up 与记录 |
+| `src/core/persistence/schema.ts` | 1136 | 基线 DDL 与迁移 0001–0039；每个迁移在保存点内执行 up 与记录 |
 | `src/core/persistence/sqlite-db.ts` | 81 | `openSqlite` 与共享的 `withSavepoint`（可重入保存点，多语句写入与迁移的原子边界） |
 | `src/execution/apollo/agent-runtime/runtime-registry.ts` | 343 | 对话与执行臂共用的运行时目录 |
 | `src/execution/apollo/host-spawn.ts` | 147 | 两条执行路径共用的子进程出口（支持 `merge`/`replace` 环境模式与进程组回收） |
-| `src/mcp-server.ts` | 455 | `zeus mcp`：stdio JSON-RPC 桥，`board` profile 只暴露 `board_*` |
+| `src/mcp-server.ts` | 456 | `zeus mcp`：stdio JSON-RPC 桥，`board` profile 只暴露 `board_*` |
 
 装配是条件化的：未设置 `ZEUS_INTERNAL_TOKEN` 时整组 bearer 路由不挂载；未设置 `ZEUS_DB_FILE` 时没有花名册路由；`apolloTaskLifecycle` 与 `apolloControlPlane` 只在持久化模式下存在。
 
