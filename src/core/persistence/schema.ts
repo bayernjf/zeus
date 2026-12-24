@@ -49,6 +49,10 @@ export const MIGRATION_0034_CHAT_REQUESTED_RUNTIME = '0034_chat_requested_runtim
 export const MIGRATION_0035_CHAT_TURNS = '0035_chat_turns';
 export const MIGRATION_0036_CHAT_WORKSPACE = '0036_chat_workspace';
 export const MIGRATION_0037_BOARD_TASK_CLIENT_REF = '0037_board_task_client_ref';
+export const MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX = '0038_chat_events_conversation_index';
+export const MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS = '0039_scheduled_prompt_triggers';
+export const MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE = '0040_scheduled_run_lifecycle';
+export const MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY = '0041_scheduled_webhook_idempotency';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -202,6 +206,9 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   group_name TEXT,
   tags_json TEXT,
   skip_holidays INTEGER NOT NULL DEFAULT 0,
+  trigger_kind TEXT NOT NULL DEFAULT 'schedule',
+  event_name TEXT,
+  running_since TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -220,11 +227,16 @@ CREATE TABLE IF NOT EXISTS scheduled_prompt_runs (
   output TEXT,
   runtime TEXT,
   duration_ms INTEGER,
-  trigger TEXT NOT NULL
+  trigger TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'done'
 );
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_prompt
   ON scheduled_prompt_runs(prompt_id, fired_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_webhook_key
+  ON scheduled_prompt_runs(prompt_id, window_key)
+  WHERE trigger = 'webhook' AND window_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS org_tasks (
   id TEXT PRIMARY KEY,
@@ -1062,6 +1074,52 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_board_tasks_client_ref
         ON board_tasks(COALESCE(organization_id, ''), client_ref)
         WHERE client_ref IS NOT NULL;`);
+    },
+  },
+  {
+    // Chat event retention trims the oldest rows per conversation on append;
+    // this index keeps the count and the trim from scanning the whole table.
+    id: MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX,
+    up: (db) => {
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_events_conversation
+        ON chat_events(conversation_id, created_at);`);
+    },
+  },
+  {
+    // Trigger model v2: a prompt is woken either by the wall clock
+    // (`trigger_kind='schedule'`, the v1 behaviour) or by a domain event
+    // (`trigger_kind='event'` + `event_name`). Existing rows stay 'schedule',
+    // so nothing changes for them and no backfill is needed.
+    id: MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompts', 'trigger_kind', "TEXT NOT NULL DEFAULT 'schedule'");
+      addColumnIfMissing(db, 'scheduled_prompts', 'event_name', 'TEXT');
+    },
+  },
+  {
+    // Run lifecycle: a run row is written when the fire starts, so the
+    // operator can see that something is happening instead of staring at an
+    // empty history until the runtime answers. `status` is 'running' while
+    // the runtime works and 'done'/'failed' after it settles; old rows are
+    // finished runs, so they default to 'done'. `running_since` marks the
+    // prompt whose fire is in flight, so the list can say "running" too.
+    id: MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompt_runs', 'status', "TEXT NOT NULL DEFAULT 'done'");
+      addColumnIfMissing(db, 'scheduled_prompts', 'running_since', 'TEXT');
+    },
+  },
+  {
+    // Inbound webhook idempotency: one prompt may keep at most one run for a
+    // given Idempotency-Key. The partial unique index is the concurrency backstop
+    // behind the application-level lookup; non-webhook runs are untouched.
+    id: MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
+    up: (db) => {
+      db.exec(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_webhook_key
+         ON scheduled_prompt_runs(prompt_id, window_key)
+         WHERE trigger = 'webhook' AND window_key IS NOT NULL`,
+      );
     },
   },
 ];

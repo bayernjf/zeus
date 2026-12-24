@@ -245,6 +245,11 @@ describe('web supervisor audit-equivalence (§7.8)', () => {
       'connector-revoke', // DELETE /api/connectors/:id
       'connector-call', // POST /api/connectors/:id/tools/:name/call
       'rt-select', // front-end runtime selection (no network); renders roles in place
+      'org-new-org', // POST /api/v1/org/organizations
+      'org-new-team', // POST /api/v1/org/teams
+      'org-edit-team', // PATCH /api/v1/org/teams/:id
+      'org-new-employee', // POST /api/v1/org/employees
+      'org-edit-employee', // PATCH /api/v1/org/employees/:id
     ]);
     expect(acts.length).toBeGreaterThan(5);
     for (const act of acts) expect(known.has(act), act).toBe(true);
@@ -313,6 +318,9 @@ describe('supervisor copy describes the actions the page actually has', () => {
     expect([...writes].some(p => p.startsWith('/api/skills')), 'skill lifecycle is a write').toBe(true);
     expect([...writes].some(p => p.startsWith('/api/mentorships')), 'mentorship is a write').toBe(true);
     expect(writes.has('/api/connectors'), 'connectors are now drivable from the supervisor').toBe(true);
+    expect(writes.has('/api/v1/org/organizations'), 'operators can create organizations').toBe(true);
+    expect(writes.has('/api/v1/org/teams'), 'operators can create teams').toBe(true);
+    expect(writes.has('/api/v1/org/employees'), 'operators can create employees').toBe(true);
   });
 
   it('never calls a view read-only for a path that same view writes', () => {
@@ -331,6 +339,25 @@ describe('supervisor copy describes the actions the page actually has', () => {
       }
     }
     expect(offenders, `read-only claims contradicted by the page's own writes:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('wires the org write surface to the v1 roster endpoints without drag editing', () => {
+    // P4-28: the org view moved from read-only to an operator write face. The
+    // buttons must stay backed by the existing v1 roster routes; structure
+    // changes are explicit forms + confirmation, not drag-and-drop.
+    for (const act of ['org-new-org', 'org-new-team', 'org-edit-team', 'org-new-employee', 'org-edit-employee']) {
+      expect(HTML.includes(`data-act="${act}"`), `missing ${act}`).toBe(true);
+    }
+    expect(HTML.includes("api('POST', '/api/v1/org/organizations', body)")).toBe(true);
+    expect(HTML.includes("api('POST', '/api/v1/org/teams', body)")).toBe(true);
+    expect(HTML.includes("api('PATCH', '/api/v1/org/teams/' + encodeURIComponent(team.id)")).toBe(true);
+    expect(HTML.includes("api('POST', '/api/v1/org/employees', body)")).toBe(true);
+    expect(HTML.includes("api('PATCH', '/api/v1/org/employees/' + encodeURIComponent(existing.id)")).toBe(true);
+    for (const lang of ['zh-CN', 'en'] as const) {
+      const hint = RES[lang]!['org.writeHint']!;
+      expect(hint, `${lang}: write scope must be named`).toContain('zeus:org:write');
+      expect(hint, `${lang}: no drag editing`).toMatch(/拖拽|drag-and-drop/i);
+    }
   });
 
   it('keeps the inventory version marker equal to the page marker', () => {

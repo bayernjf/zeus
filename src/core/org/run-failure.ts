@@ -26,6 +26,12 @@ export type RunFailureKind =
   | 'empty_output'
   /** Non-zero exit with some text; the message itself is the evidence. */
   | 'exit_error'
+  /**
+   * The process went away while the runtime was still answering (restart,
+   * crash, kill). The run had no verdict of its own, so the boot reconcile
+   * writes this instead of leaving it "running" forever.
+   */
+  | 'interrupted'
   /** Nothing matched. The message is all we have. */
   | 'unknown';
 
@@ -36,6 +42,7 @@ const KINDS: readonly RunFailureKind[] = [
   'runtime_missing',
   'empty_output',
   'exit_error',
+  'interrupted',
   'unknown',
 ];
 
@@ -47,6 +54,7 @@ export const RUN_FAILURE_LABELS: Record<RunFailureKind, string> = {
   runtime_missing: '运行时缺失',
   empty_output: '空输出',
   exit_error: '异常退出',
+  interrupted: '中断',
   unknown: '未知',
 };
 
@@ -58,6 +66,7 @@ export const RUN_FAILURE_HINTS: Record<RunFailureKind, string> = {
   runtime_missing: '任务指定的运行时不在这台机器上。检查名字，或者重新安装后再跑。',
   empty_output: '运行时正常退出但没有输出。先看上一次运行，常见原因是限流前的静默失败。',
   exit_error: '运行时以非零状态退出。看错误正文的最后几百个字符，那通常就是真正的原因。',
+  interrupted: '进程在运行时退出了，这次运行没有跑完。手动重跑一次即可。',
   unknown: '没能归类。看错误正文，如果反复出现就该给它补一条归类规则。',
 };
 

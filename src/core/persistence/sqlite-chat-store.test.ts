@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openSqlite, migrate } from './index.js';
 import { SqliteChatStore } from './sqlite-chat-store.js';
 
@@ -286,6 +286,129 @@ describe('SqliteChatStore', () => {
     expect(answered).toMatchObject({ status: 'answered', answeredAt: now.toISOString() });
     expect(store.listEvents(turn.id)[1]?.status).toBe('answered');
     expect(store.updateEventStatus('missing', { status: 'cancelled' })).toBeUndefined();
+  });
+
+  it('trims chat_events to the newest keepEvents per conversation', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now, { keepEvents: 3 });
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const turn = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    store.updateTurn(turn.id, { status: 'completed' });
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const otherTurn = store.createTurn({ conversationId: other.id, employeeId: 'emp-1', runtime: 'doubao' });
+    store.updateTurn(otherTurn.id, { status: 'completed' });
+
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      now = new Date(`2026-12-18T08:00:0${i}.000Z`);
+      ids.push(store.appendEvent({
+        turnId: turn.id,
+        conversationId: conversation.id,
+        kind: 'thought',
+        payloadJson: JSON.stringify({ i }),
+      }).id);
+      store.appendEvent({
+        turnId: otherTurn.id,
+        conversationId: other.id,
+        kind: 'thought',
+        payloadJson: JSON.stringify({ i }),
+      });
+    }
+    // Each conversation keeps its own newest 3; trimming one never touches the other.
+    expect(store.listEvents(turn.id).map(e => e.id)).toEqual(ids.slice(-3));
+    expect(store.listEvents(otherTurn.id)).toHaveLength(3);
+  });
+
+  it('never trims a pending permission or a running turn_event', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now, { keepEvents: 2 });
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const settled = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    store.updateTurn(settled.id, { status: 'completed' });
+
+    now = new Date('2026-12-18T08:00:01.000Z');
+    const pending = store.appendEvent({
+      turnId: settled.id,
+      conversationId: conversation.id,
+      kind: 'permission',
+      status: 'pending',
+      payloadJson: JSON.stringify({ permissionId: 'perm-1' }),
+    });
+    now = new Date('2026-12-18T08:00:02.000Z');
+    const oldestThought = store.appendEvent({
+      turnId: settled.id,
+      conversationId: conversation.id,
+      kind: 'thought',
+      payloadJson: JSON.stringify({ i: 0 }),
+    });
+    now = new Date('2026-12-18T08:00:03.000Z');
+    const newestThought = store.appendEvent({
+      turnId: settled.id,
+      conversationId: conversation.id,
+      kind: 'thought',
+      payloadJson: JSON.stringify({ i: 1 }),
+    });
+
+    // 3 rows with keep 2: the surplus is taken from the oldest eligible row (the
+    // thought), not from the pending permission that happens to be older.
+    expect(store.listEvents(settled.id).map(e => e.id)).toEqual([pending.id, newestThought.id]);
+    expect(store.getEvent(oldestThought.id)).toBeUndefined();
+
+    // A running turn's events are protected even when they exceed the cap.
+    const running = store.createTurn({ conversationId: conversation.id, employeeId: 'emp-1', runtime: 'doubao' });
+    for (let i = 0; i < 4; i += 1) {
+      now = new Date(`2026-12-18T08:00:1${i}.000Z`);
+      store.appendEvent({
+        turnId: running.id,
+        conversationId: conversation.id,
+        kind: 'thought',
+        payloadJson: JSON.stringify({ i }),
+      });
+    }
+    expect(store.listEvents(running.id)).toHaveLength(4);
+  });
+
+  it('trims messages to the newest keepMessages per conversation', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now, { keepMessages: 2 });
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      now = new Date(`2026-12-18T08:00:0${i}.000Z`);
+      ids.push(store.appendMessage({ conversationId: conversation.id, role: 'user', content: `m${i}` }).id);
+    }
+    expect(store.listMessages(conversation.id).map(m => m.content)).toEqual(['m3', 'm4']);
+    expect(store.listMessages(conversation.id).map(m => m.id)).toEqual(ids.slice(-2));
+  });
+
+  it('reports a trim through onTrim with the dropped count and cap', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-18T08:00:00.000Z');
+    const onTrim = vi.fn();
+    const store = new SqliteChatStore(db, () => now, { keepMessages: 2, onTrim });
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+
+    store.appendMessage({ conversationId: conversation.id, role: 'user', content: 'm0' });
+    expect(onTrim).not.toHaveBeenCalled();
+
+    for (let i = 1; i < 5; i += 1) {
+      now = new Date(`2026-12-18T08:00:0${i}.000Z`);
+      store.appendMessage({ conversationId: conversation.id, role: 'user', content: `m${i}` });
+    }
+    expect(onTrim).toHaveBeenCalledTimes(3);
+    expect(onTrim).toHaveBeenLastCalledWith({
+      conversationId: conversation.id,
+      kind: 'messages',
+      dropped: 1,
+      keep: 2,
+    });
   });
 
   it('persists workspace binding columns and permission mode (0036)', () => {

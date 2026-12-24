@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../src/core/persistence/sqlite-scheduled-prompt-store.js';
+import { ScheduledFireGuard } from '../src/core/org/scheduled-fire-guard.js';
 import {
   createScheduledPromptRoute,
+  exportScheduledPromptRunRoute,
+  listScheduledPromptRunsRoute,
+  listScheduledPromptsRoute,
   parseScheduledPromptTextRoute,
+  patchScheduledPromptRoute,
   runScheduledPromptRoute,
 } from '../src/http/scheduled-prompts-v1.js';
 
@@ -25,10 +30,18 @@ function seed() {
 
 /** The handler only needs params/body and code/send; no socket required. */
 function fakeReply() {
-  const state: { status: number; payload: unknown } = { status: 200, payload: undefined };
+  const state: { status: number; payload: unknown; headers: Record<string, string> } = {
+    status: 200,
+    payload: undefined,
+    headers: {},
+  };
   const reply = {
     code(status: number) {
       state.status = status;
+      return reply;
+    },
+    header(name: string, value: string) {
+      state.headers[name] = value;
       return reply;
     },
     send(payload: unknown) {
@@ -65,13 +78,18 @@ describe('POST /api/v1/scheduled-prompts/:id/run', () => {
     expect(fire).toHaveBeenCalledTimes(1);
     expect(state.status).toBe(202);
     expect(state.payload).toEqual({ id: prompt.id, firedAt: expect.any(String), pending: true });
-    expect(store.listRuns(prompt.id)).toEqual([]);
+    // The run row goes down before the runtime answers: the console shows
+    // "running" instead of an empty history for the next minute.
+    expect(store.listRuns(prompt.id)).toHaveLength(1);
+    expect(store.listRuns(prompt.id)[0]?.status).toBe('running');
+    expect(store.get(prompt.id)?.runningSince).toBeTruthy();
     expect(returned).toBe(reply);
 
     finish?.({ output: '1. deploy — 部署', runtime: 'doubao', durationMs: 900 });
-    await vi.waitFor(() => expect(store.listRuns(prompt.id)).toHaveLength(1));
+    await vi.waitFor(() => expect(store.listRuns(prompt.id)[0]?.status).toBe('done'));
     expect(store.listRuns(prompt.id)[0]?.output).toBe('1. deploy — 部署');
     expect(store.listRuns(prompt.id)[0]?.trigger).toBe('manual');
+    expect(store.get(prompt.id)?.runningSince).toBeUndefined();
   });
 
   it('keeps the old synchronous shape for callers that pass wait:true', async () => {
@@ -173,5 +191,242 @@ describe('scheduled prompt editor fields (P4-05 ③⑤)', () => {
       timezone: 'America/New_York',
       skipHolidays: true,
     });
+  });
+});
+
+describe('scheduled prompt trigger kinds (trigger model v2)', () => {
+  it('creates an event prompt without asking for a time', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '评审要点',
+          prompt: '写一份这张卡的评审要点',
+          triggerKind: 'event',
+          eventName: 'board.task.review',
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as { triggerKind?: string; eventName?: string; nextRunAt?: string };
+    expect(created.triggerKind).toBe('event');
+    expect(created.eventName).toBe('board.task.review');
+    // An event prompt waits for an event: it has no next time.
+    expect(created.nextRunAt).toBeUndefined();
+  });
+
+  it('creates a webhook prompt without a time or event name', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '部署通知',
+          prompt: '总结这次 webhook 请求',
+          triggerKind: 'webhook',
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as {
+      triggerKind?: string;
+      eventName?: string;
+      hourLocal?: number;
+      minuteLocal?: number;
+      nextRunAt?: string;
+    };
+    expect(created.triggerKind).toBe('webhook');
+    expect(created.eventName).toBeUndefined();
+    expect(created.hourLocal).toBe(0);
+    expect(created.minuteLocal).toBe(0);
+    expect(created.nextRunAt).toBeUndefined();
+  });
+
+  it('refuses an event name the catalog does not know', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      {
+        params: {},
+        body: {
+          name: '评审要点',
+          prompt: '写一份这张卡的评审要点',
+          triggerKind: 'event',
+          eventName: 'board.task.deleted',
+        },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(400);
+    expect((state.payload as { code?: string }).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('ships the event catalog with the list so the console can offer it', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    listScheduledPromptsRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { query: {} } as never,
+      reply as never,
+    );
+    const events = (state.payload as { events?: { name: string; label: string }[] }).events ?? [];
+    expect(events.map(event => event.name)).toContain('board.task.review');
+    expect(events.every(event => event.label.length > 0)).toBe(true);
+  });
+
+  it('switches a prompt from the clock to an event and back', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(
+      {
+        organizationId: 'org:test',
+        name: '每日单词',
+        prompt: '列出十个单词',
+        hourLocal: 20,
+        minuteLocal: 0,
+      },
+      new Date('2026-12-01T00:00:00Z'),
+    );
+    const { reply, state } = fakeReply();
+    patchScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: created.id }, body: { triggerKind: 'event', eventName: 'board.task.review' } } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(200);
+    expect((state.payload as { triggerKind?: string }).triggerKind).toBe('event');
+
+    const back = fakeReply();
+    patchScheduledPromptRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: created.id }, body: { triggerKind: 'schedule', eventName: null } } as never,
+      back.reply as never,
+    );
+    expect((back.state.payload as { triggerKind?: string; eventName?: string }).triggerKind).toBe('schedule');
+    expect((back.state.payload as { eventName?: string }).eventName).toBeUndefined();
+  });
+});
+
+describe('scheduled run lifecycle over HTTP (P4-23)', () => {
+  it('lists a run that is still working with its running status', async () => {
+    const { store, prompt } = seed();
+    let finish: ((value: { output: string; runtime: string; durationMs: number }) => void) | undefined;
+    const fire = vi.fn(
+      () =>
+        new Promise<{ output: string; runtime: string; durationMs: number }>(resolve => {
+          finish = resolve;
+        }),
+    );
+    const { reply } = fakeReply();
+
+    await runScheduledPromptRoute(
+      { store, fire, defaultOrganizationId: 'org:test' },
+      request({}, prompt.id),
+      reply as never,
+    );
+
+    const list = fakeReply();
+    listScheduledPromptRunsRoute(
+      { store, fire, defaultOrganizationId: 'org:test' },
+      { params: { id: prompt.id }, query: {} } as never,
+      list.reply as never,
+    );
+    const runs = (list.state.payload as { runs: { status: string; trigger: string }[] }).runs;
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe('running');
+    expect(runs[0]?.trigger).toBe('manual');
+
+    finish?.({ output: '答案', runtime: 'doubao', durationMs: 100 });
+    await vi.waitFor(() =>
+      expect((store.listRuns(prompt.id)[0]?.status)).toBe('done'),
+    );
+  });
+
+  it('refuses to export a run that has no answer yet', async () => {
+    const { store, prompt } = seed();
+    const run = store.recordRun({
+      promptId: prompt.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'manual',
+    });
+    const { reply, state } = fakeReply();
+
+    exportScheduledPromptRunRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: prompt.id, runId: run.id } } as never,
+      reply as never,
+    );
+
+    expect(state.status).toBe(409);
+    expect((state.payload as { code?: string }).code).toBe('SCHEDULED_RUN_RUNNING');
+  });
+
+  it('exports a finished run as before', async () => {
+    const { store, prompt } = seed();
+    const run = store.recordRun({
+      promptId: prompt.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      output: '答案正文',
+      runtime: 'doubao',
+      durationMs: 100,
+      trigger: 'schedule',
+    });
+    const { reply, state } = fakeReply();
+
+    exportScheduledPromptRunRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: prompt.id, runId: run.id } } as never,
+      reply as never,
+    );
+
+    expect(state.status).toBe(200);
+    expect(String(state.payload)).toContain('答案正文');
+  });
+});
+
+describe('a manual run refuses a busy prompt (P4-24)', () => {
+  it('answers 409 instead of queueing behind the running fire', async () => {
+    const { store, prompt } = seed();
+    const guard = new ScheduledFireGuard();
+    // Another fire holds the prompt.
+    store.markRunning(prompt.id, { at: '2026-12-24T03:11:11.703Z' });
+    const fire = vi.fn(async () => ({ output: '不该跑', runtime: 'doubao', durationMs: 1 }));
+    const { reply, state } = fakeReply();
+
+    await runScheduledPromptRoute(
+      { store, fire, guard, defaultOrganizationId: 'org:test' },
+      request({}, prompt.id),
+      reply as never,
+    );
+
+    expect(state.status).toBe(409);
+    expect((state.payload as { code?: string }).code).toBe('SCHEDULED_PROMPT_RUNNING');
+    expect(fire).not.toHaveBeenCalled();
+    expect(store.listRuns(prompt.id)).toHaveLength(0);
+  });
+
+  it('runs normally once the prompt is free again', async () => {
+    const { store, prompt } = seed();
+    const guard = new ScheduledFireGuard();
+    const fire = vi.fn(async () => ({ output: '答案', runtime: 'doubao', durationMs: 1 }));
+    const { reply, state } = fakeReply();
+
+    await runScheduledPromptRoute(
+      { store, fire, guard, defaultOrganizationId: 'org:test' },
+      request({}, prompt.id),
+      reply as never,
+    );
+
+    expect(state.status).toBe(202);
+    await vi.waitFor(() => expect(store.listRuns(prompt.id)).toHaveLength(1));
+    expect(store.listRuns(prompt.id)[0]?.output).toBe('答案');
   });
 });

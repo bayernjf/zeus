@@ -101,6 +101,7 @@ import {
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import { BoardService } from '../board/service.js';
+import type { BoardStatusChange } from '../board/service.js';
 import { syncBoardTask } from '../board/exec.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
@@ -120,13 +121,18 @@ import {
 import { SqliteScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { MemoryScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
+import { ScheduledEventTrigger } from '../core/org/scheduled-event-trigger.js';
+import { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
+import { ScheduledWebhookTrigger } from '../core/org/scheduled-webhook-trigger.js';
+import { boardStatusEvent } from '../core/org/scheduled-board-events.js';
+import type { ScheduledTriggerContext } from '../core/org/scheduled-triggers.js';
 import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
 import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import { SqliteChatStore } from '../core/persistence/sqlite-chat-store.js';
 import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-comment-store.js';
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
-import { MemoryChatStore } from '../core/org/chat-store.js';
+import { MemoryChatStore, type ChatTrimEvent } from '../core/org/chat-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
 import { resolveChatAllowedRuntimes } from '../core/org/chat-runtime-policy.js';
 import { reconcileInterruptedTurns, TurnRegistry } from '../core/org/chat-turn-lifecycle.js';
@@ -464,6 +470,12 @@ async function main(): Promise<void> {
    * this indirection instead of a hard dependency. Set once the board is up.
    */
   let projectSettledTask: ((orgTaskId: string) => void) | undefined;
+  /**
+   * Late-bound board status sink. The board service is assembled before the
+   * scheduled prompts exist, so the board announces column changes through
+   * this indirection and the scheduled side decides what an event means.
+   */
+  let onBoardStatusChange: ((change: BoardStatusChange) => void) | undefined;
   /** Scheduled prompts face, mounted only when an org and board were assembled. */
   let scheduledPrompts: ScheduledPromptDeps | undefined;
   /** T0-M9a: office chat windows, mounted when the org face exists. */
@@ -590,6 +602,10 @@ async function main(): Promise<void> {
     // execute.
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      // Approval-authority checks only run when roster + decisions + employee id
+      // are all present. Report every skip path (roster or decisions absent,
+      // legacy position task) instead of failing open in silence.
+      onEscalationSkipped: reason => log.warn('org-service', reason),
       // Phase-2: employee-assigned tasks resolve their profile runtime here.
       ...(rosterService ? { roster: rosterService } : {}),
       // Phase-3: declared employee skills resolve to SKILL.md Instructions here.
@@ -882,6 +898,9 @@ async function main(): Promise<void> {
       // A card that names no org still has to land somewhere visible; the first
       // organization is the same fallback scheduled prompts already use.
       defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
+      // Column changes are announced, not interpreted: the scheduled side owns
+      // what a change means (trigger model v2).
+      onStatusChange: change => onBoardStatusChange?.(change),
     });
     // Now that both halves exist, wire the push side: a settled org task walks
     // back to its card without waiting for anyone to open the board page.
@@ -934,6 +953,10 @@ async function main(): Promise<void> {
       // regression (cascade removed) shows up as a non-zero number next restart.
       const orphans = scheduledStore.deleteOrphans();
       if (orphans > 0) log.info('scheduled-prompts', 'dropped orphan runs', { orphans });
+      // A run left `running` by a dead process can never finish: its child is
+      // gone. Say so instead of letting the console claim it is still working.
+      const interrupted = scheduledStore.reconcileInterruptedRuns();
+      if (interrupted > 0) log.warn('scheduled-prompts', 'reconciled interrupted runs', { count: interrupted });
       const defaultOrganizationId =
         process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
       if (defaultOrganizationId) {
@@ -955,22 +978,83 @@ async function main(): Promise<void> {
                 : 'doubao'
               : process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME.trim(),
         });
-        const fire = (prompt: ScheduledPrompt) => promptExecutor.run(prompt);
+        const fire = (prompt: ScheduledPrompt, context?: ScheduledTriggerContext) =>
+          promptExecutor.run(prompt, context);
+        // One fire per prompt at a time, shared by the clock, the events and
+        // the manual button: the runtime CLI serializes concurrent calls
+        // anyway, and a silent queue is worse than an explicit refusal.
+        const fireGuard = new ScheduledFireGuard();
+        // Inbound webhooks need their own token; ZEUS_INTERNAL_TOKEN must not
+        // double as a public webhook credential. A too-short token is refused
+        // loudly and leaves the face unmounted (fail-closed).
+        const webhookTokenRaw = process.env.ZEUS_SCHEDULED_WEBHOOK_TOKEN?.trim() || '';
+        const webhookToken = webhookTokenRaw.length >= 24 ? webhookTokenRaw : undefined;
+        if (webhookTokenRaw && !webhookToken) {
+          log.warn(
+            'scheduled-webhook',
+            'ZEUS_SCHEDULED_WEBHOOK_TOKEN is shorter than 24 characters; inbound webhook face stays unmounted',
+          );
+        }
+        const webhookTrigger = webhookToken
+          ? new ScheduledWebhookTrigger({
+            store: scheduledStore,
+            fire,
+            guard: fireGuard,
+            onError: (prompt, error) =>
+              log.error('scheduled-webhook', 'fire failed', {
+                id: prompt.id,
+                name: prompt.name,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          })
+          : undefined;
         scheduledPrompts = {
           store: scheduledStore,
           fire,
+          guard: fireGuard,
           defaultOrganizationId,
           runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+          ...(webhookToken && webhookTrigger ? { webhookToken, webhookTrigger } : {}),
+        };
+        // Trigger model v2: event prompts. The dispatcher matches the event to
+        // the prompts that answer it and runs them; it never decides what an
+        // event means.
+        const eventTrigger = new ScheduledEventTrigger({
+          store: scheduledStore,
+          fire,
+          guard: fireGuard,
+          onError: (prompt, error) =>
+            log.error('scheduled-event', 'fire failed', {
+              id: prompt.id,
+              name: prompt.name,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        });
+        // The adapter decides what a column change means (a card entering
+        // review or done becomes an event); the dispatcher decides which
+        // prompts answer it.
+        onBoardStatusChange = change => {
+          const event = boardStatusEvent(change);
+          if (!event) return;
+          void eventTrigger.handle(event).catch((error: unknown) => {
+            log.warn('scheduled-event', 'dispatch failed', {
+              event: event.name,
+              card: change.task.id,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
         };
         scheduledPromptRunner = new ScheduledPromptRunner({
           store: scheduledStore,
           fire,
+          guard: fireGuard,
           onError: (prompt, error) =>
             log.error('scheduled-prompt', 'fire failed', {
               id: prompt.id,
               name: prompt.name,
               error: error instanceof Error ? error.message : String(error),
             }),
+          onCalendarCoverageGap: message => log.warn('scheduled-prompt', message),
         });
         scheduledPromptRunner.start();
         log.info('scheduled-prompt', 'runner started', {
@@ -1073,9 +1157,39 @@ async function main(): Promise<void> {
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
         env: () => ({ ZEUS_BOARD_URL: boardBaseUrl }),
       });
+      // Chat retention: the newest N rows per conversation survive, older rows
+      // are trimmed on write. Unset / non-positive keeps the store default.
+      const chatEventKeepRaw = Number(process.env.ZEUS_CHAT_EVENT_KEEP);
+      const chatEventKeep = Number.isInteger(chatEventKeepRaw) && chatEventKeepRaw > 0 ? chatEventKeepRaw : undefined;
+      const chatMessageKeepRaw = Number(process.env.ZEUS_CHAT_MESSAGE_KEEP);
+      const chatMessageKeep = Number.isInteger(chatMessageKeepRaw) && chatMessageKeepRaw > 0 ? chatMessageKeepRaw : undefined;
+      // The caps are leak stoppers, not a capacity lever, so a trim that drops
+      // rows is worth surfacing — but a chatty conversation trims on every
+      // append once it is at cap, so throttle to one report per conversation
+      // and kind per minute.
+      const chatTrimReportedAt = new Map<string, number>();
+      const chatRetention = {
+        ...(chatEventKeep !== undefined ? { keepEvents: chatEventKeep } : {}),
+        ...(chatMessageKeep !== undefined ? { keepMessages: chatMessageKeep } : {}),
+        onTrim: (trim: ChatTrimEvent) => {
+          const key = `${trim.conversationId}:${trim.kind}`;
+          const nowMs = Date.now();
+          const last = chatTrimReportedAt.get(key) ?? 0;
+          if (nowMs - last < 60_000) return;
+          chatTrimReportedAt.set(key, nowMs);
+          log.info('chat-retention', `trimmed ${trim.dropped} ${trim.kind} rows (keep ${trim.keep})`, {
+            conversationId: trim.conversationId,
+            kind: trim.kind,
+            dropped: trim.dropped,
+            keep: trim.keep,
+          });
+        },
+      };
       // One store instance shared by the HTTP routes and the turn service, so the
       // rows the turn service writes are the rows the routes read back.
-      const chatStore = db ? new SqliteChatStore(db) : new MemoryChatStore();
+      const chatStore = db
+        ? new SqliteChatStore(db, undefined, chatRetention)
+        : new MemoryChatStore(undefined, chatRetention);
       const chatHub = new ChatTurnEventHub();
       const turnRegistry = new TurnRegistry();
       const turnService = new ChatTurnService({

@@ -70,13 +70,17 @@ const NORMALIZED = CORPORA.map(([name, text]) => [name, normalize(text)] as cons
  *  route `POST /api/memory/retract` (2026-10-14: it did, and the gate went red
  *  on a face that writes nothing). A trailing `?query` or string terminator is
  *  a boundary; a path character is not. */
-function hasWholePath(text: string, needle: string): boolean {
+function hasWholePath(text: string, needle: string, strictSlash = false): boolean {
   let from = 0;
   for (;;) {
     const at = text.indexOf(needle, from);
     if (at === -1) return false;
     const after = text[at + needle.length];
-    if (after === undefined || !/[a-zA-Z0-9_-]/.test(after)) return true;
+    // The dynamic-last-segment fallback matches a shape like `/api/skills/§`.
+    // A deeper call site `/api/skills/§/versions` shares that prefix but is a
+    // different route, so the fallback rejects a slash after the shape.
+    const continuation = strictSlash ? /[a-zA-Z0-9_/-]/ : /[a-zA-Z0-9_-]/;
+    if (after === undefined || !continuation.test(after)) return true;
     from = at + 1;
   }
 }
@@ -95,7 +99,7 @@ function drivenIn(path: string): string[] {
   // 'skill-install' / 'cm-waive' (the i18n gate pins those to real endpoints).
   const verbRx = new RegExp(`data-act="[^"]*${verb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^"]*"|['"\`][a-z]+-${verb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`);
   return NORMALIZED.filter(([, text]) => {
-    if (!hasWholePath(text, shape)) return false;
+    if (!hasWholePath(text, shape, true)) return false;
     return verbRx.test(text);
   }).map(([name]) => name);
 }
@@ -115,6 +119,13 @@ const writeRoutes: Route[] = [...SERVER.matchAll(/app\.(post|delete|patch|put)\(
 // Inbound protocol faces: driven by MCP clients and A2A remote agents, not by a
 // human operator surface. They must never be under /api/.
 const PROTOCOL_FACES = new Set(['POST /mcp', 'POST /.well-known/agent-card.json']);
+
+// Inbound token-authenticated service faces: an external system calls them
+// with its own credential, not an operator session. Unlike PROTOCOL_FACES they
+// live under /api/ and are not mounted on the operator bearer token.
+const INBOUND_SERVICE_FACES = new Set([
+  'POST /api/v1/scheduled-webhooks/:promptId',
+]);
 
 // Deliberately HTTP-only operator actions: low-frequency, high-blast-radius or
 // flow-internal endpoints whose documented operator face IS the bearer API.
@@ -171,10 +182,6 @@ const HTTP_ONLY: Record<string, string> = {
     'Tier0 组织层五缺口方案 M5 / F5.1: goal status/period/project updates are deliberate operator edits; the bearer API is their only face',
   'DELETE /api/v1/org/goals/:id':
     'Tier0 组织层五缺口方案 M5 / F5.1: removing a goal registration is a deliberate operator action; archival remains available as a non-destructive status update',
-  'PATCH /api/v1/org/teams/:id':
-    'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；改 team（改名查重）走 bearer API',
-  'PATCH /api/v1/org/employees/:id':
-    'design-org-model-phase2 §5.1（2026-12-14）: 组织 roster 写面；改 employee（reportTo 防环等校验）走 bearer API',
   'POST /api/v1/org/tasks/:id/cancel':
     'Tier0 apollo→zeus 迁移方案 Phase 2 增量五（2026-12-05）: owner-initiated terminal governance of a running task; this batch wires the state machine and the bearer face, the supervisor org-task view is the planned operator deck',
   'POST /api/v1/memory/recall':
@@ -241,6 +248,9 @@ describe('operator surface coverage (every write route is drivable or explicitly
     expect(drivenIn('/api/escalations/:id/approve-resume')).toContain('web'); // dynamic + verb
     expect(drivenIn('/api/connectors/:id/connect')).toContain('tui'); // m<n>
     expect(drivenIn('/api/connectors/:id/connect')).toContain('web');
+    // A static route ending in `team` must not borrow the org-team controls:
+    // the dynamic-last-segment fallback only accepts the shape as a whole path.
+    expect(drivenIn('/api/skills/team')).not.toContain('web');
   });
 
   it('registers protocol faces outside /api and present in the route table', () => {
@@ -248,6 +258,12 @@ describe('operator surface coverage (every write route is drivable or explicitly
       const route = writeRoutes.find(r => r.key === key);
       expect(route, `${key} vanished from server.ts - update the protocol face table`).toBeTruthy();
       expect(route!.path.startsWith('/api/'), `${key} looks like an operator route, not a protocol face`).toBe(false);
+    }
+  });
+
+  it('registers inbound service faces present in the route table', () => {
+    for (const key of INBOUND_SERVICE_FACES) {
+      expect(writeRoutes.some(route => route.key === key), `${key} vanished from server.ts`).toBe(true);
     }
   });
 
@@ -264,6 +280,7 @@ describe('operator surface coverage (every write route is drivable or explicitly
     const missing: string[] = [];
     for (const route of writeRoutes) {
       if (PROTOCOL_FACES.has(route.key)) continue;
+      if (INBOUND_SERVICE_FACES.has(route.key)) continue;
       if (Object.hasOwn(HTTP_ONLY, route.key)) continue;
       const operators = drivenIn(route.path);
       if (operators.length === 0) {

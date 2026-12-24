@@ -6,6 +6,7 @@ import {
   localParts,
   nextRunAt,
   normalizeGroup,
+  normalizeCreateInput,
   normalizeRuntime,
   normalizeTags,
   normalizeTimezone,
@@ -21,6 +22,7 @@ function prompt(overrides: Partial<ScheduledPrompt> = {}): ScheduledPrompt {
     name: '每日英语单词',
     prompt: '列出计算机行业职场常见的十个英语单词并给例句',
     assignee: 'agent:emp-test',
+    triggerKind: 'schedule',
     hourLocal: 20,
     minuteLocal: 0,
     timezone: DEFAULT_TIMEZONE,
@@ -223,5 +225,76 @@ describe('group and tag normalization (P4-05 ③)', () => {
     expect(normalizeTags(null)).toBeUndefined();
     expect(() => normalizeTags(['x'.repeat(25)])).toThrow(/tag/);
     expect(() => normalizeTags(Array.from({ length: 11 }, (_, i) => `t${i}`))).toThrow(/at most 10/);
+  });
+});
+
+describe('trigger model v2: schedule vs event', () => {
+  it('defaults to the wall clock', () => {
+    const normalized = normalizeCreateInput({
+      organizationId: 'org:test',
+      name: '每日单词',
+      prompt: '列出十个单词',
+      hourLocal: 20,
+      minuteLocal: 0,
+    });
+    expect(normalized.triggerKind).toBe('schedule');
+    expect(normalized.eventName).toBeUndefined();
+  });
+
+  it('accepts an event prompt without any time', () => {
+    const normalized = normalizeCreateInput({
+      organizationId: 'org:test',
+      name: '评审要点',
+      prompt: '写一份评审要点',
+      triggerKind: 'event',
+      eventName: 'board.task.review',
+    });
+    expect(normalized.triggerKind).toBe('event');
+    expect(normalized.eventName).toBe('board.task.review');
+    // The columns are NOT NULL, so the time stays 0/0 and is simply unused.
+    expect(normalized.hourLocal).toBe(0);
+    expect(normalized.minuteLocal).toBe(0);
+  });
+
+  it('refuses an unknown event name and an event name on a clock prompt', () => {
+    expect(() =>
+      normalizeCreateInput({
+        organizationId: 'org:test',
+        name: '评审要点',
+        prompt: '写一份评审要点',
+        triggerKind: 'event',
+        eventName: 'board.task.deleted',
+      }),
+    ).toThrow(/unknown scheduled event/);
+    expect(() =>
+      normalizeCreateInput({
+        organizationId: 'org:test',
+        name: '每日单词',
+        prompt: '列出十个单词',
+        hourLocal: 20,
+        minuteLocal: 0,
+        triggerKind: 'schedule',
+        eventName: 'board.task.review',
+      }),
+    ).toThrow(/only valid for event/);
+  });
+
+  it('still demands a time for a clock prompt', () => {
+    expect(() =>
+      normalizeCreateInput({
+        organizationId: 'org:test',
+        name: '每日单词',
+        prompt: '列出十个单词',
+      }),
+    ).toThrow(/hourLocal/);
+  });
+
+  it('never makes an event prompt due and never gives it a next time', () => {
+    const eventPrompt = prompt({ triggerKind: 'event', eventName: 'board.task.review' });
+    const at = new Date('2026-12-15T12:00:00.000Z'); // 20:00 in Asia/Shanghai
+    expect(isDue(eventPrompt, at)).toBe(false);
+    expect(nextRunAt(eventPrompt, at)).toBeUndefined();
+    // The clock prompt in the same slot is still due.
+    expect(isDue(prompt(), at)).toBe(true);
   });
 });

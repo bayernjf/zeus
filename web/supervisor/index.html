@@ -223,6 +223,13 @@
   .dlg .dlg-body .mono { color: var(--text); }
   .dlg .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px 14px; }
   .dlg .dlg-input { display: block; width: calc(100% - 32px); margin: 0 16px 4px; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; resize: vertical; }
+  .dlg.org-dlg { width: 560px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+  .dlg .org-dlg-body { padding: 10px 16px 4px; overflow-y: auto; color: var(--text); }
+  .org-form { display: flex; flex-direction: column; gap: 10px; }
+  .org-form-row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-2); }
+  .org-form-row[hidden] { display: none; }
+  .org-form-row input, .org-form-row select, .org-form-row textarea { width: 100%; box-sizing: border-box; }
+  .org-form-error { min-height: 18px; margin-top: 8px; color: var(--bad); font-size: 12px; white-space: pre-wrap; }
 
   /* 键盘可达性：可见焦点环 */
   .btn:focus-visible, .nav-item:focus-visible, .rail-item:focus-visible, button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [role="button"]:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
@@ -564,7 +571,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
       <span class="rail-label" data-i18n="nav.account">账号</span>
     </button>
-    <div class="side-foot">v1.22 · <span data-i18n="app.tagline">监控 · 裁决 · 授权 · 组织 · 连接器驱动</span></div>
+    <div class="side-foot">v1.23 · <span data-i18n="app.tagline">监控 · 裁决 · 授权 · 组织 · 连接器驱动</span></div>
   </nav>
 
   <div class="feature-menu-mask" id="featureMenu" hidden>
@@ -942,10 +949,11 @@
       </div>
     </section>
 
-    <!-- ===== 视图：组织（team / employee，只读；P3-09 从部门面迁到 v1） ===== -->
+    <!-- ===== 视图：组织（team / employee，操作者写面；P3-09 迁 v1，P4-28 补写面） ===== -->
     <section id="view-org" hidden>
       <div class="panel">
-        <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span> <a class="btn small h2-action" href="#/runtimes" data-i18n="org.newEmployee">＋ 新建员工</a></h2>
+        <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span><span class="h2-actions" style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button><a class="btn small" href="#/runtimes" data-i18n="org.newEmployee">＋ 新建员工</a></span></h2>
+        <div class="body" style="padding-bottom:0"><p class="hint" style="margin:0 0 10px" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p></div>
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <details class="advanced-panel">
@@ -1521,6 +1529,53 @@
       "org.title": "组织编制",
       "org.titleHint": "组织 · 团队 · 员工",
       "org.newEmployee": "＋ 新建员工",
+      "org.writeHint": "写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。",
+      "org.newOrg": "＋ 新建组织",
+      "org.newOrgTitle": "新建组织",
+      "org.orgName": "组织名称",
+      "org.orgCode": "组织编码（3 位小写字母）",
+      "org.orgScale": "规模档位",
+      "org.orgLimit": "并发上限（可选）",
+      "org.optional": "（不设置）",
+      "org.codeInvalid": "组织编码必须是 3 位小写字母",
+      "org.codeLabel": "编码 {code}",
+      "org.confirmOrg": "创建新组织「{name}」？",
+      "org.createOrgDone": "已创建组织 {name}",
+      "org.newTeam": "＋ 新建团队",
+      "org.newTeamTitle": "新建团队",
+      "org.editTeam": "编辑团队",
+      "org.editTeamTitle": "编辑团队 {name}",
+      "org.teamName": "团队名称",
+      "org.teamDesc": "描述（可选）",
+      "org.confirmTeam": "保存团队「{name}」的结构变更？",
+      "org.teamSaved": "已保存团队 {name}",
+      "org.noTeams": "尚未创建团队",
+      "org.newEmployeeHere": "＋ 新建员工",
+      "org.editEmployee": "编辑",
+      "org.newEmpTitle": "新建员工",
+      "org.editEmpTitle": "编辑员工 {name}",
+      "org.empName": "姓名",
+      "org.empType": "类型",
+      "org.empStatus": "状态",
+      "org.empTeam": "所属团队",
+      "org.empTeamNone": "不指定团队",
+      "org.empOrgAuthority": "组织权限",
+      "org.empTeamAuthority": "团队权限",
+      "org.empAuthNone": "无",
+      "org.empReportTo": "汇报对象",
+      "org.empReportNone": "无",
+      "org.empRole": "岗位 / 角色",
+      "org.empRuntime": "运行时",
+      "org.empConcurrency": "并发（1–5）",
+      "org.empSkills": "技能（逗号分隔）",
+      "org.empSystemPrompt": "系统提示（可选）",
+      "org.empEmail": "联系邮箱（可选）",
+      "org.empBio": "简介（可选）",
+      "org.fieldRequired": "请填写必填项：{field}",
+      "org.concurrencyInvalid": "并发必须是 1–5 的整数",
+      "org.confirmEmployee": "保存员工「{name}」的编制变更？",
+      "org.empSaved": "已保存员工 {name}",
+      "org.save": "保存",
       "org.advancedTitle": "高级：执行器接入与带教台账",
       "org.advancedHint": "A2A Roster · 注册执行 Agent · 带教",
       "org.idLabel": "组织 ID",
@@ -1770,7 +1825,7 @@
       "recog.miss": "识别未命中",
       "recog.failed": "识别失败：{msg}",
       "org.keyPath": "关键路径",
-      "org.noDepartments": "尚未建立任何组织（用 org API 建组织与团队）",
+      "org.noDepartments": "尚未建立任何组织（点右上角「新建组织」）",
       "org.unspecified": "（未指定）",
       "org.noRegistry": "本进程未装配组织注册中心（orgRegistry），无组织面",
       "catalog.count": "共 {total} 个",
@@ -2628,6 +2683,53 @@
       "org.title": "Org structure",
       "org.titleHint": "Organizations · teams · employees",
       "org.newEmployee": "＋ New employee",
+      "org.writeHint": "Writes are operator-only (zeus:org:write); employee and board MCP tokens have no such scope. Structural changes use explicit forms with confirmation, not drag-and-drop.",
+      "org.newOrg": "＋ New organization",
+      "org.newOrgTitle": "New organization",
+      "org.orgName": "Organization name",
+      "org.orgCode": "Organization code (3 lowercase letters)",
+      "org.orgScale": "Scale tier",
+      "org.orgLimit": "Concurrency limit (optional)",
+      "org.optional": "(not set)",
+      "org.codeInvalid": "Organization code must be 3 lowercase letters",
+      "org.codeLabel": "code {code}",
+      "org.confirmOrg": "Create new organization \"{name}\"?",
+      "org.createOrgDone": "Created organization {name}",
+      "org.newTeam": "＋ New team",
+      "org.newTeamTitle": "New team",
+      "org.editTeam": "Edit team",
+      "org.editTeamTitle": "Edit team {name}",
+      "org.teamName": "Team name",
+      "org.teamDesc": "Description (optional)",
+      "org.confirmTeam": "Save structural change to team \"{name}\"?",
+      "org.teamSaved": "Saved team {name}",
+      "org.noTeams": "No teams yet",
+      "org.newEmployeeHere": "＋ New employee",
+      "org.editEmployee": "Edit",
+      "org.newEmpTitle": "New employee",
+      "org.editEmpTitle": "Edit employee {name}",
+      "org.empName": "Name",
+      "org.empType": "Type",
+      "org.empStatus": "Status",
+      "org.empTeam": "Team",
+      "org.empTeamNone": "No team",
+      "org.empOrgAuthority": "Organization authority",
+      "org.empTeamAuthority": "Team authority",
+      "org.empAuthNone": "None",
+      "org.empReportTo": "Reports to",
+      "org.empReportNone": "None",
+      "org.empRole": "Role",
+      "org.empRuntime": "Runtime",
+      "org.empConcurrency": "Concurrency (1–5)",
+      "org.empSkills": "Skills (comma-separated)",
+      "org.empSystemPrompt": "System prompt (optional)",
+      "org.empEmail": "Contact email (optional)",
+      "org.empBio": "Bio (optional)",
+      "org.fieldRequired": "Required field: {field}",
+      "org.concurrencyInvalid": "Concurrency must be an integer from 1 to 5",
+      "org.confirmEmployee": "Save structural change to employee \"{name}\"?",
+      "org.empSaved": "Saved employee {name}",
+      "org.save": "Save",
       "org.advancedTitle": "Advanced: execution endpoints & mentoring",
       "org.advancedHint": "A2A roster · register execution agent · mentoring",
       "org.idLabel": "Organization ID",
@@ -2754,7 +2856,7 @@
       "mt.confirmOpen": "Open mentorship {skill} (version {version}) · {mentor} → {learner}",
       "mt.certifiedHint": "Once certified, the learner counts as a provider of the skill",
       "org.keyPath": "critical path",
-      "org.noDepartments": "No organizations yet (create orgs and teams over the org API)",
+      "org.noDepartments": "No organizations yet (click New organization above)",
       "org.unspecified": "(unspecified)",
       "org.noRegistry": "This process has no org registry (orgRegistry) assembled; no org face",
       "catalog.skillsTitle": "Skill catalog",
@@ -3220,7 +3322,10 @@
     pendingBoardNew: false,
     scheduledToolbar: null,
     escPending: 0,
+    orgOrgs: [],
+    orgTeams: [],
     orgEmployees: [],
+    orgRuntimes: [],
     expandedEmployee: null,
     lastRefresh: null,
     recent: loadRecent(),
@@ -3796,7 +3901,320 @@
     body.innerHTML = html;
   }
 
-  // ===== 组织（team / employee，只读；P3-09 从部门面迁到 v1） =====
+  // ===== 组织（team / employee；P3-09 从部门面迁到 v1，P4-28 补操作者写面） =====
+  // 写面只给监督台操作者；服务端按 zeus:org:write 兜底（员工/看板 MCP 令牌没有该 scope）。
+  // 结构变更走显式表单 + 二次确认，不做拖拽；唯一性、owner 唯一、reportTo 防环与
+  // type/profile 校验仍归 RosterService，前端只做必填与格式提示。
+  function orgEmployeeLabel(e) {
+    return (e && e.name ? e.name : e.id) + (e && e.staffId ? ' (' + e.staffId + ')' : '');
+  }
+  function orgSplitSkills(raw) {
+    return String(raw || '').split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
+  }
+  function orgFormDialog(opts) {
+    const o = opts || {};
+    return new Promise(resolve => {
+      const mask = document.createElement('div');
+      mask.className = 'dlg-mask';
+      const dlg = document.createElement('div');
+      dlg.className = 'dlg org-dlg';
+      dlg.setAttribute('role', 'dialog');
+      dlg.setAttribute('aria-modal', 'true');
+      const title = document.createElement('div');
+      title.className = 'dlg-title';
+      title.textContent = o.title || '';
+      const body = document.createElement('div');
+      body.className = 'dlg-body org-dlg-body';
+      const form = document.createElement('div');
+      form.className = 'org-form';
+      const inputs = {};
+      const rows = {};
+      const fieldDefs = o.fields || [];
+      function readValues() {
+        const out = {};
+        fieldDefs.forEach(f => { out[f.name] = inputs[f.name].value; });
+        return out;
+      }
+      function syncVisibility() {
+        const vals = readValues();
+        fieldDefs.forEach(f => {
+          if (!f.when) return;
+          const show = !!f.when(vals);
+          rows[f.name].hidden = !show;
+          inputs[f.name].disabled = !show || !!f.disabled;
+        });
+      }
+      fieldDefs.forEach(f => {
+        const row = document.createElement('label');
+        row.className = 'org-form-row';
+        const label = document.createElement('span');
+        label.textContent = f.label || f.name;
+        let control;
+        if (f.type === 'select') {
+          control = document.createElement('select');
+          (f.options || []).forEach(opt => {
+            const op = document.createElement('option');
+            op.value = opt.value;
+            op.textContent = opt.label;
+            control.appendChild(op);
+          });
+        } else if (f.type === 'textarea') {
+          control = document.createElement('textarea');
+          control.rows = f.rows || 3;
+        } else {
+          control = document.createElement('input');
+          control.type = f.type || 'text';
+          if (f.min !== undefined) control.min = String(f.min);
+          if (f.max !== undefined) control.max = String(f.max);
+        }
+        control.name = f.name;
+        control.autocomplete = 'off';
+        if (f.placeholder) control.setAttribute('placeholder', f.placeholder);
+        if (f.value !== undefined && f.value !== null) control.value = String(f.value);
+        if (f.disabled) control.disabled = true;
+        inputs[f.name] = control;
+        rows[f.name] = row;
+        row.append(label, control);
+        form.appendChild(row);
+      });
+      syncVisibility();
+      fieldDefs.forEach(f => {
+        inputs[f.name].addEventListener('change', syncVisibility);
+      });
+      const err = document.createElement('div');
+      err.className = 'org-form-error';
+      err.setAttribute('role', 'alert');
+      body.append(form, err);
+      const actions = document.createElement('div');
+      actions.className = 'dlg-actions';
+      const cancel = document.createElement('button');
+      cancel.className = 'btn';
+      cancel.type = 'button';
+      cancel.textContent = t('dlg.cancel');
+      const submit = document.createElement('button');
+      submit.className = 'btn primary';
+      submit.type = 'button';
+      submit.textContent = o.confirmLabel || t('dlg.ok');
+      actions.append(cancel, submit);
+      dlg.append(title, body, actions);
+      mask.appendChild(dlg);
+      let busy = false;
+      const done = v => { window.removeEventListener('keydown', onKey, true); mask.remove(); resolve(v); };
+      const onKey = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); if (!busy) done(null); } };
+      window.addEventListener('keydown', onKey, true);
+      cancel.addEventListener('click', () => { if (!busy) done(null); });
+      mask.addEventListener('click', ev => { if (ev.target === mask && !busy) done(null); });
+      submit.addEventListener('click', async () => {
+        if (busy) return;
+        const vals = readValues();
+        if (o.validate) {
+          const msg = o.validate(vals);
+          if (msg) { err.textContent = msg; return; }
+        }
+        busy = true;
+        submit.disabled = true;
+        err.textContent = '';
+        try {
+          const result = await o.onSubmit(vals);
+          if (result === false) { busy = false; submit.disabled = false; return; }
+          done(true);
+        } catch (e) {
+          err.textContent = e && e.body && e.body.message ? e.body.message : (e && e.message ? e.message : String(e));
+          busy = false;
+          submit.disabled = false;
+        }
+      });
+      $('dlgRoot').appendChild(mask);
+      const first = fieldDefs.length ? inputs[fieldDefs[0].name] : submit;
+      if (first && !first.disabled) first.focus(); else submit.focus();
+    });
+  }
+
+  async function openOrgCreateDialog() {
+    const scaleOptions = ['single', 'small', 'team', 'division', 'enterprise'].map(v => ({ value: v, label: v }));
+    const limitOptions = [{ value: '', label: t('org.optional') }].concat(
+      ['1', '2', '3', '4', '5', '6', '7', '8'].map(n => ({ value: n, label: n }))
+    );
+    await orgFormDialog({
+      title: t('org.newOrgTitle'),
+      confirmLabel: t('org.save'),
+      fields: [
+        { name: 'name', label: t('org.orgName'), value: '' },
+        { name: 'code', label: t('org.orgCode'), placeholder: 'abc' },
+        { name: 'scaleTier', label: t('org.orgScale'), type: 'select', options: scaleOptions, value: 'small' },
+        { name: 'concurrencyLimit', label: t('org.orgLimit'), type: 'select', options: limitOptions, value: '' },
+      ],
+      validate: v => {
+        if (!v.name.trim()) return t('org.fieldRequired', { field: t('org.orgName') });
+        if (!/^[a-z]{3}$/.test(v.code.trim())) return t('org.codeInvalid');
+        return '';
+      },
+      onSubmit: async v => {
+        const name = v.name.trim();
+        if (!(await confirmDialog({ body: t('org.confirmOrg', { name }), danger: false }))) return false;
+        const body = { name, code: v.code.trim(), scaleTier: v.scaleTier };
+        if (v.concurrencyLimit) body.concurrencyLimit = Number(v.concurrencyLimit);
+        await api('POST', '/api/v1/org/organizations', body);
+        toast(t('org.createOrgDone', { name }), 'ok');
+        await loadOrg();
+      },
+    });
+  }
+
+  async function openOrgTeamDialog(orgId, team) {
+    const org = (state.orgOrgs || []).find(x => x.id === orgId);
+    if (!org) { toast(t('org.loadFailed', { msg: orgId || '-' }), 'bad'); return; }
+    const editing = !!team;
+    await orgFormDialog({
+      title: editing ? t('org.editTeamTitle', { name: team.name }) : (t('org.newTeamTitle') + ' · ' + org.name),
+      confirmLabel: t('org.save'),
+      fields: [
+        { name: 'name', label: t('org.teamName'), value: editing ? team.name : '' },
+        { name: 'description', label: t('org.teamDesc'), type: 'textarea', rows: 2, value: editing ? (team.description || '') : '' },
+      ],
+      validate: v => !v.name.trim() ? t('org.fieldRequired', { field: t('org.teamName') }) : '',
+      onSubmit: async v => {
+        const name = v.name.trim();
+        if (!(await confirmDialog({ body: t('org.confirmTeam', { name }), danger: false }))) return false;
+        const description = v.description.trim();
+        if (editing) {
+          await api('PATCH', '/api/v1/org/teams/' + encodeURIComponent(team.id), { name, description });
+        } else {
+          const body = { organizationId: orgId, name };
+          if (description) body.description = description;
+          await api('POST', '/api/v1/org/teams', body);
+        }
+        toast(t('org.teamSaved', { name }), 'ok');
+        await loadOrg();
+      },
+    });
+  }
+
+  async function openOrgEmployeeDialog(orgId, existing) {
+    const org = (state.orgOrgs || []).find(x => x.id === orgId);
+    if (!org) { toast(t('org.loadFailed', { msg: orgId || '-' }), 'bad'); return; }
+    const editing = !!existing;
+    const profile = (existing && existing.profile) || {};
+    const teams = (state.orgTeams || []).filter(tm => tm.organizationId === orgId);
+    const peers = (state.orgEmployees || []).filter(e => e.organizationId === orgId);
+    const runtimeIds = [];
+    (state.orgRuntimes || []).forEach(r => { if (r && r.id && !runtimeIds.includes(r.id)) runtimeIds.push(r.id); });
+    peers.forEach(e => { const rid = e.profile && e.profile.runtimeId; if (rid && !runtimeIds.includes(rid)) runtimeIds.push(rid); });
+    if (profile.runtimeId && !runtimeIds.includes(profile.runtimeId)) runtimeIds.push(profile.runtimeId);
+    const runtimeOptions = [{ value: '', label: '—' }].concat(runtimeIds.map(rid => ({ value: rid, label: rid })));
+    const teamOptions = [{ value: '', label: t('org.empTeamNone') }].concat(teams.map(tm => ({ value: tm.id, label: tm.name })));
+    const reportOptions = [{ value: '', label: t('org.empReportNone') }].concat(
+      peers.filter(e => !existing || e.id !== existing.id).map(e => ({ value: e.id, label: orgEmployeeLabel(e) }))
+    );
+    const orgAuthOptions = [
+      { value: '', label: t('org.empAuthNone') },
+      { value: 'owner', label: t('org.role.owner') },
+      { value: 'admin', label: t('org.role.admin') },
+    ];
+    const teamAuthOptions = [
+      { value: '', label: t('org.empAuthNone') },
+      { value: 'lead', label: t('org.role.lead') },
+      { value: 'member', label: t('org.role.member') },
+    ];
+    const typeOptions = [
+      { value: 'human', label: t('org.type.human') },
+      { value: 'agent', label: t('org.type.agent') },
+    ];
+    const fields = [
+      { name: 'name', label: t('org.empName'), value: editing ? existing.name : '' },
+      { name: 'empType', label: t('org.empType'), type: 'select', options: typeOptions, value: editing ? existing.type : 'human', disabled: editing },
+    ];
+    if (editing) {
+      fields.push({
+        name: 'status', label: t('org.empStatus'), type: 'select',
+        options: [{ value: 'active', label: t('org.status.active') }, { value: 'disabled', label: t('org.status.disabled') }],
+        value: existing.status || 'active',
+      });
+    }
+    fields.push(
+      { name: 'teamId', label: t('org.empTeam'), type: 'select', options: teamOptions, value: editing && existing.teamId ? existing.teamId : '' },
+      { name: 'orgAuthority', label: t('org.empOrgAuthority'), type: 'select', options: orgAuthOptions, value: (existing && existing.authority && existing.authority.org) || '' },
+      { name: 'teamAuthority', label: t('org.empTeamAuthority'), type: 'select', options: teamAuthOptions, value: (existing && existing.authority && existing.authority.team) || '' },
+      { name: 'reportTo', label: t('org.empReportTo'), type: 'select', options: reportOptions, value: (existing && existing.reportTo) || '' },
+      { name: 'role', label: t('org.empRole'), value: profile.role || '' },
+      { name: 'runtimeId', label: t('org.empRuntime'), type: 'select', options: runtimeOptions, value: profile.runtimeId || '', when: v => v.empType === 'agent' },
+      { name: 'concurrency', label: t('org.empConcurrency'), type: 'select', options: ['1', '2', '3', '4', '5'].map(n => ({ value: n, label: n })), value: String(profile.concurrency || 2), when: v => v.empType === 'agent' },
+      { name: 'skills', label: t('org.empSkills'), value: (profile.skills || []).join(', '), when: v => v.empType === 'agent' },
+      { name: 'systemPrompt', label: t('org.empSystemPrompt'), type: 'textarea', rows: 2, value: profile.systemPrompt || '', when: v => v.empType === 'agent' },
+      { name: 'email', label: t('org.empEmail'), value: (profile.contact && profile.contact.email) || '', when: v => v.empType === 'human' },
+      { name: 'bio', label: t('org.empBio'), type: 'textarea', rows: 2, value: profile.bio || '', when: v => v.empType === 'human' },
+    );
+    await orgFormDialog({
+      title: editing ? t('org.editEmpTitle', { name: existing.name }) : (t('org.newEmpTitle') + ' · ' + org.name),
+      confirmLabel: t('org.save'),
+      fields,
+      validate: v => {
+        if (!v.name.trim()) return t('org.fieldRequired', { field: t('org.empName') });
+        if (v.empType === 'agent') {
+          if (!v.teamId) return t('org.fieldRequired', { field: t('org.empTeam') });
+          if (!v.runtimeId) return t('org.fieldRequired', { field: t('org.empRuntime') });
+          const n = Number(v.concurrency);
+          if (!Number.isInteger(n) || n < 1 || n > 5) return t('org.concurrencyInvalid');
+        }
+        return '';
+      },
+      onSubmit: async v => {
+        const name = v.name.trim();
+        if (!(await confirmDialog({ body: t('org.confirmEmployee', { name }), danger: false }))) return false;
+        const type = editing ? existing.type : v.empType;
+        const authority = {};
+        if (v.orgAuthority) authority.org = v.orgAuthority;
+        if (v.teamAuthority) authority.team = v.teamAuthority;
+        if (!editing) {
+          const body = { organizationId: orgId, name, type };
+          if (v.teamId) body.teamId = v.teamId;
+          if (Object.keys(authority).length) body.authority = authority;
+          if (v.reportTo) body.reportTo = v.reportTo;
+          if (type === 'agent') {
+            body.profile = {
+              ...(v.role.trim() ? { role: v.role.trim() } : {}),
+              runtimeId: v.runtimeId,
+              concurrency: Number(v.concurrency),
+              skills: orgSplitSkills(v.skills),
+              ...(v.systemPrompt.trim() ? { systemPrompt: v.systemPrompt.trim() } : {}),
+            };
+          } else {
+            const p = {};
+            if (v.role.trim()) p.role = v.role.trim();
+            if (v.email.trim()) p.contact = { email: v.email.trim() };
+            if (v.bio.trim()) p.bio = v.bio.trim();
+            if (Object.keys(p).length) body.profile = p;
+          }
+          await api('POST', '/api/v1/org/employees', body);
+        } else {
+          const body = {
+            name,
+            status: v.status,
+            teamId: v.teamId,
+            reportTo: v.reportTo || null,
+            authority: Object.keys(authority).length ? authority : null,
+          };
+          if (type === 'agent') {
+            body.profile = {
+              role: v.role.trim(),
+              runtimeId: v.runtimeId,
+              concurrency: Number(v.concurrency),
+              skills: orgSplitSkills(v.skills),
+              systemPrompt: v.systemPrompt.trim(),
+            };
+          } else {
+            const contact = { ...(profile.contact || {}) };
+            if (v.email.trim()) contact.email = v.email.trim(); else delete contact.email;
+            body.profile = { role: v.role.trim(), contact, bio: v.bio.trim() };
+          }
+          await api('PATCH', '/api/v1/org/employees/' + encodeURIComponent(existing.id), body);
+        }
+        toast(t('org.empSaved', { name }), 'ok');
+        await loadOrg();
+      },
+    });
+  }
+
   function renderOrg(data) {
     const el = $('orgBody');
     const orgs = data.organizations || [];
@@ -3814,7 +4232,7 @@
         const statusLabel = tl('org.status.' + (e.status || ''), e.status || '—');
         const statusCls = e.status === 'active' ? 'ok' : (e.status ? 'warn' : '');
         const skillsText = (p.skills || []).join(', ');
-        rows += `<tr><td class="mono cell-staff" data-label="${esc(t('col.staff'))}">${esc(e.staffId)}</td><td class="cell-name" data-label="${esc(t('col.name'))}">${esc(e.name)}</td><td class="cell-type" data-label="${esc(t('col.type'))}" style="white-space:nowrap">${esc(typeLabel)}${esc(auth)}</td><td class="mono cell-runtime" data-label="${esc(t('col.runtime'))}">${esc(p.runtimeId || '—')}</td><td class="cell-skill${skillsText ? '' : ' is-empty'}" data-label="${esc(t('col.skill'))}" style="font-size:12px">${esc(skillsText || '—')}</td><td class="cell-status" data-label="${esc(t('col.status'))}" style="white-space:nowrap">${badge(statusLabel, statusCls)} <button class="btn small org-profile-btn" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button></td></tr>`;
+        rows += `<tr><td class="mono cell-staff" data-label="${esc(t('col.staff'))}">${esc(e.staffId)}</td><td class="cell-name" data-label="${esc(t('col.name'))}">${esc(e.name)}</td><td class="cell-type" data-label="${esc(t('col.type'))}" style="white-space:nowrap">${esc(typeLabel)}${esc(auth)}</td><td class="mono cell-runtime" data-label="${esc(t('col.runtime'))}">${esc(p.runtimeId || '—')}</td><td class="cell-skill${skillsText ? '' : ' is-empty'}" data-label="${esc(t('col.skill'))}" style="font-size:12px">${esc(skillsText || '—')}</td><td class="cell-status" data-label="${esc(t('col.status'))}" style="white-space:nowrap">${badge(statusLabel, statusCls)} <button class="btn small org-profile-btn" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button> <button class="btn small" data-act="org-edit-employee" data-id="${esc(e.id)}">${esc(t('org.editEmployee'))}</button></td></tr>`;
       }
       return rows + '</tbody></table></div>';
     };
@@ -3823,10 +4241,11 @@
       const teams = (data.teams || []).filter(x => x.organizationId === o.id);
       const emps = (data.employees || []).filter(x => x.organizationId === o.id);
       html += `<div class="panel" style="margin-bottom:14px;box-shadow:none;border:1px solid var(--line)">
-        <h2 style="border:none;padding:0">${esc(o.name)} <span class="hint mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span></h2>
+        <h2 style="border:none;padding:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${esc(o.name)} <span class="hint mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span>${o.code ? ` <span class="hint mono">${esc(t('org.codeLabel', { code: o.code }))}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="org-new-team" data-org="${esc(o.id)}">${esc(t('org.newTeam'))}</button><button class="btn small" data-act="org-new-employee" data-org="${esc(o.id)}">${esc(t('org.newEmployeeHere'))}</button></span></h2>
         <div class="body"><div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: emps.length }))}</div>`;
+      if (!teams.length) html += `<div class="empty" style="padding:10px 0;font-size:12px">${esc(t('org.noTeams'))}</div>`;
       for (const team of teams) {
-        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px" title="${esc(t('org.teamIdLabel'))}: ${esc(team.id)}">${esc(team.name)}</div>`;
+        html += `<div style="display:flex;align-items:center;gap:8px;margin:10px 0 4px"><span style="font-size:12.5px;color:var(--text-2)" title="${esc(t('org.teamIdLabel'))}: ${esc(team.id)}">${esc(team.name)}</span><button class="btn small" data-act="org-edit-team" data-id="${esc(team.id)}" data-org="${esc(o.id)}">${esc(t('org.editTeam'))}</button></div>`;
         html += employeeTable(emps.filter(e => e.teamId === team.id));
       }
       const unassigned = emps.filter(e => !teams.some(team => team.id === e.teamId));
@@ -3843,7 +4262,10 @@
   async function loadOrg() {
     const el = $('orgBody');
     try {
-      const o = await api('GET', '/api/v1/org/organizations');
+      const [o, rtRes] = await Promise.all([
+        api('GET', '/api/v1/org/organizations'),
+        api('GET', '/api/v1/apollo/runtimes').catch(() => null),
+      ]);
       const organizations = o.organizations || [];
       const teams = [];
       const employees = [];
@@ -3856,7 +4278,10 @@
         teams.push(...((tRes && tRes.teams) || []));
         employees.push(...((eRes && eRes.employees) || []));
       }
+      state.orgOrgs = organizations;
+      state.orgTeams = teams;
       state.orgEmployees = employees;
+      state.orgRuntimes = (rtRes && rtRes.runtimes) || [];
       renderOrg({ organizations, teams, employees });
       await loadMentorships();
     } catch (e) {
@@ -5938,6 +6363,18 @@
           toast(t('connector.called', { tool, result: JSON.stringify(r && r.result !== undefined ? r.result : null) }), 'ok');
         } catch (e) { toast(t('connector.failed', { message: e.message }), 'bad'); }
       })();
+    } else if (act === 'org-new-org') {
+      await openOrgCreateDialog();
+    } else if (act === 'org-new-team') {
+      await openOrgTeamDialog(btn.getAttribute('data-org') || '', null);
+    } else if (act === 'org-edit-team') {
+      const team = (state.orgTeams || []).find(x => x.id === id);
+      if (team) await openOrgTeamDialog(team.organizationId, team);
+    } else if (act === 'org-new-employee') {
+      await openOrgEmployeeDialog(btn.getAttribute('data-org') || '', null);
+    } else if (act === 'org-edit-employee') {
+      const emp = (state.orgEmployees || []).find(x => x.id === id);
+      if (emp) await openOrgEmployeeDialog(emp.organizationId, emp);
     }
   });
 

@@ -9,9 +9,13 @@
 import {
   fireKey,
   isDue,
+  localParts,
   type ScheduledPrompt,
 } from './scheduled-prompts.js';
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
+import { cnCalendarCovers } from './cn-work-calendar.js';
+import type { ScheduledTriggerContext } from './scheduled-triggers.js';
+import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 /** What one fire produced: the runtime's answer, not a card. */
@@ -21,17 +25,38 @@ export interface ScheduledPromptFireResult {
   durationMs?: number | undefined;
 }
 
-export type ScheduledPromptFire = (prompt: ScheduledPrompt) => Promise<ScheduledPromptFireResult>;
+/**
+ * The fire action. `context` is the event or webhook occurrence that woke the
+ * prompt (trigger model v2); schedule and manual fires leave it undefined.
+ */
+export type ScheduledPromptFire = (
+  prompt: ScheduledPrompt,
+  context?: ScheduledTriggerContext,
+) => Promise<ScheduledPromptFireResult>;
 
 export interface ScheduledPromptTickResult {
   fired: { id: string; name: string; runtime?: string | undefined; chars: number }[];
   failed: { id: string; name: string; error: string; failureKind: RunFailureKind }[];
+  /** Prompts left alone because a fire for them was already running. */
+  skipped: { id: string; name: string }[];
 }
 
 export interface ScheduledPromptRunnerDeps {
   store: ScheduledPromptStore;
   fire: ScheduledPromptFire;
+  /**
+   * One fire per prompt at a time. When a prompt is already running (here or
+   * in another process), this tick leaves it alone: the same window is still
+   * open, so the next tick picks it up.
+   */
+  guard?: ScheduledFireGuard | undefined;
   onError?: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  /**
+   * Warn sink for a `skipHolidays` prompt whose local year has no statutory
+   * calendar entries (the notice has not been extended into `cn-work-calendar.ts`
+   * yet). Fired once per uncovered year per process, not once per tick.
+   */
+  onCalendarCoverageGap?: ((message: string) => void) | undefined;
   clock?: (() => Date) | undefined;
   intervalMs?: number | undefined;
   setIntervalFn?: ((fn: () => void, ms: number) => ReturnType<typeof setInterval>) | undefined;
@@ -44,11 +69,14 @@ export const DEFAULT_PROMPT_TICK_MS = 30_000;
 export class ScheduledPromptRunner {
   private readonly store: ScheduledPromptStore;
   private readonly fire: ScheduledPromptFire;
+  private readonly guard: ScheduledFireGuard | undefined;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  private readonly onCalendarCoverageGap: ((message: string) => void) | undefined;
   private readonly clock: () => Date;
   private readonly intervalMs: number;
   private readonly setIntervalFn: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   private readonly clearIntervalFn: (handle: ReturnType<typeof setInterval>) => void;
+  private readonly warnedYears = new Set<number>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private running = false;
   private started = false;
@@ -56,7 +84,9 @@ export class ScheduledPromptRunner {
   constructor(deps: ScheduledPromptRunnerDeps) {
     this.store = deps.store;
     this.fire = deps.fire;
+    this.guard = deps.guard;
     this.onError = deps.onError;
+    this.onCalendarCoverageGap = deps.onCalendarCoverageGap;
     this.clock = deps.clock ?? (() => new Date());
     this.intervalMs = deps.intervalMs ?? DEFAULT_PROMPT_TICK_MS;
     this.setIntervalFn = deps.setIntervalFn ?? setInterval;
@@ -87,26 +117,42 @@ export class ScheduledPromptRunner {
 
   /** Evaluate every enabled prompt once. Safe to call concurrently. */
   async tick(now: Date = this.clock()): Promise<ScheduledPromptTickResult> {
-    const result: ScheduledPromptTickResult = { fired: [], failed: [] };
+    const result: ScheduledPromptTickResult = { fired: [], failed: [], skipped: [] };
     if (this.running) return result;
     this.running = true;
     try {
-      const due = this.store.list().filter(prompt => isDue(prompt, now));
+      const all = this.store.list();
+      this.warnCalendarCoverageGap(all, now);
+      const due = all.filter(prompt => isDue(prompt, now));
       for (const prompt of due) {
+        // One fire per prompt: a prompt that is already running is left for
+        // the next tick. Its window is still open, so nothing is lost.
+        if (this.guard && !this.guard.claim(prompt)) {
+          result.skipped.push({ id: prompt.id, name: prompt.name });
+          continue;
+        }
         const key = fireKey(prompt, now);
+        const at = now.toISOString();
+        // The run row goes down as `running` before the runtime is spawned, so
+        // the operator sees that something is happening instead of an empty
+        // history until the answer lands.
+        const run = this.store.recordRun({
+          promptId: prompt.id,
+          firedAt: at,
+          windowKey: key,
+          status: 'running',
+          trigger: 'schedule',
+        });
+        this.store.markRunning(prompt.id, { at });
         try {
           const fired = await this.fire(prompt);
-          const at = now.toISOString();
-          this.store.markFired(prompt.id, { key, at });
-          this.store.recordRun({
-            promptId: prompt.id,
-            firedAt: at,
-            windowKey: key,
+          this.store.finishRun(run.id, {
+            status: 'done',
             output: fired.output,
             ...(fired.runtime ? { runtime: fired.runtime } : {}),
             ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
-            trigger: 'schedule',
           });
+          this.store.markFired(prompt.id, { key, at });
           result.fired.push({
             id: prompt.id,
             name: prompt.name,
@@ -118,23 +164,44 @@ export class ScheduledPromptRunner {
           const failureKind = classifyRunFailure(error);
           // Record the failure so a broken task does not retry every tick and
           // flood the board; the operator sees it on the row and next window.
-          const at = now.toISOString();
+          this.store.finishRun(run.id, { status: 'failed', error: message, failureKind });
           this.store.markFired(prompt.id, { key, at, error: message });
-          this.store.recordRun({
-            promptId: prompt.id,
-            firedAt: at,
-            windowKey: key,
-            error: message,
-            failureKind,
-            trigger: 'schedule',
-          });
           result.failed.push({ id: prompt.id, name: prompt.name, error: message, failureKind });
           this.onError?.(prompt, error);
+        } finally {
+          this.store.clearRunning(prompt.id);
+          this.guard?.release(prompt.id);
         }
       }
     } finally {
       this.running = false;
     }
     return result;
+  }
+
+  /**
+   * `skipHolidays` is only as good as the statutory calendar it reads. When the
+   * prompt's local year has no entries (the notice has not been extended into
+   * `cn-work-calendar.ts`), the flag silently degrades to the plain weekday rule
+   * and the prompt will fire on holidays. Surface that gap once per uncovered
+   * year instead of letting it fail open in silence.
+   */
+  private warnCalendarCoverageGap(prompts: readonly ScheduledPrompt[], now: Date): void {
+    if (!this.onCalendarCoverageGap) return;
+    for (const prompt of prompts) {
+      if (!prompt.enabled || prompt.skipHolidays !== true) continue;
+      let year: number;
+      try {
+        year = Number(localParts(now, prompt.timezone).day.slice(0, 4));
+      } catch {
+        // An unknown zone surfaces elsewhere; this guard only reads years.
+        continue;
+      }
+      if (cnCalendarCovers(year) || this.warnedYears.has(year)) continue;
+      this.warnedYears.add(year);
+      this.onCalendarCoverageGap(
+        `statutory holiday calendar has no entries for ${year}; skipHolidays prompts will run on holidays until cn-work-calendar.ts is extended`,
+      );
+    }
   }
 }

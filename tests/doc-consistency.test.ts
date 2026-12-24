@@ -609,6 +609,9 @@ describe('documentation consistency', () => {
       ...readFileSync('src/http/server.ts', 'utf8').matchAll(/app\.(get|post|put|delete|patch)\(\s*'([^']+)'/g),
     ].map(match => match[2] ?? '');
     const publicPaths = new Set(['/healthz', '/metrics', '/api/roster/public', '/api/roster/keys', '/api/audit/summary',
+    // Inbound scheduled webhooks carry their own token (mounted only when it is
+    // configured) and are not part of the operator bearer face.
+    '/api/v1/scheduled-webhooks/:promptId',
     // The board, scheduled console and supervisor are public HTML shells; their
     // data faces are bearer-scoped.
     '/board', '/scheduled', '/supervisor',

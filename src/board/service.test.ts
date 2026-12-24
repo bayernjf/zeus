@@ -411,3 +411,78 @@ describe('BoardService search filters', () => {
     expect(board.list({}, 'org-a').map((t) => t.id)).toEqual([first.id, second.id]);
   });
 });
+
+describe('BoardService status announcements (trigger model v2)', () => {
+  interface Announced {
+    task: { id: string; status: string };
+    from: string;
+    to: string;
+    at: string;
+  }
+
+  function announcingService(changes: Announced[]) {
+    let tick = 0;
+    return new BoardService({
+      store: new MemoryBoardStore(),
+      agents: () => ['codex'],
+      employees: async () => [employee()],
+      now: () => `2026-12-24T10:00:0${tick++}.000Z`,
+      onStatusChange: change => {
+        changes.push(change);
+      },
+    });
+  }
+
+  it('announces a column change with the new card and the instant it happened', async () => {
+    const changes: Announced[] = [];
+    const board = announcingService(changes);
+    const card = await board.create({ title: '每日巡检' });
+
+    board.setStatus(card.id, 'in_review');
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.from).toBe('backlog');
+    expect(changes[0]?.to).toBe('in_review');
+    expect(changes[0]?.task.id).toBe(card.id);
+    expect(changes[0]?.at).toBeTruthy();
+  });
+
+  it('stays silent when the column does not actually change', async () => {
+    const changes: Announced[] = [];
+    const board = announcingService(changes);
+    const card = await board.create({ title: '每日巡检' });
+
+    board.setStatus(card.id, 'todo');
+    board.setStatus(card.id, 'todo');
+
+    expect(changes).toHaveLength(1);
+  });
+
+  it('announces an operator move as well as a run projection', async () => {
+    const changes: Announced[] = [];
+    const board = announcingService(changes);
+    const card = await board.create({ title: '每日巡检' });
+
+    board.move(card.id, 'in_progress');
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.to).toBe('in_progress');
+  });
+
+  it('keeps the card written when a listener throws', async () => {
+    const board = new BoardService({
+      store: new MemoryBoardStore(),
+      agents: () => ['codex'],
+      employees: async () => [employee()],
+      onStatusChange: () => {
+        throw new Error('listener exploded');
+      },
+    });
+    const card = await board.create({ title: '每日巡检' });
+
+    const moved = board.setStatus(card.id, 'in_review');
+
+    expect(moved.status).toBe('in_review');
+    expect(board.get(card.id)?.status).toBe('in_review');
+  });
+});

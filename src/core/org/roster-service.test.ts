@@ -241,6 +241,19 @@ describe('RosterService employees', () => {
     ).toThrow(/reportTo employee not found/);
   });
 
+  it('clears authority with null and normalizes an empty object away', () => {
+    const { service } = setup();
+    const emp = service.createEmployee({
+      organizationId: 'org-1',
+      name: 'Owner',
+      type: 'human',
+      authority: { org: 'owner' },
+    });
+    expect(service.updateEmployee(emp.id, { authority: null }).authority).toBeUndefined();
+    expect(service.updateEmployee(emp.id, { authority: { org: 'admin' } }).authority).toEqual({ org: 'admin' });
+    expect(service.updateEmployee(emp.id, { authority: {} }).authority).toBeUndefined();
+  });
+
   it('rejects a second org owner', () => {
     const { service } = setup();
     makeTeam(service);

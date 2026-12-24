@@ -75,3 +75,9 @@ document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dar
 - 从 `:5173`（python http.server）搬到 `:8787`（内核托管）是**换 origin**，localStorage 是空的。这时候跟随系统，系统设为浅色的机器一打开就发现「深色没了」——2026-12-16 实际发生过一次。
 
 左下角「深色 / 浅色」按钮仍然可切，切了会写 `zeus-supervisor-theme` 并保持。
+## 9. 组织写面（P4-28，2026-12-24）
+
+- 监督台「组织」视图是组织结构的唯一 UI 写入口：新建组织、新建/编辑团队、新建/编辑员工（名称、类型、团队、authority、reportTo、状态，agent 的运行时/技能/并发/系统提示，human 的角色/邮箱/简介）。
+- **权限口径**：写操作只对监督台操作者开放（`/supervisor` 注入的进程内部令牌，或带 `zeus:org:write` scope 的 service token）。Agent 员工令牌与看板 MCP 令牌（`ZEUS_BOARD_AGENT_TOKEN` 只有 board scope）没有该 scope，不能改组织结构。服务端 `requireServiceScope('zeus:org:write')` 是最终闸门，前端不另造鉴权。
+- **交互口径**：显式表单 + `confirmDialog` 二次确认，**不做拖拽编辑**（延续 `design-org-model-phase3.md` §4.3 的建议）；校验仍归 `RosterService`（名称唯一、owner 唯一、reportTo 防环、agent 必填 team+runtime、concurrency 1–5、profile 类型边界），失败错误显示在表单内。
+- 编辑员工可清空 `authority`（PATCH `authority: null`，空对象归一化为无权限）和 `reportTo`（`null`）；团队/员工模型尚未提供删除路由，UI 不伪造删除。

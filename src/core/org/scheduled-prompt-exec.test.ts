@@ -11,6 +11,7 @@ function prompt(overrides: Partial<ScheduledPrompt> = {}): ScheduledPrompt {
     organizationId: 'org:test',
     name: '每日英语单词',
     prompt: '列出十个计算机行业职场英语单词并给例句',
+    triggerKind: 'schedule',
     hourLocal: 20,
     minuteLocal: 0,
     timezone: 'Asia/Shanghai',
@@ -144,5 +145,52 @@ describe('throttled provider is a failure, not an answer', () => {
     const result = await executor(spawn).run(prompt());
     expect(result.output).toContain('deadline');
     expect(result.runtime).toBe('doubao');
+  });
+});
+
+describe('event context reaches the runtime (trigger model v2)', () => {
+  it('appends the event to the instruction and keeps the sentence first', async () => {
+    const spawn = vi.fn(async () => ok('要点：改动集中在鉴权路径'));
+    await executor(spawn).run(prompt(), {
+      name: 'board.task.review',
+      id: 'b-1@2026-12-24T10:00:00.000Z',
+      at: '2026-12-24T10:00:00.000Z',
+      summary: '卡片 b-1《每日巡检》进入待评审',
+      details: { 卡片: 'b-1', 标题: '每日巡检' },
+    });
+
+    const [argv] = spawn.mock.calls[0] as unknown as [string[]];
+    const instruction = argv[2] ?? '';
+    expect(instruction.startsWith('列出十个计算机行业职场英语单词并给例句')).toBe(true);
+    expect(instruction).toContain('事件 / event: board.task.review');
+    expect(instruction).toContain('卡片: b-1');
+  });
+
+  it('appends a webhook occurrence without the event wording', async () => {
+    const spawn = vi.fn(async () => ok('webhook 已收到'));
+    await executor(spawn).run(prompt({ triggerKind: 'webhook' }), {
+      trigger: 'webhook',
+      key: 'Evt-1',
+      at: '2026-12-24T10:00:00.000Z',
+      summary: '部署完成',
+      details: { repo: 'zeus' },
+    });
+
+    const [argv] = spawn.mock.calls[0] as unknown as [string[]];
+    const instruction = argv[2] ?? '';
+    expect(instruction.startsWith('列出十个计算机行业职场英语单词并给例句')).toBe(true);
+    expect(instruction).toContain('触发 / trigger: webhook');
+    expect(instruction).toContain('请求 / request: Evt-1');
+    expect(instruction).toContain('摘要 / summary: 部署完成');
+    expect(instruction).toContain('repo: zeus');
+    expect(instruction).not.toContain('事件 / event:');
+  });
+
+  it('leaves the instruction untouched when there is no event', async () => {
+    const spawn = vi.fn(async () => ok('ok'));
+    await executor(spawn).run(prompt());
+
+    const [argv] = spawn.mock.calls[0] as unknown as [string[]];
+    expect(argv[2]).toBe('列出十个计算机行业职场英语单词并给例句');
   });
 });

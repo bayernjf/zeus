@@ -193,3 +193,256 @@ describe('group, tags and holiday flag round-trip (P4-05 ③⑤)', () => {
     }
   });
 });
+
+describe('trigger model v2 persistence', () => {
+  const eventInput: CreateScheduledPromptInput = {
+    organizationId: 'org:test',
+    name: '评审要点',
+    prompt: '写一份这张卡的评审要点',
+    triggerKind: 'event',
+    eventName: 'board.task.review',
+  };
+
+  it('round-trips the trigger kind and the event name through SQLite', () => {
+    const store = sqliteStore();
+    const created = store.create(eventInput, new Date('2026-12-01T00:00:00Z'));
+    expect(created.triggerKind).toBe('event');
+    expect(created.eventName).toBe('board.task.review');
+
+    const read = store.get(created.id);
+    expect(read?.triggerKind).toBe('event');
+    expect(read?.eventName).toBe('board.task.review');
+  });
+
+  it('keeps old rows on the wall clock', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    expect(store.get(created.id)?.triggerKind).toBe('schedule');
+    expect(store.get(created.id)?.eventName).toBeUndefined();
+  });
+
+  it('switches the trigger type and moves the event name with it', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+
+    const toEvent = store.update(
+      created.id,
+      { triggerKind: 'event', eventName: 'board.task.review' },
+      new Date('2026-12-02T00:00:00Z'),
+    );
+    expect(toEvent.triggerKind).toBe('event');
+    expect(toEvent.eventName).toBe('board.task.review');
+    expect(store.get(created.id)?.eventName).toBe('board.task.review');
+
+    // Back to the clock: the event name is dropped, the time is kept.
+    const toSchedule = store.update(
+      created.id,
+      { triggerKind: 'schedule', eventName: null },
+      new Date('2026-12-03T00:00:00Z'),
+    );
+    expect(toSchedule.triggerKind).toBe('schedule');
+    expect(toSchedule.eventName).toBeUndefined();
+    expect(toSchedule.hourLocal).toBe(20);
+    expect(store.get(created.id)?.eventName).toBeUndefined();
+  });
+
+  it('refuses to turn a prompt into an event prompt without an event', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    expect(() =>
+      store.update(created.id, { triggerKind: 'event' }, new Date('2026-12-02T00:00:00Z')),
+    ).toThrow(/eventName is required/);
+  });
+
+  it('records a run that came from an event', () => {
+    const store = sqliteStore();
+    const created = store.create(eventInput, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:00:00.000Z',
+      windowKey: 'board.task.review:b-1@2026-12-24T10:00:00.000Z',
+      output: '要点：改动集中在鉴权路径',
+      runtime: 'doubao',
+      trigger: 'event',
+    });
+    const runs = store.listRuns(created.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.trigger).toBe('event');
+    expect(runs[0]?.output).toContain('鉴权');
+  });
+});
+
+describe('run lifecycle (P4-23)', () => {
+  it('writes a running row and settles it with the answer', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+
+    const run = store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      windowKey: '2026-12-24T20:00',
+      status: 'running',
+      trigger: 'schedule',
+    });
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+
+    // The run is visible while it works, and the prompt says so.
+    expect(store.listRuns(created.id)[0]?.status).toBe('running');
+    expect(store.get(created.id)?.runningSince).toBe('2026-12-24T02:32:11.095Z');
+
+    store.finishRun(run.id, { status: 'done', output: '答案', runtime: 'doubao', durationMs: 4300 });
+    store.clearRunning(created.id);
+
+    const settled = store.listRuns(created.id)[0];
+    expect(settled?.status).toBe('done');
+    expect(settled?.output).toBe('答案');
+    expect(settled?.durationMs).toBe(4300);
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+  });
+
+  it('settles a failed run with its class', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    const run = store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'schedule',
+    });
+
+    store.finishRun(run.id, { status: 'failed', error: 'runtime "doubao" timed out after 600s', failureKind: 'timeout' });
+
+    const settled = store.listRuns(created.id)[0];
+    expect(settled?.status).toBe('failed');
+    expect(settled?.failureKind).toBe('timeout');
+    expect(settled?.error).toContain('timed out');
+  });
+
+  it('turns runs left running by a dead process into interrupted failures', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'schedule',
+    });
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+
+    const reconciled = store.reconcileInterruptedRuns();
+
+    expect(reconciled).toBe(1);
+    const settled = store.listRuns(created.id)[0];
+    expect(settled?.status).toBe('failed');
+    expect(settled?.failureKind).toBe('interrupted');
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+    // A second boot finds nothing left to reconcile.
+    expect(store.reconcileInterruptedRuns()).toBe(0);
+  });
+
+  it('keeps old rows on the finished side of the lifecycle', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-01T12:00:00.000Z',
+      trigger: 'schedule',
+    });
+    expect(store.listRuns(created.id)[0]?.status).toBe('done');
+  });
+
+  it('keeps a patch from clearing an in-flight fire', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+    const updated = store.update(created.id, { name: '改名' }, new Date('2026-12-24T02:33:00.000Z'));
+    expect(updated.runningSince).toBe('2026-12-24T02:32:11.095Z');
+  });
+
+  it('does the same in the in-memory store', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    const run = store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'event',
+    });
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+    expect(store.listRuns(created.id)[0]?.status).toBe('running');
+
+    store.finishRun(run.id, { status: 'done', output: '答案' });
+    store.clearRunning(created.id);
+    expect(store.listRuns(created.id)[0]?.status).toBe('done');
+    expect(store.listRuns(created.id)[0]?.output).toBe('答案');
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T03:00:00.000Z',
+      status: 'running',
+      trigger: 'event',
+    });
+    expect(store.reconcileInterruptedRuns()).toBe(1);
+    expect(store.listRuns(created.id)[0]?.failureKind).toBe('interrupted');
+  });
+});
+
+describe('inbound webhook persistence (P4-27)', () => {
+  const webhookInput: CreateScheduledPromptInput = {
+    organizationId: 'org:test',
+    name: '部署通知',
+    prompt: '总结这次请求',
+    triggerKind: 'webhook',
+  };
+
+  it('round-trips the webhook trigger kind and a webhook run', () => {
+    for (const store of [new MemoryScheduledPromptStore(), sqliteStore()]) {
+      const created = store.create(webhookInput, new Date('2026-12-01T00:00:00Z'));
+      expect(created.triggerKind).toBe('webhook');
+      expect(created.eventName).toBeUndefined();
+      expect(created.hourLocal).toBe(0);
+      expect(created.minuteLocal).toBe(0);
+      expect(store.get(created.id)?.triggerKind).toBe('webhook');
+
+      const run = store.recordRun({
+        promptId: created.id,
+        firedAt: '2026-12-24T10:00:00.000Z',
+        windowKey: 'webhook:Evt-1',
+        status: 'running',
+        trigger: 'webhook',
+      });
+      expect(store.findRunByWindowKey(created.id, 'webhook:Evt-1')?.id).toBe(run.id);
+      expect(store.findRunByWindowKey(created.id, 'webhook:missing')).toBeUndefined();
+      expect(store.listRuns(created.id)[0]?.trigger).toBe('webhook');
+    }
+  });
+
+  it('enforces one webhook run per prompt and key in SQLite', () => {
+    const store = sqliteStore();
+    const created = store.create(webhookInput, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:00:00.000Z',
+      windowKey: 'webhook:Evt-1',
+      status: 'running',
+      trigger: 'webhook',
+    });
+    expect(() => store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:01:00.000Z',
+      windowKey: 'webhook:Evt-1',
+      status: 'running',
+      trigger: 'webhook',
+    })).toThrow();
+    // A different key on the same prompt is still allowed.
+    expect(() => store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T10:02:00.000Z',
+      windowKey: 'webhook:Evt-2',
+      status: 'running',
+      trigger: 'webhook',
+    })).not.toThrow();
+    expect(store.listRuns(created.id)).toHaveLength(2);
+  });
+});

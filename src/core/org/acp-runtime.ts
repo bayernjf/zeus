@@ -27,3 +27,12 @@ export function resolveAcpRuntimeCommand(runtimeId: string): AcpRuntimeCommand |
 export function isAcpRuntime(runtimeId: string): boolean {
   return ACP_COMMANDS[runtimeId] !== undefined;
 }
+
+/**
+ * The runtime ids this module can launch in ACP mode. Kept in step with the
+ * registry's `capabilities.acp` bit — tests/apollo/agent-runtime/runtime-registry.test.ts
+ * pins the two lists to each other.
+ */
+export function acpRuntimeIds(): string[] {
+  return Object.keys(ACP_COMMANDS);
+}

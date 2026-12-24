@@ -5,7 +5,7 @@
  * awaiting_decision→done; no-match explicit report), and versioned threshold
  * configuration. Pure in-memory, no HTTP.
  */
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { DecisionService } from '../decision-service/service.js';
 import {
   ExecutorError,
@@ -17,6 +17,7 @@ import {
 } from './index.js';
 import { MemoryDecisionStore } from '../decision-service/store.js';
 import type { Employee } from './roster.js';
+import type { OrgTask } from './types.js';
 import { DecisionAuditChain } from '../audit/audit-chain.js';
 import { Ed25519MemorySigner } from '../../registry/signing.js';
 import { MemoryPolicyStore } from '../grading/policy-loader.js';
@@ -422,6 +423,135 @@ describe('OrgService dispatcher (T-M2-03)', () => {
     );
     // The task must stay parked, not be transitioned to running.
     expect(svc.getTask(task.id).status).toBe('awaiting_decision');
+  });
+
+  it('reports the escalation gap when the roster is absent instead of failing open silently', async () => {
+    const { service: decisions, store: decisionStore } = makeDecisionServiceWithStore();
+    const onEscalationSkipped = vi.fn();
+    let seq = 0;
+    const store = new MemoryOrgStore();
+    const service = new OrgService({
+      store,
+      decisions,
+      onEscalationSkipped,
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+
+    decisionStore.put({
+      id: 'dec-gap',
+      intent: 'publish',
+      domain: `org:${org.id}`,
+      impact: 'external',
+      reversibility: 'irreversible',
+      grade: 'D3',
+      mode: 'human-led',
+      status: 'awaiting_approval',
+      ruleId: 'halt',
+      gradeReason: 'test',
+      policyVersion: 0,
+      createdAt: '2026-10-22T00:00:00.000Z',
+      updatedAt: '2026-10-22T00:00:00.000Z',
+      auditSeq: 1,
+      approvals: [],
+    } as unknown as import('../decision-service/types.js').DecisionRecord);
+    store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: 'task-gap', organizationId: org.id, title: '对外发布',
+      payload: {}, employeeId: 'emp-ops-1',
+      status: 'awaiting_decision', decisionId: 'dec-gap',
+      transitions: [{ status: 'awaiting_decision', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    } as OrgTask);
+
+    const resumed = await service.claimResume('task-gap', { decision: 'approve', approver: 'ops-lead' });
+
+    expect(onEscalationSkipped).toHaveBeenCalledTimes(1);
+    expect(String(onEscalationSkipped.mock.calls[0]?.[0])).toContain('roster is absent');
+    // The pre-wiring skip is preserved: the task still resumes, not fails closed.
+    expect(resumed.task.status).toBe('running');
+  });
+
+  it('reports the skip when the task has no employee id (legacy position path)', async () => {
+    const { service: decisions, store: decisionStore } = makeDecisionServiceWithStore();
+    const onEscalationSkipped = vi.fn();
+    let seq = 0;
+    const store = new MemoryOrgStore();
+    const service = new OrgService({
+      store,
+      decisions,
+      onEscalationSkipped,
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+
+    decisionStore.put({
+      id: 'dec-legacy',
+      intent: 'publish',
+      domain: `org:${org.id}`,
+      impact: 'external',
+      reversibility: 'irreversible',
+      grade: 'D3',
+      mode: 'human-led',
+      status: 'awaiting_approval',
+      ruleId: 'halt',
+      gradeReason: 'test',
+      policyVersion: 0,
+      createdAt: '2026-10-22T00:00:00.000Z',
+      updatedAt: '2026-10-22T00:00:00.000Z',
+      auditSeq: 1,
+      approvals: [],
+    } as unknown as import('../decision-service/types.js').DecisionRecord);
+    store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: 'task-legacy', organizationId: org.id, title: '旧岗位任务',
+      payload: {},
+      status: 'awaiting_decision', decisionId: 'dec-legacy',
+      transitions: [{ status: 'awaiting_decision', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    } as OrgTask);
+
+    const resumed = await service.claimResume('task-legacy', { decision: 'approve', approver: 'ops-lead' });
+
+    expect(onEscalationSkipped).toHaveBeenCalledTimes(1);
+    expect(String(onEscalationSkipped.mock.calls[0]?.[0])).toContain('employeeId');
+    // The position path is retired but still resumes; the gap is reported, not enforced.
+    expect(resumed.task.status).toBe('running');
+  });
+
+  it('reports the skip when the decisions service is not wired at all', async () => {
+    const onEscalationSkipped = vi.fn();
+    let seq = 0;
+    const store = new MemoryOrgStore();
+    const service = new OrgService({
+      store,
+      onEscalationSkipped,
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { ...FAST_RETRY },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    store.putTask({
+      format: 'zeus-org-task', version: 1,
+      id: 'task-unwired', organizationId: org.id, title: '对外发布',
+      payload: {}, employeeId: 'emp-ops-1',
+      status: 'awaiting_decision', decisionId: 'dec-unwired',
+      transitions: [{ status: 'awaiting_decision', at: '2026-10-22T00:00:00.000Z' }],
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    } as OrgTask);
+
+    const resumed = await service.claimResume('task-unwired');
+
+    expect(onEscalationSkipped).toHaveBeenCalledTimes(1);
+    expect(String(onEscalationSkipped.mock.calls[0]?.[0])).toContain('decisions service is absent');
+    expect(resumed.task.status).toBe('running');
   });
 
   it('does not overwrite a cancel that lands while awaiting the approval verdict (C-5)', async () => {

@@ -124,6 +124,14 @@ export interface OrgServiceDeps {
    */
   skills?: SkillLookup;
   decisions?: DecisionService;
+  /**
+   * Optional approval-authority warning sink. `claimResume` runs the D3
+   * escalation walk only when `roster`, `decisions` and the task's employee id
+   * are all present; when any of them is missing the service keeps the
+   * pre-wiring skip (in-memory tests and the retired position path) but reports
+   * the gap here instead of failing open silently.
+   */
+  onEscalationSkipped?: (reason: string) => void;
   clock?: () => string;
   /** Id generator (tests inject a deterministic counter). */
   newId?: (prefix: string) => string;
@@ -205,6 +213,7 @@ export class OrgService {
   private readonly roster: RosterReader | undefined;
   private readonly skills: SkillLookup | undefined;
   private readonly decisions: DecisionService | undefined;
+  private readonly onEscalationSkipped: ((reason: string) => void) | undefined;
   private readonly clock: () => string;
   private readonly newId: (prefix: string) => string;
   private readonly retryPolicy: RetryPolicy;
@@ -236,6 +245,7 @@ export class OrgService {
     this.roster = deps.roster;
     this.skills = deps.skills;
     this.decisions = deps.decisions;
+    this.onEscalationSkipped = deps.onEscalationSkipped;
     this.clock = deps.clock ?? (() => new Date().toISOString());
     this.newId = deps.newId ?? ((prefix: string) => `${prefix}-${Date.now().toString(36)}-${(this.counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`);
     this.retryPolicy = deps.retryPolicy ?? DEFAULT_RETRY_POLICY;
@@ -950,6 +960,14 @@ export class OrgService {
         );
       }
       await this.assertApprovalAuthority(task0, settledBy);
+    } else {
+      // No decision service is wired: the task is moved back to running without
+      // checking the decision it is parked on or who signed it. Keep the
+      // pre-wiring transition (in-memory tests) but report the gap instead of
+      // failing open in silence.
+      this.onEscalationSkipped?.(
+        `task ${task0.id} resumed from awaiting_decision without an approval check: decisions service is absent`,
+      );
     }
     // C-5: an owner cancel may have landed while we were awaiting the decision
     // verdict above. The transition must not be driven from the stale `task0`:
@@ -973,9 +991,27 @@ export class OrgService {
    * tasks (no employee) are untouched — that path is retired with P3-07.
    */
   private async assertApprovalAuthority(task: OrgTask, approver: string): Promise<void> {
-    // No employee (the legacy position path), or no roster/decisions wired: the
-    // escalation walk does not apply, so there is nothing to judge here.
-    if (!task.employeeId || !task.decisionId || !this.roster || !this.decisions) return;
+    // Position-path tasks (no employee id) predate the employee model: they carry
+    // no ceiling to escalate from, so there is nothing to judge (retired with
+    // P3-07). A missing decision id is defensive — the caller already requires it.
+    // Report the skip instead of failing open in silence.
+    if (!task.employeeId || !task.decisionId) {
+      this.onEscalationSkipped?.(
+        `task ${task.id} resumed past decision ${task.decisionId ?? '(none)'} without an escalation check: ${
+          task.employeeId ? 'decision id is absent' : 'task has no employeeId (legacy position path)'
+        }`,
+      );
+      return;
+    }
+    // `decisions` is guaranteed by the caller; `roster` is not. Without the roster
+    // the D3 escalation walk cannot run. Keep the historical skip for in-memory
+    // tests, but report the gap instead of failing open in silence.
+    if (!this.roster || !this.decisions) {
+      this.onEscalationSkipped?.(
+        `task ${task.id} resumed past decision ${task.decisionId} without an escalation check: roster is ${this.roster ? 'wired' : 'absent'}`,
+      );
+      return;
+    }
     const employee = this.roster.getEmployee(task.employeeId);
     if (!employee) {
       throw new OrgServiceError(

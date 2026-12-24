@@ -352,6 +352,46 @@ export interface ChatStore {
 
 export const DEFAULT_CONVERSATION_TITLE = '新对话';
 
+/**
+ * Retention: chat is the only execution surface whose per-conversation rows grow
+ * for the life of the conversation — `chat_events` takes a row for every
+ * thought/tool call and `messages` one or two per turn. Both stores trim the
+ * oldest rows on write to the newest N per conversation, mirroring the
+ * scheduled-prompt `keepRuns` policy. The caps are leak stoppers, not a
+ * capacity lever; trimmed events never include a pending permission or a
+ * running turn's rows.
+ */
+export const DEFAULT_CHAT_EVENT_KEEP = 1000;
+export const DEFAULT_CHAT_MESSAGE_KEEP = 2000;
+
+export interface ChatRetentionOptions {
+  /** Newest `chat_events` rows kept per conversation (older rows trimmed on append). */
+  keepEvents?: number | undefined;
+  /** Newest `messages` rows kept per conversation (older rows trimmed on append). */
+  keepMessages?: number | undefined;
+  /**
+   * Called when a trim actually drops rows, so the operator can see the caps
+   * being hit and tune `ZEUS_CHAT_EVENT_KEEP` / `ZEUS_CHAT_MESSAGE_KEEP`
+   * before they matter. Never called for a no-op trim.
+   */
+  onTrim?: ((trim: ChatTrimEvent) => void) | undefined;
+}
+
+/** One retention trim that actually removed rows. */
+export interface ChatTrimEvent {
+  conversationId: string;
+  kind: 'events' | 'messages';
+  /** Rows removed by this trim. */
+  dropped: number;
+  /** The cap that was exceeded (the knob the operator would tune). */
+  keep: number;
+}
+
+/** A positive finite number wins; anything else falls back to the default. */
+export function resolveChatKeep(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+}
+
 /** Memory-backed store: used by tests and by pure in-memory serve mode. */
 export class MemoryChatStore implements ChatStore {
   private readonly conversations = new Map<string, Conversation>();
@@ -360,8 +400,18 @@ export class MemoryChatStore implements ChatStore {
   private readonly attempts = new Map<string, ChatTurnAttempt>();
   private readonly events = new Map<string, ChatEvent>();
   private readonly generations = new Map<string, ChatSessionGeneration>();
+  private readonly keepEvents: number;
+  private readonly keepMessages: number;
+  private readonly onTrim: ((trim: ChatTrimEvent) => void) | undefined;
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    options: ChatRetentionOptions = {},
+  ) {
+    this.keepEvents = resolveChatKeep(options.keepEvents, DEFAULT_CHAT_EVENT_KEEP);
+    this.keepMessages = resolveChatKeep(options.keepMessages, DEFAULT_CHAT_MESSAGE_KEEP);
+    this.onTrim = options.onTrim;
+  }
 
   listConversations(filter: { employeeId?: string | undefined } = {}): Conversation[] {
     return [...this.conversations.values()]
@@ -469,6 +519,7 @@ export class MemoryChatStore implements ChatStore {
     const list = this.messages.get(input.conversationId) ?? [];
     list.push(message);
     this.messages.set(input.conversationId, list);
+    this.trimMessages(input.conversationId);
     const next = { ...conversation, updatedAt: at };
     this.conversations.set(input.conversationId, next);
     return message;
@@ -600,6 +651,7 @@ export class MemoryChatStore implements ChatStore {
       ...(input.attemptId !== undefined ? { attemptId: input.attemptId } : {}),
     };
     this.events.set(event.id, event);
+    this.trimEvents(input.conversationId);
     return event;
   }
 
@@ -709,5 +761,41 @@ export class MemoryChatStore implements ChatStore {
       if (generation.conversationId === id) this.generations.delete(generationId);
     }
     return true;
+  }
+
+  /** Keep the newest `keepMessages` rows of one conversation; oldest are dropped. */
+  private trimMessages(conversationId: string): void {
+    const list = this.messages.get(conversationId);
+    if (!list || list.length <= this.keepMessages) return;
+    const dropped = list.length - this.keepMessages;
+    list.splice(0, dropped);
+    this.onTrim?.({ conversationId, kind: 'messages', dropped, keep: this.keepMessages });
+  }
+
+  /**
+   * Keep the newest `keepEvents` rows of one conversation. Pending permission
+   * events and a running turn's events are never dropped; the surplus is taken
+   * from the oldest eligible rows instead.
+   */
+  private trimEvents(conversationId: string): void {
+    const mine: ChatEvent[] = [];
+    for (const event of this.events.values()) {
+      if (event.conversationId === conversationId) mine.push(event);
+    }
+    let excess = mine.length - this.keepEvents;
+    if (excess <= 0) return;
+    let dropped = 0;
+    for (const event of mine) {
+      if (excess <= 0) break;
+      if (event.kind === 'permission' && (event.status ?? 'pending') === 'pending') continue;
+      if (event.turnId !== undefined) {
+        const turn = this.turns.get(event.turnId);
+        if (turn && turn.status === 'running') continue;
+      }
+      this.events.delete(event.id);
+      excess -= 1;
+      dropped += 1;
+    }
+    if (dropped > 0) this.onTrim?.({ conversationId, kind: 'events', dropped, keep: this.keepEvents });
   }
 }

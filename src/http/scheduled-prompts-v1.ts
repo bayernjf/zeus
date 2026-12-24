@@ -5,6 +5,7 @@
  * named runtime and answers with text; nothing here creates board cards, org
  * tasks or worktrees, because a scheduled question has nobody to review it.
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type {
   ScheduledPromptRun,
@@ -17,8 +18,15 @@ import type {
   UpdateScheduledPromptInput,
 } from '../core/org/scheduled-prompts.js';
 import { nextRunAt, parseScheduleText } from '../core/org/scheduled-prompts.js';
+import {
+  SCHEDULED_EVENTS,
+  normalizeWebhookIdempotencyKey,
+  normalizeWebhookPayload,
+} from '../core/org/scheduled-triggers.js';
 import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS, classifyRunFailure } from '../core/org/run-failure.js';
 import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
+import type { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
+import type { ScheduledWebhookTrigger } from '../core/org/scheduled-webhook-trigger.js';
 
 export interface ScheduledPromptDeps {
   store: ScheduledPromptStore;
@@ -26,6 +34,18 @@ export interface ScheduledPromptDeps {
   defaultOrganizationId: string;
   /** Runtime ids the editor offers; the registry is the source of truth. */
   runtimes?: (() => string[]) | undefined;
+  /**
+   * One fire per prompt at a time. A manual run on a prompt that is already
+   * running is refused (409) instead of queueing behind the other fire.
+   */
+  guard?: ScheduledFireGuard | undefined;
+  /**
+   * Inbound webhook face (P4-27). The face is only mounted when this token is
+   * configured; it is checked with a constant-time compare and is independent
+   * from ZEUS_INTERNAL_TOKEN on purpose.
+   */
+  webhookToken?: string | undefined;
+  webhookTrigger?: ScheduledWebhookTrigger | undefined;
 }
 
 /**
@@ -57,6 +77,13 @@ export function listScheduledPromptsRoute(
   return reply.send({
     prompts: deps.store.list(organizationId).map(prompt => view(prompt, now)),
     runtimes: deps.runtimes?.() ?? [],
+    // The event catalog travels with the list so the console can offer the
+    // events that actually exist instead of hard-coding names in the page.
+    events: Object.values(SCHEDULED_EVENTS).map(event => ({
+      name: event.name,
+      label: event.label,
+      description: event.description,
+    })),
   });
 }
 
@@ -90,8 +117,12 @@ export function createScheduledPromptRoute(
         // P4-03 added per-prompt runtimes, but create forgot to forward it:
         // a new prompt saved in the editor silently ran on the server default.
         ...(body.runtime !== undefined ? { runtime: body.runtime } : {}),
-        hourLocal: Number(body.hourLocal),
-        minuteLocal: Number(body.minuteLocal),
+        // Trigger model v2: `schedule` keeps the wall clock, `event` waits for
+        // the named domain event and needs no time at all.
+        ...(body.triggerKind !== undefined ? { triggerKind: body.triggerKind } : {}),
+        ...(body.eventName !== undefined ? { eventName: body.eventName } : {}),
+        ...(body.hourLocal !== undefined ? { hourLocal: Number(body.hourLocal) } : {}),
+        ...(body.minuteLocal !== undefined ? { minuteLocal: Number(body.minuteLocal) } : {}),
         ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
         ...(body.weekdays !== undefined ? { weekdays: body.weekdays } : {}),
         ...(body.group !== undefined ? { group: body.group as string | undefined } : {}),
@@ -152,32 +183,48 @@ export async function runScheduledPromptRoute(
     return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
   }
   const wait = ((request.body ?? {}) as { wait?: unknown }).wait === true;
+  // One fire per prompt: a second run on a busy prompt would queue behind the
+  // first one and make the operator wait for an answer they did not ask for.
+  if (deps.guard && !deps.guard.claim(prompt)) {
+    return reply.code(409).send({
+      code: 'SCHEDULED_PROMPT_RUNNING',
+      message: '这个任务正在跑，等它结束再手动跑一次',
+    });
+  }
   const firedAt = new Date().toISOString();
 
   const runOnce = async (): Promise<{ ok: boolean; run: unknown; error?: string }> => {
+    // The row lands before the runtime is spawned: "run now" is answered with
+    // 202, and the history must show the run while it is still working.
+    const run = deps.store.recordRun({
+      promptId: prompt.id,
+      firedAt,
+      status: 'running',
+      trigger: 'manual',
+    });
+    deps.store.markRunning(prompt.id, { at: firedAt });
     try {
       const fired = await deps.fire(prompt);
       deps.store.recordManualRun(prompt.id, { at: firedAt });
-      const run = deps.store.recordRun({
-        promptId: prompt.id,
-        firedAt,
+      deps.store.finishRun(run.id, {
+        status: 'done',
         output: fired.output,
         ...(fired.runtime ? { runtime: fired.runtime } : {}),
         ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
-        trigger: 'manual',
       });
-      return { ok: true, run };
+      return { ok: true, run: deps.store.getRun(prompt.id, run.id) ?? run };
     } catch (thrown) {
       const message = thrown instanceof Error ? thrown.message : String(thrown);
       deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
-      const run = deps.store.recordRun({
-        promptId: prompt.id,
-        firedAt,
+      deps.store.finishRun(run.id, {
+        status: 'failed',
         error: message,
         failureKind: classifyRunFailure(thrown),
-        trigger: 'manual',
       });
-      return { ok: false, run, error: message };
+      return { ok: false, run: deps.store.getRun(prompt.id, run.id) ?? run, error: message };
+    } finally {
+      deps.store.clearRunning(prompt.id);
+      deps.guard?.release(prompt.id);
     }
   };
 
@@ -249,6 +296,13 @@ export function exportScheduledPromptRunRoute(
   if (!run) {
     return reply.code(404).send({ code: 'SCHEDULED_RUN_NOT_FOUND', message: `scheduled run not found: ${runId}` });
   }
+  // A run that is still working has no answer to export yet.
+  if (run.status === 'running') {
+    return reply.code(409).send({
+      code: 'SCHEDULED_RUN_RUNNING',
+      message: '这次运行还在进行中，结束后再来导出',
+    });
+  }
   const filename = exportRunFilename(prompt, run);
   reply.header('content-type', 'text/markdown; charset=utf-8');
   reply.header('content-disposition', contentDisposition(filename));
@@ -272,4 +326,104 @@ export function parseScheduledPromptTextRoute(
     });
   }
   return reply.send(parsed);
+}
+
+
+function constantTimeTokenEqual(presented: string, expected: string): boolean {
+  const a = createHash('sha256').update(presented).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+function headerValue(request: FastifyRequest, name: string): string | undefined {
+  const value = request.headers[name];
+  if (Array.isArray(value)) return value[0];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * Inbound webhook face (P4-27): POST /api/v1/scheduled-webhooks/:promptId.
+ *
+ * Authentication is deliberately checked before the prompt lookup, so an
+ * unauthenticated caller cannot probe which prompt ids exist. The body is
+ * optional and strictly whitelisted; it cannot override prompt/runtime/org/repo.
+ * A repeated Idempotency-Key returns 200 with the original run; a busy prompt
+ * returns 409 without consuming the key.
+ */
+export async function receiveScheduledWebhookRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const expected = deps.webhookToken?.trim() ?? '';
+  if (!expected || !deps.webhookTrigger) {
+    return reply.code(404).send({ code: 'NOT_FOUND', message: 'not found' });
+  }
+
+  const presented = headerValue(request, 'x-zeus-scheduled-webhook-token') ?? '';
+  if (!presented || !constantTimeTokenEqual(presented, expected)) {
+    return reply.code(401).send({ code: 'UNAUTHORIZED', message: 'invalid scheduled webhook token' });
+  }
+
+  const { promptId } = request.params as { promptId?: string };
+  const prompt = promptId ? deps.store.get(promptId) : undefined;
+  if (!prompt || prompt.triggerKind !== 'webhook') {
+    return reply.code(404).send({
+      code: 'SCHEDULED_WEBHOOK_NOT_FOUND',
+      message: 'scheduled webhook prompt not found',
+    });
+  }
+  if (!prompt.enabled) {
+    return reply.code(409).send({
+      code: 'SCHEDULED_PROMPT_DISABLED',
+      message: '这个定时任务已停用，启用后再调用 webhook',
+    });
+  }
+
+  let key: string;
+  try {
+    key = normalizeWebhookIdempotencyKey(request.headers['idempotency-key']);
+  } catch (thrown) {
+    return reply.code(400).send({
+      code: 'VALIDATION_FAILED',
+      message: thrown instanceof Error ? thrown.message : String(thrown),
+    });
+  }
+
+  let payload;
+  try {
+    payload = normalizeWebhookPayload(request.body);
+  } catch (thrown) {
+    return reply.code(400).send({
+      code: 'VALIDATION_FAILED',
+      message: thrown instanceof Error ? thrown.message : String(thrown),
+    });
+  }
+
+  const outcome = await deps.webhookTrigger.handle(prompt, key, payload);
+  if (outcome.kind === 'busy') {
+    return reply.code(409).send({
+      code: 'SCHEDULED_PROMPT_RUNNING',
+      message: '这个任务正在跑，等它结束再用同一个 Idempotency-Key 重试',
+    });
+  }
+  if (outcome.kind === 'duplicate') {
+    return reply.code(200).send({
+      accepted: false,
+      duplicate: true,
+      promptId: prompt.id,
+      key,
+      runId: outcome.run.id,
+      status: outcome.run.status,
+    });
+  }
+  return reply.code(202).send({
+    accepted: true,
+    duplicate: false,
+    promptId: prompt.id,
+    key,
+    runId: outcome.run.id,
+    status: outcome.run.status,
+    firedAt: outcome.run.firedAt,
+  });
 }
