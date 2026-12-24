@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-21
+> 最近同步：2026-12-24
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -158,6 +158,13 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-24 Chat / Org P0 补漏：审批跳过哨兵 · chat 保留策略 · ACP 能力位哨兵
+
+- **审批恢复 skip 路径补哨兵（org #1）**：`claimResume` / `assertApprovalAuthority` 的两条静默跳过路径现在也走 `onEscalationSkipped`——`decisions` 未接线（`claimResume` 整段跳过审批校验）与任务无 `employeeId`（退役 position 路径）；加上 `3a9d7b5` 的 roster 缺席，三条跳过都能被 `serve.ts` 的 `log.warn` 看到。跳过语义保留（in-memory 测试与旧路径照常 resume）；`org-service.test.ts` +2 例（38）；审查报告 §4.2 第 3 条回填。
+- **chat 保留策略（chat #1）**：`chat_events` / `messages` 此前只在删会话时清理。两个 store（`MemoryChatStore` + `SqliteChatStore`）写入后按会话裁剪到最新 N 条，默认 `DEFAULT_CHAT_EVENT_KEEP=1000` / `DEFAULT_CHAT_MESSAGE_KEEP=2000`，`ZEUS_CHAT_EVENT_KEEP` / `ZEUS_CHAT_MESSAGE_KEEP` 可覆盖（`.env.example` 已登记）。pending 权限事件与 running turn 的事件永不裁剪；迁移 `0038_chat_events_conversation_index` 为 `chat_events(conversation_id, created_at)` 建索引。新增 6 例（`sqlite-chat-store.test.ts` 3 + 新文件 `chat-store.test.ts` 3）。
+- **ACP 能力位双写哨兵（chat #2）**：`runtime-registry.ts` 的 `capabilities.acp` 与 `acp-runtime.ts` 的 `ACP_COMMANDS` 必须同步（注释早已写明，此前无测试）。新增 `acpRuntimeIds()` 导出与 `runtime-registry.test.ts` 一例双向断言（注册表 acp 位 ↔ ACP_COMMANDS，argv 非空）；缺陷植入（删 doubao 的 `acp: true`）转红后复原。
+- **门禁**：typecheck ✅、eslint 改动文件 0 error、全量 **356 文件 / 3845 项** 绿（+9），doc-consistency 18/18、operator-surface 10/10；`npm run build` 过；`launchctl kickstart` 重启后 `/healthz` 200，真实库迁移 `0038` 已应用（`idx_chat_events_conversation` 存在；chat_events 0 行 / messages 10 / conversations 4）。
 
 ## 2026-12-20 聊天 / 组织 / Apollo 三模块审查修复
 
@@ -1345,6 +1352,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-24 | **Chat / Org P0 补漏（审批跳过哨兵 · chat 保留策略 · ACP 能力位哨兵）**：`claimResume`/`assertApprovalAuthority` 三条跳过路径（roster 缺席 / `decisions` 未接线 / 无 `employeeId`）全部经 `onEscalationSkipped` 上报；`MemoryChatStore` + `SqliteChatStore` 写入按会话裁剪 `chat_events`（默认 1000）与 `messages`（默认 2000），`ZEUS_CHAT_EVENT_KEEP`/`ZEUS_CHAT_MESSAGE_KEEP` 可覆盖，迁移 0038 建 `chat_events(conversation_id, created_at)` 索引；`runtime-registry` 的 `acp` 位与 `ACP_COMMANDS` 加双向哨兵测试；全量 **356 文件 / 3845 项** 绿、doc-consistency 18/18；真实库已应用 0038、serve 已重启（`/healthz` 200）。详见下方日期段。 |
 | 2026-12-20 | **本机 launchd 包装入库 + lint warning 清理**：新增 `scripts/launchd/tier0-serve.sh`/`tier0-daily.sh` 与两个 plist（`78c0363`），固定 fnm Node 22.23.4 替代 Homebrew Node 26.0.0；本机 LaunchAgents 已加载并重启（PID 37215，`/healthz` 200），`data/` 旧脚本改为 shim，`docs/deployment.md` §9 记录安装与验证。5 个运营脚本清掉 `require-await` warning（`4449bca`），`tests/acceptance-script.test.ts` 给 mock helper 补类型（`adf3b78`）；lint 0 error / warning 1397 → 1377（剩余全在 tests/）。 |
 | 2026-12-20 | **deferred #48/#49 隔离 E2E 验证**：`scripts/e2e-employee.mjs` 补第 8 组（`E2E-NO-COMMIT` 留未跟踪产物不提交 → accept 409 `TASK_CONFLICT`、`workspaceMerge.status=no-commit`、任务/卡片留 review、worktree 保留、基仓无该文件；`E2E-NO-OP` 干净空跑 → 200 `up-to-date`、基仓 HEAD 不变），`npm run e2e:employee` **57 条断言全过**；新增 `scripts/e2e-chat-acp.mjs` + `scripts/fixtures/fake-acp-cli.mjs`（`npm run e2e:chat-acp`，真实 serve + 临时 SQLite + PATH 上假 `codebuddy` ACP 夹具，**20 条断言全过**，约 66s）：正常流式 / `hang-initialize` 约 30s 管理超时（`failureKind=timeout`）/ `slow-prompt` 31s 成功（豁免管理默认）/ `hang-prompt` + `ZEUS_CHAT_TURN_TIMEOUT_MS=3000` 约 3s 整轮墙钟超时；`docs/deferred-items.md` #48/#49 销项、模块地图与审查报告回填、`docs/feature-inventory.md` 脚本 44 → 45。均用临时库/临时端口、不触碰 8787 常驻服务；未 push。 |
 | 2026-12-20 | **deferred #45 type-checked lint 债清零（src+tests）**：按四族清理 `src` 的 type-checked 告警（临时 `recommendedTypeChecked` + `projectService` 配置复测实际 155 条）：新增 `src/util/unknown-text.ts` + 3 例测试，`no-base-to-string` 50 清零（`ec9c008`）；ACP/MCP/通知器 reject 包装为 Error，`prefer-promise-reject-errors` 5 清零（`0d5c033`）；orchestrator 时钟回调绑定，`unbound-method` 1 清零（`b76626e`）；JSON/流/测试匹配器类型收窄，`unsafe-*` 99 清零（`60de3d0`）。复测目标四族 0 条，剩余仅风格面（`require-await` 150 / `no-unnecessary-type-assertion` 51 / `restrict-template-expressions` 7 / `no-redundant-type-constituents` 3 / `no-duplicate-type-constituents` 1）；`docs/deferred-items.md` #45 销项、26 处文档锚点重钉。门禁：typecheck、lint 0 error（1397 warning）、build、全量 **352 文件 / 3794 项全绿**（含 doc-consistency）。未 push。 |
