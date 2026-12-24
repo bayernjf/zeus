@@ -27,6 +27,7 @@ function run(patch: Partial<ScheduledPromptRun> = {}): ScheduledPromptRun {
     runtime: 'doubao',
     durationMs: 12_400,
     trigger: 'schedule',
+    status: 'done',
     ...patch,
   };
 }

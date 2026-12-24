@@ -58,6 +58,7 @@ describe('the taxonomy itself', () => {
       'runtime_missing',
       'empty_output',
       'exit_error',
+      'interrupted',
       'unknown',
     ] as const;
     for (const kind of kinds) {
@@ -72,6 +73,7 @@ describe('the taxonomy itself', () => {
 
   it('rejects foreign values', () => {
     expect(isRunFailureKind('rate_limit')).toBe(true);
+    expect(isRunFailureKind('interrupted')).toBe(true);
     expect(isRunFailureKind('throttle')).toBe(false);
     expect(isRunFailureKind(undefined)).toBe(false);
     expect(isRunFailureKind(null)).toBe(false);

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../src/core/persistence/sqlite-scheduled-prompt-store.js';
 import {
   createScheduledPromptRoute,
+  exportScheduledPromptRunRoute,
+  listScheduledPromptRunsRoute,
   listScheduledPromptsRoute,
   parseScheduledPromptTextRoute,
   patchScheduledPromptRoute,
@@ -27,10 +29,18 @@ function seed() {
 
 /** The handler only needs params/body and code/send; no socket required. */
 function fakeReply() {
-  const state: { status: number; payload: unknown } = { status: 200, payload: undefined };
+  const state: { status: number; payload: unknown; headers: Record<string, string> } = {
+    status: 200,
+    payload: undefined,
+    headers: {},
+  };
   const reply = {
     code(status: number) {
       state.status = status;
+      return reply;
+    },
+    header(name: string, value: string) {
+      state.headers[name] = value;
       return reply;
     },
     send(payload: unknown) {
@@ -67,13 +77,18 @@ describe('POST /api/v1/scheduled-prompts/:id/run', () => {
     expect(fire).toHaveBeenCalledTimes(1);
     expect(state.status).toBe(202);
     expect(state.payload).toEqual({ id: prompt.id, firedAt: expect.any(String), pending: true });
-    expect(store.listRuns(prompt.id)).toEqual([]);
+    // The run row goes down before the runtime answers: the console shows
+    // "running" instead of an empty history for the next minute.
+    expect(store.listRuns(prompt.id)).toHaveLength(1);
+    expect(store.listRuns(prompt.id)[0]?.status).toBe('running');
+    expect(store.get(prompt.id)?.runningSince).toBeTruthy();
     expect(returned).toBe(reply);
 
     finish?.({ output: '1. deploy — 部署', runtime: 'doubao', durationMs: 900 });
-    await vi.waitFor(() => expect(store.listRuns(prompt.id)).toHaveLength(1));
+    await vi.waitFor(() => expect(store.listRuns(prompt.id)[0]?.status).toBe('done'));
     expect(store.listRuns(prompt.id)[0]?.output).toBe('1. deploy — 部署');
     expect(store.listRuns(prompt.id)[0]?.trigger).toBe('manual');
+    expect(store.get(prompt.id)?.runningSince).toBeUndefined();
   });
 
   it('keeps the old synchronous shape for callers that pass wait:true', async () => {
@@ -265,5 +280,83 @@ describe('scheduled prompt trigger kinds (trigger model v2)', () => {
     );
     expect((back.state.payload as { triggerKind?: string; eventName?: string }).triggerKind).toBe('schedule');
     expect((back.state.payload as { eventName?: string }).eventName).toBeUndefined();
+  });
+});
+
+describe('scheduled run lifecycle over HTTP (P4-23)', () => {
+  it('lists a run that is still working with its running status', async () => {
+    const { store, prompt } = seed();
+    let finish: ((value: { output: string; runtime: string; durationMs: number }) => void) | undefined;
+    const fire = vi.fn(
+      () =>
+        new Promise<{ output: string; runtime: string; durationMs: number }>(resolve => {
+          finish = resolve;
+        }),
+    );
+    const { reply } = fakeReply();
+
+    await runScheduledPromptRoute(
+      { store, fire, defaultOrganizationId: 'org:test' },
+      request({}, prompt.id),
+      reply as never,
+    );
+
+    const list = fakeReply();
+    listScheduledPromptRunsRoute(
+      { store, fire, defaultOrganizationId: 'org:test' },
+      { params: { id: prompt.id }, query: {} } as never,
+      list.reply as never,
+    );
+    const runs = (list.state.payload as { runs: { status: string; trigger: string }[] }).runs;
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe('running');
+    expect(runs[0]?.trigger).toBe('manual');
+
+    finish?.({ output: '答案', runtime: 'doubao', durationMs: 100 });
+    await vi.waitFor(() =>
+      expect((store.listRuns(prompt.id)[0]?.status)).toBe('done'),
+    );
+  });
+
+  it('refuses to export a run that has no answer yet', async () => {
+    const { store, prompt } = seed();
+    const run = store.recordRun({
+      promptId: prompt.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'manual',
+    });
+    const { reply, state } = fakeReply();
+
+    exportScheduledPromptRunRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: prompt.id, runId: run.id } } as never,
+      reply as never,
+    );
+
+    expect(state.status).toBe(409);
+    expect((state.payload as { code?: string }).code).toBe('SCHEDULED_RUN_RUNNING');
+  });
+
+  it('exports a finished run as before', async () => {
+    const { store, prompt } = seed();
+    const run = store.recordRun({
+      promptId: prompt.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      output: '答案正文',
+      runtime: 'doubao',
+      durationMs: 100,
+      trigger: 'schedule',
+    });
+    const { reply, state } = fakeReply();
+
+    exportScheduledPromptRunRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id: prompt.id, runId: run.id } } as never,
+      reply as never,
+    );
+
+    expect(state.status).toBe(200);
+    expect(String(state.payload)).toContain('答案正文');
   });
 });

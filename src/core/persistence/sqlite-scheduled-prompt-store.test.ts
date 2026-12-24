@@ -271,3 +271,119 @@ describe('trigger model v2 persistence', () => {
     expect(runs[0]?.output).toContain('鉴权');
   });
 });
+
+describe('run lifecycle (P4-23)', () => {
+  it('writes a running row and settles it with the answer', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+
+    const run = store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      windowKey: '2026-12-24T20:00',
+      status: 'running',
+      trigger: 'schedule',
+    });
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+
+    // The run is visible while it works, and the prompt says so.
+    expect(store.listRuns(created.id)[0]?.status).toBe('running');
+    expect(store.get(created.id)?.runningSince).toBe('2026-12-24T02:32:11.095Z');
+
+    store.finishRun(run.id, { status: 'done', output: '答案', runtime: 'doubao', durationMs: 4300 });
+    store.clearRunning(created.id);
+
+    const settled = store.listRuns(created.id)[0];
+    expect(settled?.status).toBe('done');
+    expect(settled?.output).toBe('答案');
+    expect(settled?.durationMs).toBe(4300);
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+  });
+
+  it('settles a failed run with its class', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    const run = store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'schedule',
+    });
+
+    store.finishRun(run.id, { status: 'failed', error: 'runtime "doubao" timed out after 600s', failureKind: 'timeout' });
+
+    const settled = store.listRuns(created.id)[0];
+    expect(settled?.status).toBe('failed');
+    expect(settled?.failureKind).toBe('timeout');
+    expect(settled?.error).toContain('timed out');
+  });
+
+  it('turns runs left running by a dead process into interrupted failures', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'schedule',
+    });
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+
+    const reconciled = store.reconcileInterruptedRuns();
+
+    expect(reconciled).toBe(1);
+    const settled = store.listRuns(created.id)[0];
+    expect(settled?.status).toBe('failed');
+    expect(settled?.failureKind).toBe('interrupted');
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+    // A second boot finds nothing left to reconcile.
+    expect(store.reconcileInterruptedRuns()).toBe(0);
+  });
+
+  it('keeps old rows on the finished side of the lifecycle', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-01T12:00:00.000Z',
+      trigger: 'schedule',
+    });
+    expect(store.listRuns(created.id)[0]?.status).toBe('done');
+  });
+
+  it('keeps a patch from clearing an in-flight fire', () => {
+    const store = sqliteStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+    const updated = store.update(created.id, { name: '改名' }, new Date('2026-12-24T02:33:00.000Z'));
+    expect(updated.runningSince).toBe('2026-12-24T02:32:11.095Z');
+  });
+
+  it('does the same in the in-memory store', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(input, new Date('2026-12-01T00:00:00Z'));
+    const run = store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T02:32:11.095Z',
+      status: 'running',
+      trigger: 'event',
+    });
+    store.markRunning(created.id, { at: '2026-12-24T02:32:11.095Z' });
+    expect(store.listRuns(created.id)[0]?.status).toBe('running');
+
+    store.finishRun(run.id, { status: 'done', output: '答案' });
+    store.clearRunning(created.id);
+    expect(store.listRuns(created.id)[0]?.status).toBe('done');
+    expect(store.listRuns(created.id)[0]?.output).toBe('答案');
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+
+    store.recordRun({
+      promptId: created.id,
+      firedAt: '2026-12-24T03:00:00.000Z',
+      status: 'running',
+      trigger: 'event',
+    });
+    expect(store.reconcileInterruptedRuns()).toBe(1);
+    expect(store.listRuns(created.id)[0]?.failureKind).toBe('interrupted');
+  });
+});

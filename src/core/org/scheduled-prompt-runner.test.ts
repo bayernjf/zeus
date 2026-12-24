@@ -152,3 +152,47 @@ describe('ScheduledPromptRunner', () => {
     expect(String(onCalendarCoverageGap.mock.calls[0]?.[0])).toContain('2028');
   });
 });
+describe('ScheduledPromptRunner run lifecycle (P4-23)', () => {
+  it('shows the run while the runtime is still working', async () => {
+    const store = makeStore();
+    const created = seed(store);
+    let release: (() => void) | undefined;
+    const fire = vi.fn(async () => {
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
+      return answer;
+    });
+    const runner = new ScheduledPromptRunner({ store, fire });
+
+    const running = runner.tick(new Date('2026-12-15T12:00:00Z'));
+    // The fire is in flight: the history and the prompt both say so.
+    await Promise.resolve();
+    expect(store.listRuns(created.id)[0]?.status).toBe('running');
+    expect(store.get(created.id)?.runningSince).toBe('2026-12-15T12:00:00.000Z');
+
+    release?.();
+    await running;
+
+    expect(store.listRuns(created.id)[0]?.status).toBe('done');
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+  });
+
+  it('settles a failed run as failed, not as still running', async () => {
+    const store = makeStore();
+    const created = seed(store);
+    const runner = new ScheduledPromptRunner({
+      store,
+      fire: vi.fn(async () => {
+        throw new Error('runtime "doubao" timed out after 600s');
+      }),
+    });
+
+    await runner.tick(new Date('2026-12-15T12:00:00Z'));
+
+    const [run] = store.listRuns(created.id);
+    expect(run?.status).toBe('failed');
+    expect(run?.failureKind).toBe('timeout');
+    expect(store.get(created.id)?.runningSince).toBeUndefined();
+  });
+});

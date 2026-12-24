@@ -184,3 +184,49 @@ describe('scheduled event trigger', () => {
     expect(store.get(prompt.id)?.lastFiredKey).toBe('board.task.review:b-1@2026-12-24T10:00:00.000Z');
   });
 });
+
+describe('scheduled event trigger run lifecycle (P4-23)', () => {
+  it('writes the run as running before the runtime answers', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = eventPrompt(store);
+    let release: (() => void) | undefined;
+    const trigger = new ScheduledEventTrigger({
+      store,
+      fire: vi.fn(async () => {
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
+        return { output: '要点：改动集中在鉴权路径' };
+      }),
+    });
+
+    const firing = trigger.handle(event());
+    await Promise.resolve();
+    expect(store.listRuns(prompt.id)[0]?.status).toBe('running');
+    expect(store.get(prompt.id)?.runningSince).toBe(NOW.toISOString());
+
+    release?.();
+    await firing;
+
+    expect(store.listRuns(prompt.id)[0]?.status).toBe('done');
+    expect(store.get(prompt.id)?.runningSince).toBeUndefined();
+  });
+
+  it('settles a failed event run as failed', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = eventPrompt(store);
+    const trigger = new ScheduledEventTrigger({
+      store,
+      fire: vi.fn(async () => {
+        throw new Error('runtime "doubao" exited 1: not logged in');
+      }),
+    });
+
+    await trigger.handle(event());
+
+    const [run] = store.listRuns(prompt.id);
+    expect(run?.status).toBe('failed');
+    expect(run?.failureKind).toBe('auth');
+    expect(store.get(prompt.id)?.runningSince).toBeUndefined();
+  });
+});

@@ -43,3 +43,20 @@ describe('scheduled console trigger controls', () => {
     expect(PAGE).not.toContain("'board.task.review'");
   });
 });
+
+describe('scheduled console run lifecycle', () => {
+  it('says "running" on the row while a fire is in flight', () => {
+    expect(PAGE).toContain("if (p.runningSince) {");
+    expect(PAGE).toContain("T('运行中 · ', 'Running · ')");
+  });
+
+  it('marks a running run in the history and keeps it out of the "no output" branch', () => {
+    expect(PAGE).toContain("if (run.status === 'running') {");
+    expect(PAGE).toContain("if (!run.output && !run.error && run.status !== 'running') {");
+  });
+
+  it('explains a running run in the result pane and blocks its export', () => {
+    expect(PAGE).toContain("document.getElementById('r-export').disabled = run.status === 'running';");
+    expect(PAGE).toContain('This run is still working');
+  });
+});
