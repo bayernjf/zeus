@@ -73,7 +73,7 @@ interface ScheduledEvent {
 
 - 事件到达即触发，不等下一次 30 秒扫描（扫描是给 `schedule` 用的）。
 - 成功：写一行 run（`trigger='event'`），`last_fired_key` 记事件键。
-- 失败：同样写一行 run，带 `failure_kind`（复用 `classifyRunFailure` 的七类），并写 `last_error`。**失败不重放**：事件触发是「至多一次」，重试由操作者手动跑。
+- 失败：同样写一行 run，带 `failure_kind`（复用 `classifyRunFailure` 的八类），并写 `last_error`。**失败不重放**：事件触发是「至多一次」，重试由操作者手动跑。
 - 来源路径不被拖慢：事件触发是 detached 的，跑多久都不影响看板写列的响应。
 - 一条事件可以匹配多条任务，每条各跑一次（没有全局节流；节流是将来另一个话题）。
 
@@ -91,8 +91,44 @@ interface ScheduledEvent {
 - 旧行不需要回填：默认就是 `'schedule'`，行为不变。
 - `scheduled_prompt_runs.trigger` 是 TEXT 且无 CHECK 约束，`'event'` 直接落库；读取时按白名单归一（`manual` / `event` / 其余按 `schedule`）。
 - 事件任务不写 `hour_local`/`minute_local`（列是 NOT NULL，写 0/0）；`nextRunAt` 对事件任务恒为 `undefined`，控制台据此隐藏时间字段。
+- 运行生命周期另有两列（迁移 0040）：run 行的 `status`、任务行的 `running_since`，见第六节。
 
-## 六、验收
+## 六、运行生命周期（2026-12-24 追加）
+
+触发模型解决的是「什么时候开始跑」，运行生命周期解决的是「跑的时候看得见吗」。
+
+### 6.1 问题
+
+v1 的 run 行在**运行时回答完之后**才落库。于是：卡移进待评审 6 秒后查历史是 0 条，20:00 的定时任务在跑的那一分钟里也查不到任何东西。操作者只能盯着空历史猜「到底触发没有」——上一批真机验证时就是这么误判过一次。
+
+### 6.2 状态机
+
+```
+        运行时开始
+            │
+            ▼
+        status='running'   ← 行先落库，答案还没有
+            │
+     ┌──────┴──────┐
+     ▼             ▼
+ status='done'  status='failed'   （带 error + failure_kind 八类之一）
+```
+
+- 任务行多一个 `running_since`：这个任务此刻有火在飞，列表能直接说「运行中」。
+- 三条触发路径（定时 runner / 事件派发器 / 手动 HTTP）走同一套：先写 `running` 行 + 标记 `running_since`，结束再 `finishRun` 结算，`finally` 里清标记。
+- 手动路径的响应仍是 202 + `pending: true`，但历史里已经有一行 `running`。
+
+### 6.3 进程死了怎么办
+
+进程在运行期间退出会留下永远 `running` 的行——子进程已经没了，这次运行不可能有答案。boot 时 `reconcileInterruptedRuns()` 把这些行结算为 `failed` + `failure_kind='interrupted'`（第八类失败），并清掉任务行的 `running_since`。这一步和聊天模块的 `reconcileInterruptedTurns` 同一个套路：**不留一个永远不会结束的「运行中」**。
+
+### 6.4 边界
+
+1. `running` 只是「已经开始」，不保证成功；失败仍然是 `failed` + 失败分类。
+2. 运行中的 run 不可导出（409 `SCHEDULED_RUN_RUNNING`）——没有答案的文件没有意义。
+3. 控制台不会自动轮询运行中的行：列表与历史在刷新时读取当前状态（这是页面的既有节奏，本批不加轮询）。
+
+## 七、验收
 
 - 模型：触发类型与事件名校验（未知事件名拒绝；`schedule` 带事件名拒绝）。
 - 存储：两列读写、更新改触发类型、run 的 `trigger='event'` 落库并能读回。

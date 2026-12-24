@@ -61,6 +61,7 @@
 | T0-M10e | 第一部分 MVP 体验打磨 M10e：Apollo 看板 P2（卡面层级 · 首屏下一步 · 失败归因 · 过滤搜索 · 新建自动派发） | done | p0 | self | 设计稿 §3.4 四条验收已落码并经真机验收；见下方 §T0-M10e（M10f 已完成，见 T0-M10f 行） | 卡面信息层级与来源/运行时/状态点、详情首屏「现在该做什么」六态动作（评审通过/驳回不依赖 Tab）、只读诊断 `insight.ts` + detail 路由 `diagnostics`（失败人话/门禁/证据/nudge 来源）、过滤搜索、时间本地化、去拖拽；新建弹窗字段顺序与 autorun 勾选；`eslint.config.js` 忽略 `data/` 后全仓 lint 0 error；全量 348 files / 3700 tests 绿 | 2026-12-18 |
 | T0-M10f | 第一部分 MVP 体验打磨 M10f：Nudge P3（卡片显式自动派发 · 编辑器一致性 · 看板来源回显） | done | p0 | self | 设计稿 §4.3 四条验收已落码并经 Playwright 扩展 + mock zeus 真机验收；见 nudge/handoff.md ND-49 | 页内卡与 editor 显式「建卡后立即派发」勾选（默认随设置、无指派禁用并说明）；字段顺序 note→acceptance→assignee→repo→autorun；创建中禁用+文案、失败保留原始错误与草稿可重试、成功显示 b-0xx + 在看板打开链接；`shouldAutorun` 不进建卡 body；描述结构被 zeus M10e parseNudgeCapture 中英解析；nudge 55/55 | 2026-12-18 |
 | P4-22 | 定时任务触发模型 v2：事件触发最小闭环（首批 `board.task.review`） | done | p1 | self | 下一批可扩事件目录或做入站 webhook（不与 decision-webhook 混用） | 触发类型 `schedule`/`event` + 封闭事件目录 + 去重键（事件名@本次发生）+ 事件上下文进指令；迁移 0039 落 `trigger_kind`/`event_name`；看板改列经 `onStatusChange` 广播、`scheduled-board-events.ts` 翻译、`ScheduledEventTrigger` 派发（失败写 run 不重放）；控制台可选触发方式与事件；新增测试 26 例（模型 6 / 派发 9 / store 5 / HTTP 4 / 看板 4 / 执行器 2 / 集成 4）；设计稿 `docs/design-scheduled-triggers.md` | 2026-12-24 |
+| P4-23 | 定时任务运行生命周期：跑的时候看得见（running → done/failed） | done | p1 | self | 下一批可做：控制台自动轮询运行中的行、事件目录再扩一类、并发护栏 | run 行在运行时开始就落库（`status='running'`），结束后结算为 `done`/`failed`；任务行 `running_since` 标记「此刻有火在飞」；三条触发路径（定时／事件／手动）统一；失败分类加第八类 `interrupted`；boot reconcile 把上次进程遗留的 `running` 行归为 `failed`/`interrupted`（不留永远不会结束的「运行中」）；运行中的 run 不可导出（409 `SCHEDULED_RUN_RUNNING`）；迁移 0040 落 `status` 与 `running_since`。真机验证：卡移入待评审 1 秒后历史即出现 `running` 行、运行中的 run 导出 409、植入 `running` 行重启后被 reconcile 成 `interrupted`；残留已清理 | 2026-12-24 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
@@ -159,6 +160,16 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-24 定时任务运行生命周期：跑的时候看得见（running → done/failed）
+
+- **问题**：v1 的 run 行在**运行时回答完之后**才落库。卡移进待评审 6 秒后查历史是 0 条；20:00 的定时任务在跑的那一分钟里也查不到东西。上一批真机验证时就被这个坑过一次（误判「事件没触发」）。
+- **模型**：run 行多一个 `status`（`running` / `done` / `failed`），任务行多一个 `running_since`。三条触发路径（定时 runner / 事件派发器 / 手动 HTTP）走同一套：先写 `running` 行 + 标记 `running_since`，结束再 `finishRun` 结算，`finally` 里清标记。
+- **进程死了怎么办**：boot 时 `reconcileInterruptedRuns()` 把上次进程遗留的 `running` 行结算为 `failed` + `failure_kind='interrupted'`（失败分类新增第八类），并清掉 `running_since`——和聊天模块的 `reconcileInterruptedTurns` 同一个套路：**不留一个永远不会结束的「运行中」**。
+- **落点**：`run-failure.ts` 加 `interrupted`（标签「中断」+ 处置建议）；迁移 `0040_scheduled_run_lifecycle` 落 `scheduled_prompt_runs.status` 与 `scheduled_prompts.running_since`；store 加 `finishRun` / `markRunning` / `clearRunning` / `reconcileInterruptedRuns`（SQLite 与内存两套）；HTTP 的运行中 run 导出返回 409 `SCHEDULED_RUN_RUNNING`（没有答案的文件没有意义）；控制台列表行显示「运行中 · 时间」、历史行带「运行中」标签、结果弹窗说明「还在进行中」并禁用导出按钮。
+- **真机验证（2026-12-24 11:1x，迁移 0040 已在真实库应用）**：真实 API 建事件任务 + 临时卡 → 移入待评审 → **1 秒后历史里就出现 `status='running'` 的 run 行**（此前是 0 条），任务行 `running_since` 有值；手动跑一次后立刻导出 → **409 `SCHEDULED_RUN_RUNNING`**；直接植入一行 `running` 再重启 serve → 该行被 reconcile 成 `failed`/`interrupted`，日志 `reconciled interrupted runs {count:1}`。验证残留已清理（测试任务、临时卡、scratch 目录全部移除）。
+- **顺带发现（未处理，留给下一批）**：**两个并发的 fire 会在 doubao CLI 上排队**——事件触发与手动跑同时发生时，后一个等了约 100 秒（前一个 67 秒）。运行生命周期让这件事变得可见（两行都显示 running），但**没有并发护栏**：事件派发器与手动路径可以同时唤起同一个 CLI。
+- **测试**：新增 16 例——store 生命周期 6（SQLite 5 + 内存 1）、runner 2、事件派发器 2、HTTP 3（运行中列表 / 导出 409 / 旧导出不变）、控制台守卫 3；失败分类既有 1 例补上第八类（标签与处置建议随表入档）；另修 HTTP 既有 1 例（旧断言「运行完才有 run 行」按新语义改为「先 running 再 done」）。全量 **360 文件 / 3906 项全过**（基线 3890，+16）。
 
 ## 2026-12-24 定时任务触发模型 v2：事件触发最小闭环（首批「卡片进入待评审」）
 
@@ -1372,6 +1383,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-24 | **定时任务运行生命周期（跑的时候看得见）**：run 行在运行时开始就落库（`status='running'`），结束结算为 `done`/`failed`；任务行 `running_since` 标记「此刻有火在飞」；定时／事件／手动三条路径统一；失败分类加第八类 `interrupted`；boot reconcile 把遗留 `running` 行归为 `failed`/`interrupted`；运行中的 run 不可导出（409）；控制台显示「运行中」。迁移 0040；真机验证 1 秒可见 + 导出 409 + 重启对账；新增测试 16 例。 |
 | 2026-12-24 | **定时任务触发模型 v2（事件触发最小闭环）**：任务可带 `triggerKind`（`schedule`/`event`）与封闭事件目录里的 `eventName`（首批 `board.task.review`＝卡片进入待评审）；看板改列经 `BoardService.onStatusChange` 广播、`scheduled-board-events.ts` 翻译成事件、`ScheduledEventTrigger` 派发（去重键「事件名@本次发生」，失败写 run 不重放）；事件上下文经 `composeEventInstruction` 接到指令尾部；迁移 0039 落 `trigger_kind`/`event_name`；控制台可选触发方式与事件。新增测试 31 例；真机验证（迁移 0039 已应用、真实 doubao 被事件唤起并落 `trigger='event'` 的 run、同一卡二次进入评审各触发一次）；设计稿 `docs/design-scheduled-triggers.md`；模块地图补三个新文件并修 4 处行号/迁移漂移。 |
 | 2026-12-24 | **Chat / Org P0 补漏（审批跳过哨兵 · chat 保留策略 · ACP 能力位哨兵）**：`claimResume`/`assertApprovalAuthority` 三条跳过路径（roster 缺席 / `decisions` 未接线 / 无 `employeeId`）全部经 `onEscalationSkipped` 上报；`MemoryChatStore` + `SqliteChatStore` 写入按会话裁剪 `chat_events`（默认 1000）与 `messages`（默认 2000），`ZEUS_CHAT_EVENT_KEEP`/`ZEUS_CHAT_MESSAGE_KEEP` 可覆盖，迁移 0038 建 `chat_events(conversation_id, created_at)` 索引；`runtime-registry` 的 `acp` 位与 `ACP_COMMANDS` 加双向哨兵测试；全量 **356 文件 / 3845 项** 绿、doc-consistency 18/18；真实库已应用 0038、serve 已重启（`/healthz` 200）。详见下方日期段。 |
 | 2026-12-20 | **本机 launchd 包装入库 + lint warning 清理**：新增 `scripts/launchd/tier0-serve.sh`/`tier0-daily.sh` 与两个 plist（`78c0363`），固定 fnm Node 22.23.4 替代 Homebrew Node 26.0.0；本机 LaunchAgents 已加载并重启（PID 37215，`/healthz` 200），`data/` 旧脚本改为 shim，`docs/deployment.md` §9 记录安装与验证。5 个运营脚本清掉 `require-await` warning（`4449bca`），`tests/acceptance-script.test.ts` 给 mock helper 补类型（`adf3b78`）；lint 0 error / warning 1397 → 1377（剩余全在 tests/）。 |

@@ -154,7 +154,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 12. accept：看板路径 `acceptTaskReview` 调 `GitWorktreeManager.merge` 做 `git merge --no-ff`，冲突或基仓/worktree 有已跟踪未提交更改时抛 `TASK_CONFLICT`（HTTP 409），任务留在 review；成功则 worktree 归档为 tar.gz，任务转 `done`，卡片跟随。apollo 路径 `acceptRun` 先 `commitWorktree`，再调用 `acceptTaskReview` 合并，成功后才 `pinRunCommit`、`recordRun`、`appendEvent`、`syncFinalLaneCommit`、`recordAudit`。
 13. reject：归档并移除 worktree，清空结果与动作缓存，任务回到 `pending`，卡片回到 todo；下次 run 走 `reclaimTask` 重认领。
 
-定时任务是同一条执行面的简化分支：`ScheduledPromptRunner` 每 30 秒扫描，到点后在临时目录直接 spawn 运行时，10 分钟超时，遇限流换备用运行时重试一次；不建卡、不建 org task、不过门、不评审。
+定时任务是同一条执行面的简化分支：`ScheduledPromptRunner` 每 30 秒扫描，到点后在临时目录直接 spawn 运行时，10 分钟超时，遇限流换备用运行时重试一次；不建卡、不建 org task、不过门、不评审。三条触发路径（定时／事件／手动）共用一套运行生命周期：运行时开始就落一行 `status='running'` 的 run，结束后结算为 `done`/`failed`，任务行用 `running_since` 标记「此刻有火在飞」；进程重启把遗留的 `running` 行归为 `failed`/`interrupted`（boot reconcile），不留永远不会结束的「运行中」。
 
 触发模型 v2：定时任务除了墙上时间还可以等一个领域事件（首批只有「卡片进入待评审」，见 `docs/design-scheduled-triggers.md`）。看板改列后经 `BoardService.onStatusChange` 广播，`scheduled-board-events.ts` 把它翻译成事件，`ScheduledEventTrigger` 找到同组织、事件名相同、启用的任务跑一次；去重键是「事件名+本次发生标识」（卡片用 `卡号@改列时刻`），同一次发生只触发一次，失败也写 run 但不重放。
 
