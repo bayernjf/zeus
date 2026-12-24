@@ -131,7 +131,8 @@ export interface CreateEmployeeInput {
 export interface UpdateEmployeeInput {
   name?: string;
   teamId?: string;
-  authority?: EmployeeAuthority;
+  /** null clears both org/team authority; an empty object is normalized away. */
+  authority?: EmployeeAuthority | null;
   reportTo?: string | null;
   status?: EmployeeStatus;
   profile?: EmployeeProfile;

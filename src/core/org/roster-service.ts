@@ -174,7 +174,7 @@ export class RosterService {
     const name = patch.name !== undefined ? requireString(patch.name, 'name') : existing.name;
     const nameNorm = normalizeName(name);
     if (nameNorm !== existing.nameNorm) this.assertEmployeeNameUnique(existing.organizationId, nameNorm, id);
-    const authority = patch.authority !== undefined ? this.validateAuthority(patch.authority) : existing.authority;
+    const authority = patch.authority === undefined ? existing.authority : this.validateAuthority(patch.authority);
     if (authority?.org === 'owner') this.assertOwnerUnique(existing.organizationId, id);
     const status = patch.status ?? existing.status;
     if (status !== 'active' && status !== 'disabled') {
@@ -261,14 +261,15 @@ export class RosterService {
     }
   }
 
-  private validateAuthority(authority: EmployeeAuthority | undefined): EmployeeAuthority | undefined {
-    if (authority === undefined) return undefined;
+  private validateAuthority(authority: EmployeeAuthority | null | undefined): EmployeeAuthority | undefined {
+    if (authority === undefined || authority === null) return undefined;
     if (authority.org !== undefined && !VALID_ORG_AUTHORITIES.includes(authority.org)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid authority.org: ${authority.org}`);
     }
     if (authority.team !== undefined && !VALID_TEAM_AUTHORITIES.includes(authority.team)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, `invalid authority.team: ${authority.team}`);
     }
+    if (authority.org === undefined && authority.team === undefined) return undefined;
     return authority;
   }
 
