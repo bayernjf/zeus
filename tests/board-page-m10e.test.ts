@@ -207,4 +207,16 @@ describe('board page M10e P2 polish', () => {
     expect(BOARD_PAGE_HTML).toContain('id="new-btn"');
     expect(BOARD_PAGE_HTML).not.toContain('body.embedded .top { display: none');
   });
+
+  it('lets the operator delete a saved filter', () => {
+    expect(BOARD_PAGE_HTML).toContain('id="saved-filter-delete"');
+    expect(BOARD_PAGE_HTML).toContain('function deleteCurrentFilter()');
+    expect(BOARD_PAGE_HTML).toContain('function syncSavedFilterDelete()');
+    expect(BOARD_PAGE_HTML).toContain("getElementById('saved-filter-delete')");
+    expect(BOARD_PAGE_HTML).toContain("addEventListener('click', deleteCurrentFilter)");
+    // Deleting removes only the active filter, persists and re-renders.
+    expect(BOARD_PAGE_HTML).toContain('state.savedFilters.filter(function (f) { return f.id !== state.activeSavedFilter; })');
+    expect(BOARD_PAGE_HTML).toContain('已删除筛选');
+    expect(BOARD_PAGE_HTML).toContain("'Filter deleted'");
+  });
 });
