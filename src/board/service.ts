@@ -71,6 +71,22 @@ export interface UpdateBoardTaskInput {
   assignee?: ParticipantRef | null | undefined;
 }
 
+/**
+ * A card changed column.
+ *
+ * The board does not know what a scheduled prompt is; it only announces that
+ * a card moved, and the wiring decides what to do with that. Keeping the
+ * announcement generic is what lets one column change wake up whatever the
+ * operator configured, without the board importing that subsystem.
+ */
+export interface BoardStatusChange {
+  task: BoardTask;
+  from: BoardStatus;
+  to: BoardStatus;
+  /** ISO instant of the change. */
+  at: string;
+}
+
 export interface BoardServiceOptions {
   store: BoardStore;
   /**
@@ -91,6 +107,11 @@ export interface BoardServiceOptions {
    * single organization, so the card exists in the API and nowhere in the UI.
    */
   defaultOrganizationId?: (() => string | undefined) | undefined;
+  /**
+   * Status-change sink. Called after the card is stored, for every column
+   * change the board performs (operator move and run projection alike).
+   */
+  onStatusChange?: ((change: BoardStatusChange) => void) | undefined;
   now?: (() => string) | undefined;
 }
 
@@ -135,6 +156,7 @@ export class BoardService {
   private readonly agents: (() => readonly string[]) | undefined;
   private readonly employees: ((organizationId?: string) => Promise<readonly Employee[]>) | undefined;
   private readonly defaultOrganizationId: (() => string | undefined) | undefined;
+  private readonly onStatusChange: ((change: BoardStatusChange) => void) | undefined;
   private readonly now: () => string;
 
   constructor(options: BoardServiceOptions) {
@@ -142,6 +164,7 @@ export class BoardService {
     this.agents = options.agents;
     this.employees = options.employees;
     this.defaultOrganizationId = options.defaultOrganizationId;
+    this.onStatusChange = options.onStatusChange;
     this.now = options.now ?? (() => new Date().toISOString());
   }
 
@@ -328,14 +351,14 @@ export class BoardService {
     const task = this.get(id);
     if (task.status === to) return task;
     if (isPersonalBoardTask(task)) {
-      return this.store.put({ ...task, status: to, updatedAt: this.now() });
+      return this.applyStatus(task, to);
     }
     try {
       assertBoardTransition(task.status, to);
     } catch (error) {
       throw new BoardError((error as Error).message, 'BOARD_CONFLICT');
     }
-    return this.store.put({ ...task, status: to, updatedAt: this.now() });
+    return this.applyStatus(task, to);
   }
 
   /** Projection from a run: sync is allowed to jump columns (e.g. todo → done). */
@@ -345,7 +368,28 @@ export class BoardService {
     }
     const task = this.get(id);
     if (task.status === to) return task;
-    return this.store.put({ ...task, status: to, updatedAt: this.now() });
+    return this.applyStatus(task, to);
+  }
+
+  /**
+   * The single write point for a column change: store, then announce.
+   *
+   * Both `move` and `setStatus` funnel through here so no path can change a
+   * column without the listeners hearing about it.
+   */
+  private applyStatus(task: BoardTask, to: BoardStatus): BoardTask {
+    const from = task.status;
+    const at = this.now();
+    const next = this.store.put({ ...task, status: to, updatedAt: at });
+    if (this.onStatusChange) {
+      try {
+        this.onStatusChange({ task: next, from, to, at });
+      } catch {
+        // A listener that throws must not undo a board write: the card moved,
+        // and the listener is somebody else's problem to log.
+      }
+    }
+    return next;
   }
 
   setEvidence(id: string, evidence: string | null): BoardTask {

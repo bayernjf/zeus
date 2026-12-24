@@ -1,13 +1,23 @@
 import { isCnHoliday, isCnMakeupWorkday } from './cn-work-calendar.js';
+import {
+  normalizeEventName,
+  normalizeTriggerKind,
+  type ScheduledTriggerKind,
+} from './scheduled-triggers.js';
 
 /**
  * Operator-defined recurring prompts.
  *
- * A scheduled prompt is a saved instruction plus a local-time trigger. When its
- * window comes due the runner creates one board card and dispatches it through
- * the normal card path, so the answer lands somewhere reviewable instead of a
- * side channel. Nothing here talks to HTTP or to the dispatcher; the runner
- * receives a `fire` callback so the trigger logic stays unit-testable.
+ * A scheduled prompt is a saved instruction plus a trigger. v1 knew one trigger
+ * — the local wall clock — and this file still owns it. v2 adds the second one
+ * (a domain event, see `scheduled-triggers.ts`); the time fields below are
+ * meaningful for `schedule` prompts only, and an event prompt keeps them at 0/0
+ * because the columns are NOT NULL.
+ *
+ * Nothing here talks to HTTP or to the dispatcher; the runner receives a `fire`
+ * callback so the trigger logic stays unit-testable.
+ *
+ * Design: docs/design-scheduled-triggers.md
  */
 
 export interface ScheduledPrompt {
@@ -26,6 +36,13 @@ export interface ScheduledPrompt {
   repo?: string | undefined;
   /** Runtime id (auriga / doubao / codebuddy …). Absent means the server default. */
   runtime?: string | undefined;
+  /**
+   * What wakes this prompt up. `schedule` (default) keeps the v1 wall-clock
+   * behaviour; `event` waits for the domain event named by `eventName`.
+   */
+  triggerKind: ScheduledTriggerKind;
+  /** Registry event name; present only for `event` prompts. */
+  eventName?: string | undefined;
   hourLocal: number;
   minuteLocal: number;
   /** IANA zone the hour/minute are expressed in. */
@@ -59,8 +76,12 @@ export interface CreateScheduledPromptInput {
   assignee?: string | undefined;
   repo?: string | undefined;
   runtime?: string | undefined;
-  hourLocal: number;
-  minuteLocal: number;
+  /** Default `schedule`; `event` waits for the named domain event instead. */
+  triggerKind?: ScheduledTriggerKind | undefined;
+  /** Registry event name; required for `event`, forbidden for `schedule`. */
+  eventName?: string | null | undefined;
+  hourLocal?: number | undefined;
+  minuteLocal?: number | undefined;
   timezone?: string | undefined;
   weekdays?: number[] | undefined;
   group?: string | undefined;
@@ -75,6 +96,9 @@ export interface UpdateScheduledPromptInput {
   assignee?: string | undefined;
   repo?: string | null | undefined;
   runtime?: string | null | undefined;
+  /** Switch the trigger type; `eventName` follows the new kind. */
+  triggerKind?: ScheduledTriggerKind | undefined;
+  eventName?: string | null | undefined;
   hourLocal?: number | undefined;
   minuteLocal?: number | undefined;
   timezone?: string | undefined;
@@ -168,6 +192,9 @@ export function matchesLocalDay(
 
 export function isDue(prompt: ScheduledPrompt, now: Date = new Date()): boolean {
   if (!prompt.enabled) return false;
+  // Event prompts are not due at a wall-clock time; the event dispatcher owns
+  // them. Letting the runner pick them up would fire them at the wrong moment.
+  if (prompt.triggerKind !== 'schedule') return false;
   const local = localParts(now, prompt.timezone);
   if (local.hour !== prompt.hourLocal || local.minute !== prompt.minuteLocal) return false;
   if (!matchesLocalDay(prompt, local.day, local.weekday)) return false;
@@ -201,10 +228,12 @@ export function zonedInstant(day: string, hour: number, minute: number, timezone
 
 /** Next instant this prompt would fire after `now`, or undefined when paused. */
 export function nextRunAt(
-  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'hourLocal' | 'minuteLocal' | 'timezone'>,
+  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
   now: Date = new Date(),
 ): Date | undefined {
   if (!prompt.enabled) return undefined;
+  // An event prompt has no next time — it waits for the next event.
+  if (prompt.triggerKind !== 'schedule') return undefined;
   const today = localParts(now, prompt.timezone);
   // Walking the calendar in UTC keeps a DST shift from skipping or repeating a day.
   const base = Date.parse(`${today.day}T00:00:00Z`);
@@ -455,6 +484,12 @@ export function normalizeTags(value: unknown): string[] | undefined {
 }
 
 export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<ScheduledPrompt, 'id' | 'createdAt' | 'updatedAt'> {
+  const triggerKind = normalizeTriggerKind(input.triggerKind);
+  const eventName = normalizeEventName(input.eventName, triggerKind);
+  // Event prompts have no wall clock; the columns are NOT NULL, so they keep 0/0
+  // and the console hides the time fields for them.
+  const hourLocal = triggerKind === 'event' ? 0 : requireIntInRange(input.hourLocal, 'hourLocal', 0, 23);
+  const minuteLocal = triggerKind === 'event' ? 0 : requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59);
   return {
     organizationId: requireText(input.organizationId, 'organizationId'),
     name: requireText(input.name, 'name'),
@@ -462,8 +497,10 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
     assignee: typeof input.assignee === 'string' && input.assignee.trim() ? input.assignee.trim() : '',
     repo: typeof input.repo === 'string' && input.repo.trim() ? input.repo.trim() : undefined,
     runtime: normalizeRuntime(input.runtime),
-    hourLocal: requireIntInRange(input.hourLocal, 'hourLocal', 0, 23),
-    minuteLocal: requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59),
+    triggerKind,
+    eventName,
+    hourLocal,
+    minuteLocal,
     timezone: normalizeTimezone(input.timezone),
     weekdays: normalizeWeekdays(input.weekdays),
     group: normalizeGroup(input.group),

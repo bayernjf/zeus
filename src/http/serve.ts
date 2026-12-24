@@ -101,6 +101,7 @@ import {
   ENV_SEED_WEBHOOK_ID,
 } from '../core/persistence/index.js';
 import { BoardService } from '../board/service.js';
+import type { BoardStatusChange } from '../board/service.js';
 import { syncBoardTask } from '../board/exec.js';
 import { MemoryBoardStore } from '../board/store.js';
 import type { OrgStore } from '../core/org/store.js';
@@ -120,6 +121,9 @@ import {
 import { SqliteScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { MemoryScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
+import { ScheduledEventTrigger } from '../core/org/scheduled-event-trigger.js';
+import { boardStatusEvent } from '../core/org/scheduled-board-events.js';
+import type { ScheduledEvent } from '../core/org/scheduled-triggers.js';
 import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
 import type { ScheduledPrompt } from '../core/org/scheduled-prompts.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
@@ -464,6 +468,12 @@ async function main(): Promise<void> {
    * this indirection instead of a hard dependency. Set once the board is up.
    */
   let projectSettledTask: ((orgTaskId: string) => void) | undefined;
+  /**
+   * Late-bound board status sink. The board service is assembled before the
+   * scheduled prompts exist, so the board announces column changes through
+   * this indirection and the scheduled side decides what an event means.
+   */
+  let onBoardStatusChange: ((change: BoardStatusChange) => void) | undefined;
   /** Scheduled prompts face, mounted only when an org and board were assembled. */
   let scheduledPrompts: ScheduledPromptDeps | undefined;
   /** T0-M9a: office chat windows, mounted when the org face exists. */
@@ -886,6 +896,9 @@ async function main(): Promise<void> {
       // A card that names no org still has to land somewhere visible; the first
       // organization is the same fallback scheduled prompts already use.
       defaultOrganizationId: () => orgService?.listOrganizations()[0]?.id,
+      // Column changes are announced, not interpreted: the scheduled side owns
+      // what a change means (trigger model v2).
+      onStatusChange: change => onBoardStatusChange?.(change),
     });
     // Now that both halves exist, wire the push side: a settled org task walks
     // back to its card without waiting for anyone to open the board page.
@@ -959,12 +972,40 @@ async function main(): Promise<void> {
                 : 'doubao'
               : process.env.ZEUS_SCHEDULED_FALLBACK_RUNTIME.trim(),
         });
-        const fire = (prompt: ScheduledPrompt) => promptExecutor.run(prompt);
+        const fire = (prompt: ScheduledPrompt, context?: ScheduledEvent) =>
+          promptExecutor.run(prompt, context);
         scheduledPrompts = {
           store: scheduledStore,
           fire,
           defaultOrganizationId,
           runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+        };
+        // Trigger model v2: event prompts. The dispatcher matches the event to
+        // the prompts that answer it and runs them; it never decides what an
+        // event means.
+        const eventTrigger = new ScheduledEventTrigger({
+          store: scheduledStore,
+          fire,
+          onError: (prompt, error) =>
+            log.error('scheduled-event', 'fire failed', {
+              id: prompt.id,
+              name: prompt.name,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        });
+        // A card entering the review column is the one event the first batch
+        // ships. The adapter decides what a column change means; the
+        // dispatcher decides which prompts answer it.
+        onBoardStatusChange = change => {
+          const event = boardStatusEvent(change);
+          if (!event) return;
+          void eventTrigger.handle(event).catch((error: unknown) => {
+            log.warn('scheduled-event', 'dispatch failed', {
+              event: event.name,
+              card: change.task.id,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
         };
         scheduledPromptRunner = new ScheduledPromptRunner({
           store: scheduledStore,

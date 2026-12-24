@@ -17,6 +17,7 @@ import type {
   UpdateScheduledPromptInput,
 } from '../core/org/scheduled-prompts.js';
 import { nextRunAt, parseScheduleText } from '../core/org/scheduled-prompts.js';
+import { SCHEDULED_EVENTS } from '../core/org/scheduled-triggers.js';
 import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS, classifyRunFailure } from '../core/org/run-failure.js';
 import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
 
@@ -57,6 +58,13 @@ export function listScheduledPromptsRoute(
   return reply.send({
     prompts: deps.store.list(organizationId).map(prompt => view(prompt, now)),
     runtimes: deps.runtimes?.() ?? [],
+    // The event catalog travels with the list so the console can offer the
+    // events that actually exist instead of hard-coding names in the page.
+    events: Object.values(SCHEDULED_EVENTS).map(event => ({
+      name: event.name,
+      label: event.label,
+      description: event.description,
+    })),
   });
 }
 
@@ -90,8 +98,12 @@ export function createScheduledPromptRoute(
         // P4-03 added per-prompt runtimes, but create forgot to forward it:
         // a new prompt saved in the editor silently ran on the server default.
         ...(body.runtime !== undefined ? { runtime: body.runtime } : {}),
-        hourLocal: Number(body.hourLocal),
-        minuteLocal: Number(body.minuteLocal),
+        // Trigger model v2: `schedule` keeps the wall clock, `event` waits for
+        // the named domain event and needs no time at all.
+        ...(body.triggerKind !== undefined ? { triggerKind: body.triggerKind } : {}),
+        ...(body.eventName !== undefined ? { eventName: body.eventName } : {}),
+        ...(body.hourLocal !== undefined ? { hourLocal: Number(body.hourLocal) } : {}),
+        ...(body.minuteLocal !== undefined ? { minuteLocal: Number(body.minuteLocal) } : {}),
         ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
         ...(body.weekdays !== undefined ? { weekdays: body.weekdays } : {}),
         ...(body.group !== undefined ? { group: body.group as string | undefined } : {}),

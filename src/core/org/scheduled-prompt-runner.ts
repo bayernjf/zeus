@@ -14,6 +14,7 @@ import {
 } from './scheduled-prompts.js';
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
 import { cnCalendarCovers } from './cn-work-calendar.js';
+import type { ScheduledEvent } from './scheduled-triggers.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 /** What one fire produced: the runtime's answer, not a card. */
@@ -23,7 +24,14 @@ export interface ScheduledPromptFireResult {
   durationMs?: number | undefined;
 }
 
-export type ScheduledPromptFire = (prompt: ScheduledPrompt) => Promise<ScheduledPromptFireResult>;
+/**
+ * The fire action. `context` is the event that woke the prompt (trigger model
+ * v2); schedule and manual fires leave it undefined.
+ */
+export type ScheduledPromptFire = (
+  prompt: ScheduledPrompt,
+  context?: ScheduledEvent,
+) => Promise<ScheduledPromptFireResult>;
 
 export interface ScheduledPromptTickResult {
   fired: { id: string; name: string; runtime?: string | undefined; chars: number }[];

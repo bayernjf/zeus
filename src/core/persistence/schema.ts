@@ -50,6 +50,7 @@ export const MIGRATION_0035_CHAT_TURNS = '0035_chat_turns';
 export const MIGRATION_0036_CHAT_WORKSPACE = '0036_chat_workspace';
 export const MIGRATION_0037_BOARD_TASK_CLIENT_REF = '0037_board_task_client_ref';
 export const MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX = '0038_chat_events_conversation_index';
+export const MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS = '0039_scheduled_prompt_triggers';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -203,6 +204,8 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   group_name TEXT,
   tags_json TEXT,
   skip_holidays INTEGER NOT NULL DEFAULT 0,
+  trigger_kind TEXT NOT NULL DEFAULT 'schedule',
+  event_name TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -1072,6 +1075,17 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     up: (db) => {
       db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_events_conversation
         ON chat_events(conversation_id, created_at);`);
+    },
+  },
+  {
+    // Trigger model v2: a prompt is woken either by the wall clock
+    // (`trigger_kind='schedule'`, the v1 behaviour) or by a domain event
+    // (`trigger_kind='event'` + `event_name`). Existing rows stay 'schedule',
+    // so nothing changes for them and no backfill is needed.
+    id: MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompts', 'trigger_kind', "TEXT NOT NULL DEFAULT 'schedule'");
+      addColumnIfMissing(db, 'scheduled_prompts', 'event_name', 'TEXT');
     },
   },
 ];

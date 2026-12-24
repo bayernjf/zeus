@@ -13,6 +13,7 @@ import type { RuntimeCommandPolicy } from '../../execution/apollo/agent-runtime/
 import { describeRateLimit, detectRateLimit } from '../../execution/apollo/agent-runtime/rate-limit.js';
 import { classifyRunFailure, RunFailure } from './run-failure.js';
 import type { ScheduledPrompt } from './scheduled-prompts.js';
+import { composeEventInstruction, type ScheduledEvent } from './scheduled-triggers.js';
 
 export interface PromptSpawnResult {
   exitCode: number | null;
@@ -99,14 +100,19 @@ export function stripRuntimeBanner(output: string): string {
 }
 
 export interface PromptExecutor {
-  run(prompt: ScheduledPrompt): Promise<PromptRunResult>;
+  /**
+   * Run one prompt. `context` is the event that woke it (trigger model v2);
+   * when present it is appended to the instruction so the runtime knows what
+   * it is answering about.
+   */
+  run(prompt: ScheduledPrompt, context?: ScheduledEvent): Promise<PromptRunResult>;
 }
 
 export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_PROMPT_RUN_TIMEOUT_MS;
   const now = deps.now ?? (() => new Date());
 
-  async function attempt(runtime: string, prompt: ScheduledPrompt): Promise<PromptRunResult> {
+  async function attempt(runtime: string, prompt: ScheduledPrompt, context?: ScheduledEvent): Promise<PromptRunResult> {
     const adapter = deps.resolveAdapter(runtime);
     if (!adapter) {
       throw new RunFailure(
@@ -120,8 +126,12 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
     const dir = join(deps.runsRoot, prompt.id, startedAt.toISOString().replace(/[:.]/g, '-'));
     mkdirSync(dir, { recursive: true });
 
-    const argv = adapter.buildCommand(prompt.prompt, dir);
-    adapter.materialize?.(prompt.prompt, dir);
+    // An event trigger tells the runtime *what* woke it; the operator's
+    // sentence stays the first thing in the instruction.
+    const instruction = context ? composeEventInstruction(prompt.prompt, context) : prompt.prompt;
+
+    const argv = adapter.buildCommand(instruction, dir);
+    adapter.materialize?.(instruction, dir);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -158,16 +168,16 @@ export function createPromptExecutor(deps: PromptExecutorDeps): PromptExecutor {
   }
 
   return {
-    async run(prompt: ScheduledPrompt): Promise<PromptRunResult> {
+    async run(prompt: ScheduledPrompt, context?: ScheduledEvent): Promise<PromptRunResult> {
       const primary = (prompt.runtime ?? '').trim() || deps.defaultRuntime;
       try {
-        return await attempt(primary, prompt);
+        return await attempt(primary, prompt, context);
       } catch (error) {
         const fallback = (deps.fallbackRuntime ?? '').trim();
         const retryable = error instanceof PromptRateLimited && fallback.length > 0 && fallback !== primary;
         if (!retryable) throw error;
         try {
-          return await attempt(fallback, prompt);
+          return await attempt(fallback, prompt, context);
         } catch (second) {
           const first = error instanceof Error ? error.message : String(error);
           const next = second instanceof Error ? second.message : String(second);

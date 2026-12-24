@@ -18,8 +18,19 @@ import {
   type ScheduledPrompt,
   type UpdateScheduledPromptInput,
 } from '../org/scheduled-prompts.js';
+import {
+  normalizeEventName,
+  normalizeTriggerKind,
+  type ScheduledTriggerKind,
+} from '../org/scheduled-triggers.js';
 
 type Row = Record<string, unknown>;
+
+/**
+ * How one run came about. `manual` is an operator pressing "run now" and
+ * `event` is a domain event waking the prompt; neither is the wall clock.
+ */
+export type ScheduledPromptRunTrigger = 'schedule' | 'manual' | 'event';
 
 const parseWeekdays = (value: unknown): number[] | undefined => {
   if (typeof value !== 'string' || value === '') return undefined;
@@ -57,6 +68,8 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     assignee: String(row.assignee),
     repo: optionalText(row.repo),
     runtime: optionalText(row.runtime),
+    triggerKind: row.trigger_kind === 'event' ? 'event' : 'schedule',
+    eventName: optionalText(row.event_name),
     hourLocal: Number(row.hour_local),
     minuteLocal: Number(row.minute_local),
     timezone: String(row.timezone),
@@ -89,7 +102,7 @@ export interface ScheduledPromptRun {
   output?: string | undefined;
   runtime?: string | undefined;
   durationMs?: number | undefined;
-  trigger: 'schedule' | 'manual';
+  trigger: ScheduledPromptRunTrigger;
 }
 
 export interface RecordRunInput {
@@ -102,7 +115,7 @@ export interface RecordRunInput {
   output?: string | undefined;
   runtime?: string | undefined;
   durationMs?: number | undefined;
-  trigger: 'schedule' | 'manual';
+  trigger: ScheduledPromptRunTrigger;
 }
 
 export interface ScheduledPromptStore {
@@ -144,6 +157,30 @@ function newId(now: Date): string {
   return `sp-${now.getTime().toString(36)}-${counter.toString(36).padStart(4, '0')}`;
 }
 
+/**
+ * The event name a patched prompt ends up with.
+ *
+ * Switching the trigger type has to move the name with it: a prompt that turns
+ * into an event prompt without a name would never fire, and one that turns
+ * back into a schedule prompt would keep a name nothing reads.
+ */
+function resolveEventName(
+  current: ScheduledPrompt,
+  patch: UpdateScheduledPromptInput,
+  triggerKind: ScheduledTriggerKind,
+): string | undefined {
+  if (patch.eventName === null) {
+    if (triggerKind === 'event') throw new Error('eventName is required for event triggers');
+    return undefined;
+  }
+  if (patch.eventName !== undefined) return normalizeEventName(patch.eventName, triggerKind);
+  if (triggerKind !== current.triggerKind) {
+    if (triggerKind === 'event') throw new Error('eventName is required for event triggers');
+    return undefined;
+  }
+  return current.eventName;
+}
+
 function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput): Omit<ScheduledPrompt, 'id' | 'createdAt' | 'updatedAt'> {
   const name = patch.name === undefined ? current.name : String(patch.name).trim();
   if (name === '') throw new Error('name is required');
@@ -172,6 +209,10 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     throw new Error('minuteLocal must be an integer between 0 and 59');
   }
 
+  const triggerKind = patch.triggerKind === undefined
+    ? current.triggerKind
+    : normalizeTriggerKind(patch.triggerKind);
+
   return {
     organizationId: current.organizationId,
     name,
@@ -179,6 +220,8 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     assignee,
     repo,
     runtime,
+    triggerKind,
+    eventName: resolveEventName(current, patch, triggerKind),
     hourLocal,
     minuteLocal,
     timezone: patch.timezone === undefined ? current.timezone : normalizeTimezone(patch.timezone),
@@ -254,11 +297,12 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
       .prepare(
         `INSERT INTO scheduled_prompts (
           id, organization_id, name, prompt, assignee, repo, runtime,
+          trigger_kind, event_name,
           hour_local, minute_local, timezone, weekdays_json, enabled,
           group_name, tags_json, skip_holidays,
           last_fired_key, last_fired_at, last_card_id, last_error,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
       )
       .run(
         prompt.id,
@@ -268,6 +312,8 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         prompt.assignee,
         prompt.repo ?? null,
         prompt.runtime ?? null,
+        prompt.triggerKind,
+        prompt.eventName ?? null,
         prompt.hourLocal,
         prompt.minuteLocal,
         prompt.timezone,
@@ -291,6 +337,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
       .prepare(
         `UPDATE scheduled_prompts SET
           name = ?, prompt = ?, assignee = ?, repo = ?, runtime = ?,
+          trigger_kind = ?, event_name = ?,
           hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?,
           enabled = ?, group_name = ?, tags_json = ?, skip_holidays = ?,
           last_fired_key = ?, last_fired_at = ?, last_card_id = ?,
@@ -303,6 +350,8 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         next.assignee,
         next.repo ?? null,
         next.runtime ?? null,
+        next.triggerKind,
+        next.eventName ?? null,
         next.hourLocal,
         next.minuteLocal,
         next.timezone,
@@ -444,7 +493,7 @@ function runFromRow(row: Row): ScheduledPromptRun {
     output: optionalText(row.output),
     runtime: optionalText(row.runtime),
     durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
-    trigger: row.trigger === 'manual' ? 'manual' : 'schedule',
+    trigger: row.trigger === 'manual' ? 'manual' : row.trigger === 'event' ? 'event' : 'schedule',
   };
 }
 

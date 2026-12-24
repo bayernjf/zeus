@@ -146,6 +146,9 @@ ${ZEUS_FAVICON_LINK}
   #editor .editor-modal { width: min(680px, 100%); max-height: calc(100dvh - 10vh - 4px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
   #editor .editor-head { flex: none; padding: 22px 22px 0; }
   #editor .editor-head .hint { margin-bottom: 12px; }
+  /* The trigger switch hides the clock fields; an explicit rule keeps the
+     attribute from being overridden by any future display declaration. */
+  #e-when[hidden], #e-event-field[hidden] { display: none; }
   #editor .editor-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 6px; }
   #editor .editor-modal > .actions { flex: none; margin-top: 0; padding: 12px 22px 18px; border-top: 1px solid var(--line-soft); background: var(--panel); }
   .pre {
@@ -301,6 +304,19 @@ ${ZEUS_FAVICON_LINK}
       <div class="field"><label for="e-tags" data-en="Tags (optional, comma-separated)">标签（可选，逗号分隔）</label><input id="e-tags" placeholder="例如：英语, 每日" data-en-ph="e.g. English, daily"></div>
     </div>
     <div class="field">
+      <label for="e-trigger" data-en="Trigger">触发方式</label>
+      <select id="e-trigger">
+        <option value="schedule" data-en="At a time (daily / weekly)">定时（按时间）</option>
+        <option value="event" data-en="On an event">事件（按事件）</option>
+      </select>
+    </div>
+    <div class="field" id="e-event-field" hidden>
+      <label for="e-event" data-en="Event">事件</label>
+      <select id="e-event"></select>
+      <p class="hint" id="e-event-hint"></p>
+    </div>
+    <div id="e-when">
+    <div class="field">
       <label for="e-nl" data-en="Describe the time in one sentence (optional, fills time and repeat below)">用一句话说时间（可选，会回填下面的时间与重复）</label>
       <div class="nl">
         <input id="e-nl" aria-label="用一句话说时间" data-en-aria="Describe the time in one sentence" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点" data-en-ph="Every day at 8pm / Weekdays at 9:00 / Mon Wed Fri 20:00 / 9am New York time">
@@ -337,6 +353,7 @@ ${ZEUS_FAVICON_LINK}
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="e-holidays"> <span data-en="Skip Chinese public holidays (follows the State Council calendar: no run on holidays, runs on make-up workdays)">跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</span></label>
+    </div>
     </div>
     <div class="field">
       <label for="e-runtime" data-en="Runtime (who answers)">运行时（谁来回答）</label>
@@ -422,6 +439,7 @@ ${ZEUS_FAVICON_LINK}
   var state = {
     prompts: [],
     runtimes: [],
+    events: [],
     runs: [],
     orgs: Array.isArray(window.__ZEUS_BOARD_ORGS__) ? window.__ZEUS_BOARD_ORGS__ : [],
     orgId: '',
@@ -577,6 +595,8 @@ ${ZEUS_FAVICON_LINK}
     }
   }
   function timeLabel(p) {
+    // An event prompt has no wall clock; its label is the event it waits for.
+    if (p.triggerKind === 'event') return T('事件 · ', 'Event · ') + eventLabel(p.eventName);
     var hh = String(p.hourLocal).padStart(2, '0');
     var mm = String(p.minuteLocal).padStart(2, '0');
     var days = p.weekdays || [];
@@ -589,6 +609,43 @@ ${ZEUS_FAVICON_LINK}
   function parseTagsInput(raw) {
     return String(raw || '').split(/[,，]/).map(function (item) { return item.trim(); })
       .filter(function (item) { return item.length > 0; });
+  }
+  // The catalog is server-owned; the page only remembers which name is which.
+  function eventLabel(name) {
+    var found = state.events.filter(function (event) { return event.name === name; })[0];
+    if (found) return found.label;
+    return name || T('事件', 'event');
+  }
+  function fillEventOptions(selected) {
+    var select = document.getElementById('e-event');
+    select.textContent = '';
+    state.events.forEach(function (event) {
+      var option = document.createElement('option');
+      option.value = event.name;
+      option.textContent = event.label;
+      select.append(option);
+    });
+    if (selected && Array.prototype.some.call(select.options, function (opt) { return opt.value === selected; })) {
+      select.value = selected;
+    }
+    updateEventHint();
+  }
+  function updateEventHint() {
+    var select = document.getElementById('e-event');
+    var hint = document.getElementById('e-event-hint');
+    if (!hint) return;
+    var found = state.events.filter(function (event) { return event.name === select.value; })[0];
+    hint.textContent = found ? found.description : '';
+  }
+  // Time fields and the event picker are mutually exclusive: a prompt waits
+  // either for a moment or for something that happened, never both.
+  function applyTriggerVisibility() {
+    var kind = document.getElementById('e-trigger').value;
+    var when = document.getElementById('e-when');
+    var eventField = document.getElementById('e-event-field');
+    if (when) when.hidden = kind === 'event';
+    if (eventField) eventField.hidden = kind !== 'event';
+    if (kind === 'event') updateEventHint();
   }
   function renderFilterChips(hostId, kind, all, current) {
     var host = document.getElementById(hostId);
@@ -737,8 +794,10 @@ ${ZEUS_FAVICON_LINK}
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
           '<div class="row-meta">' +
             '<span><b>' + esc(timeLabel(p)) + '</b></span>' +
-            '<span>' + esc(p.timezone) + '</span>' +
-            '<span>' + (p.nextRunAt ? T('下次 ', 'Next ') + '<b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : T('已暂停', 'Paused')) + '</span>' +
+            (p.triggerKind === 'event'
+              ? '<span>' + T('事件触发，无下次时间', 'Event trigger, no next time') + '</span>'
+              : '<span>' + esc(p.timezone) + '</span>' +
+                '<span>' + (p.nextRunAt ? T('下次 ', 'Next ') + '<b>' + esc(fmtInZone(p.nextRunAt, p.timezone)) + '</b>' : T('已暂停', 'Paused')) + '</span>') +
             '<span>' + T('运行时 ', 'Runtime ') + esc(p.runtime || T('默认', 'default')) + '</span>' +
             tagsHtml +
           '</div>' +
@@ -766,6 +825,9 @@ ${ZEUS_FAVICON_LINK}
     return api('/api/v1/scheduled-prompts' + orgQuery()).then(function (body) {
       state.prompts = (body && body.prompts) || [];
       if (body && body.runtimes && body.runtimes.length) state.runtimes = body.runtimes;
+      // The event catalog ships with the list, so the editor offers the events
+      // the server actually knows instead of names hard-coded in the page.
+      if (body && body.events) state.events = body.events;
       render();
     });
   }
@@ -815,6 +877,8 @@ ${ZEUS_FAVICON_LINK}
       tz: document.getElementById('e-tz').value,
       days: state.daily ? [] : state.days.slice(),
       holidays: document.getElementById('e-holidays').checked,
+      trigger: document.getElementById('e-trigger').value,
+      event: document.getElementById('e-event').value,
       runtime: document.getElementById('e-runtime').value,
       nl: document.getElementById('e-nl').value
     });
@@ -860,6 +924,11 @@ ${ZEUS_FAVICON_LINK}
     state.days = prompt && prompt.weekdays ? prompt.weekdays.slice() : [];
     state.daily = state.days.length === 0;
     syncDayButtons();
+    // Trigger model v2: schedule keeps the clock, event waits for an event.
+    var kind = prompt && prompt.triggerKind === 'event' ? 'event' : 'schedule';
+    document.getElementById('e-trigger').value = kind;
+    fillEventOptions(prompt && prompt.eventName ? prompt.eventName : '');
+    applyTriggerVisibility();
     fillRuntimeOptions(prompt && prompt.runtime ? prompt.runtime : '');
     document.getElementById('e-nl').value = '';
     setEditorError('', null);
@@ -902,6 +971,7 @@ ${ZEUS_FAVICON_LINK}
   function save() {
     var name = document.getElementById('e-name').value.trim();
     var prompt = document.getElementById('e-prompt').value.trim();
+    var kind = document.getElementById('e-trigger').value === 'event' ? 'event' : 'schedule';
     var time = document.getElementById('e-time').value || '20:00';
     var parts = time.split(':');
     var body = {
@@ -909,6 +979,10 @@ ${ZEUS_FAVICON_LINK}
       name: name,
       prompt: prompt,
       runtime: document.getElementById('e-runtime').value || undefined,
+      triggerKind: kind,
+      // An event prompt names its event; a schedule prompt must not (the
+      // server rejects an event name on a clock prompt).
+      eventName: kind === 'event' ? document.getElementById('e-event').value : null,
       hourLocal: Number(parts[0]),
       minuteLocal: Number(parts[1]),
       timezone: document.getElementById('e-tz').value,
@@ -920,6 +994,7 @@ ${ZEUS_FAVICON_LINK}
     setEditorError('', null);
     if (!name) { setEditorError(T('名称不能为空', 'Name is required'), 'e-name'); return; }
     if (!prompt) { setEditorError(T('指令不能为空', 'Instruction is required'), 'e-prompt'); return; }
+    if (kind === 'event' && !body.eventName) { setEditorError(T('请选择事件', 'Pick an event'), 'e-event'); return; }
     if (!state.daily && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
@@ -1037,7 +1112,9 @@ ${ZEUS_FAVICON_LINK}
           when.textContent = fmtInZone(run.firedAt, prompt.timezone);
           var tag = document.createElement('span');
           tag.className = 'tag' + (run.trigger === 'manual' ? ' manual' : '');
-          tag.textContent = run.trigger === 'manual' ? T('手动', 'Manual') : T('定时', 'Scheduled');
+          tag.textContent = run.trigger === 'manual'
+            ? T('手动', 'Manual')
+            : run.trigger === 'event' ? T('事件', 'Event') : T('定时', 'Scheduled');
           row.append(when, tag);
           if (run.output || run.error) {
             var link = document.createElement('a');
@@ -1203,7 +1280,7 @@ ${ZEUS_FAVICON_LINK}
       state.currentRunId = run.id;
       document.getElementById('r-export').disabled = false;
       document.getElementById('r-meta').textContent =
-        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? T('手动', 'Manual') : T('定时', 'Scheduled')) +
+        fmtInZone(run.firedAt, prompt.timezone) + ' · ' + (run.trigger === 'manual' ? T('手动', 'Manual') : run.trigger === 'event' ? T('事件', 'Event') : T('定时', 'Scheduled')) +
         (run.runtime ? ' · ' + run.runtime : '') +
         (run.durationMs != null ? ' · ' + Math.round(run.durationMs / 1000) + T(' 秒', 's') : '');
       state.currentOutput = run.output || '';
@@ -1246,6 +1323,8 @@ ${ZEUS_FAVICON_LINK}
     document.getElementById('new-btn').addEventListener('click', function () { openEditor(null, this); });
     document.getElementById('e-cancel').addEventListener('click', requestCloseEditor);
     document.getElementById('e-save').addEventListener('click', save);
+    document.getElementById('e-trigger').addEventListener('change', applyTriggerVisibility);
+    document.getElementById('e-event').addEventListener('change', updateEventHint);
     ['e-name', 'e-prompt'].forEach(function (id) {
       var field = document.getElementById(id);
       if (!field) return;
