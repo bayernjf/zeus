@@ -15,6 +15,7 @@ import {
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
 import { cnCalendarCovers } from './cn-work-calendar.js';
 import type { ScheduledEvent } from './scheduled-triggers.js';
+import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 /** What one fire produced: the runtime's answer, not a card. */
@@ -36,11 +37,19 @@ export type ScheduledPromptFire = (
 export interface ScheduledPromptTickResult {
   fired: { id: string; name: string; runtime?: string | undefined; chars: number }[];
   failed: { id: string; name: string; error: string; failureKind: RunFailureKind }[];
+  /** Prompts left alone because a fire for them was already running. */
+  skipped: { id: string; name: string }[];
 }
 
 export interface ScheduledPromptRunnerDeps {
   store: ScheduledPromptStore;
   fire: ScheduledPromptFire;
+  /**
+   * One fire per prompt at a time. When a prompt is already running (here or
+   * in another process), this tick leaves it alone: the same window is still
+   * open, so the next tick picks it up.
+   */
+  guard?: ScheduledFireGuard | undefined;
   onError?: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
   /**
    * Warn sink for a `skipHolidays` prompt whose local year has no statutory
@@ -60,6 +69,7 @@ export const DEFAULT_PROMPT_TICK_MS = 30_000;
 export class ScheduledPromptRunner {
   private readonly store: ScheduledPromptStore;
   private readonly fire: ScheduledPromptFire;
+  private readonly guard: ScheduledFireGuard | undefined;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
   private readonly onCalendarCoverageGap: ((message: string) => void) | undefined;
   private readonly clock: () => Date;
@@ -74,6 +84,7 @@ export class ScheduledPromptRunner {
   constructor(deps: ScheduledPromptRunnerDeps) {
     this.store = deps.store;
     this.fire = deps.fire;
+    this.guard = deps.guard;
     this.onError = deps.onError;
     this.onCalendarCoverageGap = deps.onCalendarCoverageGap;
     this.clock = deps.clock ?? (() => new Date());
@@ -106,7 +117,7 @@ export class ScheduledPromptRunner {
 
   /** Evaluate every enabled prompt once. Safe to call concurrently. */
   async tick(now: Date = this.clock()): Promise<ScheduledPromptTickResult> {
-    const result: ScheduledPromptTickResult = { fired: [], failed: [] };
+    const result: ScheduledPromptTickResult = { fired: [], failed: [], skipped: [] };
     if (this.running) return result;
     this.running = true;
     try {
@@ -114,6 +125,12 @@ export class ScheduledPromptRunner {
       this.warnCalendarCoverageGap(all, now);
       const due = all.filter(prompt => isDue(prompt, now));
       for (const prompt of due) {
+        // One fire per prompt: a prompt that is already running is left for
+        // the next tick. Its window is still open, so nothing is lost.
+        if (this.guard && !this.guard.claim(prompt)) {
+          result.skipped.push({ id: prompt.id, name: prompt.name });
+          continue;
+        }
         const key = fireKey(prompt, now);
         const at = now.toISOString();
         // The run row goes down as `running` before the runtime is spawned, so
@@ -153,6 +170,7 @@ export class ScheduledPromptRunner {
           this.onError?.(prompt, error);
         } finally {
           this.store.clearRunning(prompt.id);
+          this.guard?.release(prompt.id);
         }
       }
     } finally {

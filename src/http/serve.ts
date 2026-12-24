@@ -122,6 +122,7 @@ import { SqliteScheduledPromptStore } from '../core/persistence/sqlite-scheduled
 import { MemoryScheduledPromptStore } from '../core/persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
 import { ScheduledEventTrigger } from '../core/org/scheduled-event-trigger.js';
+import { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
 import { boardStatusEvent } from '../core/org/scheduled-board-events.js';
 import type { ScheduledEvent } from '../core/org/scheduled-triggers.js';
 import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
@@ -978,9 +979,14 @@ async function main(): Promise<void> {
         });
         const fire = (prompt: ScheduledPrompt, context?: ScheduledEvent) =>
           promptExecutor.run(prompt, context);
+        // One fire per prompt at a time, shared by the clock, the events and
+        // the manual button: the runtime CLI serializes concurrent calls
+        // anyway, and a silent queue is worse than an explicit refusal.
+        const fireGuard = new ScheduledFireGuard();
         scheduledPrompts = {
           store: scheduledStore,
           fire,
+          guard: fireGuard,
           defaultOrganizationId,
           runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
         };
@@ -990,6 +996,7 @@ async function main(): Promise<void> {
         const eventTrigger = new ScheduledEventTrigger({
           store: scheduledStore,
           fire,
+          guard: fireGuard,
           onError: (prompt, error) =>
             log.error('scheduled-event', 'fire failed', {
               id: prompt.id,
@@ -1014,6 +1021,7 @@ async function main(): Promise<void> {
         scheduledPromptRunner = new ScheduledPromptRunner({
           store: scheduledStore,
           fire,
+          guard: fireGuard,
           onError: (prompt, error) =>
             log.error('scheduled-prompt', 'fire failed', {
               id: prompt.id,

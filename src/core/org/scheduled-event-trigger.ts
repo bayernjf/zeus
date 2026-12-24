@@ -16,12 +16,19 @@
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
 import type { ScheduledPrompt } from './scheduled-prompts.js';
 import { eventKey, type ScheduledEvent } from './scheduled-triggers.js';
+import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptFire } from './scheduled-prompt-runner.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 export interface ScheduledEventTriggerDeps {
   store: ScheduledPromptStore;
   fire: ScheduledPromptFire;
+  /**
+   * One fire per prompt at a time. An event that arrives while the prompt is
+   * still running is dropped, not queued: the runtime CLI would only make the
+   * operator wait longer.
+   */
+  guard?: ScheduledFireGuard | undefined;
   /** Failure sink; the source path must not learn about a failed fire. */
   onError?: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
   /**
@@ -36,6 +43,8 @@ export interface ScheduledEventTriggerDeps {
 export interface ScheduledEventTriggerResult {
   fired: { id: string; name: string; event: string; chars: number }[];
   failed: { id: string; name: string; event: string; error: string; failureKind: RunFailureKind }[];
+  /** Prompts left alone because a fire for them was already running. */
+  skipped: { id: string; name: string; event: string }[];
 }
 
 /** Default size of the in-process dedupe window. */
@@ -44,6 +53,7 @@ export const DEFAULT_EVENT_KEY_WINDOW = 500;
 export class ScheduledEventTrigger {
   private readonly store: ScheduledPromptStore;
   private readonly fire: ScheduledPromptFire;
+  private readonly guard: ScheduledFireGuard | undefined;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
   private readonly recentKeyLimit: number;
   /**
@@ -56,6 +66,7 @@ export class ScheduledEventTrigger {
   constructor(deps: ScheduledEventTriggerDeps) {
     this.store = deps.store;
     this.fire = deps.fire;
+    this.guard = deps.guard;
     this.onError = deps.onError;
     this.recentKeyLimit =
       deps.recentKeyLimit !== undefined && Number.isFinite(deps.recentKeyLimit) && deps.recentKeyLimit > 0
@@ -90,13 +101,20 @@ export class ScheduledEventTrigger {
    * turn into an error just because one prompt's runtime was throttled.
    */
   async handle(event: ScheduledEvent): Promise<ScheduledEventTriggerResult> {
-    const result: ScheduledEventTriggerResult = { fired: [], failed: [] };
+    const result: ScheduledEventTriggerResult = { fired: [], failed: [], skipped: [] };
     const key = eventKey(event);
     for (const prompt of this.matching(event)) {
       // Same occurrence, already handled: either this process saw it, or the
       // prompt row remembers it from before a restart.
       const handled = `${prompt.id}::${key}`;
       if (this.recentKeys.has(handled) || prompt.lastFiredKey === key) continue;
+      // One fire per prompt: a prompt that is still running does not take a
+      // second one. The occurrence is dropped rather than queued — the CLI
+      // would only make the operator wait longer.
+      if (this.guard && !this.guard.claim(prompt)) {
+        result.skipped.push({ id: prompt.id, name: prompt.name, event: event.name });
+        continue;
+      }
       this.recentKeys.add(handled);
       this.trimRecentKeys();
       // Same as the clock path: the row lands as `running` before the runtime
@@ -135,6 +153,7 @@ export class ScheduledEventTrigger {
         this.onError?.(prompt, error);
       } finally {
         this.store.clearRunning(prompt.id);
+        this.guard?.release(prompt.id);
       }
     }
     return result;

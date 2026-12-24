@@ -835,9 +835,28 @@ ${ZEUS_FAVICON_LINK}
       // the server actually knows instead of names hard-coded in the page.
       if (body && body.events) state.events = body.events;
       render();
+      syncRunningPoll();
     });
   }
   function boot() { return loadPrompts(); }
+
+  // A run that is working is only interesting while it works. The page polls
+  // the list while some prompt is running, so the answer appears without the
+  // operator reloading, and stops polling as soon as nothing is running.
+  var runningPoll = null;
+  function syncRunningPoll() {
+    var busy = state.prompts.some(function (p) { return !!p.runningSince; });
+    if (busy && runningPoll === null) {
+      runningPoll = setTimeout(function () {
+        runningPoll = null;
+        loadPrompts().then(syncRunningPoll);
+      }, 3000);
+    }
+    if (!busy && runningPoll !== null) {
+      clearTimeout(runningPoll);
+      runningPoll = null;
+    }
+  }
 
   // The registry is the source of truth for what can answer; the list route
   // ships its ids so the editor never invents a runtime the server cannot spawn.

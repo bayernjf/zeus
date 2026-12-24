@@ -20,6 +20,7 @@ import { nextRunAt, parseScheduleText } from '../core/org/scheduled-prompts.js';
 import { SCHEDULED_EVENTS } from '../core/org/scheduled-triggers.js';
 import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS, classifyRunFailure } from '../core/org/run-failure.js';
 import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
+import type { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
 
 export interface ScheduledPromptDeps {
   store: ScheduledPromptStore;
@@ -27,6 +28,11 @@ export interface ScheduledPromptDeps {
   defaultOrganizationId: string;
   /** Runtime ids the editor offers; the registry is the source of truth. */
   runtimes?: (() => string[]) | undefined;
+  /**
+   * One fire per prompt at a time. A manual run on a prompt that is already
+   * running is refused (409) instead of queueing behind the other fire.
+   */
+  guard?: ScheduledFireGuard | undefined;
 }
 
 /**
@@ -164,6 +170,14 @@ export async function runScheduledPromptRoute(
     return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
   }
   const wait = ((request.body ?? {}) as { wait?: unknown }).wait === true;
+  // One fire per prompt: a second run on a busy prompt would queue behind the
+  // first one and make the operator wait for an answer they did not ask for.
+  if (deps.guard && !deps.guard.claim(prompt)) {
+    return reply.code(409).send({
+      code: 'SCHEDULED_PROMPT_RUNNING',
+      message: '这个任务正在跑，等它结束再手动跑一次',
+    });
+  }
   const firedAt = new Date().toISOString();
 
   const runOnce = async (): Promise<{ ok: boolean; run: unknown; error?: string }> => {
@@ -197,6 +211,7 @@ export async function runScheduledPromptRoute(
       return { ok: false, run: deps.store.getRun(prompt.id, run.id) ?? run, error: message };
     } finally {
       deps.store.clearRunning(prompt.id);
+      deps.guard?.release(prompt.id);
     }
   };
 
