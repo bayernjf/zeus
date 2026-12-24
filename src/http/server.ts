@@ -22,9 +22,6 @@ import type { MetricsHistory } from '../observability/metrics-history.js';
 import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from '../observability/prometheus.js';
 import type { SkillRegistry } from '../skills/registry.js';
 import type { MentorshipLedger } from '../skills/mentor.js';
-import type { CompetencyCheck, MentorshipStatus } from '../skills/mentor.js';
-import type { SkillStatus } from '../skills/types.js';
-import { skillSpecInputFrom } from '../skills/spec-input.js';
 import { ConnectorError, type ConnectorRegistry } from '../mcp/connectors.js';
 import type { ConnectorStatus } from '../mcp/types.js';
 import type { DecisionBackend, DecisionBackendKind } from '../decision/types.js';
@@ -174,7 +171,7 @@ import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
 import type { IntentArchiveLookup, RetentionMode } from '../state/archive.js';
 import type { MemoryStore } from '../memory/memory-store.js';
-import type { OperatorWriteGrant, DataDomainActor, DataDomainStore } from '../dataDomain/types.js';
+import type { DataDomainActor, DataDomainStore } from '../dataDomain/types.js';
 import { DataDomainError } from '../dataDomain/types.js';
 import { createDataDomainMcpHandler, JSONRPC_VERSION, type DataDomainMcpActor } from '../dataDomain/mcp.js';
 import { createRuntimeToolsMcpHandler, RUNTIME_MCP_PROTOCOL_VERSION, type RuntimeMcpActor } from '../mcp/runtime-tools.js';
@@ -207,43 +204,29 @@ import {
 import { WatchError, type WatchRegistry, type WatchTickReport } from '../watch/watch.js';
 import { formatTenant } from '../dataDomain/tenant.js';
 import { DomainError } from '../util/domain-error.js';
-import { buildDiariesFromState } from '../diary/from-memory.js';
-import { exportDiary, persistDiary } from '../diary/persist.js';
-import { reconcileMemoryStates } from '../memory/reconcile.js';
-import { factId } from '../memory/consolidate.js';
-import { sha256Hex } from '../util/crypto.js';
-import type { MemoryEvent, MemoryState } from '../memory/types.js';
 import {
   buildActor,
   constantTimeEqual,
   error,
-  isCheckList,
-  isLessonList,
   isNonEmptyString,
-  isPlainObject,
   isSafeMethod,
-  isValidDate,
-  mapCatalogueError,
   mapConnectorError,
   mapDataDomainQueryError,
-  mapDiaryError,
   mapGrantError,
   mapInboundFanOutState,
   mapRuntimeError,
-  memoryStateProblem,
   optionalNote,
-  optionalVersion,
   parseDagSpec,
   parseDataDomainSource,
-  parseDiarySelection,
   parsePositiveInt,
-  parseUnitInterval,
   readCookie,
   redactConnector,
-  retractionContext,
   validAggregation,
 } from './route-support.js';
 import { streamIntentProgress } from './sse.js';
+import * as memoryRoutes from './memory-routes.js';
+import * as diaryRoutes from './diary-routes.js';
+import * as skillsRoutes from './skills-routes.js';
 
 /**
  * HTTP service face (docs/design-http-transport.md): a thin Fastify adapter.
@@ -276,8 +259,6 @@ const ESCALATION_STATUSES: EscalationStatus[] = ['pending', 'approved', 'rejecte
 const ESCALATION_KINDS: EscalationKind[] = ['task-input', 'intent-conflict', 'memory-dispute', 'delegation-limit'];
 /** E4.11: the terminal states a push callback may land. */
 const VALID_TASK_STATES = new Set<TaskState>(['submitted', 'working', 'input-required', 'completed', 'failed', 'canceled']);
-const SKILL_STATUSES: SkillStatus[] = ['active', 'deprecated', 'uninstalled'];
-const MENTORSHIP_STATUSES: MentorshipStatus[] = ['teaching', 'certified', 'failed', 'dismissed'];
 const CONNECTOR_STATUSES: ConnectorStatus[] = ['declared', 'connected', 'revoked'];
 export type HttpDeps = {
   registry: ExecutorRegistry;
@@ -1926,161 +1907,39 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // events, facts and hybrid recall, exercises the right to be forgotten and
       // checks the fact source's integrity. There is no fact write route — facts
       // change only through consolidation, so this face is read + retract.
-      app.get('/api/memory/events', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { dataDomainId?: unknown; runId?: unknown };
-        if (!isNonEmptyString(query.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'query.dataDomainId is required');
-        }
-        if (query.runId !== undefined && !isNonEmptyString(query.runId)) {
-          return error(reply, 400, 'invalid_request', 'query.runId must be a string');
-        }
-        return { events: deps.memoryStore!.read(query.dataDomainId, query.dataDomainId, query.runId) };
-      });
+      app.get('/api/memory/events', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.listEvents(deps, request, reply));
 
-      app.get('/api/memory/facts', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { dataDomainId?: unknown };
-        if (!isNonEmptyString(query.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'query.dataDomainId is required');
-        }
-        return { facts: deps.memoryStore!.facts(query.dataDomainId, query.dataDomainId) };
-      });
+      app.get('/api/memory/facts', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.listFacts(deps, request, reply));
 
       // Offline replay of one run: its events plus every fact whose provenance
       // cites one of them. Read-only, and still bound to a single dataDomain.
-      app.get('/api/memory/replay', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { dataDomainId?: unknown; runId?: unknown };
-        if (!isNonEmptyString(query.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'query.dataDomainId is required');
-        }
-        if (!isNonEmptyString(query.runId)) {
-          return error(reply, 400, 'invalid_request', 'query.runId is required');
-        }
-        return deps.memoryStore!.replay(query.dataDomainId, query.runId);
-      });
+      app.get('/api/memory/replay', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.replay(deps, request, reply));
 
       // Hybrid BM25 + vector recall over the dataDomain's live facts. The index is a
       // derived artifact, rebuilt from the fact source on demand.
-      app.get('/api/memory/recall', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { dataDomainId?: unknown; q?: unknown; limit?: unknown; alpha?: unknown };
-        if (!isNonEmptyString(query.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'query.dataDomainId is required');
-        }
-        if (!isNonEmptyString(query.q)) {
-          return error(reply, 400, 'invalid_request', 'query.q is required');
-        }
-        const limit = query.limit === undefined ? undefined : parsePositiveInt(query.limit);
-        if (query.limit !== undefined && limit === undefined) {
-          return error(reply, 400, 'invalid_request', 'query.limit must be a positive integer');
-        }
-        const alpha = query.alpha === undefined ? undefined : parseUnitInterval(query.alpha);
-        if (query.alpha !== undefined && alpha === undefined) {
-          return error(reply, 400, 'invalid_request', 'query.alpha must be a number in [0,1]');
-        }
-        const hits = await deps.memoryStore!.searchRecall(query.dataDomainId, query.dataDomainId, query.q, {
-          ...(limit !== undefined ? { limit } : {}),
-          ...(alpha !== undefined ? { alpha } : {}),
-        });
-        return { hits };
-      });
+      app.get('/api/memory/recall', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.recall(deps, request, reply));
 
       // Right to be forgotten: facts become retracted, leave the recall index
       // immediately and gain a tombstone. Unknown / already-retracted facts are
       // a no-op, so a repeated request is safe.
-      app.post('/api/memory/retract', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as {
-          dataDomainId?: unknown; factIds?: unknown; reason?: unknown; requestedBy?: unknown;
-        };
-        if (!isNonEmptyString(body.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'body.dataDomainId is required');
-        }
-        if (!(Array.isArray(body.factIds) && body.factIds.length > 0 && body.factIds.every(isNonEmptyString))) {
-          return error(reply, 400, 'invalid_request', 'body.factIds must be a non-empty array of fact ids');
-        }
-        const context = retractionContext(body.reason, body.requestedBy);
-        if (!context) {
-          return error(reply, 400, 'invalid_request', 'body.reason and body.requestedBy are required');
-        }
-        const retractions = deps.memoryStore!.retractFacts(body.dataDomainId, body.factIds, context);
-        // A no-op retraction (unknown / already-retracted ids) changes no
-        // state; a real erasure is flushed before the answer so it survives a
-        // crash before the next periodic save.
-        if (retractions.length > 0) {
-          try {
-            await deps.persistState?.();
-          } catch (err) {
-            return error(
-              reply, 500, 'state_not_persisted',
-              `retraction applied in memory but the state flush failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
-        return { retractions };
-      });
+      app.post('/api/memory/retract', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.retract(deps, request, reply));
 
-      app.post('/api/memory/forget-subject', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as {
-          dataDomainId?: unknown; subject?: unknown; reason?: unknown; requestedBy?: unknown;
-        };
-        if (!isNonEmptyString(body.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'body.dataDomainId is required');
-        }
-        if (!isNonEmptyString(body.subject)) {
-          return error(reply, 400, 'invalid_request', 'body.subject is required');
-        }
-        const context = retractionContext(body.reason, body.requestedBy);
-        if (!context) {
-          return error(reply, 400, 'invalid_request', 'body.reason and body.requestedBy are required');
-        }
-        const retractions = deps.memoryStore!.forgetSubject(body.dataDomainId, body.subject, context);
-        if (retractions.length > 0) {
-          try {
-            await deps.persistState?.();
-          } catch (err) {
-            return error(
-              reply, 500, 'state_not_persisted',
-              `retraction applied in memory but the state flush failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
-        return { retractions };
-      });
+      app.post('/api/memory/forget-subject', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.forgetSubject(deps, request, reply));
 
-      app.get('/api/memory/retractions', { preHandler: requireBearer }, async () => ({
-        retractions: deps.memoryStore!.listRetractions(),
-      }));
+      app.get('/api/memory/retractions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.listRetractions(deps, request, reply));
 
       // Cross-section invariants over the current fact source; a non-empty
       // violation list means the derived recall index must not be trusted.
-      app.get('/api/memory/integrity', { preHandler: requireBearer }, async () => {
-        const violations = deps.memoryStore!.verifyIntegrity();
-        return { ok: violations.length === 0, violations };
-      });
+      app.get('/api/memory/integrity', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.checkIntegrity(deps, request, reply));
 
       // Drift reconciliation has two halves, and only one of them was reachable:
       // `integrity` runs verifyMemoryState on the live store, while
       // reconcileMemoryStates diffs two snapshots. Both sides of that diff come
       // from here - a snapshot taken now, or one restored from a backup - so an
       // operator can answer "what changed in the fact source since then".
-      app.get('/api/memory/snapshot', { preHandler: requireBearer }, async () => ({
-        capturedAt: now().toISOString(),
-        state: deps.memoryStore!.exportState(),
-      }));
+      app.get('/api/memory/snapshot', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.snapshot(deps, request, reply));
 
-      app.post('/api/memory/reconcile', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as { previous?: unknown; current?: unknown };
-        const previousProblem = memoryStateProblem(body.previous, 'body.previous');
-        if (previousProblem) return error(reply, 400, 'invalid_request', previousProblem);
-        if (body.current !== undefined) {
-          const problem = memoryStateProblem(body.current, 'body.current');
-          if (problem) return error(reply, 400, 'invalid_request', problem);
-        }
-        // Read-only on both sides: this never imports a state into the running
-        // runtime, so a stale snapshot cannot overwrite live facts.
-        return reconcileMemoryStates(
-          body.previous as MemoryState,
-          (body.current ?? deps.memoryStore!.exportState()) as MemoryState
-        );
-      });
+      app.post('/api/memory/reconcile', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.reconcile(deps, request, reply));
 
       // MemoryPort v1 §7 (ruling D-6): cross-agent consumer face. Mounted
       // only when ZEUS_MEMORY_SERVICE_TOKENS (namespace:token pairs) is
@@ -2112,257 +1971,25 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           (request as FastifyRequest & { memoryNamespace: string }).memoryNamespace = bound;
         };
 
-        const MEMORY_KINDS = ['preference', 'fact', 'decision', 'episodic'] as const;
 
-        app.post('/api/v1/memory/recall', { preHandler: requireMemoryServiceToken }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const namespace = (request as FastifyRequest & { memoryNamespace: string }).memoryNamespace;
-          const body = (request.body ?? {}) as { namespace?: unknown; query?: unknown; k?: unknown; kinds?: unknown };
-          if (body.namespace !== undefined && body.namespace !== namespace) {
-            return error(reply, 403, 'forbidden', 'body.namespace does not match the token-bound namespace');
-          }
-          if (!isNonEmptyString(body.query)) {
-            return error(reply, 400, 'invalid_request', 'body.query is required');
-          }
-          const k = body.k === undefined ? undefined : parsePositiveInt(body.k);
-          if (body.k !== undefined && k === undefined) {
-            return error(reply, 400, 'invalid_request', 'body.k must be a positive integer');
-          }
-          if (body.kinds !== undefined && !(Array.isArray(body.kinds) && body.kinds.every(isNonEmptyString))) {
-            return error(reply, 400, 'invalid_request', 'body.kinds must be an array of strings');
-          }
-          const hits = await deps.memoryStore!.searchRecall(namespace, namespace, body.query, {
-            ...(k !== undefined ? { limit: k } : {}),
-          });
-          const filtered = Array.isArray(body.kinds)
-            ? hits.filter(hit => (body.kinds as string[]).includes(hit.fact.kind ?? 'fact'))
-            : hits;
-          deps.memoryServiceAudit?.(
-            'memory-service-call',
-            `namespace=${namespace} action=recall queryHash=${sha256Hex(body.query).slice(0, 16)} hits=${filtered.length}`,
-          );
-          return {
-            hits: filtered.map(hit => ({
-              factId: hit.fact.factId,
-              kind: hit.fact.kind ?? 'fact',
-              subject: hit.fact.subject,
-              predicate: hit.fact.predicate,
-              object: hit.fact.object,
-              confidence: hit.fact.confidence,
-              score: Number(hit.score.toFixed(4)),
-              provenance: hit.fact.provenance,
-            })),
-          };
-        });
+        app.post('/api/v1/memory/recall', { preHandler: requireMemoryServiceToken }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.serviceRecall(deps, request, reply));
 
-        app.post('/api/v1/memory/remember', { preHandler: requireMemoryServiceToken }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const namespace = (request as FastifyRequest & { memoryNamespace: string }).memoryNamespace;
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (body.namespace !== undefined && body.namespace !== namespace) {
-            return error(reply, 403, 'forbidden', 'body.namespace does not match the token-bound namespace');
-          }
-          const kind = body.kind === undefined ? 'fact' : body.kind;
-          if (typeof kind !== 'string' || !(MEMORY_KINDS as readonly string[]).includes(kind)) {
-            return error(reply, 400, 'invalid_request', 'body.kind must be preference|fact|decision|episodic');
-          }
-          const importance = body.importance === undefined ? undefined : parseUnitInterval(body.importance);
-          if (body.importance !== undefined && importance === undefined) {
-            return error(reply, 400, 'invalid_request', 'body.importance must be a number in [0,1]');
-          }
-          // Contract §7 shape: { kind, content, importance? } lands as a
-          // single SPO claim rooted at the namespace; the SPO triple form is
-          // the structured alternative. provenance flows into the event refs.
-          let subject: string;
-          let predicate: string;
-          let object: unknown;
-          if (body.content !== undefined) {
-            if (!isNonEmptyString(body.content)) {
-              return error(reply, 400, 'invalid_request', 'body.content must be a non-empty string');
-            }
-            subject = namespace;
-            predicate = 'note';
-            object = body.content;
-          } else {
-            if (!isNonEmptyString(body.subject) || !isNonEmptyString(body.predicate)) {
-              return error(reply, 400, 'invalid_request', 'body.content, or body.subject and body.predicate, is required');
-            }
-            if (body.object === undefined) {
-              return error(reply, 400, 'invalid_request', 'body.object is required with body.subject/body.predicate');
-            }
-            subject = body.subject;
-            predicate = body.predicate;
-            object = body.object;
-          }
-          if (JSON.stringify(object ?? null).length > 65_536) {
-            return error(reply, 400, 'invalid_request', 'body.object exceeds the 64KB limit');
-          }
-          if (body.provenance !== undefined && !(Array.isArray(body.provenance) && body.provenance.every(isNonEmptyString))) {
-            return error(reply, 400, 'invalid_request', 'body.provenance must be an array of strings');
-          }
-          const event: MemoryEvent = {
-            eventId: `mem-svc-${crypto.randomUUID()}`,
-            dataDomainId: namespace,
-            runId: 'memory-service',
-            source: { agentId: namespace },
-            kind: 'claim',
-            content: {
-              subject,
-              predicate,
-              object,
-              ...(kind !== 'fact' ? { category: kind as (typeof MEMORY_KINDS)[number] } : {}),
-              ...(importance !== undefined ? { importance } : {}),
-            },
-            refs: Array.isArray(body.provenance) ? [...(body.provenance)] : [],
-            confidence: 0.9,
-            occurredAt: new Date().toISOString(),
-          };
-          deps.memoryStore!.append(event);
-          await deps.memoryStore!.consolidateDataDomain(namespace);
-          deps.memoryServiceAudit?.(
-            'memory-service-call',
-            `namespace=${namespace} action=remember factId=${factId(namespace, subject, predicate, object)}`,
-          );
-          return {
-            factId: factId(namespace, subject, predicate, object),
-            status: 'remembered',
-          };
-        });
+        app.post('/api/v1/memory/remember', { preHandler: requireMemoryServiceToken }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.serviceRemember(deps, request, reply));
 
-        app.post('/api/v1/memory/forget', { preHandler: requireMemoryServiceToken }, async (request: FastifyRequest, reply: FastifyReply) => {
-          const namespace = (request as FastifyRequest & { memoryNamespace: string }).memoryNamespace;
-          const body = (request.body ?? {}) as Record<string, unknown>;
-          if (body.namespace !== undefined && body.namespace !== namespace) {
-            return error(reply, 403, 'forbidden', 'body.namespace does not match the token-bound namespace');
-          }
-          if (!isNonEmptyString(body.reason)) {
-            return error(reply, 400, 'invalid_request', 'body.reason is required');
-          }
-          const context = { reason: body.reason, requestedBy: namespace };
-          let records;
-          if (Array.isArray(body.factIds) && body.factIds.length > 0 && body.factIds.every(isNonEmptyString)) {
-            records = deps.memoryStore!.retractFacts(namespace, body.factIds, context);
-          } else if (isNonEmptyString(body.subject)) {
-            records = deps.memoryStore!.forgetSubject(namespace, body.subject, context);
-          } else {
-            return error(reply, 400, 'invalid_request', 'body.factIds (non-empty array) or body.subject is required');
-          }
-          // M-12 parity with the internal face: a real erasure is flushed
-          // before the answer, so a crash cannot resurrect the memory.
-          if (records.length > 0) {
-            try {
-              await deps.persistState?.();
-            } catch (err) {
-              return error(
-                reply,
-                500,
-                'state_not_persisted',
-                `retraction applied but persistence failed: ${err instanceof Error ? err.message : 'unknown error'}`,
-              );
-            }
-          }
-          deps.memoryServiceAudit?.(
-            'memory-service-call',
-            `namespace=${namespace} action=forget retracted=${records.length}`,
-          );
-          return { retracted: records.length, records };
-        });
+        app.post('/api/v1/memory/forget', { preHandler: requireMemoryServiceToken }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.serviceForget(deps, request, reply));
 
-        app.get('/api/v1/memory/counts', { preHandler: requireMemoryServiceToken }, async (request: FastifyRequest) => {
-          const namespace = (request as FastifyRequest & { memoryNamespace: string }).memoryNamespace;
-          const facts = deps.memoryStore!.facts(namespace, namespace)
-            .filter(fact => fact.status !== 'retracted');
-          const byKind: Record<string, number> = {};
-          for (const fact of facts) {
-            const kind = fact.kind ?? 'fact';
-            byKind[kind] = (byKind[kind] ?? 0) + 1;
-          }
-          deps.memoryServiceAudit?.(
-            'memory-service-call',
-            `namespace=${namespace} action=counts facts=${facts.length}`,
-          );
-          return { namespace, facts: facts.length, byKind };
-        });
+        app.get('/api/v1/memory/counts', { preHandler: requireMemoryServiceToken }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.serviceCounts(deps, request, reply));
       }
 
       // E8.3: read diary entries (optionally one dataDomain/date), built on demand.
-      app.get('/api/diary', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const parsed = parseDiarySelection(request.query as Record<string, unknown>);
-        if ('reject' in parsed) return error(reply, 400, 'invalid_request', parsed.reject);
-        try {
-          const entries = buildDiariesFromState(deps.memoryStore!.exportState(), parsed.options);
-          if (parsed.options.date !== undefined && entries.length === 0) {
-            return error(reply, 404, 'not_found', `no diary for ${parsed.options.date}`);
-          }
-          return { entries };
-        } catch (e) {
-          return mapDiaryError(reply, e);
-        }
-      });
+      app.get('/api/diary', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => diaryRoutes.readDiary(deps, request, reply));
 
       // The structured export the design promises: the same stable JSON the
       // persist path serialises, handed over directly, writing to no dataDomain.
-      app.get('/api/diary/export', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const parsed = parseDiarySelection(request.query as Record<string, unknown>);
-        if ('reject' in parsed) return error(reply, 400, 'invalid_request', parsed.reject);
-        try {
-          const entries = buildDiariesFromState(deps.memoryStore!.exportState(), parsed.options);
-          if (parsed.options.date !== undefined && entries.length === 0) {
-            return error(reply, 404, 'not_found', `no diary for ${parsed.options.date}`);
-          }
-          return reply.type('application/json').send(exportDiary(entries));
-        } catch (e) {
-          return mapDiaryError(reply, e);
-        }
-      });
+      app.get('/api/diary/export', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => diaryRoutes.exportDiaryEntries(deps, request, reply));
 
       // E8.3: build diaries and persist them through DataDomain.write.
-      app.post('/api/diary/generate', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as {
-          dataDomainId?: unknown; date?: unknown; timeZone?: unknown; dir?: unknown; grant?: unknown;
-        };
-        if (body.dataDomainId !== undefined && typeof body.dataDomainId !== 'string') {
-          return error(reply, 400, 'invalid_request', 'body.dataDomainId must be a string');
-        }
-        if (body.date !== undefined && !isValidDate(body.date)) {
-          return error(reply, 400, 'invalid_request', 'body.date must be YYYY-MM-DD');
-        }
-        if (body.timeZone !== undefined && typeof body.timeZone !== 'string') {
-          return error(reply, 400, 'invalid_request', 'body.timeZone must be a string');
-        }
-        if (body.dir !== undefined && typeof body.dir !== 'string') {
-          return error(reply, 400, 'invalid_request', 'body.dir must be a string');
-        }
-        if (!deps.dataDomainStore || typeof deps.dataDomainStore.write !== 'function') {
-          return error(reply, 409, 'conflict', 'no writable dataDomain connected; cannot persist diary');
-        }
-        if (body.grant !== undefined && (typeof body.grant !== 'object' || body.grant === null)) {
-          return error(reply, 400, 'invalid_request', 'body.grant must be a operator write grant object');
-        }
-        const grant = body.grant as OperatorWriteGrant | undefined;
-        try {
-          const entries = buildDiariesFromState(deps.memoryStore!.exportState(), {
-            ...(typeof body.dataDomainId === 'string' ? { dataDomainId: body.dataDomainId } : {}),
-            ...(isValidDate(body.date) ? { date: body.date } : {}),
-            ...(typeof body.timeZone === 'string' ? { timeZone: body.timeZone } : {}),
-          });
-          if (entries.length === 0) {
-            return error(reply, 400, 'invalid_request', 'no memory events to build a diary from');
-          }
-          const generated: Array<{ dataDomainId: string; date: string; itemId: string }> = [];
-          for (const entry of entries) {
-            const { itemId } = await persistDiary(deps.dataDomainStore, entry, {
-              ...(typeof body.dir === 'string' ? { dir: body.dir } : {}),
-              // An enterprise dataDomain only accepts a diary write carrying a operator
-              // grant (POST /api/dataDomain/write-grants); the store is what refuses or
-              // accepts it, so nothing here second-guesses the credential.
-              ...(grant !== undefined ? { grant } : {}),
-            });
-            generated.push({ dataDomainId: entry.dataDomainId, date: entry.date, itemId });
-          }
-          return reply.code(201).send({ generated });
-        } catch (e) {
-          return mapDiaryError(reply, e);
-        }
-      });
+      app.post('/api/diary/generate', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => diaryRoutes.generateDiary(deps, request, reply));
     }
 
     if (deps.skillRegistry) {
@@ -2403,220 +2030,46 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // E2.2: the skill catalogue. Active versions by default, filterable by
       // domain / tag / status (an explicit status reaches deprecated and
       // uninstalled specs, which stay auditable).
-      app.get('/api/skills', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { domain?: unknown; tag?: unknown; status?: unknown };
-        if (query.status !== undefined && !SKILL_STATUSES.includes(query.status as SkillStatus)) {
-          return error(reply, 400, 'invalid_request', `query.status must be one of ${SKILL_STATUSES.join(', ')}`);
-        }
-        if (query.domain !== undefined && !isNonEmptyString(query.domain)) {
-          return error(reply, 400, 'invalid_request', 'query.domain must be a string');
-        }
-        if (query.tag !== undefined && !isNonEmptyString(query.tag)) {
-          return error(reply, 400, 'invalid_request', 'query.tag must be a string');
-        }
-        return {
-          skills: deps.skillRegistry!.list({
-            ...(isNonEmptyString(query.domain) ? { domain: query.domain } : {}),
-            ...(isNonEmptyString(query.tag) ? { tag: query.tag } : {}),
-            ...(query.status !== undefined ? { status: query.status as SkillStatus } : {}),
-          }),
-        };
-      });
+      app.get('/api/skills', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.listSkills(deps, request, reply));
 
-      app.get('/api/skills/:id', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const version = optionalVersion(request.query);
-        if (version === null) return error(reply, 400, 'invalid_request', 'query.version must be a string');
-        const spec = deps.skillRegistry!.get(id, version);
-        if (!spec) return error(reply, 404, 'not_found', `unknown skill: ${id}${version ? `@${version}` : ''}`);
-        return spec;
-      });
+      app.get('/api/skills/:id', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.getSkill(deps, request, reply));
 
-      app.get('/api/skills/:id/versions', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const versions = deps.skillRegistry!.versions(id);
-        if (versions.length === 0) return error(reply, 404, 'not_found', `unknown skill: ${id}`);
-        return { versions };
-      });
+      app.get('/api/skills/:id/versions', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.listSkillVersions(deps, request, reply));
 
       // E2.1: register an explicit spec. The body is copied field by field so an
       // arbitrary payload cannot smuggle unknown keys into the persisted
       // catalogue; shape problems are reported by the validator, not guessed here.
-      app.post('/api/skills', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        if (!isNonEmptyString(body.id)) {
-          return error(reply, 400, 'invalid_request', 'body.id is required');
-        }
-        // E2.7: `aliases` is inside the shared whitelist, so an arbitrary payload
-        // key still cannot reach the persisted directory from either face.
-        const input = skillSpecInputFrom(body);
-        try {
-          return reply.code(201).send(deps.skillRegistry!.register(input));
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/skills', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.registerSkill(deps, request, reply));
 
       // E2.3: install / uninstall / deprecate one registered version. Every
       // action takes effect for team resolution immediately — no cached grant.
-      app.post('/api/skills/:id/install', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const version = optionalVersion(request.body);
-        if (version === null) return error(reply, 400, 'invalid_request', 'body.version must be a string');
-        try {
-          return deps.skillRegistry!.install(id, version);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/skills/:id/install', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.installSkill(deps, request, reply));
 
-      app.post('/api/skills/:id/uninstall', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const version = optionalVersion(request.body);
-        if (version === null) return error(reply, 400, 'invalid_request', 'body.version must be a string');
-        try {
-          return deps.skillRegistry!.uninstall(id, version);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/skills/:id/uninstall', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.uninstallSkill(deps, request, reply));
 
-      app.post('/api/skills/:id/deprecate', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const version = optionalVersion(request.body);
-        if (version === null) return error(reply, 400, 'invalid_request', 'body.version must be a string');
-        try {
-          return deps.skillRegistry!.deprecate(id, version);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/skills/:id/deprecate', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.deprecateSkill(deps, request, reply));
 
       // E2.3: hardening can only narrow. The registry refuses a claim that is not
       // already granted, so an over-broad request is a 400, not a silent grant.
-      app.post('/api/skills/:id/harden', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { version?: unknown; permissions?: unknown; constraints?: unknown };
-        const version = optionalVersion(body);
-        if (version === null) return error(reply, 400, 'invalid_request', 'body.version must be a string');
-        if (body.permissions !== undefined && !(Array.isArray(body.permissions) && body.permissions.every(c => typeof c === 'string'))) {
-          return error(reply, 400, 'invalid_request', 'body.permissions must be an array of permission claims');
-        }
-        if (body.constraints !== undefined && !isPlainObject(body.constraints)) {
-          return error(reply, 400, 'invalid_request', 'body.constraints must be an object');
-        }
-        try {
-          return deps.skillRegistry!.harden(id, {
-            ...(body.permissions ? { permissions: body.permissions } : {}),
-            ...(body.constraints ? { constraints: body.constraints } : {}),
-          }, version);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/skills/:id/harden', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.hardenSkill(deps, request, reply));
 
       // E2.4: map required skills onto providers. An ambiguous slot is reported
       // for the operator to choose; it is never resolved by picking at random.
-      app.post('/api/skills/team', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as { skills?: unknown };
-        if (!(Array.isArray(body.skills) && body.skills.length > 0 && body.skills.every(isNonEmptyString))) {
-          return error(reply, 400, 'invalid_request', 'body.skills must be a non-empty array of skill ids');
-        }
-        return deps.skillRegistry!.resolveTeam(body.skills);
-      });
+      app.post('/api/skills/team', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.resolveSkillTeam(deps, request, reply));
     }
 
     if (deps.mentorshipLedger) {
       // E2.5: the auditable teaching path. Certification — not attendance — is
       // what registers a learner as a provider.
-      app.get('/api/mentorships', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as { status?: unknown; skillId?: unknown };
-        if (query.status !== undefined && !MENTORSHIP_STATUSES.includes(query.status as MentorshipStatus)) {
-          return error(reply, 400, 'invalid_request', `query.status must be one of ${MENTORSHIP_STATUSES.join(', ')}`);
-        }
-        if (query.skillId !== undefined && !isNonEmptyString(query.skillId)) {
-          return error(reply, 400, 'invalid_request', 'query.skillId must be a string');
-        }
-        return {
-          mentorships: deps.mentorshipLedger!.list({
-            ...(query.status !== undefined ? { status: query.status as MentorshipStatus } : {}),
-            ...(isNonEmptyString(query.skillId) ? { skillId: query.skillId } : {}),
-          }),
-        };
-      });
+      app.get('/api/mentorships', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.listMentorships(deps, request, reply));
 
-      app.post('/api/mentorships', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as {
-          skillId?: unknown; mentorId?: unknown; learnerId?: unknown; version?: unknown; dataDomainId?: unknown;
-        };
-        if (!isNonEmptyString(body.skillId)) return error(reply, 400, 'invalid_request', 'body.skillId is required');
-        if (!isNonEmptyString(body.mentorId)) return error(reply, 400, 'invalid_request', 'body.mentorId is required');
-        if (!isNonEmptyString(body.learnerId)) return error(reply, 400, 'invalid_request', 'body.learnerId is required');
-        const version = optionalVersion(body);
-        if (version === null) return error(reply, 400, 'invalid_request', 'body.version must be a string');
-        if (body.dataDomainId !== undefined && !isNonEmptyString(body.dataDomainId)) {
-          return error(reply, 400, 'invalid_request', 'body.dataDomainId must be a string');
-        }
-        try {
-          const record = deps.mentorshipLedger!.seatGrant({
-            skillId: body.skillId,
-            mentorId: body.mentorId,
-            learnerId: body.learnerId,
-            ...(version ? { version } : {}),
-            ...(isNonEmptyString(body.dataDomainId) ? { dataDomainId: body.dataDomainId } : {}),
-          });
-          return reply.code(201).send(record);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/mentorships', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.grantMentorship(deps, request, reply));
 
-      app.post('/api/mentorships/:id/lessons', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { lessons?: unknown };
-        if (!isLessonList(body.lessons)) {
-          return error(reply, 400, 'invalid_request', 'body.lessons must be a non-empty array of { topic, ref? }');
-        }
-        try {
-          return deps.mentorshipLedger!.teach(id, body.lessons as Array<{ topic: string; ref?: string }>);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/mentorships/:id/lessons', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.teachMentorship(deps, request, reply));
 
-      app.post('/api/mentorships/:id/assess', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { checks?: unknown; threshold?: unknown };
-        if (!isCheckList(body.checks)) {
-          return error(reply, 400, 'invalid_request', 'body.checks must be a non-empty array of { criterion, passed, score }');
-        }
-        if (body.threshold !== undefined) {
-          const threshold = parseUnitInterval(body.threshold);
-          if (threshold === undefined || threshold === 0) {
-            return error(reply, 400, 'invalid_request', 'body.threshold must be a number in (0,1]');
-          }
-        }
-        try {
-          return deps.mentorshipLedger!.assess(id, body.checks as CompetencyCheck[], {
-            ...(body.threshold !== undefined ? { threshold: Number(body.threshold) } : {}),
-          });
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/mentorships/:id/assess', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.assessMentorship(deps, request, reply));
 
-      app.post('/api/mentorships/:id/dismiss', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const body = (request.body ?? {}) as { reason?: unknown };
-        if (!isNonEmptyString(body.reason)) {
-          return error(reply, 400, 'invalid_request', 'body.reason is required');
-        }
-        try {
-          return deps.mentorshipLedger!.dismiss(id, body.reason);
-        } catch (e) {
-          return mapCatalogueError(reply, e);
-        }
-      });
+      app.post('/api/mentorships/:id/dismiss', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => skillsRoutes.dismissMentorship(deps, request, reply));
     }
 
     if (deps.connectorRegistry) {
