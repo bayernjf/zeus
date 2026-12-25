@@ -911,6 +911,7 @@ var runningPoll = null;
     if (status === 'done') return T('已完成', 'Done');
     if (status === 'failed') return T('失败', 'Failed');
     if (status === 'dropped') return T('已丢弃', 'Dropped');
+    if (status === 'cancelled') return T('已取消', 'Cancelled');
     return status;
   }
 
@@ -918,6 +919,10 @@ var runningPoll = null;
    * Event delivery queue snapshot (6.4). Only event prompts have rows; without
    * it an operator staring at "no runs yet" cannot tell a throttled queue from
    * a failed fire or a delivery dropped at the queue cap.
+   *
+   * 6.5: a queued row carries a cancel button, and the header offers a bulk
+   * cancel for everything still queued — the way out of an event burst
+   * without disabling the prompt.
    * @param {HTMLElement} host
    * @param {ScheduledDelivery[]} deliveries
    * @param {string} timezone
@@ -927,7 +932,18 @@ var runningPoll = null;
     if (!deliveries.length) return;
     var head = document.createElement('div');
     head.className = 'deliveries-head';
-    head.textContent = T('事件投递', 'Event deliveries') + (pending > 0 ? T(' · 未完成 ', ' · pending ') + pending : '');
+    var headText = document.createElement('span');
+    headText.textContent = T('事件投递', 'Event deliveries') + (pending > 0 ? T(' · 未完成 ', ' · pending ') + pending : '');
+    head.append(headText);
+    var queuedCount = deliveries.filter(function (d) { return d.status === 'queued'; }).length;
+    if (queuedCount > 0) {
+      var cancelAll = document.createElement('button');
+      cancelAll.type = 'button';
+      cancelAll.className = 'd-cancel-all';
+      cancelAll.setAttribute('data-cancel-all', '1');
+      cancelAll.textContent = T('取消全部排队', 'Cancel all queued');
+      head.append(cancelAll);
+    }
     host.append(head);
     deliveries.forEach(function (delivery) {
       var row = document.createElement('div');
@@ -961,29 +977,61 @@ var runningPoll = null;
         err.textContent = delivery.lastError;
         row.append(err);
       }
+      if (delivery.status === 'queued') {
+        var cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'd-cancel';
+        cancel.setAttribute('data-cancel-delivery', delivery.id);
+        cancel.setAttribute('aria-label', T('取消这条排队投递', 'Cancel this queued delivery'));
+        cancel.textContent = T('取消', 'Cancel');
+        row.append(cancel);
+      }
       host.append(row);
     });
   }
 
   /**
-   * @param {string} id
-   * @param {HTMLElement | null} [trigger]
+   * @param {string} promptId
+   * @param {string} deliveryId
    */
-  function openHistory(id, trigger) {
-    const prompt = findPrompt(id);
-    if (!prompt) return;
-    state.historyId = id;
-    historyReturnFocus = trigger || (/** @type {HTMLElement | null} */ (document.activeElement) && /** @type {HTMLElement | null} */ (document.activeElement) !== document.body ? /** @type {HTMLElement | null} */ (document.activeElement) : null) || document.getElementById('new-btn');
-    historyReturnId = id;
-    document.getElementById('history').classList.remove('hidden');
-    document.getElementById('h-heading').textContent = prompt.name + T(' · 运行历史', ' · Run history');
-    document.getElementById('h-body').textContent = T('加载中…', 'Loading…');
-    markSeen(prompt);
-    render();
-    var hClose = document.getElementById('h-close');
-    if (hClose) hClose.focus();
-    api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs')
+  function cancelDelivery(promptId, deliveryId) {
+    api('/api/v1/scheduled-prompts/' + encodeURIComponent(promptId) + '/deliveries/' + encodeURIComponent(deliveryId) + '/cancel', { method: 'POST', body: {} })
+      .then(function () {
+        toast(T('已取消这条排队投递', 'Queued delivery cancelled'));
+        return loadHistory(promptId);
+      })
+      .catch(function (error) {
+        toast(error.message, true);
+        return loadHistory(promptId);
+      });
+  }
+
+  /**
+   * @param {string} promptId
+   */
+  function cancelQueuedDeliveries(promptId) {
+    api('/api/v1/scheduled-prompts/' + encodeURIComponent(promptId) + '/deliveries/cancel', { method: 'POST', body: {} })
       .then(function (body) {
+        toast(T('已取消 ', 'Cancelled ') + Number((body && body.cancelled) || 0) + T(' 条排队投递', ' queued deliveries'));
+        return loadHistory(promptId);
+      })
+      .catch(function (error) {
+        toast(error.message, true);
+        return loadHistory(promptId);
+      });
+  }
+
+  /**
+   * Fetch and paint one prompt's run history and delivery queue into the
+   * open drawer. Split out of openHistory so a cancel can refresh in place.
+   * @param {string} id
+   */
+  function loadHistory(id) {
+    const prompt = findPrompt(id);
+    if (!prompt) return Promise.resolve();
+    return api('/api/v1/scheduled-prompts/' + encodeURIComponent(id) + '/runs')
+      .then(function (body) {
+        if (state.historyId !== id) return;
         var runs = /** @type {ScheduledRun[]} */ ((body && body.runs) || []);
         state.runs = runs;
         var host = document.getElementById('h-body');
@@ -1046,8 +1094,36 @@ var runningPoll = null;
         });
       })
       .catch(function (error) {
+        if (state.historyId !== id) return;
         document.getElementById('h-body').textContent = T('读取失败：', 'Failed to load: ') + error.message;
+      })
+      .then(function () {
+        // Re-rendering removed the button the operator just pressed; hand
+        // focus back to the drawer instead of dropping it on <body>.
+        if (state.historyId !== id || document.activeElement !== document.body) return;
+        var hClose = document.getElementById('h-close');
+        if (hClose) hClose.focus();
       });
+  }
+
+  /**
+   * @param {string} id
+   * @param {HTMLElement | null} [trigger]
+   */
+  function openHistory(id, trigger) {
+    const prompt = findPrompt(id);
+    if (!prompt) return;
+    state.historyId = id;
+    historyReturnFocus = trigger || (/** @type {HTMLElement | null} */ (document.activeElement) && /** @type {HTMLElement | null} */ (document.activeElement) !== document.body ? /** @type {HTMLElement | null} */ (document.activeElement) : null) || document.getElementById('new-btn');
+    historyReturnId = id;
+    document.getElementById('history').classList.remove('hidden');
+    document.getElementById('h-heading').textContent = prompt.name + T(' · 运行历史', ' · Run history');
+    document.getElementById('h-body').textContent = T('加载中…', 'Loading…');
+    markSeen(prompt);
+    render();
+    var hClose = document.getElementById('h-close');
+    if (hClose) hClose.focus();
+    loadHistory(id);
   }
   /**
    * @param {HTMLElement | null} trigger
@@ -1352,11 +1428,27 @@ var para = [];
         .catch(function (error) { toast(T('下载失败：', 'Download failed: ') + error.message, true); });
     });
     document.getElementById('h-close').addEventListener('click', closeHistory);
-    // A history row opens that exact run's answer.
+    // A history row opens that exact run's answer. 6.5 adds the cancel
+    // controls riding the event delivery rows and their header.
     document.getElementById('h-body').addEventListener('click', function (event) {
       var eventTarget = /** @type {HTMLElement | null} */ (event.target);
-      var run = eventTarget ? eventTarget.getAttribute('data-run') : null;
-      if (run && state.historyId) openRunOutput(state.historyId, run, eventTarget);
+      if (!eventTarget || !state.historyId) return;
+      var cancelAll = eventTarget.getAttribute('data-cancel-all');
+      if (cancelAll) {
+        var allBtn = /** @type {HTMLButtonElement} */ (eventTarget);
+        allBtn.disabled = true;
+        cancelQueuedDeliveries(state.historyId);
+        return;
+      }
+      var cancelId = eventTarget.getAttribute('data-cancel-delivery');
+      if (cancelId) {
+        var oneBtn = /** @type {HTMLButtonElement} */ (eventTarget);
+        oneBtn.disabled = true;
+        cancelDelivery(state.historyId, cancelId);
+        return;
+      }
+      var run = eventTarget.getAttribute('data-run');
+      if (run) openRunOutput(state.historyId, run, eventTarget);
     });
     document.getElementById('e-nl-parse').addEventListener('click', function () {
       var text = document.getElementById('e-nl').value.trim();

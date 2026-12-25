@@ -96,7 +96,7 @@ describe('scheduled console event delivery queue (6.4)', () => {
   });
 
   it('labels every delivery status', () => {
-    for (const status of ['queued', 'running', 'done', 'failed', 'dropped']) {
+    for (const status of ['queued', 'running', 'done', 'failed', 'dropped', 'cancelled']) {
       expect(PAGE).toContain(`if (status === '${status}') return T(`);
     }
   });
@@ -106,5 +106,33 @@ describe('scheduled console event delivery queue (6.4)', () => {
     expect(PAGE).toContain('delivery.lastError');
     expect(PAGE).toContain("T('事件投递', 'Event deliveries')");
     expect(PAGE).toContain("T('已丢弃', 'Dropped')");
+  });
+});
+
+describe('scheduled console delivery cancel controls (6.5)', () => {
+  it('renders a cancel button on queued rows and a bulk cancel in the header', () => {
+    expect(PAGE).toContain("cancel.setAttribute('data-cancel-delivery', delivery.id);");
+    expect(PAGE).toContain("if (delivery.status === 'queued') {");
+    expect(PAGE).toContain("cancelAll.setAttribute('data-cancel-all', '1');");
+    expect(PAGE).toContain("T('取消全部排队', 'Cancel all queued')");
+    expect(PAGE).toContain("T('取消', 'Cancel')");
+    expect(PAGE).toContain("if (status === 'cancelled') return T('已取消', 'Cancelled');");
+  });
+
+  it('posts to the two cancel routes and reloads the drawer from run history', () => {
+    expect(PAGE).toContain("function cancelDelivery(promptId, deliveryId)");
+    expect(PAGE).toContain(
+      "api('/api/v1/scheduled-prompts/' + encodeURIComponent(promptId) + '/deliveries/' + encodeURIComponent(deliveryId) + '/cancel', { method: 'POST', body: {} })",
+    );
+    expect(PAGE).toContain("function cancelQueuedDeliveries(promptId)");
+    expect(PAGE).toContain(
+      "api('/api/v1/scheduled-prompts/' + encodeURIComponent(promptId) + '/deliveries/cancel', { method: 'POST', body: {} })",
+    );
+    // The drawer refresh path is shared with openHistory instead of a second fetch shape.
+    expect(PAGE).toContain('function loadHistory(id)');
+    expect(PAGE).toContain('loadHistory(id);');
+    expect(PAGE).toContain('return loadHistory(promptId);');
+    expect(PAGE).toContain("var cancelAll = eventTarget.getAttribute('data-cancel-all');");
+    expect(PAGE).toContain("var cancelId = eventTarget.getAttribute('data-cancel-delivery');");
   });
 });

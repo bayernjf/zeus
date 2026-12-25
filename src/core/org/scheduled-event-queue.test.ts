@@ -154,6 +154,59 @@ describe.each(storeFactories)('event delivery queue store (%s)', (_label, makeSt
     expect(requeued?.status).toBe('queued');
     expect(store.getEventDelivery(prompt.id, oldSettled.eventKey)).toBeUndefined();
   });
+
+  it('cancels only queued deliveries into a settled cancelled row and frees the queue slot', () => {
+    const store = makeStore();
+    const prompt = createPrompt(store);
+    const first = store.enqueueEventDelivery({
+      promptId: prompt.id, event: makeEvent('c-q1'), notBefore: ISO_NOW, nowIso: ISO_NOW,
+    }).delivery;
+    const second = store.enqueueEventDelivery({
+      promptId: prompt.id, event: makeEvent('c-q2'), notBefore: ISO_NOW, nowIso: ISO_NOW,
+    }).delivery;
+    const running = store.enqueueEventDelivery({
+      promptId: prompt.id, event: makeEvent('c-r1'), notBefore: ISO_NOW, nowIso: ISO_NOW,
+    }).delivery;
+    store.updateEventDelivery(running.id, { status: 'running', incrementAttempts: true }, ISO_NOW);
+    const done = store.enqueueEventDelivery({
+      promptId: prompt.id, event: makeEvent('c-d1'), notBefore: ISO_NOW, nowIso: ISO_NOW,
+    }).delivery;
+    store.updateEventDelivery(done.id, { status: 'done' }, ISO_NOW);
+    expect(store.countPendingEventDeliveries(prompt.id)).toBe(3);
+
+    const cancelledAt = '2026-12-24T10:00:01.000Z';
+    const one = store.cancelEventDelivery(prompt.id, first.id, cancelledAt);
+    expect(one.kind).toBe('cancelled');
+    if (one.kind === 'cancelled') {
+      expect(one.delivery.status).toBe('cancelled');
+      expect(one.delivery.settledAt).toBe(cancelledAt);
+      expect(one.delivery.updatedAt).toBe(cancelledAt);
+    }
+    expect(store.cancelEventDelivery(prompt.id, running.id, ISO_NOW).kind).toBe('not-cancellable');
+    expect(store.cancelEventDelivery(prompt.id, done.id, ISO_NOW).kind).toBe('not-cancellable');
+    expect(store.cancelEventDelivery(prompt.id, 'sed-missing', ISO_NOW).kind).toBe('not-found');
+    // A delivery belongs to its prompt: another prompt cannot cancel it by id.
+    const other = createPrompt(store, { name: '另一个事件任务' });
+    expect(store.cancelEventDelivery(other.id, second.id, ISO_NOW).kind).toBe('not-found');
+
+    // Cancelled rows leave the pending count and never become due again.
+    expect(store.countPendingEventDeliveries(prompt.id)).toBe(2);
+    const due = store.listDueEventDeliveries('2026-12-24T11:00:00.000Z');
+    expect(due.map(row => row.id)).toEqual([second.id]);
+
+    // Bulk cancel takes the remaining queued row only; the running one stays.
+    expect(store.cancelQueuedEventDeliveries(prompt.id, '2026-12-24T10:00:02.000Z')).toBe(1);
+    expect(store.countPendingEventDeliveries(prompt.id)).toBe(1);
+    expect(store.getEventDelivery(prompt.id, second.eventKey)?.status).toBe('cancelled');
+    expect(store.listDueEventDeliveries('2026-12-24T11:00:00.000Z')).toHaveLength(0);
+
+    // The occurrence stays deduped: re-delivering a cancelled event never re-arms it.
+    const again = store.enqueueEventDelivery({
+      promptId: prompt.id, event: makeEvent('c-q2'), notBefore: ISO_NOW, nowIso: ISO_NOW,
+    });
+    expect(again.created).toBe(false);
+    expect(again.delivery.status).toBe('cancelled');
+  });
 });
 
 describe('migration 0042 durable queue', () => {
@@ -434,6 +487,48 @@ describe('ScheduledEventTrigger durable queue, throttle and restart recovery', (
     expect(store2.getEventDelivery(prompt.id, key)?.status).toBe('done');
     expect(store2.getEventDelivery(prompt.id, key)?.attempts).toBe(1);
     expect(store2.listRuns(prompt.id)[0]?.output).toBe('已经写好的答案');
+  });
+
+  it('skips a cancelled queue head and lets the next queued delivery proceed', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = createPrompt(store);
+    let nowMs = NOW.getTime();
+    const fired: string[] = [];
+    const fire = vi.fn(async (_p: ScheduledPrompt, ev?: { id?: string }) => {
+      fired.push(String(ev?.id));
+      return { output: 'ok' };
+    });
+    const trigger = new ScheduledEventTrigger({
+      store, fire: fire as unknown as ScheduledPromptFire, minIntervalMs: 10_000, clock: () => new Date(nowMs),
+    });
+
+    await trigger.handle(makeEvent('c0'));
+    await trigger.handle(makeEvent('c1'));
+    await trigger.handle(makeEvent('c2'));
+    expect(fired).toEqual(['b-1@c0']);
+    const second = store.getEventDelivery(prompt.id, 'board.task.review:b-1@c1');
+    expect(second?.status).toBe('queued');
+    expect(store.cancelEventDelivery(prompt.id, second!.id, new Date(nowMs).toISOString()).kind).toBe('cancelled');
+
+    // At the first slot the cancelled head is skipped instead of fired; the
+    // next delivery keeps the not_before it was enqueued with and waits its turn.
+    nowMs += 10_000;
+    await trigger.drain();
+    expect(fired).toEqual(['b-1@c0']);
+    expect(store.getEventDelivery(prompt.id, 'board.task.review:b-1@c1')?.status).toBe('cancelled');
+
+    nowMs += 10_000;
+    await trigger.drain();
+    expect(fired).toEqual(['b-1@c0', 'b-1@c2']);
+    expect(store.getEventDelivery(prompt.id, 'board.task.review:b-1@c2')?.status).toBe('done');
+
+    // The cancelled occurrence stays deduped: re-delivering the event key does
+    // not re-arm the cancelled row (and must not report it as queued).
+    const replay = await trigger.handle(makeEvent('c1'));
+    expect(replay.skipped).toHaveLength(1);
+    expect(replay.queued).toHaveLength(0);
+    expect(replay.fired).toHaveLength(0);
+    expect(fire).toHaveBeenCalledTimes(2);
   });
 
   it('start/stop manage one interval timer idempotently and timer tick drives drain', async () => {

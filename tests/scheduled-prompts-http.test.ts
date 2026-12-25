@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryScheduledPromptStore } from '../src/core/persistence/sqlite-scheduled-prompt-store.js';
 import { ScheduledFireGuard } from '../src/core/org/scheduled-fire-guard.js';
 import {
+  cancelQueuedScheduledEventDeliveriesRoute,
+  cancelScheduledEventDeliveryRoute,
   createScheduledPromptRoute,
   exportScheduledPromptRunRoute,
   listScheduledPromptRunsRoute,
@@ -519,5 +521,131 @@ describe('run history carries the event delivery queue (6.4)', () => {
     expect(payload.deliveries).toHaveLength(2);
     expect(payload.deliveries[0]?.eventName).toBe('board.task.started');
     expect(payload.deliveries[0]?.summary).toBe('卡片 #2 开始');
+  });
+});
+
+describe('cancel queued event deliveries (6.5)', () => {
+  const deps = (store: MemoryScheduledPromptStore) =>
+    ({ store, fire: vi.fn(), defaultOrganizationId: 'org:test' });
+
+  function enqueue(store: MemoryScheduledPromptStore, promptId: string, id: string, at: string) {
+    return store.enqueueEventDelivery({
+      promptId,
+      event: { name: 'board.task.review', id, at, summary: `卡片 ${id} 进入待评审` },
+      notBefore: at,
+      nowIso: at,
+    }).delivery;
+  }
+
+  function one(body: { id: string; deliveryId: string }) {
+    return { params: body, body: {} } as never;
+  }
+
+  it('cancels one queued delivery, answers with its view and lowers the pending count', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    const first = enqueue(store, prompt.id, 'card:1:review', at);
+    const second = enqueue(store, prompt.id, 'card:2:review', at);
+    const { reply, state } = fakeReply();
+
+    const returned = cancelScheduledEventDeliveryRoute(
+      deps(store),
+      one({ id: prompt.id, deliveryId: first.id }),
+      reply as never,
+    );
+
+    expect(returned).toBe(reply);
+    expect(state.status).toBe(200);
+    const payload = state.payload as { delivery: Record<string, unknown> };
+    expect(payload.delivery).toMatchObject({
+      id: first.id,
+      eventKey: first.eventKey,
+      eventName: 'board.task.review',
+      status: 'cancelled',
+    });
+    expect(typeof payload.delivery.settledAt).toBe('string');
+    // Same view shape as the 6.4 deliveries list: no raw event / prompt id.
+    expect(payload.delivery).not.toHaveProperty('event');
+    expect(payload.delivery).not.toHaveProperty('promptId');
+    expect(store.countPendingEventDeliveries(prompt.id)).toBe(1);
+    expect(store.listEventDeliveries(prompt.id).find(row => row.id === second.id)?.status).toBe('queued');
+  });
+
+  it('refuses a running or settled delivery with 409 and unknown ids with 404', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    const running = enqueue(store, prompt.id, 'card:1:review', at);
+    store.updateEventDelivery(running.id, { status: 'running', incrementAttempts: true }, at);
+    const done = enqueue(store, prompt.id, 'card:2:review', at);
+    store.updateEventDelivery(done.id, { status: 'done' }, at);
+
+    const refused = fakeReply();
+    cancelScheduledEventDeliveryRoute(
+      deps(store),
+      one({ id: prompt.id, deliveryId: running.id }),
+      refused.reply as never,
+    );
+    expect(refused.state.status).toBe(409);
+    expect(refused.state.payload).toMatchObject({ code: 'SCHEDULED_DELIVERY_NOT_CANCELLABLE' });
+    expect(store.listEventDeliveries(prompt.id).find(row => row.id === running.id)?.status).toBe('running');
+
+    const settled = fakeReply();
+    cancelScheduledEventDeliveryRoute(
+      deps(store),
+      one({ id: prompt.id, deliveryId: done.id }),
+      settled.reply as never,
+    );
+    expect(settled.state.status).toBe(409);
+
+    const missing = fakeReply();
+    cancelScheduledEventDeliveryRoute(
+      deps(store),
+      one({ id: prompt.id, deliveryId: 'sed-missing' }),
+      missing.reply as never,
+    );
+    expect(missing.state.status).toBe(404);
+    expect(missing.state.payload).toMatchObject({ code: 'SCHEDULED_DELIVERY_NOT_FOUND' });
+
+    const noPrompt = fakeReply();
+    cancelScheduledEventDeliveryRoute(
+      deps(store),
+      one({ id: 'sp-missing', deliveryId: done.id }),
+      noPrompt.reply as never,
+    );
+    expect(noPrompt.state.status).toBe(404);
+    expect(noPrompt.state.payload).toMatchObject({ code: 'SCHEDULED_PROMPT_NOT_FOUND' });
+  });
+
+  it('cancels only queued rows in bulk and reports how many moved', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    enqueue(store, prompt.id, 'card:1:review', at);
+    enqueue(store, prompt.id, 'card:2:review', at);
+    const running = enqueue(store, prompt.id, 'card:3:review', at);
+    store.updateEventDelivery(running.id, { status: 'running', incrementAttempts: true }, at);
+    const done = enqueue(store, prompt.id, 'card:4:review', at);
+    store.updateEventDelivery(done.id, { status: 'done' }, at);
+
+    const { reply, state } = fakeReply();
+    cancelQueuedScheduledEventDeliveriesRoute(deps(store), request({}, prompt.id), reply as never);
+
+    expect(state.status).toBe(200);
+    expect(state.payload).toEqual({ cancelled: 2 });
+    const statuses = Object.fromEntries(store.listEventDeliveries(prompt.id).map(row => [row.eventKey, row.status]));
+    expect(statuses[`board.task.review:card:1:review`]).toBe('cancelled');
+    expect(statuses[`board.task.review:card:2:review`]).toBe('cancelled');
+    expect(statuses[`board.task.review:card:3:review`]).toBe('running');
+    expect(statuses[`board.task.review:card:4:review`]).toBe('done');
+    expect(store.countPendingEventDeliveries(prompt.id)).toBe(1);
+
+    const empty = fakeReply();
+    cancelQueuedScheduledEventDeliveriesRoute(deps(store), request({}, prompt.id), empty.reply as never);
+    expect(empty.state.status).toBe(200);
+    expect(empty.state.payload).toEqual({ cancelled: 0 });
+
+    const noPrompt = fakeReply();
+    cancelQueuedScheduledEventDeliveriesRoute(deps(store), request({}, 'sp-missing'), noPrompt.reply as never);
+    expect(noPrompt.state.status).toBe(404);
+    expect(noPrompt.state.payload).toMatchObject({ code: 'SCHEDULED_PROMPT_NOT_FOUND' });
   });
 });

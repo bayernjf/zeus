@@ -33,7 +33,7 @@ import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
 import { applyThresholdsRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
 import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, getBoardArtifactRoute, getBoardTaskRoute, listBoardArtifactsRoute, listBoardParticipantsRoute, listBoardTaskCommentsRoute, createBoardTaskCommentRoute, listBoardTasksRoute, moveBoardTaskRoute, patchBoardTaskRoute, rejectBoardReviewRoute, runBoardTaskRoute, syncBoardTaskRoute } from './board-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
-import { createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
+import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, switchChatWorkspaceRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
@@ -1270,6 +1270,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           listScheduledPromptRunsRoute(scheduledDeps, request, reply));
         app.get('/api/v1/scheduled-prompts/:id/runs/:runId/export', { preHandler: requireServiceScope('zeus:scheduled:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           exportScheduledPromptRunRoute(scheduledDeps, request, reply));
+        app.post('/api/v1/scheduled-prompts/:id/deliveries/cancel', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          cancelQueuedScheduledEventDeliveriesRoute(scheduledDeps, request, reply));
+        app.post('/api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+          cancelScheduledEventDeliveryRoute(scheduledDeps, request, reply));
         app.post('/api/v1/scheduled-prompts/parse', { preHandler: requireServiceScope('zeus:scheduled:write') }, (request: FastifyRequest, reply: FastifyReply) =>
           parseScheduledPromptTextRoute(scheduledDeps, request, reply));
       }

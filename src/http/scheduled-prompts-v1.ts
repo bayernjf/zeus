@@ -325,6 +325,57 @@ function withFailureHelp(run: ScheduledPromptRun): ScheduledPromptRun & {
 }
 
 /**
+ * Cancel one queued event delivery (6.5).
+ *
+ * Only a delivery still waiting in the queue can be cancelled: a `running`
+ * one already has a runtime call in flight, and terminal rows are history. A
+ * cancelled row settles as `cancelled`, is skipped by every later drain and
+ * frees its queue slot; the event occurrence stays deduped by its event key.
+ */
+export function cancelScheduledEventDeliveryRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const { id, deliveryId } = request.params as { id: string; deliveryId: string };
+  if (!deps.store.get(id)) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  const outcome = deps.store.cancelEventDelivery(id, deliveryId, new Date().toISOString());
+  if (outcome.kind === 'not-found') {
+    return reply.code(404).send({
+      code: 'SCHEDULED_DELIVERY_NOT_FOUND',
+      message: `scheduled delivery not found: ${deliveryId}`,
+    });
+  }
+  if (outcome.kind === 'not-cancellable') {
+    return reply.code(409).send({
+      code: 'SCHEDULED_DELIVERY_NOT_CANCELLABLE',
+      message: `只有排队中的投递可以取消（当前状态：${outcome.delivery.status}）`,
+    });
+  }
+  return reply.send({ delivery: deliveryView(outcome.delivery) });
+}
+
+/**
+ * Cancel every `queued` delivery of one prompt at once (6.5) — the way out
+ * after an event burst filled the queue: no need to click each row, and the
+ * prompt's enabled state stays untouched. Running and settled rows are kept.
+ */
+export function cancelQueuedScheduledEventDeliveriesRoute(
+  deps: ScheduledPromptDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  if (!deps.store.get(id)) {
+    return reply.code(404).send({ code: 'SCHEDULED_PROMPT_NOT_FOUND', message: `scheduled prompt not found: ${id}` });
+  }
+  const cancelled = deps.store.cancelQueuedEventDeliveries(id, new Date().toISOString());
+  return reply.send({ cancelled });
+}
+
+/**
  * One run as a downloadable markdown file.
  *
  * The answer only ever existed as text in SQLite and on the clipboard; the

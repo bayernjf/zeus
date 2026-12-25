@@ -136,7 +136,7 @@ export interface RecordRunInput {
   status?: ScheduledRunStatus | undefined;
 }
 
-export const SCHEDULED_EVENT_DELIVERY_STATUSES = ['queued', 'running', 'done', 'failed', 'dropped'] as const;
+export const SCHEDULED_EVENT_DELIVERY_STATUSES = ['queued', 'running', 'done', 'failed', 'dropped', 'cancelled'] as const;
 export type ScheduledEventDeliveryStatus = (typeof SCHEDULED_EVENT_DELIVERY_STATUSES)[number];
 
 export const DEFAULT_EVENT_SETTLED_RETENTION_MS = 86_400_000;
@@ -171,6 +171,16 @@ export interface UpdateEventDeliveryPatch {
   lastError?: string | null | undefined;
   incrementAttempts?: boolean | undefined;
 }
+
+/**
+ * Outcome of cancelling one delivery (6.5). Only a `queued` row can be
+ * cancelled: a `running` delivery already has a runtime call in flight and
+ * terminal rows are immutable history.
+ */
+export type CancelEventDeliveryOutcome =
+  | { kind: 'cancelled'; delivery: ScheduledEventDelivery }
+  | { kind: 'not-cancellable'; delivery: ScheduledEventDelivery }
+  | { kind: 'not-found' };
 
 export interface ScheduledPromptStore {
   list(organizationId?: string): ScheduledPrompt[];
@@ -245,6 +255,14 @@ export interface ScheduledPromptStore {
   listDueEventDeliveries(nowIso: string, limit?: number): ScheduledEventDelivery[];
   countPendingEventDeliveries(promptId: string): number;
   updateEventDelivery(id: string, patch: UpdateEventDeliveryPatch, nowIso: string): void;
+  /**
+   * Cancel one queued delivery (6.5): it settles as `cancelled` with
+   * `settled_at = nowIso`, is never picked by a later drain, and frees its
+   * queue slot. A `running`/terminal row is reported as not cancellable.
+   */
+  cancelEventDelivery(promptId: string, deliveryId: string, nowIso: string): CancelEventDeliveryOutcome;
+  /** Cancel every `queued` delivery of one prompt; returns how many moved. */
+  cancelQueuedEventDeliveries(promptId: string, nowIso: string): number;
   /**
    * Boot recovery AFTER `reconcileInterruptedRuns()`: requeue `running` rows,
    * drop orphan rows and prune settled rows older than retention.
@@ -727,7 +745,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     const current = this.getEventDeliveryById(id);
     if (!current) return;
     const status = patch.status ?? current.status;
-    const terminal = status === 'done' || status === 'failed' || status === 'dropped';
+    const terminal = isTerminalDeliveryStatus(status);
     const lastError = patch.lastError === null
       ? null
       : patch.lastError !== undefined
@@ -748,6 +766,36 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         lastError,
         id,
       );
+  }
+
+  cancelEventDelivery(promptId: string, deliveryId: string, nowIso: string): CancelEventDeliveryOutcome {
+    const current = this.getEventDeliveryById(deliveryId);
+    if (!current || current.promptId !== promptId) return { kind: 'not-found' };
+    if (current.status !== 'queued') return { kind: 'not-cancellable', delivery: current };
+    // The WHERE clause repeats status = 'queued' so a cancel can never clobber
+    // a delivery that a concurrent drain already moved to running.
+    const changed = this.db
+      .prepare(
+        `UPDATE scheduled_event_deliveries
+         SET status = 'cancelled', updated_at = ?, settled_at = ?
+         WHERE id = ? AND prompt_id = ? AND status = 'queued'`,
+      )
+      .run(nowIso, nowIso, deliveryId, promptId).changes;
+    const after = this.getEventDeliveryById(deliveryId);
+    if (!after) return { kind: 'not-found' };
+    if (Number(changed) > 0) return { kind: 'cancelled', delivery: after };
+    return { kind: 'not-cancellable', delivery: after };
+  }
+
+  cancelQueuedEventDeliveries(promptId: string, nowIso: string): number {
+    const changed = this.db
+      .prepare(
+        `UPDATE scheduled_event_deliveries
+         SET status = 'cancelled', updated_at = ?, settled_at = ?
+         WHERE prompt_id = ? AND status = 'queued'`,
+      )
+      .run(nowIso, nowIso, promptId).changes;
+    return Number(changed) || 0;
   }
 
   reconcileEventDeliveries(
@@ -776,7 +824,12 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
 }
 
 function isDeliveryStatus(value: unknown): value is ScheduledEventDeliveryStatus {
-  return value === 'queued' || value === 'running' || value === 'done' || value === 'failed' || value === 'dropped';
+  return value === 'queued' || value === 'running' || value === 'done' || value === 'failed' || value === 'dropped' || value === 'cancelled';
+}
+
+/** Settled rows: history, never re-armed and never picked up by a drain. */
+function isTerminalDeliveryStatus(status: ScheduledEventDeliveryStatus): boolean {
+  return status === 'done' || status === 'failed' || status === 'dropped' || status === 'cancelled';
 }
 
 function deliveryFromRow(row: Row): ScheduledEventDelivery {
@@ -1055,7 +1108,7 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
     if (at < 0) return;
     const current = this.deliveries[at]!;
     const status = patch.status ?? current.status;
-    const terminal = status === 'done' || status === 'failed' || status === 'dropped';
+    const terminal = isTerminalDeliveryStatus(status);
     this.deliveries[at] = {
       ...current,
       status,
@@ -1065,6 +1118,32 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
       settledAt: terminal ? nowIso : undefined,
       lastError: patch.lastError === null ? undefined : patch.lastError !== undefined ? patch.lastError : current.lastError,
     };
+  }
+
+  cancelEventDelivery(promptId: string, deliveryId: string, nowIso: string): CancelEventDeliveryOutcome {
+    const at = this.deliveries.findIndex(item => item.id === deliveryId && item.promptId === promptId);
+    if (at < 0) return { kind: 'not-found' };
+    const current = this.deliveries[at]!;
+    if (current.status !== 'queued') return { kind: 'not-cancellable', delivery: copyDelivery(current) };
+    const next: ScheduledEventDelivery = {
+      ...current,
+      status: 'cancelled',
+      updatedAt: nowIso,
+      settledAt: nowIso,
+    };
+    this.deliveries[at] = next;
+    return { kind: 'cancelled', delivery: copyDelivery(next) };
+  }
+
+  cancelQueuedEventDeliveries(promptId: string, nowIso: string): number {
+    let cancelled = 0;
+    for (let at = 0; at < this.deliveries.length; at += 1) {
+      const row = this.deliveries[at];
+      if (!row || row.promptId !== promptId || row.status !== 'queued') continue;
+      this.deliveries[at] = { ...row, status: 'cancelled', updatedAt: nowIso, settledAt: nowIso };
+      cancelled += 1;
+    }
+    return cancelled;
   }
 
   reconcileEventDeliveries(
