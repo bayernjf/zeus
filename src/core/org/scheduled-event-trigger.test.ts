@@ -269,6 +269,32 @@ describe('scheduled event trigger single flight (P4-24)', () => {
     expect(store.listRuns(prompt.id)[0]?.output).toBe('补跑结果');
   });
 
+  it('hands a settled event run to onRunSettled on success and failure (6.10)', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const ok = eventPrompt(store);
+    const seen: Array<{ promptId: string; status: string; trigger: string }> = [];
+    const trigger = new ScheduledEventTrigger({
+      store,
+      fire: fireStub(),
+      onRunSettled: (prompt, run) => seen.push({ promptId: prompt.id, status: run.status, trigger: run.trigger }),
+    });
+    await trigger.handle(event());
+    expect(seen).toEqual([{ promptId: ok.id, status: 'done', trigger: 'event' }]);
+
+    const failStore = new MemoryScheduledPromptStore();
+    const bad = eventPrompt(failStore, { eventName: 'board.task.blocked' });
+    const failed: Array<{ promptId: string; status: string; failureKind?: string | undefined }> = [];
+    const failingTrigger = new ScheduledEventTrigger({
+      store: failStore,
+      fire: vi.fn(async () => {
+        throw new Error('runtime "doubao" timed out after 600s');
+      }) as unknown as ScheduledPromptFire,
+      onRunSettled: (prompt, run) => failed.push({ promptId: prompt.id, status: run.status, failureKind: run.failureKind }),
+    });
+    await failingTrigger.handle(event({ name: 'board.task.blocked' }));
+    expect(failed).toEqual([{ promptId: bad.id, status: 'failed', failureKind: 'timeout' }]);
+  });
+
   it('takes the prompt again once the other fire finished', async () => {
     const store = new MemoryScheduledPromptStore();
     const prompt = eventPrompt(store);

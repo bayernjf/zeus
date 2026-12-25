@@ -121,37 +121,68 @@ export class DecisionWebhookDispatcher implements DecisionEventSink {
 
   /** Deliver to one subscription; never throws. */
   private async deliver(subscription: DecisionWebhookSubscription, event: DecisionEvent): Promise<void> {
-    const body = JSON.stringify(event);
-    // Legacy body-only signature stays during the v2 rollout; the freshness
-    // headers and v2 signature are regenerated per attempt (a retried request
-    // is a fresh, independently signed delivery, never a captured replay).
-    const legacySignature = signWebhookBody(subscription.secret, body);
-    let attempt = 0;
-    for (;;) {
-      const timestamp = String(Math.floor(Date.now() / 1000));
-      const nonce = randomBytes(16).toString('hex');
-      const headers = {
-        'content-type': 'application/json',
-        'x-zeus-delivery-id': webhookDeliveryId(event),
-        'x-zeus-signature': legacySignature,
-        'x-zeus-webhook-timestamp': timestamp,
-        'x-zeus-webhook-nonce': nonce,
-        'x-zeus-webhook-signature': signWebhookPayload(subscription.secret, timestamp, nonce, body),
-      };
-      let status: number | undefined;
-      try {
-        const response = await this.fetchImpl(subscription.url, { method: 'POST', headers, body });
-        if (response.ok) return;
-        status = response.status;
-        // 4xx (except 429) is the receiver's business rejection: retrying
-        // would just spam; give up silently.
-        if (status >= 400 && status < 500 && status !== 429) return;
-      } catch {
-        // Network failure: retryable below.
-      }
-      attempt += 1;
-      if (attempt >= this.maxAttempts) return;
-      await this.sleepImpl(this.baseBackoffMs * 2 ** (attempt - 1));
+    await deliverSignedWebhook(subscription, JSON.stringify(event), webhookDeliveryId(event), {
+      fetchImpl: this.fetchImpl,
+      sleepImpl: this.sleepImpl,
+      maxAttempts: this.maxAttempts,
+      baseBackoffMs: this.baseBackoffMs,
+    });
+  }
+}
+
+export interface SignedWebhookDeliveryOptions {
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+  maxAttempts?: number;
+  baseBackoffMs?: number;
+}
+
+/**
+ * Deliver one signed JSON body to a subscription; never throws.
+ *
+ * Shared by every push channel that rides the subscription registry (decision
+ * lifecycle events and scheduled-run notifications, 6.10): same HMAC headers,
+ * same deterministic delivery id, same bounded backoff.
+ */
+export async function deliverSignedWebhook(
+  subscription: DecisionWebhookSubscription,
+  body: string,
+  deliveryId: string,
+  options: SignedWebhookDeliveryOptions = {},
+): Promise<void> {
+  const fetchImpl = options.fetchImpl ?? guardedFetch;
+  const sleepImpl = options.sleepImpl ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
+  const maxAttempts = options.maxAttempts ?? 3;
+  const baseBackoffMs = options.baseBackoffMs ?? 200;
+  // Legacy body-only signature stays during the v2 rollout; the freshness
+  // headers and v2 signature are regenerated per attempt (a retried request
+  // is a fresh, independently signed delivery, never a captured replay).
+  const legacySignature = signWebhookBody(subscription.secret, body);
+  let attempt = 0;
+  for (;;) {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const nonce = randomBytes(16).toString('hex');
+    const headers = {
+      'content-type': 'application/json',
+      'x-zeus-delivery-id': deliveryId,
+      'x-zeus-signature': legacySignature,
+      'x-zeus-webhook-timestamp': timestamp,
+      'x-zeus-webhook-nonce': nonce,
+      'x-zeus-webhook-signature': signWebhookPayload(subscription.secret, timestamp, nonce, body),
+    };
+    let status: number | undefined;
+    try {
+      const response = await fetchImpl(subscription.url, { method: 'POST', headers, body });
+      if (response.ok) return;
+      status = response.status;
+      // 4xx (except 429) is the receiver's business rejection: retrying
+      // would just spam; give up silently.
+      if (status >= 400 && status < 500 && status !== 429) return;
+    } catch {
+      // Network failure: retryable below.
     }
+    attempt += 1;
+    if (attempt >= maxAttempts) return;
+    await sleepImpl(baseBackoffMs * 2 ** (attempt - 1));
   }
 }

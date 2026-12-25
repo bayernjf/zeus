@@ -88,6 +88,52 @@ describe('ScheduledPromptRunner', () => {
     expect(run?.output).toBeUndefined();
   });
 
+  it('hands a settled run to onRunSettled on success and failure (6.10)', async () => {
+    const store = makeStore();
+    const ok = seed(store);
+    const seen: Array<{ promptId: string; status: string; output?: string | undefined; trigger: string }> = [];
+    const runner = new ScheduledPromptRunner({
+      store,
+      fire: vi.fn(async () => answer),
+      onRunSettled: (prompt, run) => seen.push({ promptId: prompt.id, status: run.status, output: run.output, trigger: run.trigger }),
+    });
+    await runner.tick(new Date('2026-12-15T12:00:00Z'));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ promptId: ok.id, status: 'done', output: answer.output, trigger: 'schedule' });
+
+    const failStore = makeStore();
+    const bad = seed(failStore);
+    const failed: Array<{ promptId: string; status: string; failureKind?: string | undefined }> = [];
+    const failingRunner = new ScheduledPromptRunner({
+      store: failStore,
+      fire: vi.fn(async () => {
+        throw new Error('runtime "doubao" exited 1: quota exhausted');
+      }),
+      onRunSettled: (prompt, run) => failed.push({ promptId: prompt.id, status: run.status, failureKind: run.failureKind }),
+    });
+    await failingRunner.tick(new Date('2026-12-15T12:00:00Z'));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ promptId: bad.id, status: 'failed', failureKind: 'rate_limit' });
+  });
+
+  it('does not let a throwing onRunSettled hook change the run outcome (6.10)', async () => {
+    const store = makeStore();
+    const created = seed(store);
+    const runner = new ScheduledPromptRunner({
+      store,
+      fire: vi.fn(async () => answer),
+      onRunSettled: () => {
+        throw new Error('notifier exploded');
+      },
+    });
+
+    const result = await runner.tick(new Date('2026-12-15T12:00:00Z'));
+
+    expect(result.fired).toHaveLength(1);
+    expect(result.failed).toEqual([]);
+    expect(store.listRuns(created.id)[0]?.status).toBe('done');
+  });
+
   it('leaves prompts outside their window alone', async () => {
     const store = makeStore();
     seed(store);

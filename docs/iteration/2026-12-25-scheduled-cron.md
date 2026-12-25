@@ -1,6 +1,6 @@
 # Scheduled 6.9 cron 表达式触发迭代记录（2026-12-25）
 
-状态：已完成（本地 `dev`，未 push / 未发版）
+状态：已完成并已随 PR #280 合入 main（2026-12-25）
 关联：`handoff.md` P4-42；设计稿 `docs/design-scheduled-triggers.md` §9.12；前置 6.8 见 `docs/iteration/2026-12-25-scheduled-interval.md`
 
 ## 1. 起点与选题
@@ -45,4 +45,6 @@
   - `POST /api/v1/scheduled-prompts {hourLocal:0, minuteLocal:0, cronExpression:"30 8 * * 1-5"}` → 201 `cronExpression:"30 8 * * 1-5"`、`nextRunAt:"2026-12-28T00:30:00.000Z"`（周一 08:30 上海）；列表读回同值。
   - `PATCH {weekdays:[1]}` → 400 `cronExpression cannot be combined with weekdays, dayOfMonth or intervalMinutes`；`PATCH {cronExpression:"not a cron"}` → 400 `must be a valid 5-field cron expression`；`PATCH {cronExpression:null, weekdays:[1]}` → 200 回到每周一。
   - `DELETE` → 204，列表回到 1 条。
-- **提交**：`326e5b2 feat(scheduled): add cron expression trigger`（feat 代码+测试）；本记录、设计稿 §9.12、feature-inventory 与 handoff 回填见紧随的 docs 提交。**未 push、未发版；下一次发版随 `dev → main` PR 进 main。**
+- **提交**：`326e5b2 feat(scheduled): add cron expression trigger`（feat 代码+测试）；本记录、设计稿 §9.12、feature-inventory 与 handoff 回填走 docs 提交 `54ef87f`。
+- **合并**：`dev → main` PR [#280](https://github.com/bayernjf/zeus/pull/280) 用 merge commit `e916753` 合入（2026-12-25T12:16:38Z）；PR CI run `51783140520` / `51783149649` 均 success（18/18 pass）；main CI run `51783655516` **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.9-merge-20261225.sqlite`（integrity ok）+ `.env`（0600）→ Node v22.23.4 重建 dist → `launchctl kickstart -k`（PID 99040 → 44538）→ 四页 200；`/scheduled` 含 `e-cron` / `e-cron-field` / `e-cron-expr`；`schema_migrations` 0045 在；临时 cron 任务 `0 9 * * 1-5` 创建（`nextRunAt 2026-12-28T01:00:00.000Z`）→ 列表读回 → DELETE 204，列表回到原 1 条。本次发布后回填为本地提交（未 push）。

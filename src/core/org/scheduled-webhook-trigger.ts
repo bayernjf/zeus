@@ -23,6 +23,7 @@ import {
 } from './scheduled-triggers.js';
 import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptFire } from './scheduled-prompt-runner.js';
+import type { ScheduledRunSettledHook } from './scheduled-run-notify.js';
 import type {
   ScheduledPromptRun,
   ScheduledPromptStore,
@@ -35,6 +36,8 @@ export interface ScheduledWebhookTriggerDeps {
   guard?: ScheduledFireGuard | undefined;
   /** Failure sink; the caller already received 202 and must not learn of it here. */
   onError?: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  /** Called once a run settles (done or failed); fail-soft, never awaited (6.10). */
+  onRunSettled?: ScheduledRunSettledHook | undefined;
   clock?: (() => Date) | undefined;
 }
 
@@ -48,6 +51,7 @@ export class ScheduledWebhookTrigger {
   private readonly fire: ScheduledPromptFire;
   private readonly guard: ScheduledFireGuard | undefined;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  private readonly onRunSettled: ScheduledRunSettledHook | undefined;
   private readonly clock: () => Date;
 
   constructor(deps: ScheduledWebhookTriggerDeps) {
@@ -55,6 +59,7 @@ export class ScheduledWebhookTrigger {
     this.fire = deps.fire;
     this.guard = deps.guard;
     this.onError = deps.onError;
+    this.onRunSettled = deps.onRunSettled;
     this.clock = deps.clock ?? (() => new Date());
   }
 
@@ -128,6 +133,7 @@ export class ScheduledWebhookTrigger {
         ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
       });
       this.store.markFired(prompt.id, { key, at: context.at });
+      this.notifySettled(prompt, run.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const failureKind = classifyRunFailure(error);
@@ -135,10 +141,22 @@ export class ScheduledWebhookTrigger {
       // The occurrence is still consumed: a failed webhook run is not replayed,
       // and a retry with the same key gets the failed run rather than a second fire.
       this.store.markFired(prompt.id, { key, at: context.at, error: message });
+      this.notifySettled(prompt, run.id);
       this.onError?.(prompt, error);
     } finally {
       this.store.clearRunning(prompt.id);
       this.guard?.release(prompt.id);
+    }
+  }
+
+  /** 6.10: hand the settled row to the notification hook; never throws. */
+  private notifySettled(prompt: ScheduledPrompt, runId: string): void {
+    if (!this.onRunSettled) return;
+    try {
+      const run = this.store.getRun(prompt.id, runId);
+      if (run) this.onRunSettled(prompt, run);
+    } catch {
+      // fail-soft by contract
     }
   }
 }

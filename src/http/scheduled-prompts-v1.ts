@@ -28,6 +28,7 @@ import {
 import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS, classifyRunFailure } from '../core/org/run-failure.js';
 import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
 import type { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
+import type { ScheduledRunSettledHook } from '../core/org/scheduled-run-notify.js';
 import type { ScheduledWebhookTrigger } from '../core/org/scheduled-webhook-trigger.js';
 
 export interface ScheduledPromptDeps {
@@ -48,6 +49,8 @@ export interface ScheduledPromptDeps {
    */
   webhookToken?: string | undefined;
   webhookTrigger?: ScheduledWebhookTrigger | undefined;
+  /** Called once a manual run settles (done or failed); fail-soft, never awaited (6.10). */
+  onRunSettled?: ScheduledRunSettledHook | undefined;
 }
 
 /**
@@ -226,7 +229,9 @@ export async function runScheduledPromptRoute(
         ...(fired.runtime ? { runtime: fired.runtime } : {}),
         ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
       });
-      return { ok: true, run: deps.store.getRun(prompt.id, run.id) ?? run };
+      const settled = deps.store.getRun(prompt.id, run.id) ?? run;
+      notifyManualRunSettled(deps, prompt, settled);
+      return { ok: true, run: settled };
     } catch (thrown) {
       const message = thrown instanceof Error ? thrown.message : String(thrown);
       deps.store.recordManualRun(prompt.id, { at: firedAt, error: message });
@@ -235,7 +240,9 @@ export async function runScheduledPromptRoute(
         error: message,
         failureKind: classifyRunFailure(thrown),
       });
-      return { ok: false, run: deps.store.getRun(prompt.id, run.id) ?? run, error: message };
+      const settled = deps.store.getRun(prompt.id, run.id) ?? run;
+      notifyManualRunSettled(deps, prompt, settled);
+      return { ok: false, run: settled, error: message };
     } finally {
       deps.store.clearRunning(prompt.id);
       deps.guard?.release(prompt.id);
@@ -253,6 +260,23 @@ export async function runScheduledPromptRoute(
     return reply.code(400).send({ code: 'SCHEDULED_PROMPT_FIRE_FAILED', message: outcome.error ?? 'failed' });
   }
   return reply.code(202).send({ id: prompt.id, firedAt, run: outcome.run });
+}
+
+/**
+ * 6.10: hand a settled manual run to the notification hook. Fail-soft: a
+ * notification problem must never flip the run result in the catch block.
+ */
+function notifyManualRunSettled(
+  deps: ScheduledPromptDeps,
+  prompt: ScheduledPrompt,
+  run: ScheduledPromptRun,
+): void {
+  if (!deps.onRunSettled) return;
+  try {
+    deps.onRunSettled(prompt, run);
+  } catch {
+    // fail-soft by contract
+  }
 }
 
 /**

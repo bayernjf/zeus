@@ -129,6 +129,55 @@ describe('POST /api/v1/scheduled-prompts/:id/run', () => {
     expect(store.listRuns(prompt.id)[0]?.error).toContain('quota exhausted');
   });
 
+  it('hands a settled manual run to onRunSettled; a throwing hook never flips the result (6.10)', async () => {
+    const { store, prompt } = seed();
+    const seen: Array<{ status: string; trigger: string }> = [];
+    const fire = vi.fn(() => Promise.resolve({ output: 'answer', runtime: 'doubao', durationMs: 10 }));
+    const { reply } = fakeReply();
+    await runScheduledPromptRoute(
+      {
+        store,
+        fire,
+        defaultOrganizationId: 'org:test',
+        onRunSettled: (_prompt, run) => seen.push({ status: run.status, trigger: run.trigger }),
+      },
+      request({ wait: true }, prompt.id),
+      reply as never,
+    );
+    expect(seen).toEqual([{ status: 'done', trigger: 'manual' }]);
+
+    const fail = seed();
+    const failed: Array<{ status: string; failureKind?: string | undefined }> = [];
+    const { reply: failReply } = fakeReply();
+    await runScheduledPromptRoute(
+      {
+        store: fail.store,
+        fire: vi.fn(() => Promise.reject(new Error('runtime "doubao" exited 1: quota exhausted'))),
+        defaultOrganizationId: 'org:test',
+        onRunSettled: (_prompt, run) => failed.push({ status: run.status, failureKind: run.failureKind }),
+      },
+      request({ wait: true }, fail.prompt.id),
+      failReply as never,
+    );
+    expect(failed).toEqual([{ status: 'failed', failureKind: 'rate_limit' }]);
+
+    const broken = seed();
+    const { reply: brokenReply, state: brokenState } = fakeReply();
+    await runScheduledPromptRoute(
+      {
+        store: broken.store,
+        fire: vi.fn(() => Promise.resolve({ output: 'answer' })),
+        defaultOrganizationId: 'org:test',
+        onRunSettled: () => {
+          throw new Error('notifier exploded');
+        },
+      },
+      request({ wait: true }, broken.prompt.id),
+      brokenReply as never,
+    );
+    expect(brokenState.status).toBe(202);
+  });
+
   it('404s an unknown prompt without firing anything', async () => {
     const { store } = seed();
     const fire = vi.fn(async () => ({ output: 'x' }));

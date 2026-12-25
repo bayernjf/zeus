@@ -30,6 +30,7 @@ import type { ScheduledPrompt } from './scheduled-prompts.js';
 import { eventKey, type ScheduledEvent } from './scheduled-triggers.js';
 import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptFire } from './scheduled-prompt-runner.js';
+import type { ScheduledRunSettledHook } from './scheduled-run-notify.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
 
 export interface ScheduledEventTriggerDeps {
@@ -42,6 +43,8 @@ export interface ScheduledEventTriggerDeps {
   guard?: ScheduledFireGuard | undefined;
   /** Failure sink; the source path must not learn about a failed fire. */
   onError?: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  /** Called once a run settles (done or failed); fail-soft, never awaited (6.10). */
+  onRunSettled?: ScheduledRunSettledHook | undefined;
   /** Clock injection for deterministic throttle / backoff tests. */
   clock?: (() => Date) | undefined;
   /** Minimum spacing between two event runs of the same prompt (default 10s; 0 disables). */
@@ -81,6 +84,7 @@ export class ScheduledEventTrigger {
   private readonly fire: ScheduledPromptFire;
   private readonly guard: ScheduledFireGuard | undefined;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
+  private readonly onRunSettled: ScheduledRunSettledHook | undefined;
   private readonly clock: () => Date;
   private readonly minIntervalMs: number;
   private readonly maxQueuedPerPrompt: number;
@@ -99,6 +103,7 @@ export class ScheduledEventTrigger {
     this.fire = deps.fire;
     this.guard = deps.guard;
     this.onError = deps.onError;
+    this.onRunSettled = deps.onRunSettled;
     this.clock = deps.clock ?? (() => new Date());
     this.minIntervalMs = nonNegativeInt(deps.minIntervalMs, DEFAULT_EVENT_THROTTLE_MS);
     this.maxQueuedPerPrompt = Math.max(1, nonNegativeInt(deps.maxQueuedPerPrompt, DEFAULT_EVENT_MAX_QUEUED));
@@ -403,12 +408,14 @@ export class ScheduledEventTrigger {
           });
           this.store.markFired(prompt.id, { key: head.eventKey, at: head.event.at });
           this.store.updateEventDelivery(head.id, { status: 'done', lastError: null }, nowIso);
+          this.notifySettled(prompt, run.id);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           const failureKind = classifyRunFailure(error);
           this.store.finishRun(run.id, { status: 'failed', error: message, failureKind });
           this.store.markFired(prompt.id, { key: head.eventKey, at: head.event.at, error: message });
           this.store.updateEventDelivery(head.id, { status: 'failed', lastError: message }, nowIso);
+          this.notifySettled(prompt, run.id);
           this.onError?.(prompt, error);
         }
       } catch (error) {
@@ -424,6 +431,17 @@ export class ScheduledEventTrigger {
         if (markedRunning) this.store.clearRunning(prompt.id);
         this.guard?.release(prompt.id);
       }
+    }
+  }
+
+  /** 6.10: hand the settled row to the notification hook; never throws. */
+  private notifySettled(prompt: ScheduledPrompt, runId: string): void {
+    if (!this.onRunSettled) return;
+    try {
+      const run = this.store.getRun(prompt.id, runId);
+      if (run) this.onRunSettled(prompt, run);
+    } catch {
+      // fail-soft by contract
     }
   }
 
