@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -427,3 +427,15 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **HTTP**：`POST /api/v1/scheduled-prompts` 透传 `dayOfMonth`；`PATCH` 可传数字改日期、`null` 清除（切回 weekday 规则时同一 patch 里把 `weekdays` 一起清掉；否则 400 `VALIDATION_FAILED`）；列表 / 单条视图随 prompt 原样带 `dayOfMonth`。
 - **控制台 `/scheduled`**：重复区在「每天」旁新增「每月」模式（`#e-monthly`）与「每月几号」下拉（`#e-dom`，1–31，仅每月模式显示）；选「每天」或任一周几会退出每月模式；编辑回填 / 脏检查 / 保存（`dayOfMonth: state.monthly ? N : null`、`weekdays: []`）与一句话解析回填同步；行时间标签显示「每月 15 号 09:00」，`skipHolidays` 后缀照旧。
 - **明确不做**：不做「每月最后一个工作日 / 第 N 个周 X」相对日期；不做间隔 N 分钟 / cron 表达式（仍为后续候选）；无新路由、无新 env。
+
+### 9.11 间隔触发：每隔 N 分钟 / 小时（P4-41 / 6.8，2026-12-25）
+
+`schedule` 的第二条时间扩展：**间隔模式** `intervalMinutes`（1–1440 且必须整除一天，如 5/10/15/30/60/120/180/360/720）。它是一条纯节奏规则：按 `timezone` 本地午夜对齐的 N 分钟网格（每 30 分钟 = 每小时 :00/:30；每 2 小时 = 00:00/02:00/…），与 `weekdays`、`dayOfMonth` 互斥；**不参与星期 / 节假日过滤**（`skipHolidays` 在间隔模式下无效）。迁移 0044 给 `scheduled_prompts` 加 `interval_minutes INTEGER`；无新路由（普查保持 240）、无新 env。
+
+- **窗口键**：`fireKey` 在间隔模式下用「当前本地分钟」而不是表单里存着的 `hourLocal:minuteLocal`（那两个字段对间隔任务没有意义），键仍是 `${day}T${hh}:${mm}`，所以每个网格分钟只跑一次。
+- **`isDue`**：`(local.hour * 60 + local.minute) % intervalMinutes === 0` 且 `lastFiredKey !== fireKey(...)`；不走 `matchesLocalDay`。
+- **`nextRunAt`**：从今天起最多翻 3 天逐网格分钟找第一个 `> now` 的时刻（跨午夜与 DST 由 `zonedInstant` 兜底）。
+- **一句话解析**：`parseScheduleText` 认「每隔 30 分钟」「每2小时」「每隔两小时」「每小时」「每半小时」，返回 `intervalMinutes`（`hourLocal/minuteLocal` 置 0，句子里同时写时间也不混进频率）；不能整除一天的写法（如「每7分钟」）拒绝，不取整。
+- **HTTP**：create 透传 `intervalMinutes`；patch 可设可清（`null`），与 `weekdays`/`dayOfMonth` 冲突 400 `VALIDATION_FAILED`，不能整除一天也 400；列表 / 单条视图原样带该字段。
+- **控制台 `/scheduled`**：重复区「按间隔」模式（`#e-interval`）+ 间隔下拉（`#e-interval-minutes`：5/10/15/30 分钟与 1/2/3/6/12 小时）；间隔模式下隐藏时间输入（`#e-time-field`）与节假日复选（`#e-holidays-field`）；行标签「每 30 分钟 / 每 2 小时」；解析回填时若解析值不在下拉里动态补选项；保存 `intervalMinutes: state.interval ? N : null`、`weekdays: []`、`dayOfMonth: null`。
+- **明确不做**：不做「每 N 天的某时刻」；不做 cron 表达式；UI 间隔下限 5 分钟（API 接受 1 分钟起，但节流/并发仍由 `ScheduledFireGuard` 与单任务串行兜底）。
