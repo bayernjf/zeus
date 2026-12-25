@@ -10,6 +10,7 @@
  *   POST     /api/v1/org/policy/thresholds
  *   POST/GET /api/v1/org/goals, GET/PATCH/DELETE /api/v1/org/goals/:id
  *   GET      /api/v1/org/goal-templates (F5.3 built-in template catalog)
+ *   GET      /api/v1/org/skill-catalog (phase-3 employee skill ids, picker read view)
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -31,6 +32,7 @@ import {
 import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
+import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 
 /** Shared by every HTTP face that can surface an org-layer failure. */
 export function statusForOrgError(code: string): number {
@@ -400,4 +402,26 @@ export async function updateEmployeeRoute(roster: RosterService, request: Fastif
   } catch (thrown) {
     return sendOrgError(reply, thrown);
   }
+}
+
+/**
+ * Phase-3 employee skill catalog read view (design-org-model-phase3 §3): the
+ * ids `employee_profiles.skills_json` accepts. The SKILL.md instructions body
+ * stays server-side — the console picker only needs id / name / description /
+ * version / tags / status.
+ */
+export async function listSkillCatalogRoute(
+  catalog: { list(): SkillSourceSpec[] },
+  _request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const skills = catalog.list().map(spec => ({
+    id: spec.id,
+    name: spec.name,
+    description: spec.description,
+    version: spec.version,
+    tags: spec.tags,
+    status: spec.status,
+  }));
+  return reply.send({ skills });
 }

@@ -297,7 +297,11 @@
       "org.empRole": "岗位 / 角色",
       "org.empRuntime": "运行时",
       "org.empConcurrency": "并发（1–5）",
-      "org.empSkills": "技能（逗号分隔）",
+      "org.empSkills": "技能",
+      "org.empSkillsHint": "勾选技能目录中的条目（目录来自 ZEUS_SKILLS_DIR 的 SKILL.md；未知或已弃用的 id 保存时会被拒）",
+      "org.empSkillsEmpty": "技能目录暂无可选技能：在 ZEUS_SKILLS_DIR 放 SKILL.md 并重启",
+      "org.empSkillsStale": "（不在目录）",
+      "org.empSkillsDeprecated": "（已弃用）",
       "org.empSystemPrompt": "系统提示（可选）",
       "org.empEmail": "联系邮箱（可选）",
       "org.empBio": "简介（可选）",
@@ -1451,7 +1455,11 @@
       "org.empRole": "Role",
       "org.empRuntime": "Runtime",
       "org.empConcurrency": "Concurrency (1–5)",
-      "org.empSkills": "Skills (comma-separated)",
+      "org.empSkills": "Skills",
+      "org.empSkillsHint": "Tick skills from the catalog (SKILL.md under ZEUS_SKILLS_DIR; unknown or deprecated ids are rejected on save)",
+      "org.empSkillsEmpty": "No selectable skills in the catalog: add a SKILL.md under ZEUS_SKILLS_DIR and restart",
+      "org.empSkillsStale": " (not in catalog)",
+      "org.empSkillsDeprecated": " (deprecated)",
       "org.empSystemPrompt": "System prompt (optional)",
       "org.empEmail": "Contact email (optional)",
       "org.empBio": "Bio (optional)",
@@ -2095,6 +2103,7 @@ const state = {
     orgTeams: [],
     orgEmployees: [],
     orgRuntimes: [],
+    orgSkillCatalog: [],
     expandedEmployee: null,
     lastRefresh: null,
     recent: loadRecent(),
@@ -2794,16 +2803,56 @@ function orgFormDialog(opts) {
           const show = !!f.when(vals);
           (/** @type {Record<string, any>} */ (rows)[f.name]).hidden = !show;
           inputs[f.name].disabled = !show || !!f.disabled;
+          const ctl = /** @type {any} */ (inputs[f.name]);
+          if (ctl.classList && ctl.classList.contains('org-form-checks')) {
+            const off = !show || !!f.disabled;
+            ctl.querySelectorAll('input[type=checkbox]').forEach(/** @param {any} [box] */ box => { box.disabled = off || box.dataset.locked === '1'; });
+          }
         });
       }
       fieldDefs.forEach(/** @param {any} [f] */ f => {
-        const row = document.createElement('label');
+        const row = document.createElement(f.type === 'checks' ? 'div' : 'label');
         row.className = 'org-form-row';
         const label = document.createElement('span');
         label.textContent = f.label || f.name;
         /** @type {any} */
 let control;
-        if (f.type === 'select') {
+        if (f.type === 'checks') {
+          control = document.createElement('div');
+          control.className = 'org-form-checks';
+          const init = String(f.value || '').split(/[,，\n]/).map(/** @param {string} x */ x => x.trim()).filter(Boolean);
+          (f.options || []).forEach(/** @param {any} [opt] */ opt => {
+            const item = document.createElement('label');
+            item.className = 'org-check';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.value = opt.value;
+            box.checked = init.includes(opt.value);
+            if (opt.disabled) box.dataset.locked = '1';
+            const txt = document.createElement('span');
+            txt.textContent = opt.label;
+            item.append(box, txt);
+            control.appendChild(item);
+          });
+          if (f.hint) {
+            const hint = document.createElement('div');
+            hint.className = 'org-form-hint';
+            hint.textContent = f.hint;
+            control.appendChild(hint);
+          }
+          Object.defineProperty(control, 'value', {
+            get: /** @returns {string} */ () => {
+              /** @type {string[]} */
+              const picked = [];
+              control.querySelectorAll('input[type=checkbox]').forEach(/** @param {any} [b] */ b => { if (b.checked) picked.push(b.value); });
+              return picked.join(',');
+            },
+            set: /** @param {any} [v] */ v => {
+              const want = String(v || '').split(/[,，\n]/).map(/** @param {string} x */ x => x.trim()).filter(Boolean);
+              control.querySelectorAll('input[type=checkbox]').forEach(/** @param {any} [b] */ b => { b.checked = want.includes(b.value); });
+            },
+          });
+        } else if (f.type === 'select') {
           control = document.createElement('select');
           (f.options || []).forEach(/** @param {any} [opt] */ opt => {
             const op = document.createElement('option');
@@ -2992,6 +3041,19 @@ const runtimeIds = [];
       { value: 'human', label: t('org.type.human') },
       { value: 'agent', label: t('org.type.agent') },
     ];
+    const skillsCatalog = Array.isArray(state.orgSkillCatalog) ? state.orgSkillCatalog : [];
+    const activeSkills = skillsCatalog.filter(/** @param {any} [s] */ s => s && s.status !== 'deprecated');
+    const existingSkills = Array.isArray(profile.skills) ? profile.skills : [];
+    /** @type {Array<{ value: string, label: string }>} */
+    const skillOptions = activeSkills.map(/** @param {any} [s] */ s => ({ value: s.id, label: s.id + (s.description ? ' — ' + s.description : '') }));
+    existingSkills.forEach(/** @param {string} id */ id => {
+      if (skillOptions.some(/** @param {any} [opt] */ opt => opt.value === id)) return;
+      const spec = skillsCatalog.find(/** @param {any} [s] */ s => s.id === id);
+      skillOptions.push({ value: id, label: id + t(spec ? 'org.empSkillsDeprecated' : 'org.empSkillsStale') });
+    });
+    const skillsField = skillOptions.length
+      ? { name: 'skills', label: t('org.empSkills'), type: 'checks', options: skillOptions, hint: t('org.empSkillsHint'), value: existingSkills.join(','), when: /** @param {any} [v] */ v => v.empType === 'agent' }
+      : { name: 'skills', label: t('org.empSkills'), placeholder: t('org.empSkillsEmpty'), value: existingSkills.join(', '), when: /** @param {any} [v] */ v => v.empType === 'agent' };
     /** @type {Array<Record<string, any>>} */
     const fields = [
       { name: 'name', label: t('org.empName'), value: editing ? existing.name : '' },
@@ -3012,7 +3074,7 @@ const runtimeIds = [];
       { name: 'role', label: t('org.empRole'), value: profile.role || '' },
       { name: 'runtimeId', label: t('org.empRuntime'), type: 'select', options: runtimeOptions, value: profile.runtimeId || '', when: /** @param {any} [v] */ v => v.empType === 'agent' },
       { name: 'concurrency', label: t('org.empConcurrency'), type: 'select', options: ['1', '2', '3', '4', '5'].map(n => ({ value: n, label: n })), value: String(profile.concurrency || 2), when: /** @param {any} [v] */ v => v.empType === 'agent' },
-      { name: 'skills', label: t('org.empSkills'), value: (profile.skills || []).join(', '), when: /** @param {any} [v] */ v => v.empType === 'agent' },
+      skillsField,
       { name: 'systemPrompt', label: t('org.empSystemPrompt'), type: 'textarea', rows: 2, value: profile.systemPrompt || '', when: /** @param {any} [v] */ v => v.empType === 'agent' },
       { name: 'email', label: t('org.empEmail'), value: (profile.contact && profile.contact.email) || '', when: /** @param {any} [v] */ v => v.empType === 'human' },
       { name: 'bio', label: t('org.empBio'), type: 'textarea', rows: 2, value: profile.bio || '', when: /** @param {any} [v] */ v => v.empType === 'human' },
@@ -3147,9 +3209,10 @@ const teams = (data.teams || []).filter(/** @param {any} [x] */ x => x.organizat
   async function loadOrg() {
     const el = $('orgBody');
     try {
-      const [o, rtRes] = await Promise.all([
+      const [o, rtRes, skillRes] = await Promise.all([
         api('GET', '/api/v1/org/organizations'),
         api('GET', '/api/v1/apollo/runtimes').catch(() => null),
+        api('GET', '/api/v1/org/skill-catalog').catch(() => null),
       ]);
       const organizations = o.organizations || [];
       /**
@@ -3173,6 +3236,7 @@ const employees = [];
       state.orgTeams = teams;
       state.orgEmployees = employees;
       state.orgRuntimes = (rtRes && rtRes.runtimes) || [];
+      state.orgSkillCatalog = (skillRes && skillRes.skills) || [];
       renderOrg({ organizations, teams, employees });
       await loadMentorships();
     } catch (/** @type {any} */ e) {
