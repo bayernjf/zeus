@@ -77,6 +77,7 @@
 | P4-36 | 6.3 Scheduled 事件迭代：扩事件目录 + SQLite 持久事件队列 + 最小间隔节流 | done | p2 | self | 已随 PR #274 合入 main（merge `1d9f797`，main CI run 51761781359 全绿）；终态 24h 清理参数经 `reconcileEventDeliveries` 注入（不新增 env） | 设计稿 `docs/design-scheduled-triggers.md` 更新至 6.3 契约（§九）：事件目录 2→4（`board.task.review`/`done`/`started`/`blocked`，`backlog`/`todo` 不触发、无 `organizationId` 不发）；迁移 0042 新建 `scheduled_event_deliveries`（`UNIQUE(prompt_id, event_key)`），忙时入队 + 每任务串行 drain（严格插入序 FIFO、不插队），最小间隔节流（默认 10s 经 `ScheduledEventTriggerDeps.minIntervalMs` 注入，未新增 `ZEUS_*` env、未加表列），每任务未完成上限 50 超限显式写 `dropped`；推翻「忙时丢弃 / 崩溃即丢」，但 runtime 已开始后的失败/中断仍落 `failed`（`interrupted`）不自动重放 runtime，且刻意让 delivery 重排队后与启动 `reconcileInterruptedRuns()` 对齐；双 store（Sqlite+Memory）实现 7 个队列方法，boot 先 `reconcileInterruptedRuns()` 再 `reconcileEventDeliveries()` 清理 24h 前终态投递；webhook 入站 409/去重契约不变。新增专项 17 例 + 触发器/看板/集成用例，全量 366 文件 / 3974 项全绿（+20），lint 0 error / 1394 warning（清 1 条新增后回到基线） | 2026-12-25 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 | P4-37 | 6.4 事件投递可见性：runs 响应带 deliveries + 控制台渲染 + dropped 日志 | done | p2 | self | 已随 PR #275 合入 main（merge `c057f2d`，main CI run 51765341973 全绿）；本机 8787 已重启（PID 1779）验证 | 设计稿 §9.7 落码：`GET /api/v1/scheduled-prompts/:id/runs` 新增 `deliveries`（最新在前、与 limit 同窗、默认 20 最多 100、原始 `event` 对象不下发）与 `pendingDeliveries`；`/scheduled` 运行历史抽屉渲染「事件投递」区（状态徽标 / 事件摘要 / `notBefore` / `attempts` / `lastError`）；`serve.ts` 在 `handle` 返回 `dropped` 时写 `scheduled-event` warn 日志；无新路由（普查 238）、无迁移；全量门禁 366 文件 / 3980 项绿（+6）、lint 0 error / 1394 warning、doc-consistency 18/18、锚点 0 漂移（`deferred-items` serve.ts:1337→1351 重钉）；本机 8787 重启（PID 97928→68984）后 runs 响应实测含 `deliveries`/`pendingDeliveries`；已随 PR #275 合入 main（merge `c057f2d`，main CI run 51765341973 9/9） | 2026-12-25 |
+| P4-38 | 6.5 取消排队投递：`cancelled` 终态 + 两条取消路由 + 控制台取消按钮 | done | p2 | self | 本地 `dev` 完成（`437bcdc` + docs，未 push、未发版）；本机 8787 已重启（PID 1779→85872）并真机验证单条/批量取消 | 设计稿 §9.8 落码：`cancelled` 终态（**无迁移**），`cancelEventDelivery`/`cancelQueuedEventDeliveries` 双 store（只取消 `queued`，`running`/终态 409，取消腾容量但 `(prompt_id, event_key)` 去重不变）；两条 POST（`zeus:scheduled:write`）`POST /api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel`（200 `{delivery}`；404 `SCHEDULED_DELIVERY_NOT_FOUND`；409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`）与 `POST /api/v1/scheduled-prompts/:id/deliveries/cancel`（200 `{cancelled}`），路由普查 238 → 240（11 公开 + 229 bearer）；`handle()` 对被取消投递不计 `queued`；`/scheduled` 投递区 queued 行「取消」+ 区头「取消全部排队」，取消后 `loadHistory` 原地刷新抽屉；全量门禁 366 文件 / 3988 项绿（+8）、lint 0 error / 1394 warning、doc-consistency 18/18、锚点 0 漂移；真机验证：入队→单条取消 200+二次 409+过窗口无 run、批量 `{"cancelled":1}`，临时任务与卡片已清理 | 2026-12-25 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -175,6 +176,17 @@
 
 
 
+## 2026-12-25 6.5 取消排队投递（P4-38，本地 dev 已完成，未 push / 未发版）
+
+- **做什么**：6.4 把队列读面补上后，操作者看见 `queued` 只能干等，或者把整个任务停用（连以后的新事件一起停）。6.5 补「取消排队投递」这条写操作：只取消 `queued` 投递，不打断 `running` 的 runtime，不改 §9.4 状态机与入队/去重语义（设计稿 §9.8）。
+- **改哪里**：
+  - `src/core/persistence/sqlite-scheduled-prompt-store.ts`：`SCHEDULED_EVENT_DELIVERY_STATUSES` 加终态 `cancelled`（TEXT 无 CHECK，**无迁移**）；`isTerminalDeliveryStatus` 抽出并含 `cancelled`；新增 `cancelEventDelivery(promptId, deliveryId, nowIso)` → `cancelled | not-cancellable | not-found`（只动属于该任务的 `queued` 行，写 `settled_at`）与 `cancelQueuedEventDeliveries(promptId, nowIso): number`（SQLite + Memory 双实现）；`countPendingEventDeliveries` 只数 queued+running，取消即腾容量；`UNIQUE(prompt_id, event_key)` 不变（取消后同一事件发生仍去重、不重新入队）。
+  - `src/http/scheduled-prompts-v1.ts` + `src/http/server.ts`：两条新 POST（`zeus:scheduled:write`）——`/api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel`（200 `{delivery}`；404 `SCHEDULED_DELIVERY_NOT_FOUND`；409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`）与 `/api/v1/scheduled-prompts/:id/deliveries/cancel`（200 `{cancelled}`）；路由普查 **238 → 240**（11 公开 + 229 bearer）。
+  - `src/core/org/scheduled-event-trigger.ts`：`handle()` 等待 drain 期间投递被取消时不再归入 `queued`（五个结果桶都不计）。
+  - `src/http/client/scheduled.js` + `src/http/scheduled-page.ts`：投递区 `queued` 行尾「取消」（`data-cancel-delivery`）、区头「取消全部排队」（`data-cancel-all`）；`loadHistory(id)` 从 `openHistory` 拆出做原地刷新，重画丢焦点时交回抽屉关闭按钮；`cancelled` 徽标「已取消 / Cancelled」（虚线 muted）。
+- **验证**：typecheck ✅、build ✅、lint 0 error / 1394 warning（基线持平）、全量 **366 文件 / 3988 项** 绿（+8）、doc-consistency 18/18、锚点 163 条 0 漂移。本机：备份 `~/000mycodes-backups/zeus/zeus-pre-6.5-p4-38-20261225.sqlite`（integrity ok）+ `.env`；重建后 `launchctl kickstart -k` 重启（PID 1779 → 85872），四页 200、`/scheduled` 含取消 UI；两条新路由无 token 401、未知任务/投递 404；真机造临时事件任务 + 5 张临时卡（`in_review` 节流窗内第二张卡入队 → 单条取消 200 `cancelled` + 二次 409、等过 `notBefore` 无 run；再造排队 → 批量 `{"cancelled":1}`），测试后全部清理（库表残留 0/0/0/0）。
+- **提交**：`437bcdc feat(scheduled): cancel queued event deliveries`；docs 回填见本次提交。**未 push、未发版；下一次发版随 `dev → main` PR 进 main。**
+
 ## 2026-12-25 6.4 事件投递可见性（P4-37，已随 PR #275 合入 main 并验证）
 
 - **做什么**：6.3 的持久队列没有读面——`/scheduled` 运行历史只有 runs，`serve.ts` 调 `eventTrigger.handle(event)` 又丢弃了返回值（`result.dropped` 无日志）。6.4 只做读面：runs 响应带 `deliveries` + `pendingDeliveries`；抽屉渲染「事件投递」区；`serve.ts` 对 dropped 写 `scheduled-event` warn 日志。不改 §9.4 状态机、**不加路由（普查 238 不变）、不加迁移**。
@@ -225,7 +237,7 @@
   - [x] 第 1 刀：scheduled-page（`e03c8bb`）
   - [x] 第 2 刀：board-page（从 `CLIENT_SIDE_FETCH` 移除 `http/board-page.ts`，已完成；见下方补充记录）
   - [x] 第 3 刀：web/supervisor/index.html（提取到 `src/http/client/supervisor.js`，新增 `readSupervisorHtml()` 组装，迁移 13 个读取方测试，commit `97bb71b`）
-  - [ ] 合回对齐后的 `dev` 并与 6.3 同一发布窗口走第二班 `dev → main`
+  - [x] 合回对齐后的 `dev` 并与 6.3 同一发布窗口走第二班 `dev → main`（已随 PR #274 合入 main，merge `1d9f797`）
 
 ## 2026-12-25 P4-36（6.3）Scheduled 事件迭代：扩事件目录 + SQLite 持久队列 + 节流（代码与门禁完成）
 
@@ -1591,6 +1603,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-25 | **6.5 取消排队投递（P4-38）**：投递新增终态 `cancelled`（无迁移）；新增 `POST /api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel`（200 `{delivery}`；404 `SCHEDULED_DELIVERY_NOT_FOUND`；409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`）与 `POST /api/v1/scheduled-prompts/:id/deliveries/cancel`（200 `{cancelled}`），只取消 `queued` 不打断 `running`，取消腾容量但 `(prompt_id, event_key)` 去重保持；`/scheduled` 投递区 queued 行「取消」+ 区头「取消全部排队」；路由普查 238 → 240；全量 366 文件 / 3988 项绿（+8）；本机 8787 重启（PID 1779→85872）真机验证通过；设计稿 §9.8、迭代记录 `docs/iteration/2026-12-25-scheduled-delivery-cancel.md`（本地 `dev`，未 push/未发版） |
 | 2026-12-25 | **6.4 事件投递可见性（P4-37）**：`GET /api/v1/scheduled-prompts/:id/runs` 新增 `deliveries`（最新在前、与 limit 同窗）与 `pendingDeliveries`；`/scheduled` 运行历史抽屉渲染「事件投递」区（queued/running/done/failed/dropped 徽标、事件摘要、`notBefore`、attempts、`lastError`）；`serve.ts` 对 `handle` 返回 `dropped` 写 `scheduled-event` warn 日志；无新路由/无迁移；全量 366 文件 / 3980 项全绿（+6）；本机 8787 已重启（PID 97928→68984）验证；PR [#275](https://github.com/bayernjf/zeus/pull/275) merge `c057f2d` 合入 main，main CI run 51765341973 9/9 success，合并后重启（PID 1779）验证。 |
 | 2026-12-25 | **第二班 main 发布（PR #274：P4-35 + P4-36）**：`dev → main` PR [#274](https://github.com/bayernjf/zeus/pull/274) 以 merge commit `1d9f797` 合入；main CI run [51761781359](https://github.com/bayernjf/zeus/actions/runs/51761781359) 9/9 success；本机 8787 重启（PID 97928）自动应用迁移 `0042_scheduled_event_queue`（新表 `scheduled_event_deliveries`），`/healthz` `/supervisor` `/board` `/scheduled` 均 200，`/api/v1/scheduled-prompts` events 4 项；worktree `zeus-client-scripts-wt` 与本地 `feature/inline-client-scripts` 已清理。 |
 | 2026-12-25 | **P4-36（6.3）Scheduled 事件迭代**：封闭事件目录扩为 4 项（`board.task.review`/`done`/`started`/`blocked`），迁移 0042 落地 SQLite 持久事件队列（`scheduled_event_deliveries`），推翻「忙时丢弃、崩溃即丢」但保留 runtime 已开始后失败/中断不自动重放；支持按任务节流（默认 10s，Deps 注入非 env）、严格插入序 FIFO 不插队、未完成上限 50 溢出显式 `dropped`、终态 24h 清理、启动幂等对齐既有 run；全量 366 文件 / 3974 项全绿。 |
