@@ -73,6 +73,7 @@
 | P4-32 | 结构债 6.2 第三刀：server.ts 再外置 6 个域 39 个 handler 体 | done | p2 | self | 下一刀（未立项）：剩余内联 handler（agent-card POST 169 行、executors / roster / audit / decision / meetings / org / chat / scheduled 等）继续外置；`GET /api/intents/:id/events` 与 chat turns events 共享 `liveSseStreams`；`task-lifecycle.ts` 流水线/DAG 方法群；内联页面脚本纳入类型/lint 范围 | `server.ts` 3454→2363 行：外置 `intents-routes.ts`（344 行，9 个）、`escalations-routes.ts`（226 行，7 个）、`connectors-routes.ts`（158 行，6 个）、`data-domain-routes.ts`（280 行，8 个）、`delegation-routes.ts`（129 行，4 个）、`watches-routes.ts`（141 行，5 个），39 个 handler 函数体逐字搬移；`VALID_TASK_STATES`、`ESCALATION_STATUSES`/`ESCALATION_KINDS`、`CONNECTOR_STATUSES` 常量随 handlers 迁入；块内闭包 `dataDomainScopeOf` 改为 `dataDomainScopeOf(deps, id)` 模块函数（5 处调用点加 `deps` 实参）；`GET /api/intents/:id/events` 因与 chat turns events 共享 `liveSseStreams` 计数留在 `server.ts`；路由注册字面量与 `requireBearer`/`requireServiceScope` 原样保留，路由普查 238 条不变；`doc:anchors:write` 重钉 3 处行号漂移，模块地图升 v1.4；typecheck / eslint 0 error（1394 warning 基线）/ build / 全量 364 文件 3950 项 / doc-consistency 18/18 / operator-surface 11/11 全绿 | 2026-12-25 |
 | P4-33 | 结构债 6.2 第四刀：server.ts 剩余内联 handler 全部外置 | done | p2 | self | 6.2 剩余：`task-lifecycle.ts` 流水线/DAG 方法群外置；三份内联页面脚本纳入类型/lint 范围 | `server.ts` 2363→1510 行：剩余内联 handler 外置为 8 个工厂模块 `roster-routes.ts`（93 行）、`inbound-a2a-routes.ts`（209 行，含 `untrustedCallerName`）、`executor-routes.ts`（72 行）、`mcp-routes.ts`（108 行，dataDomain / runtime 两组）、`observability-routes.ts`（199 行，trace / eval-runs / audit / metrics 四工厂）、`page-routes.ts`（152 行）、`auth-routes.ts`（97 行）、`event-stream-routes.ts`（112 行）；闭包在工厂创建时绑定一次，路由注册行与 preHandler 原样留在 `server.ts`（路由普查 238 条不变）；`POST /api/intents/recognize` 迁入 `intents-routes.ts`（`recognizeIntentRoute`，380 行）；`sse.ts` 新增导出 `liveSseStreams = { count: 0 }` 共享计数，两个 SSE handler 的 attachGraceMs 改工厂 ctx 传入；`doc:anchors:write` 重钉 4 处，`docs/audit-2026-09.md` 4 处越界裸行号改指 `route-support.ts`；模块地图升 v1.5；typecheck / eslint 0 error（1394 warning 基线）/ build / 全量 364 文件 3950 项 / doc-consistency + operator-surface 29/29 全绿；常驻服务重启后 healthz/supervisor/board/scheduled 均 200 | 2026-12-25 |
 | P4-34 | 结构债 6.2 第五刀：task-lifecycle.ts 流水线/DAG/并行方法群外置 | done | p2 | self | 6.2 剩余：三份内联页面脚本纳入类型/lint 范围 | `src/execution/apollo/control-plane/task-lifecycle.ts` 2168→902 行：将 11 个公开流水线/DAG/并行方法（executeTaskPipeline / retry / rerun / executeTaskPipelineDag / approve / rejectPipelineStep / planTeamPipeline / applyTeamPipeline / coordinatorSummary / executeParallelTeam / selectFinalLane）与运行体、10 个私有 helper（runSerial/runDag/runDagStep/runDagStepAsLane / pipelineDependencies / orderPipelineResults / pipelineConflicts / acceptPipelineStep / resolveStepRuntime / pipelineStepInstruction / findStepRun / withStepResult / savePipeline，另重复 recordAudit / nextRunSeq）逐字搬入新模块 `task-lifecycle-executor.ts`（1413 行）；`TaskLifecycleExecutor` 持有自有 `TaskLifecycleDeps`，经窄接口 `TaskLifecycleHost` 回调宿主服务（getTask / provisionTask / listRuns / acceptRun / rejectRun / normalizePipeline），宿主保留 CRUD/评审/预算/导出并以 11 个委托方法转发，`normalizePipeline` 升为 public；service 侧清掉 9 个不再使用的 import；typecheck 0 error / eslint 0 error（1394 warning 基线）/ build / 全量 364 文件 3950 项 / doc-consistency + operator-surface 29/29 全绿；模块地图升 v1.6；常驻服务重启后 healthz/supervisor/board/scheduled 均 200 | 2026-12-25 |
+| P4-35 | 结构债 6.2 第六刀：三份内联页面脚本拆入类型/lint 范围并收窄 fence 豁免 | planned | p2 | self | 第 1 刀 scheduled 已完成（e03c8bb）；继续第 2 刀 board-page、第 3 刀 supervisor；完成后把 P4-35 改为 done，并与 6.3 同窗口发 main | 决策：只按精确路径豁免抽出的纯浏览器 `src/http/client/*.js`，页面壳 `.ts` 不再豁免；脚本仍由服务端内联回 HTML（不新增静态路由，238 路由普查不变），`// @ts-check` + 真实 JSDoc 类型 + `Document.getElementById` 字面量重载。第 1 刀已提交 e03c8bb：scheduled.js 1220 行原脚本外置，`CLIENT_SIDE_FETCH` 移除 `http/scheduled-page.ts`，ESLint 围栏扩到 `src/**/*.js` 并配正负向测试；build/typecheck/lint 0 error、全量 365 文件 3953 项绿。迭代记录见 `docs/iteration/2026-12-25-inline-client-scripts-and-6-3.md` | 2026-12-25 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
@@ -186,6 +187,26 @@
 - **提交**：`8d63029`（refactor(http)：route-support + sse）、`9183e01`（refactor(apollo)：task-lifecycle-model）。
 - **下一轮 6.2 建议顺序**：① `createHttpServer` 引入 `ServerContext`（deps + 鉴权闭包 + 辅助函数）后按域外置路由块（memory → skills/connectors → intents/escalation → pages，每项独立验证）；② `task-lifecycle.ts` 的流水线/DAG 方法群继续外置；③ 三份内联页面脚本纳入类型/lint 范围（先评估抽取方式与 outbound fence 豁免）。
 
+## 2026-12-25 P4-35 内联页面脚本第 1 刀（scheduled）+ 当前 main 发布
+
+- **本班 main 发布已完成**：`dev → main` PR [#273](https://github.com/bayernjf/zeus/pull/273) 用 merge commit 合入（merge commit `d568c72`），main CI run [51750693205](https://github.com/bayernjf/zeus/actions/runs/51750693205) 全绿；本地与远端 `dev`/`main` 内容已对齐（`git diff --quiet origin/main origin/dev` 为空），无 open PR 残留。
+- **P4-35 两个拍板点已定（用户「继续搞」确认推荐路线）**：
+  - fence 豁免：独立精确路径豁免清单，只豁免抽出的纯浏览器脚本 `src/http/client/{scheduled,board,supervisor}.js`；`board-page.ts` / `scheduled-page.ts` 服务端壳文件全部移出豁免集。
+  - 推进顺序：三刀全做，按风险从低到高 `scheduled-page` → `board-page` → `supervisor`；在同一 feature 分支 `feature/inline-client-scripts` 分原子 commit，三刀全过后再合 `dev`（遵守单航班：当前不在 `dev` 上叠合）。
+- **抽取架构（关键）**：抽出的 `.js` 放 `src/http/client/`（tsc `allowJs` 编译并输出到 `dist/http/client/`），服务端经 `src/http/client-script.ts` 读取并**内联拼回 HTML**，不改成 `<script src>` 外链——避免新增静态资源路由、改变 238 路由普查和公开路由计数。类型采用 `// @ts-check` + 领域 JSDoc typedef + `Document.getElementById` 字面量重载（`scheduled-dom.d.ts`），保持 `document.getElementById('...')` 原字符串契约不被 inline cast 打断；不使用 `@ts-nocheck`。
+- **第 1 刀已完成（commit `e03c8bb`）**：
+  - `src/http/client/scheduled.js`（原 1220 行内联脚本外置，`// @ts-check` 全项目 tsc 0 error；清掉两个零引用死函数 `authed`/`shortRef`，分组桶由对象改等价 `Map` 以通过 `noUncheckedIndexedAccess`）。
+  - `src/http/client/scheduled-dom.d.ts` 由 HTML 静态 id 生成（过滤动态模板 id），返回精确 `HTMLInputElement`/`HTMLSelectElement` 等非空类型。
+  - `eslint.config.js` 出站 `no-restricted-globals` / `no-restricted-syntax` / `no-restricted-imports` 围栏扩到 `src/**/*.js`；只对 `src/http/client/scheduled.js` 关闭 `no-restricted-globals`（`globalThis.fetch` 仍拦）；`tests/outbound-guard-drift.test.ts` 的 walk 同步扫 `.js`，移除 `http/scheduled-page.ts` 豁免并断言壳文件不在豁免集（`board-page.ts` 暂留，第 2 刀移除）。
+  - 原本读 `src/http/scheduled-page.ts` 源码的 3 个测试改读 `SCHEDULED_PAGE_HTML`（测真实下发 HTML 而非模板源文件）。
+  - 门禁（Node 22.23.4）：`npm run build` ✅、`npm run typecheck` ✅、`npm run lint` ✅ 0 error、`npm test` **365 文件 / 3953 项全绿**（含新增 `tests/client-script-inline.test.ts` 的 ESLint API 正负向用例）。
+- **待完成 checklist（每刀完成即划掉并回填本节）**：
+  - [x] 第 1 刀：scheduled-page（`e03c8bb`）
+  - [ ] 第 2 刀：board-page（从 `CLIENT_SIDE_FETCH` 移除 `http/board-page.ts`）
+  - [ ] 第 3 刀：web/supervisor/index.html（迁移 11 个直接读 HTML 切字符串的测试文件读取源）
+  - [ ] 合回对齐后的 `dev` 并与 6.3 同一发布窗口走第二班 `dev → main`
+- **详细迭代记录**：[docs/iteration/2026-12-25-inline-client-scripts-and-6-3.md](docs/iteration/2026-12-25-inline-client-scripts-and-6-3.md)；本地素材在 `materials/zh`、`materials/en`（已加入 `.gitignore`，不进 git）。
+
 ## 2026-12-25 结构债 6.2 第五刀：task-lifecycle.ts 流水线/DAG/并行方法群外置
 
 - **做什么**：延续 6.2 第四刀（P4-33），把 `src/execution/apollo/control-plane/task-lifecycle.ts` 里单体类 `TaskLifecycleService` 的流水线/DAG/并行执行方法群外置为独立模块，进一步拆分这个 2168 行的大类。这是单体类拆分而非 HTTP handler 外置，故与路由普查无关。
@@ -195,7 +216,7 @@
   - `TaskLifecycleExecutor` 持有自有 `TaskLifecycleDeps`，经窄接口 `TaskLifecycleHost` 回调宿主服务（`getTask` / `provisionTask` / `listRuns` / `acceptRun` / `rejectRun` / `normalizePipeline`）；搬移时仅把 `this.<宿主方法>(` 改写为 `this.host.<...>(`，方法体逐字一致。
   - 宿主 `TaskLifecycleService` 保留 CRUD/评审/预算/导出，并以 11 个委托方法转发给 `this.executor`；`normalizePipeline` 由 private 升为 public（executor 经 host 调用），构造函数体里初始化 `readonly executor = new TaskLifecycleExecutor(deps, this)`；清掉 9 个不再使用的 import。
 - **门禁**：typecheck 0 error、eslint 0 error（1394 warning 与基线一致）、`npm run build` ✅、全量 **364 文件 / 3950 项** 全绿；doc-consistency + operator-surface-coverage 29/29；模块地图升 v1.6（`docs/README.md` 与本文档 Project documents 索引同步）；常驻服务重启后 `curl /healthz` `/supervisor` `/board` `/scheduled` 均 200。
-- **下一轮 6.2 建议顺序**：① 三份内联页面脚本纳入类型/lint 范围（`web/supervisor/index.html`、`src/http/board-page.ts`、`src/http/scheduled-page.ts`，先评估抽取方式与 outbound fence 豁免）。
+- **下一轮 6.2 建议顺序**：三份内联页面脚本纳入类型/lint 范围已立项为 **P4-35**（正在 `feature/inline-client-scripts` 推进）：第 1 刀 scheduled 已完成（见下方「P4-35 第 1 刀」节），剩 board-page 与 supervisor。
 
 ## 2026-12-25 结构债 6.2 第四刀：server.ts 剩余内联 handler 全部外置
 
