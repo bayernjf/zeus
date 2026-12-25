@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：v1（2026-12-24 首批落地）；§八「入站 webhook」已落码（P4-27，2026-12-24）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -18,15 +18,16 @@ v2 引入**触发模型**：一条定时任务除了「说什么、谁回答」�
 
 | 层级 | 字段 | 取值 | 含义 |
 |---|---|---|---|
-| 任务级 | `triggerKind` | `schedule` \| `event` | 这条任务**被什么**触发 |
-| 运行级 | `run.trigger` | `schedule` \| `manual` \| `event` | **这一次**运行是怎么来的 |
+| 任务级 | `triggerKind` | `schedule` \| `event` \| `webhook` | 这条任务**被什么**触发 |
+| 运行级 | `run.trigger` | `schedule` \| `manual` \| `event` \| `webhook` | **这一次**运行是怎么来的 |
 
 `manual` 永远是运行级：手动跑一次不能改变任务自己的触发类型，也不占用窗口键。
 
 ### 2.2 触发类型
 
 - `schedule`：v1 行为不变。本机墙上时间到点、每窗口一次、错过不补跑。
-- `event`：等一个领域事件。已实现 `board.task.review`（看板卡片进入「待评审」列）与 `board.task.done`（看板卡片进入「完成」列）。
+- `event`：等一个领域事件。已实现 `board.task.review`（卡片进入「待评审」列）与 `board.task.done`（卡片进入「完成」列）；P4-36（6.3）新增 `board.task.started`（进入「进行中」列）与 `board.task.blocked`（进入「阻塞」列，含执行失败映射阻塞）。
+- `webhook`：入站 webhook（P4-27 已落码），见 §八。
 
 事件名来自**封闭注册表** `SCHEDULED_EVENTS`（`src/core/org/scheduled-triggers.ts`）。新增事件必须同时加目录项和测试——这是刻意的：事件名会写进数据库和 API 契约，事后改名等于改历史。
 
@@ -63,27 +64,29 @@ interface ScheduledEvent {
 
 ### 2.5 谁发事件
 
-事件来源只负责**发**，不负责匹配、不负责跑。首批的来源是看板：
+事件来源只负责**发**，不负责匹配、不负责跑。来源仍是看板：
 
-- `BoardService.move` / `BoardService.setStatus` 是看板改列的两条路径，都经过一个私有写入点；
-- 卡片进入 `in_review` 时发出 `board.task.review`，进入 `done` 时发出 `board.task.done`，载荷带卡片号、标题、组织；
-- 看板模块**不导入**定时任务模块：它只调用注入进来的回调（依赖倒置，和看板读花名册的方式一致）。
+- `BoardService.move` / `BoardService.setStatus` 都经过一个私有写入点与 `onStatusChange` 回调；同状态重复 `setStatus` 不触发回调；
+- `boardStatusEvent`（`scheduled-board-events.ts`）把进入 `in_review` / `done` / `in_progress` / `blocked` 四类转换分别翻译为 `board.task.review` / `board.task.done` / `board.task.started` / `board.task.blocked`（P4-36 新增后两者），载荷带卡片号、标题、列名与组织；`backlog` / `todo` 不产出事件（回退待规划/待办多为优先级重排，不应唤醒 agent）；
+- 无 `organizationId` 的全局卡不发事件，不跨组织误唤醒；
+- 看板模块**不导入**定时任务模块：它只调用注入进来的回调（依赖倒置）；`serve.ts` 把回调接到 `ScheduledEventTrigger.handle`。
 
 ## 三、运行与失败语义
 
-- 事件到达即触发，不等下一次 30 秒扫描（扫描是给 `schedule` 用的）。
-- 成功：写一行 run（`trigger='event'`），`last_fired_key` 记事件键。
-- 失败：同样写一行 run，带 `failure_kind`（复用 `classifyRunFailure` 的八类），并写 `last_error`。**失败不重放**：事件触发是「至多一次」，重试由操作者手动跑。
-- 来源路径不被拖慢：事件触发是 detached 的，跑多久都不影响看板写列的响应。
-- 一条事件可以匹配多条任务，每条各跑一次（没有全局节流；节流是将来另一个话题）。
+- 事件到达即写入持久队列表 `scheduled_event_deliveries` 并立即尝试内联 drain，不等 30 秒定时扫描；看板写列的 HTTP 响应不阻塞等 agent 跑完（回调仍 detached 调 `handle`）。
+- 忙时/节流不再丢弃（P4-36 推翻旧「忙时丢弃」）：任务正在跑或距上次运行不足 `minIntervalMs`（默认 10s）时，投递保持 `queued` 并推迟 `not_before`，由该任务的 per-prompt 串行 drain 链在条件满足时补跑。
+- 成功：写一行 run（`trigger='event'`，`window_key = eventKey`），`last_fired_key` 记事件键，delivery 落 `done`。
+- 失败（含运行时中断）：写一行 `failed` run，带 `failure_kind`（含第八类 `interrupted`），并写 `last_error`，delivery 落 `failed`。**失败与已启动后的中断都不自动重放**：盲目重跑已执行过外部动作的 agent 可能产生重复副作用，重试由操作者手动跑。队列的承诺严格止于「一次运行真正开始之前」。
+- 幂等去重：由投递表 `UNIQUE(prompt_id, event_key)` 跨重启保证同一事件键只入队一次；同一任务串行单飞（`ScheduledFireGuard`），不并行起两个运行时。
+- 一条事件可以匹配同组织多条启用中的事件任务，每条各入队一次、各自按本任务节流串行跑。
 
 ## 四、边界（明确不做）
 
-1. **尽力而为，不是队列**。事件到达与运行开始之间进程崩溃，这次事件就丢了，不补跑。这与 `schedule`「错过不补跑」是同一套诚实语义：本地优先的系统不假装自己能保证投递。想要不丢，就用 `schedule` 或手动。
-2. **事件目录目前只有两个事件**。`board.task.review` 与 `board.task.done` 之外的事件名一律拒绝（400），不留「以后再说」的占位。目录刻意保持封闭：加一个事件等于加一条注册表项 + 看板映射 + 测试。
-3. **入站 webhook 不在本批**。将来做的时候注意方向：`decision-webhooks` 是**出站**投递（决策结果通知出去），本设计的事件触发是**入站**（外部把活递进来），两套东西不能互相复用投递器，也不能共用一个名字。
-4. **事件触发没有节假日/时区概念**。它不看墙上时间，`timezone`/`weekdays`/`skipHolidays` 对事件任务无意义。
-5. **组织隔离**：事件带 `organizationId` 时只有同组织的任务响应；不带组织的事件（如未来的全局事件）会匹配所有组织。
+1. **队列可靠投递 ≠ 失败自动重试（P4-36 修订，推翻 v2「尽力而为不入队、崩溃即丢」）**。事件到达与运行开始之间进程崩溃，重启后从 SQLite 投递表恢复补跑，不再丢事件；但已开始运行的 runtime 一旦失败或中途崩溃（`failed` / `interrupted`），**不自动重放**，由操作者手动决定重跑。此外队列不做跨进程多 worker 抢活消费（Zeus 为单进程部署，`running` 状态与 Promise 尾链只服务于本进程串行与重启恢复），终态投递保留 24h 后由 boot 清理以防表无限膨胀，每任务未完成投递上限 50 条、超限显式落 `dropped` 并在结果与投递状态可见（绝不静默丢）。
+2. **封闭事件目录扩到四类，仍拒绝目录外事件名**。`board.task.review` / `board.task.done` / `board.task.started` / `board.task.blocked` 之外的自定义事件名一律拒绝（400）。目录刻意保持封闭：加一个事件等于加一条注册表项 + 看板映射 + 测试；外部系统自定义事件请走入站 webhook（§八），不把 webhook 名塞进事件目录。
+3. **入站 webhook 已独立落码，与事件队列互不复用执行器**（P4-27，见 §八）。它的 HTTP 同步状态码、`409 WEBHOOK_BUSY` 不消费键、失败后消费键不自动重放等契约保持不变，不经过本事件队列表。
+4. **事件触发没有节假日/时区概念**。它不看墙上计划时刻（节流/退避用的是最短间隔与到期时间戳，不是日历 cron）；`timezone`/`weekdays`/`skipHolidays` 对事件任务无意义。
+5. **组织隔离**：看板事件只在卡片 `organizationId` 非空时产出，且只匹配同组织任务；无组织卡不发事件。不新增 `ZEUS_*` env 配置节流参数，节流参数走 `ScheduledEventTriggerDeps` 注入。
 
 ## 五、数据与迁移
 
@@ -92,6 +95,7 @@ interface ScheduledEvent {
 - `scheduled_prompt_runs.trigger` 是 TEXT 且无 CHECK 约束，`'event'` 直接落库；读取时按白名单归一（`manual` / `event` / 其余按 `schedule`）。
 - 事件任务不写 `hour_local`/`minute_local`（列是 NOT NULL，写 0/0）；`nextRunAt` 对事件任务恒为 `undefined`，控制台据此隐藏时间字段。
 - 运行生命周期另有两列（迁移 0040）：run 行的 `status`、任务行的 `running_since`，见第六节。
+- 事件持久投递队列表 `scheduled_event_deliveries`（迁移 `0042_scheduled_event_queue`）见 §九：含 `UNIQUE(prompt_id, event_key)` 跨重启幂等索引与到期扫描索引，同步写入 `SCHEMA_SQL` 与增量迁移（不改写任何已上线迁移）。
 
 ## 六、运行生命周期（2026-12-24 追加）
 
@@ -122,6 +126,8 @@ v1 的 run 行在**运行时回答完之后**才落库。于是：卡移进待�
 
 进程在运行期间退出会留下永远 `running` 的行——子进程已经没了，这次运行不可能有答案。boot 时 `reconcileInterruptedRuns()` 把这些行结算为 `failed` + `failure_kind='interrupted'`（第八类失败），并清掉任务行的 `running_since`。这一步和聊天模块的 `reconcileInterruptedTurns` 同一个套路：**不留一个永远不会结束的「运行中」**。
 
+P4-36 起 boot 紧接着调 `reconcileEventDeliveries(nowIso)`：把投递表里残留 `running` 的行退回 `queued`（`not_before = nowIso`），drain 时用 `findRunByWindowKey` 对齐已存在的 `done`/`failed` run——已成功但没落终态的直接标 `done` 不重跑，已启动并中断（`interrupted`）的标 `failed` 不盲重放；只有 `recordRun` 前就崩掉（查无 run 行）的投递才真正补跑运行时（详见 §9.4）。
+
 ### 6.4 同一任务同时只跑一个
 
 真机验证时撞到的一件事：事件触发和手动「立即运行」撞在一起，两个运行时都被唤起，而 **CLI 自己会排队**——后一个等了约 100 秒才拿到答案。操作者要等两份自己没要过的答案，而且完全看不出在等什么。
@@ -130,7 +136,7 @@ v1 的 run 行在**运行时回答完之后**才落库。于是：卡移进待�
 
 - **手动跑**：任务在跑 → 直接 409 `SCHEDULED_PROMPT_RUNNING`（"这个任务正在跑，等它结束再手动跑一次"），不排队、不静默等待。
 - **定时**：任务在跑 → 这一轮跳过，**窗口仍然开着**，下一个 tick（30 秒后）自然会补上——定时路径自愈。
-- **事件**：任务在跑 → 这次发生被**丢弃**（不写 run、不消费事件键），结果里有 `skipped` 计数，dispatcher 的日志会报。事件不排队、不重放。
+- **事件（P4-36 修订）**：任务在跑 → 这次发生**持久入队不丢弃**（不写 run、不消费 `last_fired_key`），投递保持 `queued` 并设 `not_before = now + busyRetryMs`（默认 2s）；`handle` 返回值在 `queued` 数组中报告它仍在排队。当前运行结束释放 guard 后由该任务的 drain 链补跑，兜底 timer 周期补扫。已启动过的运行失败仍按失败契约落 `failed` 不自动重放。
 
 护栏有两层真相：进程内的 in-flight 集合（同一进程内无竞态）与任务行的 `running_since`（别的进程开的火）。
 
@@ -149,6 +155,9 @@ v1 的 run 行在**运行时回答完之后**才落库。于是：卡移进待�
 - 执行：事件上下文真的进了运行时命令行（`composeEventInstruction` 的纯函数测试 + 执行器装配测试）。
 - HTTP：创建事件任务不再要求 `hourLocal`/`minuteLocal`；未知事件名 400。
 - 控制台：能选触发类型与事件；列表显示事件徽标；运行历史区分「事件」。
+- （P4-36 / 6.3）目录：`SCHEDULED_EVENTS` 与 API `events` 下发四类事件，`boardStatusEvent` 覆盖 `in_progress` / `blocked` 且 `backlog`/`todo` 与无组织卡不发，未知事件名仍 400。
+- （P4-36 / 6.3）持久队列与迁移：0042 落表与索引；同一事件键跨重启重复投递只跑一次；忙时事件入队并在运行结束后 FIFO 补跑且运行峰值并发恒为 1；重启（真实重开 SQLite 文件）后未执行投递恢复补跑；已 `done` 的 run 对齐投递不重跑 runtime、已 `interrupted` 的不盲重放。
+- （P4-36 / 6.3）节流与溢出：默认 `minIntervalMs` 内同任务多条事件按间隔串行排布而非齐发；超每任务队列上限显式落 `dropped` 并出现在 `result.dropped`；停用任务的积压投递落 `dropped` 不执行；`start`/`stop` 定时器幂等清理；`npm run build` / `typecheck` / `lint`（warnings 不超基线）/ 全量 `npm test` 与 `doc:anchors` / `doc-consistency` 全绿。
 
 ## 八、入站 webhook 触发（P4-27，已落码 2026-12-24）
 
@@ -263,3 +272,110 @@ branch: main
 1. **认证**：采用甲——单环境变量 `ZEUS_SCHEDULED_WEBHOOK_TOKEN`（<24 字符按未配置处理，路由不挂载）。
 2. **禁用任务响应**：采用 409 `SCHEDULED_PROMPT_DISABLED`（不消费 key）。
 3. **幂等持久化**：采用复用 `scheduled_prompt_runs` + `window_key='webhook:<key>'` + 迁移 0041 部分唯一索引（随 200 条 run 保留窗口）。
+## 九、事件持久队列、目录扩展与节流（P4-36 / 6.3）
+
+### 9.1 为什么推翻「事件不排队」
+
+v2 写「不排队」时的两个顾虑——「N 次排队评审是否等价」与「怕无限积压/重试风暴」——不需要靠「丢事件」解决：
+
+- **FIFO 串行 + 最小间隔节流**把同一任务的并发压成 1。每次运行都把当次事件详情拼进指令，而 agent 运行时读到的看板/组织状态仍是当前最新状态，自然向最新业务事实收敛。
+- **显式上限与可审计丢弃**代替暗丢：单任务最多 50 条未完成投递（`queued` + `running`），溢出写入 `dropped` 终态行并写明原因，`handle` 返回值 `dropped` 数组同步返回。
+- **实现成本低**：`ScheduledPromptStore` 接口本来就有 `SqliteScheduledPromptStore` 与 `MemoryScheduledPromptStore` 两个实现（serve 在无 `db` 时用 Memory），迁移走 `schema.ts` 既有 `INCREMENTAL_MIGRATIONS` 数组，不引入外部 broker。
+
+### 9.2 表结构与索引（迁移 `0042_scheduled_event_queue`）
+
+```sql
+CREATE TABLE IF NOT EXISTS scheduled_event_deliveries (
+  id TEXT PRIMARY KEY,
+  prompt_id TEXT NOT NULL REFERENCES scheduled_prompts(id) ON DELETE CASCADE,
+  event_key TEXT NOT NULL,
+  event_name TEXT NOT NULL,
+  event_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',       -- queued | running | done | failed | dropped
+  not_before TEXT NOT NULL,                    -- ISO 时间：到点才可执行（节流/忙时退避共用此字段）
+  attempts INTEGER NOT NULL DEFAULT 0,
+  enqueued_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  settled_at TEXT,
+  last_error TEXT,
+  UNIQUE (prompt_id, event_key)
+);
+CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_due
+  ON scheduled_event_deliveries(status, not_before, enqueued_at);
+CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
+  ON scheduled_event_deliveries(prompt_id, status);
+```
+
+- `event_json` 存完整 `ScheduledEvent`（含 `summary`、`details`、`at`、`organizationId`），重启补跑不依赖原进程内存对象。
+- `scheduled_prompt_runs.window_key` 的唯一索引只覆盖 `trigger='webhook'`（0041 部分索引），事件幂等由本表 `UNIQUE(prompt_id, event_key)` 承担。
+- `schema.ts` 同时导出常量 `MIGRATION_0042_SCHEDULED_EVENT_QUEUE = '0042_scheduled_event_queue'`，加入 `INCREMENTAL_MIGRATIONS` 末尾，不改写 0001–0041 任何迁移；`SCHEMA_SQL` 同步含此表与索引（新库直建 + 老库 `IF NOT EXISTS` 收敛一致）。`persistence.test.ts` 的全量迁移序列断言同步追加 0042。
+
+### 9.3 Store 接口扩展（Sqlite 与 Memory 同步实现）
+
+`ScheduledPromptStore` 新增以下方法（接口签名所在文件：`src/core/persistence/sqlite-scheduled-prompt-store.ts`；`delete` 删除 prompt 时 Memory 同步清该 prompt 的投递行，Sqlite 依赖外键级联并做显式兜底）：
+
+- `enqueueEventDelivery(input: { promptId: string; event: ScheduledEvent; notBefore: string; status?: 'queued' | 'dropped'; lastError?: string; nowIso: string }): { delivery: ScheduledEventDelivery; created: boolean }`：SQLite 用 `INSERT OR IGNORE` 判 `changes`，再 `SELECT` 读回权威行。已存在同 `(prompt_id, event_key)` 行时返回 `created: false` 与原行，**永不重置状态、永不二次触发**。`status='dropped'` 入队时直接写 `settled_at = nowIso`。`id` 形如 `sed-<timestamp36>-<seq>`（SQLite 与 Memory 各自用安全唯一序号）。
+- `getEventDelivery(promptId: string, eventKey: string): ScheduledEventDelivery | undefined`；`listEventDeliveries(promptId?: string): ScheduledEventDelivery[]`（按插入序/rowid 返回；供节流链计算、控制台/测试读状态）。
+- `listDueEventDeliveries(nowIso: string, limit = 100): ScheduledEventDelivery[]`：只返回 `status='queued' AND not_before <= nowIso` 的行，排序 `not_before ASC, enqueued_at ASC, rowid ASC`。
+- `countPendingEventDeliveries(promptId: string): number`：统计 `status IN ('queued', 'running')` 数量。
+- `updateEventDelivery(id: string, patch: { status?: ScheduledEventDeliveryStatus; notBefore?: string; lastError?: string | null; incrementAttempts?: boolean }, nowIso: string): void`：显式传入时钟时间；`status` 变为 `done`/`failed`/`dropped` 时写 `settled_at = nowIso`（改回非终态时清空 `settled_at`）；`lastError` 传 `null` 表示清空，传字符串更新，传 `undefined` 保持原值。
+- `reconcileEventDeliveries(nowIso: string, settledRetentionMs = DEFAULT_EVENT_SETTLED_RETENTION_MS): { requeued: number; pruned: number }`（`DEFAULT_EVENT_SETTLED_RETENTION_MS = 86_400_000` = 24h）：boot 调用（**必须在 `reconcileInterruptedRuns()` 之后**）。① 把残留 `status='running'` 的投递重置为 `queued` 且 `not_before = nowIso`（记 `requeued`）；② 删除 `prompt_id` 不在 `scheduled_prompts` 的孤儿行（计入 `pruned`）；③ 删除 `settled_at` 非空且早于 `nowIso - settledRetentionMs` 的终态行（计入 `pruned`）。
+
+### 9.4 状态机与一次投递的执行契约
+
+```
+事件到达 ──(UNIQUE 命中已有 delivery 或 prompt.lastFiredKey === eventKey)──> result.skipped（幂等去重，不重跑）
+   │
+   ├─(任务 pending >= maxQueuedPerPrompt，默认 50)──> 落 dropped 行（last_error 记上限原因）+ result.dropped
+   └─(其余)──> queued（not_before = 按 nowMs、lastFiredAt+minIntervalMs、待执行队尾 not_before+minIntervalMs 链式计算）
+                  │
+       per-prompt drain 链按入队插入序（rowid ASC / 插入数组序）取该任务 FIFO 队头（忙退避只推后队头 not_before 不改插入序，队头未到期即停、后项绝不插队）：
+         ├─ 任务已删或 enabled=false          -> delivery=dropped（last_error 记原因），继续下一条
+         ├─ 同 windowKey 已有 done run        -> delivery=done（不跑 runtime，记入本 drain 的 skipped 对齐说明），继续下一条
+         ├─ 同 windowKey 已有 failed run      -> delivery=failed（沿用 run.error，含 interrupted：已启动过的不盲目重放），继续下一条
+         ├─ 距 lastFiredAt < minIntervalMs    -> 保持 queued，not_before = lastFiredAt + minIntervalMs，停本 prompt 本轮（不跳号）
+         ├─ guard.claim 失败（正在跑）        -> 保持 queued，not_before = now + busyRetryMs，停本 prompt 本轮（不跳号）
+         └─ 可执行 -> 先 recordRun(status='running', trigger='event', windowKey=eventKey, firedAt=event.at)
+                      -> updateEventDelivery(running, incrementAttempts=true) -> markRunning(prompt.id, {at: event.at}) -> fire(prompt, event)：
+                         成功：finishRun(done, output, runtime, durationMs) + markFired(key, at=event.at) + delivery=done + 记入 drainResult.fired
+                         抛错：classifyRunFailure + finishRun(failed, error, failureKind) + markFired(key, error) + delivery=failed + onError + 记入 drainResult.failed
+                         finally：clearRunning(prompt.id) + guard.release(prompt.id)（不泄漏 inFlight！）
+```
+
+- **崩溃窗口对齐（at-least-once 到达，恰好一次已完成运行，不盲重放已启动运行）**：
+  - 进程死在「已入队、未 `recordRun`」之间 → 重启后 delivery 是 `queued`，`findRunByWindowKey` 查无 run 行 → 正常补跑。
+  - 进程死在「已 `recordRun(running)`、runtime 没跑完」→ boot 先 `reconcileInterruptedRuns()` 把该 run 改成 `failed(interrupted)`、清 `running_since`；再 `reconcileEventDeliveries()` 把 delivery 退回 `queued`；drain 时 `findRunByWindowKey` 看到该 run 是 `failed` → delivery 直接对齐 `failed`（`last_error` 沿用 run 错误），**不把已启动过的 agent 调用盲跑第二遍**。执行顺序严格为「先 `recordRun` 再标 delivery `running`」，保证 delivery 为 `running` 时 run 行一定已存在。
+  - 进程死在「runtime 已成功返回并 `finishRun`/`markFired`、delivery 还没标 `done`」→ `findRunByWindowKey` 看到 `done` run（或 `prompt.lastFiredKey === eventKey`）→ delivery 直接标 `done`，**绝不重跑 runtime**。
+  - 若 `findRunByWindowKey` 返回 `running`（例如跨进程或 reconcile 之后新产生的运行中行）→ 按忙处理（保持 `queued` + `busyRetryMs` 退避，不并发起第二个）。
+- **执行顺序细节**：先判终态对齐（已有 done/failed run），再判节流（`minIntervalMs > 0` 且 `Date.parse(prompt.lastFiredAt) + minIntervalMs > nowMs`），再 `guard.claim`。避免只被节流挡住时还去抢/释放 guard。
+- **`handle(event)` 返回结构**：保留 `fired` / `failed` / `skipped` 三个数组（元素形状均沿用 `{ id, name, event, chars }` / `{ id, name, event, error, failureKind }` / `{ id, name, event }`），并新增两个数组：
+  - `queued: { id: string; name: string; event: string; eventKey: string }[]`：本次 `handle` 返回时仍留在队列里未跑完的**本次新投递**。
+  - `dropped: { id: string; name: string; event: string; eventKey: string; reason: string }[]`：本次入队即因队列深度超限落 `dropped` 的投递。
+  - `skipped` 只记录**因幂等去重未新入队**的匹配任务（或匹配阶段显式跳过项）；忙时事件不再进 `skipped`。`handle` 的 `fired`/`failed` 只汇总**本次 `eventKey` 对应投递**在内联 drain 中跑出的结果（之前积压、在本次顺带补跑完成的其它 occurrence 已写进各自 run 历史，不冒名计入本次 `handle` 的 `fired`）。
+
+### 9.5 节流与 drain 调度参数（`ScheduledEventTriggerDeps`）
+
+| 参数 | 默认常量 | 默认 | 含义 |
+|---|---|---|---|
+| `clock` | — | `() => new Date()` | 时钟注入，测试用假时钟推进 `minIntervalMs` / 退避，不用真实 sleep |
+| `minIntervalMs` | `DEFAULT_EVENT_THROTTLE_MS` | `10_000`（10s） | 同一任务相邻两次事件运行的最小间隔；`0` 关闭。入队时 `not_before` 取 `max(nowMs, lastFiredAtMs + minIntervalMs, 已有 queued/running 投递最大 notBeforeMs + minIntervalMs)`（当有 `minIntervalMs > 0` 且有未完结投递时），防同秒涌入的 N 条事件到点齐发 |
+| `maxQueuedPerPrompt` | `DEFAULT_EVENT_MAX_QUEUED` | `50` | 单任务 `queued`+`running` 上限，超出显式 `dropped` |
+| `busyRetryMs` | `DEFAULT_EVENT_BUSY_RETRY_MS` | `2_000` | 忙时退避间隔 |
+| `pollIntervalMs` | `DEFAULT_EVENT_POLL_MS` | `2_000` | 兜底 drain 定时器周期（`start()` 启动，`stop()` 清理；timer 句柄 `unref?.()` 不阻止进程退出） |
+| `setIntervalFn` / `clearIntervalFn` | — | 全局 `setInterval` / `clearInterval` | 与 `ScheduledPromptRunner` 一致的注入位 |
+
+运行协调（无竞态串行保证）：
+- **per-prompt Promise 尾链**：触发器内部维护 `chains: Map<string, Promise<DrainResult>>`。所有针对某 prompt 的 drain（`handle` 内联触发、`start()` timer 周期触发、公开 `drain()`）都通过 `schedulePromptDrain(promptId)` 串接到该 prompt 上一条 Promise 之后（前链 catch 吞错记日志后继续，绝不让一次异常把尾链永久卡死）。同一 prompt 的 drain 循环任意时刻最多一个在跑。
+- `drainPrompt(promptId)`：循环从 `listEventDeliveries(promptId)`（插入/rowid 升序）过滤 `status==='queued'` 取首行队头；若队头 `not_before > nowIso` 立即返回（不跳号）。逐条按 §9.4 处理；遇到节流推迟或忙退避即 `break` 停本趟。
+- `handle(event)`：同步匹配入队 → 对本次有新增 `queued` 投递的每个 prompt `await schedulePromptDrain(promptId)` → 汇总各 prompt drain 结果中 `eventKey === 本次 eventKey` 的 `fired`/`failed`；再查本次新投递的当前状态，仍为 `queued` 的填 `result.queued`。
+- `drain()`（公开方法）：查 `listDueEventDeliveries(nowIso, 500)` 的 distinct `promptId` 逐个 `await schedulePromptDrain(id)`，合并各趟新执行的 `fired`/`failed` 返回（后台补跑结果不落 `handle`，但 run 与 delivery 状态完整持久化）。
+- `start()` 幂等启动定时器（回调 `void this.drain().catch(err => log)`）并立即 `void this.drain().catch(...)`；`stop()` 幂等清定时器并置 `started=false`（不取消在途 `fire` Promise，让其自然收尾落库）。
+- `serve.ts` 装配：`reconcileInterruptedRuns()`（既有）之后、构造 `eventTrigger` 前调 `scheduledStore.reconcileEventDeliveries(new Date().toISOString())`（有 `requeued`/`pruned` 时写启动日志）→ 构造 `eventTrigger` 存外层 `let scheduledEventTrigger` → 在 `if (defaultOrganizationId)` 内调 `scheduledEventTrigger.start()` → 优雅停机 `orgScheduler?.stop()` 旁调 `scheduledEventTrigger?.stop()`。
+
+### 9.6 明确不做的事
+
+- **不做失败/中断运行的自动重试**：业务失败或进程中断都已产生过一次运行尝试，写 `failed` run 并消费事件键，不盲目重放外部副作用；重跑走既有手动运行入口。
+- **不做跨进程抢活消费者**：Zeus 为单进程部署模型（`ScheduledFireGuard` 防同任务并发）；`delivery` 的 `running` 状态与 Promise 尾链用于崩溃恢复与进程内串行，不宣称多 worker 分布式消费队列。
+- **不改 webhook 入站契约**：§八 的 HTTP 状态码、`409 WEBHOOK_BUSY` 不消费键、失败消费键不重放保持不变；webhook 不经过事件队列表。
+- **节流阈值不暴露 env、不加 `scheduled_prompts` 列**：用进程级默认常量 + `Deps` 注入；未来若需按任务单独调最小间隔，再加列与 UI 表单。
+

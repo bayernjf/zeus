@@ -59,11 +59,31 @@
 - 类型收敛记录：845 个初始错误全部为 `supervisor.js`（其他文件 0），收敛手段为领域 JSDoc、`state` 的 `Record<string, any>`、`$` 的 `'chatLog'` 精确重载（保护 `function (ev)` 原串）、`Element`/`EventTarget` 声明合并；删除 zh/en 各 1 条重复 `col.predicate` 键（运行时等价）；无测试断言的声明允许局部 inline JSDoc cast。
 - 门禁（Node v22.23.4）：`npm run build` ✅（含 `dist/http/client/supervisor.js` 与 dist 组装验证）、`npm run typecheck` ✅、`npm run lint` ✅（0 errors，1394 warnings 与前基线持平）、`npm test` ✅（365 文件 / 3954 项全绿）。
 
-## 4. 6.3 Scheduled 事件迭代（待完成）
+## 4. 6.3 Scheduled 事件迭代（代码、测试与文档已完成，P4-36 done）
 
-- [ ] 先改 `docs/design-scheduled-triggers.md`：明确推翻「尽力而为、崩溃即丢」旧取舍，写清新队列持久化、幂等去重、重试与节流契约。
-- [ ] 新迁移 `0042`（不改已上线迁移），SQLite 事件队列表 + 唯一幂等索引；崩溃恢复复用启动对账与 `scheduled-fire-guard.ts` 单飞护栏。
-- [ ] 扩封闭事件目录（先盘点内部可可靠发出的事件源，不能为扩目录接外部不可信输入）；节流配置进 `.env.example` 并与 `doc-consistency` env 双向检查同步。
+- [x] 先改 `docs/design-scheduled-triggers.md`：推翻「尽力而为、忙时丢弃、崩溃即丢」旧取舍，写清 SQLite 持久事件队列、幂等去重、忙退避与节流契约（§九），同时明确保留「runtime 已开始后失败/中断写 failed 不自动重放 runtime」的安全边界。
+- [x] 新迁移 `0042`（`0042_scheduled_event_queue`，不改已上线迁移；`SCHEMA_SQL` 与 `INCREMENTAL_MIGRATIONS` 双写），SQLite 表 `scheduled_event_deliveries` + `UNIQUE(prompt_id, event_key)`；崩溃恢复复用启动 `reconcileInterruptedRuns()` + 新增 `reconcileEventDeliveries()` + `scheduled-fire-guard.ts` 单飞护栏。
+- [x] 扩封闭事件目录（先盘点内部可可靠发出的事件源，不接外部不可信输入）：`board.task.review` / `board.task.done` / `board.task.started` / `board.task.blocked` 四项全部由本机看板改列经 `onStatusChange` 可靠发出，`backlog`/`todo` 不触发，无 `organizationId` 的全局卡不发事件防跨组织误唤醒。
+- [x] 节流参数落位修正（替代原「进 `.env.example`」设想）：默认 `minIntervalMs = 10_000`、`maxQueuedPerPrompt = 50`、`busyRetryMs = 2_000`、`pollIntervalMs = 2_000`、终态保留 `24h` 全部走 `ScheduledEventTriggerDeps` 构造函数参数（默认值常量导出），**刻意不新增 `ZEUS_*` env、不改 `.env.example`、不给 `scheduled_prompts` 加列**。理由：节流属进程内执行策略而非运维按环境改动的网络/凭证配置，少一个环境变量就少一份 `doc-consistency` env 双向维护与 `.env` 漂移面；未来确需运维调参再单独立项接 env。
+
+### 4.1 开发过程与关键排障记录
+
+1. **状态源核对**：先核对 `src/core/persistence/schema.ts` 真实迁移定义位置（0041 常量 + `SCHEMA_SQL` + `INCREMENTAL_MIGRATIONS` 双写惯例）和 `scheduled_prompt_runs.window_key` 的 0041 部分唯一索引（只覆盖 webhook），确认事件幂等不能复用 `window_key` 唯一索引，必须由新表自己的 `UNIQUE(prompt_id, event_key)` 保证。设计稿替换首轮因凭旧摘要引文 `assert old in text` 失败（未写半截文件），改为按 Markdown 小节标题切分边界替换成功。
+2. **SQLite 表列默认值与终态不变量**：`event_json` 存完整事件 JSON（重启后补跑时把原始 summary/details 完整喂给模型，不靠内存回放）；`updateEventDelivery` 统一在状态变为 `done`/`failed`/`dropped` 时写 `settled_at = nowIso`、回到非终态时清空 `settled_at`，`reconcileEventDeliveries` 按 `settled_at` 清理过期终态行。
+3. **P4-23 微任务时序修复**：初版 `schedulePromptDrain` 用 `prev.then(() => drainPrompt(...))` 串行化，空闲首次触发比旧同步循环多一跳 Promise 微任务，导致既有测试 `'writes the run as running before the runtime answers'` 断言 `runs[0].status === 'running'` 失败。修复为 `prev === undefined`（空闲链头）时直接同步调用 `drainPrompt` 起步，非空闲才 `.catch(...).then(...)` 接尾；同时链尾 `finally` 只在 Map 当前值仍是本链时删除 key 防内存泄漏。修复后旧测试原样通过，无需放宽断言。
+4. **FIFO 严格性与执行顺序崩溃窗口**：
+   - `drainPrompt` 队头改为严格按 `listEventDeliveries` 插入序（SQLite `rowid`）取第一条 `queued`，队头未到 `not_before` 时直接返回，不因后项到期而插队；`not_before` 仍作为队头时间闸门。
+   - 执行前检查既有 `findRunByWindowKey(prompt.id, eventKey)`：`done` → 投递直接对齐 `done`；`failed`（含 boot reconcile 刚结算的 `interrupted`）→ 投递对齐 `failed` 并沿用 run 的 error，绝不二次 spawn 模型。
+   - 顺序为「先 `recordRun(running, windowKey)` → `updateEventDelivery(running, incrementAttempts)` → `markRunning` → 跑 runtime」，一旦 `recordRun` 落库后任一步崩溃，重开时都能经 `findRunByWindowKey` 准确识别已完成或已中断并防重放；`clearRunning` 与 `guard.release` 收敛到外层单一 `finally` 只执行一次。
+5. **启动对账顺序硬约束**：`serve.ts` 中必须先 `reconcileInterruptedRuns()` 再 `reconcileEventDeliveries(nowIso)`——前者负责把上一轮进程遗留的 `running` run 标成 `failed`/`interrupted`，后者才把遗留 `running` delivery 重排成 `queued`，这样 drain 取到时已能读到对应 `failed` run 直接对齐 `failed` 而不重跑。顺序写反会导致刚重排的投递撞上还没来得及标记为 failed 的 `running` run 而多退避一轮（虽也不会重跑，但测试与日志更绕）。
+
+### 4.2 验证读数（Node v22.23.4）
+
+- 迁移 + store 持久化：`persistence.test.ts` + `sqlite-scheduled-prompt-store.test.ts` 50/50 绿。
+- 新增专项：`src/core/org/scheduled-event-queue.test.ts` 17/17 绿（含真实临时 SQLite 文件 close/reopen 的排队补跑、运行中断 `interrupted` 不重放、run 已 `done` 但 delivery 未结算对齐 `done` 三种崩溃窗口）。
+- 看板与事件相关回归：`scheduled-board-events.test.ts` + `scheduled-event-trigger.test.ts` + `tests/scheduled-event-board.test.ts` 27/27 绿（含新增 4 列映射和 2 个端到端新事件唤醒用例）。
+- 全量门禁：`npm run build` ✅、`npm run typecheck` ✅、`npm run lint` ✅（0 errors / **1394 warnings** 与 P4-35 基线持平，修掉了测试中 `expect.stringContaining` 带来的 1 条 `no-unsafe-assignment` warning）、`npm test` ✅（**366 文件 / 3974 项**，较 3954 净增 20 项、新增 1 个测试文件，0 失败）。
+- `doc:anchors`：3 处因 `serve.ts` 插行引起的 `file.ts:line` 偏移经 `npm run doc:anchors:write` 重钉（`docs/audit-2026-09.md` 2 处、`docs/deferred-items.md` 1 处）。
 
 ## 5. 发布计划（待完成）
 
