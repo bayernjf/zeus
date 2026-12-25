@@ -1,6 +1,6 @@
 # Scheduled 6.10 跑完通知 webhook 迭代记录（2026-12-25）
 
-状态：已落码于 dev（feat + docs 本地提交，未 push、未开 PR）
+状态：已完成并已随 PR #281 合入 main（2026-12-25）
 关联：`handoff.md` P4-43；设计稿 `docs/design-scheduled-triggers.md` §9.13；前置 6.9 见 `docs/iteration/2026-12-25-scheduled-cron.md`
 
 ## 1. 起点与选题
@@ -51,4 +51,10 @@
   - `POST /api/v1/scheduled-prompts/sp-my2z22vz-0001/run {wait:true}` → 12.1s 完成，run `spr-my2z2657-0002` 结算 `done`（输出「你好」，runtime `doubao`，durationMs 12103）。
   - 接收端收到 1 条 POST `/hook`：`x-zeus-delivery-id: scheduled:spr-my2z2657-0002:done`、`content-type: application/json`，body `type=scheduled.run status=done trigger=manual runId=spr-my2z2657-0002 promptId=sp-my2z22vz-0001 promptName=6.10 通知验证（临时） outputPreview=你好 runtime=doubao durationMs=12103 firedAt=2026-12-25T12:33:49.723Z settledAt=…`；用测试 secret 复核 `x-zeus-signature`（body-only）与 `x-zeus-webhook-signature`（timestamp\nnonce\nbody）两种 HMAC 均为 true。
   - 清理：`DELETE` 临时任务与订阅各 204；列表回到 1 个任务（原 `sp-mxnizbj5-0001`）/ 0 条订阅；`scheduled_prompt_runs` 无临时行残留；接收端进程已停。
-- **提交**：`cc6f0af feat(scheduled): notify webhook on run settlement`（代码+测试）；本记录、设计稿 §9.13、feature-inventory、`.env.example` 与 handoff 回填走 docs 本地提交（未 push、未开 PR）。
+- **提交**：`cc6f0af feat(scheduled): notify webhook on run settlement`（代码+测试）；本记录、设计稿 §9.13、feature-inventory、`.env.example` 与 handoff 回填走 docs 提交 `18b86cb docs(scheduled): record 6.10 run webhook`（本地提交，随 dev 推送入 PR）。
+
+## 6. 合并与合并后验证
+
+- **合并**：`dev → main` PR [#281](https://github.com/bayernjf/zeus/pull/281) 用 merge commit `8ccf998` 合入（2026-12-25T12:49:32Z）；PR CI run `51787168640`（push）与 `51787200024`（pull_request）均 success（18/18 pass）；main CI run [51787667488](https://github.com/bayernjf/zeus/actions/runs/51787667488) **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.10-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 61508 → 37655）→ `/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/scheduled` HTML 含 `e-cron`（12 处，基线未回退）；API 探测 1 个任务 / 0 条 webhook 订阅；`schema_migrations` 最新仍为 `0045_scheduled_prompt_cron`（本批无迁移）。
+- **合并后真机通知链路**：临时本地接收端 `127.0.0.1:18987` → 注册订阅 `wh_my2zru3f_1` → 建临时任务 `sp-my2zru4h-0001` → `POST /:id/run {wait:true}` → 13.3s 后 run `spr-my2zru5s-0002` 结算 `done`（输出「你好」，runtime `doubao`）→ 收到 1 条 POST：`x-zeus-delivery-id: scheduled:spr-my2zru5s-0002:done`，`type=scheduled.run status=done trigger=manual outputPreview=你好`，两种 HMAC 复核均为 true；清理后 1 任务 / 0 订阅 / 0 临时 run 行。本次发布后回填为本地 docs 提交（未 push）。
