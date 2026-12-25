@@ -9,6 +9,14 @@
  */
 import type { ProgressHub } from '../core/orchestrator/progress.js';
 
+/**
+ * Live SSE attachment counter shared by the intent-progress stream and the
+ * chat-turn stream (`event-stream-routes.ts`). A finished intent or turn is
+ * replayed inline and never occupies a slot, so a capped process still serves
+ * stored replays.
+ */
+export const liveSseStreams = { count: 0 };
+
 /** The subset of a hijacked response socket the live SSE stream touches. */
 export interface EventStreamSocket {
   readonly writableEnded: boolean;

@@ -22,6 +22,7 @@ import { DataDomainSourceError, resolveDataDomainSource } from '../dataDomain/so
 import { readAuditLog } from '../dispatch/audit.js';
 import type { AuditEntry } from '../dispatch/dispatcher.js';
 import { buildTraceTree } from '../observability/trace.js';
+import { recognizeIntent } from '../intent/recognize.js';
 import { DomainError } from '../util/domain-error.js';
 import { error, mapDataDomainQueryError, mapRuntimeError, parseDagSpec, parseDataDomainSource, validAggregation } from './route-support.js';
 
@@ -341,4 +342,39 @@ const log = deps.log ?? (() => {});
         }
       : {}),
   });
+}
+
+/** E2.6: recognize an operator instruction as a plan-only intent. Recognition
+ *  never authorizes execution; the execution-delegation gate is the only path
+ *  to execute. Moved out of `server.ts` (structural debt 6.2 fourth slice). */
+export async function recognizeIntentRoute(
+  deps: HttpDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const body = (request.body ?? {}) as { text?: unknown; dataDomain?: unknown; useModel?: unknown };
+  if (typeof body.text !== 'string' || body.text.trim() === '') {
+    return error(reply, 400, 'invalid_request', 'body.text must be a non-empty string');
+  }
+  if (body.dataDomain !== undefined && body.dataDomain !== 'personal' && body.dataDomain !== 'enterprise') {
+    return error(reply, 400, 'invalid_request', 'body.dataDomain must be "personal" or "enterprise"');
+  }
+  if (body.useModel !== undefined && typeof body.useModel !== 'boolean') {
+    return error(reply, 400, 'invalid_request', 'body.useModel must be a boolean');
+  }
+  const catalog = deps.skillRegistry!.list().map(spec => ({
+    id: spec.id,
+    name: spec.name,
+    description: spec.description ?? '',
+    ...(spec.aliases !== undefined ? { aliases: spec.aliases } : {}),
+  }));
+  const result = await recognizeIntent({
+    text: body.text,
+    ...(deps.decisionBackend ? { backend: deps.decisionBackend } : {}),
+    catalog,
+    dataDomain: body.dataDomain === undefined ? 'personal' : body.dataDomain,
+    useModel: body.useModel === true,
+  });
+  reply.code(result.ok ? 200 : 422);
+  return result;
 }

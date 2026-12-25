@@ -1,30 +1,29 @@
-import { randomBytes } from 'node:crypto';
+
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { CardFetchError, ExecutorConflictError, ExecutorRegistry, ExecutorRevokedError } from '../registry/registry.js';
-import { projectInternalRoster, projectPublicRoster } from '../registry/roster.js';
-import { publishRootKey, sealSnapshot, type RosterSigner, type SignedRosterSnapshot } from '../registry/signing.js';
+import { ExecutorRegistry } from '../registry/registry.js';
+
+import { type RosterSigner } from '../registry/signing.js';
 import type { Orchestrator } from '../core/orchestrator/orchestrator.js';
-import type { FanOutRequest } from '../core/orchestrator/types.js';
+
 import type { DagRunner } from '../core/orchestrator/dag-runner.js';
 import type { OversightDesk } from '../oversight/oversight.js';
 import type { ConcurrencyMetrics } from '../core/orchestrator/metrics.js';
 import { ProgressHub } from '../core/orchestrator/progress.js';
 import { type DecisionTraceBuffer } from '../observability/trace.js';
 import type { JsonlTraceExporter } from '../observability/exporter.js';
-import { MAX_QUERY_LIMIT, queryTraceTrees } from '../observability/trace-query.js';
+
 import type { JsonlEvalRunsStore } from '../evals/runs-store.js';
-import { MAX_EVAL_RUN_QUERY_LIMIT, queryEvalRuns } from '../evals/runs-store.js';
+
 import type { MetricsHistory } from '../observability/metrics-history.js';
-import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from '../observability/prometheus.js';
+
 import type { SkillRegistry } from '../skills/registry.js';
 import type { MentorshipLedger } from '../skills/mentor.js';
 import { type ConnectorRegistry } from '../mcp/connectors.js';
 import type { DecisionBackend, DecisionBackendKind } from '../decision/types.js';
 import type { HubTestPort } from '../decision/hub-backend.js';
-import { recognizeIntent } from '../intent/recognize.js';
-import { readAuditLog } from '../dispatch/audit.js';
+
 import { authorizeServiceCredential, verifyServiceCredential } from './service-identity.js';
-import { AUDIT_DECISIONS, type AuditDecision, type AuditEntry } from '../dispatch/dispatcher.js';
+import { type AuditEntry } from '../dispatch/dispatcher.js';
 import type { DecisionService } from '../core/index.js';
 import type { ApolloRunStore, OrgService, OrgTaskExecutor, RosterService, TaskLifecycleService, TaskWorker } from '../core/index.js';
 import { addWebhookRoute, approvalRoute, createDecisionRoute, deleteWebhookRoute, getDecisionRoute, getPolicyRoute, listDecisionsRoute, listWebhooksRoute, putPolicyRoute, replayRoute } from './decision-v1.js';
@@ -38,36 +37,29 @@ import { createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPro
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, switchChatWorkspaceRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
-import { streamChatTurnEvents } from '../core/org/chat-stream.js';
-import { isTerminalTurnStatus } from '../core/org/chat-turn-lifecycle.js';
+
 import { apolloMetricsRoute, apolloTaskBudgetRoute, cancelApolloTaskRoute, createApolloTaskRoute, deleteApolloTaskRoute, provisionApolloTaskRoute, releaseApolloTaskRoute, updateApolloTaskRoute, exportApolloTaskRoute, getApolloTaskRoute, getApolloPipelineRoute, executeApolloPipelineRoute, executeApolloPipelineDagRoute, executeApolloParallelRoute, selectApolloFinalLaneRoute, retryApolloPipelineRoute, rerunApolloPipelineRoute, getApolloCoordinatorRoute, planApolloCoordinatorRoute, applyApolloCoordinatorRoute, approveApolloPipelineRoute, rejectApolloPipelineRoute, listApolloHandoffsRoute, listApolloRunEventsRoute, listApolloRunsRoute, listApolloTasksRoute } from './apollo-v1.js';
 import * as apolloControl from './apollo-control-v1.js';
 import type { ApolloControlPlaneStores } from './apollo-control-v1.js';
-import { BOARD_PAGE_HTML } from './board-page.js';
-import { SCHEDULED_PAGE_HTML } from './scheduled-page.js';
-import { readFileSync } from 'node:fs';
-import { ZEUS_FAVICON_LINK } from './page-icon.js';
-import { HubAuth, HUB_SESSION_COOKIE, HUB_STATE_COOKIE, HUB_STATE_TTL_SECONDS, HubAuthError } from './hub-auth.js';
+
+import { HubAuth, HUB_SESSION_COOKIE } from './hub-auth.js';
 import type { BoardService } from '../board/service.js';
 import type { RuntimeStats } from '../state/stats.js';
 import type { IntentArchiveLookup, RetentionMode } from '../state/archive.js';
 import type { MemoryStore } from '../memory/memory-store.js';
 import type { DataDomainStore } from '../dataDomain/types.js';
-import { createDataDomainMcpHandler, JSONRPC_VERSION, type DataDomainMcpActor } from '../dataDomain/mcp.js';
-import { createRuntimeToolsMcpHandler, RUNTIME_MCP_PROTOCOL_VERSION, type RuntimeMcpActor } from '../mcp/runtime-tools.js';
-import { SUPPORTED_HANDSHAKE_VERSIONS, type AgentCard } from '../a2a/types.js';
-import { handshakeOathProblem } from '../registry/registry.js';
-import { isReadOnlyTagged, trustTierOf } from '../trust/tier.js';
-import { buildRosterAnchor } from '../trust/rosterAnchor.js';
+
+import { type AgentCard } from '../a2a/types.js';
+
 import { type DomainGrantRegistry } from '../dataDomain/authorization.js';
 import { type DataDomainAuditEntry } from '../dataDomain/source.js';
 import { type OperatorGrantAuditEntry, type OperatorGrantLedger } from '../dataDomain/grant.js';
 import { type ExecutionDelegationAuditEntry } from '../delegation/execution-delegation.js';
 import { type DelegationContractAuditEntry, type DelegationContractRegistry } from '../delegation/delegation-contract.js';
 import { type WatchRegistry, type WatchTickReport } from '../watch/watch.js';
-import { DomainError } from '../util/domain-error.js';
-import { constantTimeEqual, error, isNonEmptyString, isSafeMethod, mapInboundFanOutState, mapRuntimeError, parsePositiveInt, readCookie } from './route-support.js';
-import { streamIntentProgress } from './sse.js';
+
+import { constantTimeEqual, isSafeMethod, mapRuntimeError, readCookie } from './route-support.js';
+
 import * as memoryRoutes from './memory-routes.js';
 import * as diaryRoutes from './diary-routes.js';
 import * as skillsRoutes from './skills-routes.js';
@@ -77,6 +69,14 @@ import * as connectorsRoutes from './connectors-routes.js';
 import * as dataDomainRoutes from './data-domain-routes.js';
 import * as delegationRoutes from './delegation-routes.js';
 import * as watchesRoutes from './watches-routes.js';
+import { createRosterRoutes } from './roster-routes.js';
+import { createInboundA2aRoutes } from './inbound-a2a-routes.js';
+import { createExecutorRoutes } from './executor-routes.js';
+import { createDataDomainMcpRoutes, createRuntimeMcpRoutes } from './mcp-routes.js';
+import { createTraceRoutes, createEvalRunRoutes, createAuditRoutes, createMetricsRoutes } from './observability-routes.js';
+import { createPageRoutes } from './page-routes.js';
+import { createAuthRoutes } from './auth-routes.js';
+import { createEventStreamRoutes } from './event-stream-routes.js';
 
 /**
  * HTTP service face (docs/design-http-transport.md): a thin Fastify adapter.
@@ -352,19 +352,6 @@ export type DecisionStatus = {
   judge: { enabled: boolean; threshold?: number; allowUncalibrated?: boolean };
 };
 
-/** P3-1: an inbound caller's own name is untrusted unless the registry (or the
- *  signed roster) anchors it. For shape-trust (tier-1) callers the name is
- *  recorded with this prefix so a spoofed identity can never be mistaken for
- *  an account in the audit chain or in the fan-out params (memory). The peer
- *  controls both the content and the length, so it is flattened and bounded
- *  before it lands in an audit row. */
-function untrustedCallerName(raw: unknown, limit = 64): string {
-  const text = typeof raw === 'string' ? raw : '';
-  const flat = text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const bounded = flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
-  return `unverified:${bounded === '' ? 'unknown' : bounded}`;
-}
-
 export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const log = deps.log ?? (() => {});
@@ -380,9 +367,6 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     }
     return mapRuntimeError(reply, error);
   });
-  // Counts live SSE attachments only: a finished intent is replayed inline and
-  // never occupies a slot, so a capped process still serves stored replays.
-  let liveSseStreams = 0;
   if (deps.corsOrigins && deps.corsOrigins.length > 0) {
     app.addHook('onRequest', async (req, reply) => {
       const origin = req.headers.origin;
@@ -403,6 +387,16 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
   const now = deps.now ?? (() => new Date());
   const maxAge = deps.sealMaxAgeSeconds ?? DEFAULT_SEAL_MAX_AGE_SECONDS;
   const attestationTtl = deps.attestationTtlSeconds ?? DEFAULT_ATTESTATION_TTL_SECONDS;
+  // Route handler factories (structural debt 6.2 fourth slice): each binds the
+  // closures its handlers need once; route registrations below stay in place.
+  const rosterRoutes = createRosterRoutes(deps, { now, maxAge, attestationTtl });
+  const inboundA2aRoutes = createInboundA2aRoutes(deps, { now, maxAge, attestationTtl });
+  const executorRoutes = createExecutorRoutes(deps);
+  const auditRoutes = createAuditRoutes(deps, { log, now, maxAge });
+  const eventStreamRoutes = createEventStreamRoutes(deps, {
+    attachGraceMs: deps.sseAttachGraceMs ?? DEFAULT_SSE_ATTACH_GRACE_MS,
+  });
+  const pageRoutes = createPageRoutes(deps);
 
   // Liveness: version + time only, never executor/DataDomain information.
   app.get('/healthz', async () => ({
@@ -416,14 +410,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
   // 落到了 Fastify 的 404 JSON。现在面板由内核托管，门就该指过去：打开地址看
   // 到的应该是 zeus，而不是一段 "Route GET:/ not found"。
   // 页面缺失时保持原来的 404 —— 不带 web/ 的部署仍然是一个纯 API 进程。
-  app.get('/', async (_request: FastifyRequest, reply: FastifyReply) => {
-    if (supervisorPageHtml() === undefined) {
-      return reply
-        .code(404)
-        .send({ message: 'Route GET:/ not found', error: 'Not Found', statusCode: 404 });
-    }
-    return reply.redirect('/supervisor', 302);
-  });
+  app.get('/', pageRoutes.root);
 
   // Scraper face (design-observability §6): the same snapshot /api/metrics
   // answers as JSON, in Prometheus text format. Deliberately outside the
@@ -432,86 +419,18 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
   // never has to hold the operator credential.
   if (deps.metrics) {
     const metricsToken = deps.metricsToken;
-    app.get('/metrics', async (request, reply) => {
-      if (metricsToken) {
-        const header = request.headers.authorization ?? '';
-        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-        if (!presented || !constantTimeEqual(presented, metricsToken)) {
-          return reply
-            .code(401)
-            .header('WWW-Authenticate', presented ? 'Bearer error="invalid_token"' : 'Bearer')
-            .send({ error: 'unauthorized' });
-        }
-      }
-      const body = renderPrometheusMetrics(deps.metrics!.snapshot(), {
-        ...(deps.version ? { version: deps.version } : {}),
-      });
-      return reply.type(PROMETHEUS_CONTENT_TYPE).send(body);
-    });
+    const metricsRoutes = createMetricsRoutes(deps, { metricsToken, log });
+    app.get('/metrics', metricsRoutes.prometheus);
   }
 
   // Public immutable signed snapshot (handshake-signing §4); revoked executors and
   // internal endpoints/probe details are already removed at the projector.
-  app.get('/api/roster/public', async (_request, reply) => {
-    const at = now();
-    const all = deps.registry.listAll();
-    const snapshot = projectPublicRoster(all, () => at);
-    const sources = all
-      .filter(entry => !entry.revoked)
-      .map(entry => ({ name: entry.card.name, card: entry.card, cardUrl: entry.cardUrl }));
-    const signed: SignedRosterSnapshot = await sealSnapshot(snapshot, deps.signer, {
-      now: at,
-      maxAgeSeconds: maxAge,
-      sources,
-      attestationTtlSeconds: attestationTtl,
-    });
-    reply.header('Cache-Control', `public, max-age=${maxAge}`);
-    reply.type('application/json; charset=utf-8');
-    return signed;
-  });
+  app.get('/api/roster/public', rosterRoutes.getPublicRoster);
 
   // Root public key (design-handshake-signing §5.1): the material a verifier needs
   // to check the seals above. Unauthenticated like the roster it signs — a key
   // that required a token could not be used by a third party reading the roster.
-  app.get('/api/roster/keys', async (_request, reply) => {
-    const publicKey = deps.signer.publicKey;
-    if (!publicKey) {
-      // Loud, never empty: a verifier that saw `keys: []` could read "no keys to
-      // pin" as "nothing to check" and carry on trusting the roster. The status
-      // is a server error, not 501: this route IS implemented, the process just
-      // cannot produce its key material. 501 would tell a client "this feature is
-      // not supported here", leaving it unable to tell a broken deployment from a
-      // version that never had the endpoint.
-      await reply.code(500).type('application/json; charset=utf-8').send({
-        error: 'key-material-unavailable',
-        detail: 'this process signs with a backend that does not export its public half; publish the root key through the deployment record instead',
-      });
-      return;
-    }
-    let key;
-    try {
-      key = publishRootKey(deps.signer.keyId, publicKey);
-    } catch (error) {
-      // Same reasoning as the branch above: the route exists and was asked a
-      // well-formed question; the server cannot answer it.
-      await reply.code(500).type('application/json; charset=utf-8').send({
-        error: 'key-material-unavailable',
-        detail: error instanceof Error ? error.message : String(error),
-      });
-      return;
-    }
-    reply.header('Cache-Control', `public, max-age=${maxAge}`);
-    reply.type('application/json; charset=utf-8');
-    return {
-      issuer: 'zeus',
-      keys: [key],
-      // A dev process falls back to a fresh in-memory key each boot and warns once
-      // on stderr; without this field a caller cannot tell that key from a custody
-      // one, and a pin made from it is void the next restart.
-      ...(deps.rosterKey ? { keySource: deps.rosterKey.source, survivesRestart: deps.rosterKey.source === 'configured' } : {}),
-      trust: 'Served by the same process that produced the seals: this tells a verifier which keyId signed a roster, it does not establish that the key belongs to Zeus. Pin jwkThumbprint out of band (TOFU). A seal.keyId absent from keys[] must be rejected; a keyId present with a different thumbprint is either a rotation or an attack - check which before proceeding.',
-    };
-  });
+  app.get('/api/roster/keys', rosterRoutes.getRosterKeys);
 
   // ---- Internal / operator face (H2): mounted only with a bearer token ----
   // Public audit summary: aggregate counts only. The internal /api/audit face
@@ -519,39 +438,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
   // per-event field and answers the only question a third party can ask without
   // a token - "how much governance activity happened, of which kinds, over what
   // window". Counts alone cannot name a executor, a run, or a dataDomain.
-  app.get('/api/audit/summary', async (_request, reply) => {
-    const generatedAt = now().toISOString();
-    let entries: AuditEntry[] = [];
-    if (deps.auditFile) {
-      try {
-        entries = readAuditLog(deps.auditFile, { limit: 1000 });
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-          // The body stays generic: corruption messages and raw fs errors
-          // (EACCES, ...) carry the dataDomain-local absolute audit path, which goes
-          // to the server log instead of crossing the HTTP boundary.
-          log('audit-trail-unreadable', e instanceof Error ? e.message : String(e), { file: deps.auditFile });
-          return error(reply, 500, 'audit_unreadable', 'audit trail is not readable');
-        }
-      }
-    }
-    const byDecision: Record<string, number> = {};
-    let earliest: string | null = null;
-    let latest: string | null = null;
-    for (const entry of entries) {
-      byDecision[entry.decision] = (byDecision[entry.decision] ?? 0) + 1;
-      if (earliest === null || entry.ts < earliest) earliest = entry.ts;
-      if (latest === null || entry.ts > latest) latest = entry.ts;
-    }
-    reply.header('Cache-Control', `public, max-age=${maxAge}`);
-    reply.type('application/json; charset=utf-8');
-    return {
-      issuer: 'zeus',
-      generatedAt,
-      window: { events: entries.length, ...(earliest !== null ? { earliest } : {}), ...(latest !== null ? { latest } : {}) },
-      byDecision,
-    };
-  });
+  app.get('/api/audit/summary', auditRoutes.auditSummary);
 
   // Inbound scheduled-prompt webhooks (P4-27) are mounted only when their own
   // token is configured. They sit before the internal-token gate because the
@@ -692,43 +579,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       const mcp = deps.dataDomainMcp;
       const dataDomainStore = deps.dataDomainStore;
       const actorHeader = (mcp.actorHeader ?? 'x-zeus-data-domain-actor').toLowerCase();
+      const dataDomainMcpRoutes = createDataDomainMcpRoutes(deps, { mcp, dataDomainStore, actorHeader });
       // Public server metadata for client discovery; deliberately carries no
       // dataDomain data (dataDomainIds would leak mount state to unauthenticated callers).
-      app.get('/mcp', async () => ({
-        jsonrpc: JSONRPC_VERSION,
-        protocolVersion: '2025-06-18',
-        capabilities: { resources: {}, tools: {} },
-        serverInfo: { name: 'zeus-dataDomain', version: deps.version ?? '0.1.0' },
-      }));
-      app.post('/mcp', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const raw = request.body;
-        let message: unknown;
-        if (typeof raw === 'string') {
-          try {
-            message = JSON.parse(raw);
-          } catch {
-            return error(reply, 400, 'invalid_json', 'request body must be a JSON-RPC object');
-          }
-        } else {
-          message = raw;
-        }
-        // Session-scoped actor: the host names the caller via a header; a client
-        // can only narrow the host whitelist, never widen it.
-        const actorHeaderValue = request.headers[actorHeader];
-        const actor: DataDomainMcpActor | undefined =
-          typeof actorHeaderValue === 'string' && actorHeaderValue.trim() !== ''
-            ? { name: actorHeaderValue.trim() }
-            : undefined;
-        const handle = createDataDomainMcpHandler({
-          store: dataDomainStore,
-          dataDomainIds: mcp.dataDomainIds,
-          ...(actor ? { actor } : {}),
-          ...(deps.log ? { log: deps.log } : {}),
-        });
-        const response = await handle(message);
-        reply.type('application/json; charset=utf-8');
-        return response ?? {};
-      });
+      app.get('/mcp', dataDomainMcpRoutes.discovery);
+      app.post('/mcp', { preHandler: requireBearer }, dataDomainMcpRoutes.rpc);
     }
 
     // G6 (design-observability §5): read-only runtime tool face over MCP —
@@ -739,59 +594,12 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     if (deps.runtimeToolsMcp && deps.internalToken && (deps.memoryStore || deps.traceExporter)) {
       const operatorToken = deps.internalToken;
       const memoryServiceTokens = deps.memoryServiceTokens;
+      const runtimeMcpRoutes = createRuntimeMcpRoutes(deps, { operatorToken, memoryServiceTokens });
       // Public server metadata for client discovery; carries no state about
       // which backing stores are mounted (mount state would leak to
       // unauthenticated callers — same rule as the dataDomain face's GET /mcp).
-      app.get('/api/mcp', async () => ({
-        jsonrpc: JSONRPC_VERSION,
-        protocolVersion: RUNTIME_MCP_PROTOCOL_VERSION,
-        capabilities: { tools: {} },
-        serverInfo: { name: 'zeus-runtime', version: deps.version ?? '0.1.0' },
-      }));
-      app.post('/api/mcp', async (request: FastifyRequest, reply: FastifyReply) => {
-        // Authn: operator bearer token or a memory service token, both compared
-        // constant-time; anything else is a 401 challenge. Authz is per tool
-        // inside the handler (actor kind), not per route: one endpoint serves
-        // both identities, and the tools say which identity they accept.
-        const header = request.headers.authorization ?? '';
-        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-        let actor: RuntimeMcpActor | undefined;
-        if (presented && constantTimeEqual(presented, operatorToken)) {
-          actor = { kind: 'operator' };
-        } else if (presented && memoryServiceTokens) {
-          for (const [namespace, token] of Object.entries(memoryServiceTokens)) {
-            if (constantTimeEqual(presented, token)) {
-              actor = { kind: 'memory-consumer', namespace };
-              break;
-            }
-          }
-        }
-        if (actor === undefined) {
-          await reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
-          return;
-        }
-        const raw = request.body;
-        let message: unknown;
-        if (typeof raw === 'string') {
-          try {
-            message = JSON.parse(raw);
-          } catch {
-            return error(reply, 400, 'invalid_json', 'request body must be a JSON-RPC object');
-          }
-        } else {
-          message = raw;
-        }
-        const handle = createRuntimeToolsMcpHandler({
-          actor,
-          ...(deps.memoryStore ? { memoryStore: deps.memoryStore } : {}),
-          ...(deps.traceExporter ? { traceExporter: deps.traceExporter } : {}),
-          ...(deps.memoryServiceAudit ? { memoryServiceAudit: deps.memoryServiceAudit } : {}),
-          ...(deps.log ? { log: deps.log } : {}),
-        });
-        const response = await handle(message);
-        reply.type('application/json; charset=utf-8');
-        return response ?? {};
-      });
+      app.get('/api/mcp', runtimeMcpRoutes.discovery);
+      app.post('/api/mcp', runtimeMcpRoutes.rpc);
     }
 
     // Inbound A2A face (design-inbound-a2a v0.1, deferred #19): Zeus publishes
@@ -802,275 +610,30 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // the same handshake oath gate the registry runs at registration; absent a
     // card, the bearer token alone stands as the operator's own call.
     if (deps.agentCard) {
-      app.get('/.well-known/agent-card.json', async (_request, reply) => {
-        reply.header('Cache-Control', 'public, max-age=300');
-        reply.type('application/json; charset=utf-8');
-        return deps.agentCard;
-      });
-      app.post('/.well-known/agent-card.json', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        const audit = deps.inboundAudit;
-        const at = now().toISOString();
-        if (body.jsonrpc !== '2.0' || body.method !== 'tasks/send') {
-          return error(reply, 400, 'invalid_request', 'expected JSON-RPC 2.0 method tasks/send');
-        }
-        const params = (body.params ?? {}) as Record<string, unknown>;
-
-        // Caller identity gate: a declared caller card must carry a handshake oath
-        // that would survive the registration gate; anything else is refused
-        // (fail-closed) and audited on both faces — the task face (inbound-task-*)
-        // and the trust face (external-agent-*, PRD E9.4). No card header =
-        // bearer-authenticated operator calling itself, which the token already
-        // stands for.
-        let callerName = 'operator';
-        let callerTier: 'tier-1' | 'tier-2' | 'tier-3' | undefined;
-        const callerCard = request.headers['x-zeus-caller-card'];
-        if (typeof callerCard === 'string' && callerCard.trim() !== '') {
-          let card: AgentCard;
-          try {
-            card = JSON.parse(callerCard) as AgentCard;
-          } catch {
-            return error(reply, 400, 'invalid_request', 'x-zeus-caller-card must be valid JSON');
-          }
-          const handshake = card['x-zeus-handshake'];
-          if (!handshake || handshake.swornTo !== 'zeus' || !(SUPPORTED_HANDSHAKE_VERSIONS as readonly string[]).includes(handshake.version)) {
-            audit?.({ ts: at, executor: card.name ?? 'unknown', decision: 'external-agent-refused', tier: 'tier-0', detail: 'caller card carries no valid zeus handshake' });
-            audit?.({ ts: at, executor: card.name ?? 'unknown', decision: 'inbound-task-refused', detail: 'caller card carries no valid zeus handshake' });
-            return error(reply, 403, 'caller_refused', 'caller card has no valid zeus handshake');
-          }
-          const oathProblem = handshakeOathProblem(handshake);
-          if (oathProblem) {
-            audit?.({ ts: at, executor: card.name ?? 'unknown', decision: 'external-agent-refused', tier: 'tier-0', detail: `caller handshake shape: ${oathProblem}` });
-            audit?.({ ts: at, executor: card.name ?? 'unknown', decision: 'inbound-task-refused', detail: `caller handshake shape: ${oathProblem}` });
-            return error(reply, 403, 'caller_refused', `invalid caller handshake: ${oathProblem}`);
-          }
-          // design-external-trust (PRD E9.4): the shape survived, so the caller
-          // is admitted on a tier — tier-3 when the signed roster anchors the
-          // exact card it presents (V3), tier-2 when it merely names a
-          // registered active agent, tier-1 (shape-trust) otherwise. The anchor
-          // is re-sealed and re-verified per request (§4: no session caching);
-          // a signer without exportable key material fails closed to tier-2.
-          callerName = card.name;
-          const rosterAnchor = await buildRosterAnchor({
-            registry: deps.registry,
-            signer: deps.signer,
-            now,
-            maxAgeSeconds: maxAge,
-            attestationTtlSeconds: attestationTtl,
-          });
-          callerTier = trustTierOf(card, name =>
-            deps.registry?.listAll().some(entry => entry.card.name === name && entry.status === 'active') ?? false,
-            rosterAnchor,
-          ).tier;
-          // P3-1: only a roster-anchored tier (tier-2 names a registered active
-          // agent, tier-3 content-matches the signed attestation) lets the
-          // reported name stand as an identity. Shape-trust (tier-1) callers
-          // keep dispatch, but their name is marked untrusted everywhere it is
-          // recorded — the audit chain below and the fan-out params (memory).
-          if (callerTier === 'tier-1') {
-            callerName = untrustedCallerName(card.name);
-          }
-          audit?.({
-            ts: at,
-            executor: callerName,
-            decision: 'external-agent-admitted',
-            tier: callerTier,
-            detail: callerTier === 'tier-1'
-              ? 'caller card admitted on shape trust; name not roster-anchored (recorded as untrusted)'
-              : 'caller card admitted on trust tier',
-          });
-        }
-
-        // Task mapping: skills[0] selects the runtime skill; message and the
-        // caller's taskId ride along in params so the H2 intent carries the
-        // caller's own correlation id; dataDomain defaults to personal (§2.3).
-        const skills = params.skills;
-        if (!Array.isArray(skills) || skills.length === 0 || typeof skills[0] !== 'string') {
-          audit?.({ ts: at, executor: callerName, decision: 'inbound-task-refused', detail: 'params.skills must be a non-empty array of skill ids' });
-          return error(reply, 400, 'invalid_request', 'params.skills must be a non-empty array of skill ids');
-        }
-        const skill = skills[0];
-        // design-external-trust V2 (PRD E9.4, capability face): tier-1
-        // (shape-trust) callers may only dispatch skills tagged read-only —
-        // the whitelist in its formal form (V1 fell back to plan-mode-only
-        // because the tag semantics did not exist). A missing registry,
-        // an unregistered skill or a non-read-only skill fails closed with
-        // no outbound dispatch; tier-2/3 keep the current rules.
-        if (callerTier === 'tier-1') {
-          if (!deps.skillRegistry) {
-            audit?.({ ts: at, executor: callerName, decision: 'inbound-task-refused', tier: 'tier-1', detail: 'skill registry unavailable; tier-1 dispatch fails closed' });
-            return error(reply, 403, 'skill_unavailable', 'tier-1 dispatch requires a skill registry');
-          }
-          const spec = deps.skillRegistry.get(skill);
-          if (!spec) {
-            audit?.({ ts: at, executor: callerName, decision: 'inbound-task-refused', tier: 'tier-1', detail: `skill ${skill} not registered; tier-1 may only dispatch read-only skills` });
-            return error(reply, 403, 'skill_unavailable', `tier-1 may only dispatch read-only skills (${skill} not registered)`);
-          }
-          if (!isReadOnlyTagged(spec)) {
-            audit?.({ ts: at, executor: callerName, decision: 'inbound-task-refused', tier: 'tier-1', detail: `skill ${skill} is not read-only; tier-1 capability face narrowed` });
-            return error(reply, 403, 'skill_unavailable', `tier-1 may only dispatch read-only skills (${skill} is not tagged read-only)`);
-          }
-        }
-        const dataDomain: 'personal' | 'enterprise' = params.dataDomain === 'enterprise' ? 'enterprise' : 'personal';
-        const taskId = typeof params.taskId === 'string' ? params.taskId : undefined;
-        const message = typeof params.message === 'string' ? params.message : '';
-        const metadata =
-          params.metadata && typeof params.metadata === 'object' && !Array.isArray(params.metadata)
-            ? (params.metadata as Record<string, unknown>)
-            : undefined;
-        const fanOutRequest: FanOutRequest = {
-          // The caller's taskId doubles as the idempotency key: re-sending the
-          // same task replays the stored result instead of re-dispatching.
-          ...(taskId ? { intentId: taskId } : {}),
-          // design-external-trust (PRD E9.4): tier-1 (shape-trust) callers are
-          // pinned to plan mode — read-only analysis, execute unreachable. The
-          // tier's data face (dataPolicy 'none') and credential face (no
-          // injection) hold by construction on this face: the inbound route has
-          // no dataDomainHits channel and no credential passthrough, so a tier-1
-          // task can never carry dataDomain content or an outbound bearer.
-          ...(callerTier === 'tier-1' ? { mode: 'plan' as const } : {}),
-          skill,
-          dataDomain,
-          params: {
-            ...(message ? { message } : {}),
-            ...(taskId ? { a2aTaskId: taskId } : {}),
-            ...(metadata ? { a2aMetadata: metadata } : {}),
-            a2aCaller: callerName,
-          },
-        };
-        let result;
-        try {
-          result = await deps.orchestrator!.fanOut(fanOutRequest);
-        } catch (thrown) {
-          if (thrown instanceof DomainError) return mapRuntimeError(reply, thrown);
-          throw thrown;
-        }
-        // S6 V2: an inbound caller may carry its own trace context (W3C
-        // header, or the A2A task metadata field). It is recorded verbatim on
-        // the acceptance audit row and surfaces as an external-link in the
-        // intent trace tree — observation metadata, never validated, never an
-        // authorization input (design-observability §3).
-        const inboundTraceparent =
-          typeof request.headers['traceparent'] === 'string' && request.headers['traceparent'].trim() !== ''
-            ? request.headers['traceparent']
-            : typeof metadata?.traceparent === 'string'
-              ? metadata.traceparent
-              : undefined;
-        audit?.({
-          ts: at,
-          executor: callerName,
-          decision: 'inbound-task-accepted',
-          runId: result.runId,
-          skill,
-          dataDomain,
-          ...(taskId ? { taskId } : {}),
-          state: mapInboundFanOutState(result.status),
-          detail: inboundTraceparent === undefined ? 'inbound A2A tasks/send accepted' : `traceparent=${inboundTraceparent}`,
-        });
-        reply.code(200);
-        return {
-          kind: 'task',
-          id: result.intentId,
-          contextId: result.runId,
-          status: { state: mapInboundFanOutState(result.status), timestamp: result.createdAt },
-          artifacts: [],
-        };
-      });
+      app.get('/.well-known/agent-card.json', inboundA2aRoutes.getAgentCard);
+      app.post('/.well-known/agent-card.json', { preHandler: requireBearer }, inboundA2aRoutes.postAgentCard);
     }
 
     // Internal governance roster: sealed like the public view (design-handshake-signing
     // §4 "internal/public each sealed"), but it keeps revoked rows — those carry
     // permanent (non-expiring) revocation attestations — plus internal endpoints
     // and probe details. Bearer-protected and never cached by intermediaries.
-    app.get('/api/roster', { preHandler: requireServiceScope('zeus:roster:read') }, async (_request, reply) => {
-      const at = now();
-      const all = deps.registry.listAll();
-      const snapshot = projectInternalRoster(all, () => at);
-      const sources = all.map(entry => ({
-        name: entry.card.name,
-        card: entry.card,
-        cardUrl: entry.cardUrl,
-        ...(entry.revoked ? { status: 'revoked' as const } : {}),
-      }));
-      const signed: SignedRosterSnapshot = await sealSnapshot(snapshot, deps.signer, {
-        now: at,
-        maxAgeSeconds: maxAge,
-        sources,
-        attestationTtlSeconds: attestationTtl,
-      });
-      reply.header('Cache-Control', 'no-store');
-      reply.type('application/json; charset=utf-8');
-      return signed;
-    });
+    app.get('/api/roster', { preHandler: requireServiceScope('zeus:roster:read') }, rosterRoutes.getInternalRoster);
 
     // G1: onboard a executor at runtime — fetch its agent card, validate handshake
     // and register it. A card without handshake / with an unsupported version is
     // rejected by the registry; an unreachable card is a bad-gateway, not a
     // malformed request.
-    app.post('/api/executors', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = (request.body ?? {}) as { cardUrl?: unknown; taskUrl?: unknown; token?: unknown };
-      // A-03: replacing an already-active same-name executor re-points dispatch
-      // and swaps its bearer; that overwrite must be asked for explicitly.
-      const force = (request.query as { force?: unknown } | undefined)?.force === 'true';
-      if (typeof body.cardUrl !== 'string' || body.cardUrl.trim() === '') {
-        return error(reply, 400, 'invalid_request', 'body.cardUrl is required');
-      }
-      if (body.taskUrl !== undefined && typeof body.taskUrl !== 'string') {
-        return error(reply, 400, 'invalid_request', 'body.taskUrl must be a string');
-      }
-      // A credentialed agent onboards over this route too, not only through
-      // ZEUS_EXECUTOR_SEEDS: without a token here the dispatcher would call the
-      // peer with no Authorization at all and the branch would fail in a way
-      // that reads like the peer's fault. An empty string is refused rather
-      // than silently meaning "no credential".
-      if (body.token !== undefined && (typeof body.token !== 'string' || body.token.trim() === '')) {
-        return error(reply, 400, 'invalid_request', 'body.token must be a non-empty string');
-      }
-      try {
-        const entry = await deps.registry.register(body.cardUrl, {
-          ...(typeof body.taskUrl === 'string' ? { taskUrl: body.taskUrl } : {}),
-          ...(body.token !== undefined ? { token: body.token } : {}),
-          ...(force ? { force: true } : {}),
-        });
-        // The registry already hands back an entry without the stored credential,
-        // so this route (and every other) echoes a token-free view by construction.
-        return reply.code(201).send(entry);
-      } catch (e) {
-        const detail = e instanceof Error ? e.message : String(e);
-        // Classified by error identity, not by message shape: a transport failure
-        // is the peer's fault (502) — including a 200 whose body is not JSON,
-        // which is the peer failing to serve a card — while a card that was
-        // fetched and parsed but refused on content (bad handshake, unsupported
-        // version, a body that is not a card) is something the caller or the
-        // executor can actually fix (400).
-        if (e instanceof CardFetchError) return error(reply, 502, 'bad_gateway', detail);
-        // A-02: a revoked name cannot be brought back by re-registering, so this
-        // is a state conflict (409), not a malformed request (400). A-03: an
-        // active duplicate is refused the same way until `?force=true` asks
-        // for the replacement.
-        if (e instanceof ExecutorRevokedError || e instanceof ExecutorConflictError) return error(reply, 409, 'conflict', detail);
-        return error(reply, 400, 'invalid_request', detail);
-      }
-    });
+    app.post('/api/executors', { preHandler: requireBearer }, executorRoutes.registerExecutor);
 
     // G1: revoke a executor. Revocation takes effect for dispatch immediately;
     // an unknown / already-revoked name is 404.
-    app.delete('/api/executors/:name', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-      const { name } = request.params as { name: string };
-      if (!deps.registry.revoke(name)) return error(reply, 404, 'not_found', `unknown executor: ${name}`);
-      return { name, revoked: true };
-    });
+    app.delete('/api/executors/:name', { preHandler: requireBearer }, executorRoutes.revokeExecutor);
 
     // A-02: the one explicit way back. A revocation is sticky against
     // re-registration; restoring the executor is a separate, audited act. Unknown
     // names and already-active executors are 404 (nothing to restore).
-    app.post('/api/executors/:name/reinstate', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-      const { name } = request.params as { name: string };
-      if (!deps.registry.reinstate(name)) {
-        return error(reply, 404, 'not_found', `no revoked executor named '${name}'`);
-      }
-      return { name, revoked: false };
-    });
+    app.post('/api/executors/:name/reinstate', { preHandler: requireBearer }, executorRoutes.reinstateExecutor);
 
     if (deps.orchestrator) {
       // E4.11 (design-a2a-push): bearer-protected callback receiver for A2A
@@ -1097,55 +660,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // H3: server-sent events for one intent's real-time progress. An intent
       // that has already finished is replayed as one event and closed; an
       // unknown intent 404s. The raw socket is hijacked from Fastify.
-      app.get('/api/intents/:id/events', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const { id } = request.params as { id: string };
-        const stored = deps.orchestrator!.getIntent(id);
-        if (!stored && !deps.progressHub) {
-          return error(reply, 404, 'not_found', `unknown intent: ${id}`);
-        }
-        // M-04: bound live attachments before hijacking (a 503 still goes
-        // through Fastify). Only live streams count; the stored replay below
-        // closes in this tick and must stay available on a saturated process.
-        if (!stored && deps.sseMaxStreams !== undefined && liveSseStreams >= deps.sseMaxStreams) {
-          return error(reply, 503, 'sse_unavailable', 'live event stream capacity is exhausted');
-        }
-
-        const raw = reply.raw;
-        reply.hijack();
-        // The socket is taken over from Fastify here, so the global onRequest
-        // CORS hook can no longer attach its headers to this reply: re-apply the
-        // whitelist check against the raw response. Without this, a browser-held
-        // EventSource/fetch stream is blocked by the CORS policy (no ACAO).
-        const origin = request.headers.origin;
-        const corsHeaders: Record<string, string> = {};
-        if (typeof origin === 'string' && deps.corsOrigins && deps.corsOrigins.includes(origin)) {
-          corsHeaders['Access-Control-Allow-Origin'] = origin;
-          corsHeaders['Vary'] = 'Origin';
-        }
-        raw.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'X-Accel-Buffering': 'no',
-          ...corsHeaders,
-        });
-        raw.flushHeaders();
-
-        if (stored) {
-          raw.write('event: intent\n');
-          raw.write(`data: ${JSON.stringify(stored)}\n\n`);
-          raw.end();
-          return;
-        }
-
-        liveSseStreams += 1;
-        streamIntentProgress(raw, deps.progressHub!, id, {
-          attachGraceMs: deps.sseAttachGraceMs ?? DEFAULT_SSE_ATTACH_GRACE_MS,
-          onTeardown: () => {
-            liveSseStreams -= 1;
-          },
-        });
-      });
+      app.get('/api/intents/:id/events', { preHandler: requireBearer }, eventStreamRoutes.intentEvents);
 
       // S15 V3 (design-streaming §3.3): polling-shaped thinking-state snapshot
       // for operator faces without an SSE client (the terminal deck). Each
@@ -1182,47 +697,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // query layer before anything leaves the process.
     if (deps.traceExporter) {
       const traceExporter = deps.traceExporter;
-      app.get('/api/v1/traces', { preHandler: requireServiceScope('zeus:trace:read') }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const q = request.query as Record<string, string | undefined>;
-        const param = (name: string): string | undefined => {
-          const v = q[name];
-          return v === undefined || v === '' ? undefined : v;
-        };
-        const from = param('from');
-        const to = param('to');
-        if (from !== undefined && Number.isNaN(Date.parse(from))) {
-          return error(reply, 400, 'invalid_request', 'from must be an ISO timestamp');
-        }
-        if (to !== undefined && Number.isNaN(Date.parse(to))) {
-          return error(reply, 400, 'invalid_request', 'to must be an ISO timestamp');
-        }
-        const microsOk = (v: string | undefined): boolean => {
-          if (v === undefined) return true;
-          const n = Number(v);
-          return Number.isInteger(n) && n >= 0;
-        };
-        const minCostRaw = param('min_cost_micros');
-        const maxCostRaw = param('max_cost_micros');
-        if (!microsOk(minCostRaw)) return error(reply, 400, 'invalid_request', 'min_cost_micros must be a non-negative integer');
-        if (!microsOk(maxCostRaw)) return error(reply, 400, 'invalid_request', 'max_cost_micros must be a non-negative integer');
-        const limitRaw = param('limit');
-        if (limitRaw !== undefined) {
-          const n = Number(limitRaw);
-          if (!Number.isInteger(n) || n < 1) return error(reply, 400, 'invalid_request', 'limit must be a positive integer');
-        }
-        const agent = param('agent');
-        const traceId = param('trace_id');
-        const trees = await traceExporter.readBack();
-        return queryTraceTrees(trees, {
-          ...(agent !== undefined ? { agent } : {}),
-          ...(from !== undefined ? { from } : {}),
-          ...(to !== undefined ? { to } : {}),
-          ...(minCostRaw !== undefined ? { minCostMicros: Number(minCostRaw) } : {}),
-          ...(maxCostRaw !== undefined ? { maxCostMicros: Number(maxCostRaw) } : {}),
-          ...(traceId !== undefined ? { traceId } : {}),
-          ...(limitRaw !== undefined ? { limit: Math.min(Number(limitRaw), MAX_QUERY_LIMIT) } : {}),
-        });
-      });
+      const traceRoutes = createTraceRoutes(deps, { traceExporter });
+      app.get('/api/v1/traces', { preHandler: requireServiceScope('zeus:trace:read') }, traceRoutes.listTraceTrees);
     }
 
     // design-evals W4-2 (FR5-2): eval run query over the JSONL store's
@@ -1233,38 +709,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // carry the legacy reports/ JSON fields (ranAt/cases/report) unchanged.
     if (deps.evalRunsStore) {
       const evalRunsStore = deps.evalRunsStore;
-      app.get('/api/v1/eval-runs', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const q = request.query as Record<string, string | undefined>;
-        const param = (name: string): string | undefined => {
-          const v = q[name];
-          return v === undefined || v === '' ? undefined : v;
-        };
-        const from = param('from');
-        const to = param('to');
-        if (from !== undefined && Number.isNaN(Date.parse(from))) {
-          return error(reply, 400, 'invalid_request', 'from must be an ISO timestamp');
-        }
-        if (to !== undefined && Number.isNaN(Date.parse(to))) {
-          return error(reply, 400, 'invalid_request', 'to must be an ISO timestamp');
-        }
-        const limitRaw = param('limit');
-        if (limitRaw !== undefined) {
-          const n = Number(limitRaw);
-          if (!Number.isInteger(n) || n < 1) return error(reply, 400, 'invalid_request', 'limit must be a positive integer');
-        }
-        const suite = param('suite');
-        const model = param('model');
-        const runId = param('run_id');
-        const runs = await evalRunsStore.readBack();
-        return queryEvalRuns(runs, {
-          ...(suite !== undefined ? { suite } : {}),
-          ...(model !== undefined ? { model } : {}),
-          ...(runId !== undefined ? { runId } : {}),
-          ...(from !== undefined ? { from } : {}),
-          ...(to !== undefined ? { to } : {}),
-          ...(limitRaw !== undefined ? { limit: Math.min(Number(limitRaw), MAX_EVAL_RUN_QUERY_LIMIT) } : {}),
-        });
-      });
+      const evalRunRoutes = createEvalRunRoutes(deps, { evalRunsStore });
+      app.get('/api/v1/eval-runs', { preHandler: requireBearer }, evalRunRoutes.listEvalRuns);
     }
 
     if (deps.oversight) {
@@ -1311,16 +757,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // across restarts that the live window cannot give. Same bearer gate;
       // 404 with the not-configured reason when no history was wired.
       if (deps.metricsHistory) {
-        app.get('/api/metrics/history', { preHandler: requireBearer }, async (_request: FastifyRequest, reply: FastifyReply) => {
-          try {
-            return await deps.metricsHistory!.read();
-          } catch (e) {
-            // Raw fs/parse errors (EISDIR, a torn index line, ...) may carry the
-            // local history path; answer generically and keep the detail server-side.
-            log('metrics-history-unreadable', e instanceof Error ? e.message : String(e));
-            return error(reply, 500, 'metrics_history_unreadable', 'metrics history is not readable');
-          }
-        });
+        const metricsHistoryRoutes = createMetricsRoutes(deps, { metricsToken: deps.metricsToken, log });
+        app.get('/api/metrics/history', { preHandler: requireBearer }, metricsHistoryRoutes.history);
       }
     }
 
@@ -1393,7 +831,6 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
           (request as FastifyRequest & { memoryNamespace: string }).memoryNamespace = bound;
         };
 
-
         app.post('/api/v1/memory/recall', { preHandler: requireMemoryServiceToken }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.serviceRecall(deps, request, reply));
 
         app.post('/api/v1/memory/remember', { preHandler: requireMemoryServiceToken }, (request: FastifyRequest, reply: FastifyReply) => memoryRoutes.serviceRemember(deps, request, reply));
@@ -1421,33 +858,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // unless the caller explicitly opts into the external backend
       // (useModel: true); the backend is the same pluggable DecisionBackend
       // that powers arbitration (design-decision-backend).
-      app.post('/api/intents/recognize', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const body = (request.body ?? {}) as { text?: unknown; dataDomain?: unknown; useModel?: unknown };
-        if (typeof body.text !== 'string' || body.text.trim() === '') {
-          return error(reply, 400, 'invalid_request', 'body.text must be a non-empty string');
-        }
-        if (body.dataDomain !== undefined && body.dataDomain !== 'personal' && body.dataDomain !== 'enterprise') {
-          return error(reply, 400, 'invalid_request', 'body.dataDomain must be "personal" or "enterprise"');
-        }
-        if (body.useModel !== undefined && typeof body.useModel !== 'boolean') {
-          return error(reply, 400, 'invalid_request', 'body.useModel must be a boolean');
-        }
-        const catalog = deps.skillRegistry!.list().map(spec => ({
-          id: spec.id,
-          name: spec.name,
-          description: spec.description ?? '',
-          ...(spec.aliases !== undefined ? { aliases: spec.aliases } : {}),
-        }));
-        const result = await recognizeIntent({
-          text: body.text,
-          ...(deps.decisionBackend ? { backend: deps.decisionBackend } : {}),
-          catalog,
-          dataDomain: body.dataDomain === undefined ? 'personal' : body.dataDomain,
-          useModel: body.useModel === true,
-        });
-        reply.code(result.ok ? 200 : 422);
-        return result;
-      });
+      app.post('/api/intents/recognize', { preHandler: requireBearer }, (request: FastifyRequest, reply: FastifyReply) => intentsRoutes.recognizeIntentRoute(deps, request, reply));
 
       // E2.2: the skill catalogue. Active versions by default, filterable by
       // domain / tag / status (an explicit status reaches deprecated and
@@ -1555,37 +966,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     if (deps.auditFile) {
       // E4.7: read the dispatch + governance audit trail back from the JSONL the
       // process appends to. Oldest first, newest kept when a limit trims.
-      app.get('/api/audit', { preHandler: requireBearer }, async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as {
-          runId?: unknown; executor?: unknown; decision?: unknown; limit?: unknown;
-        };
-        if (query.decision !== undefined && !AUDIT_DECISIONS.includes(query.decision as AuditDecision)) {
-          return error(reply, 400, 'invalid_request', `query.decision must be one of ${AUDIT_DECISIONS.join(', ')}`);
-        }
-        if (query.runId !== undefined && !isNonEmptyString(query.runId)) {
-          return error(reply, 400, 'invalid_request', 'query.runId must be a string');
-        }
-        if (query.executor !== undefined && !isNonEmptyString(query.executor)) {
-          return error(reply, 400, 'invalid_request', 'query.executor must be a string');
-        }
-        const limit = query.limit === undefined ? undefined : parsePositiveInt(query.limit);
-        if (query.limit !== undefined && limit === undefined) {
-          return error(reply, 400, 'invalid_request', 'query.limit must be a positive integer');
-        }
-        try {
-          const entries = readAuditLog(deps.auditFile!, {
-            ...(isNonEmptyString(query.runId) ? { runId: query.runId } : {}),
-            ...(isNonEmptyString(query.executor) ? { executor: query.executor } : {}),
-            ...(query.decision !== undefined ? { decision: query.decision as AuditDecision } : {}),
-            ...(limit !== undefined ? { limit } : {}),
-          });
-          return { file: deps.auditFile, entries };
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { file: deps.auditFile, entries: [] };
-          log('audit-trail-unreadable', e instanceof Error ? e.message : String(e), { file: deps.auditFile ?? null });
-          return error(reply, 500, 'audit_unreadable', 'audit trail is not readable');
-        }
-      });
+      app.get('/api/audit', { preHandler: requireBearer }, auditRoutes.auditTrail);
     }
 
     if (deps.dataDomainStore && deps.domainGrants) {
@@ -1799,62 +1180,13 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         ...(deps.orgTaskWorker ? { worker: deps.orgTaskWorker } : {}),
         ...(deps.apolloRunsStore ? { runs: deps.apolloRunsStore } : {}),
       };
-      // With hub auth configured the page boots in session mode: it asks
-      // /api/auth/me first and never prompts for the operator token. The flag
-      // is injected rather than baked into BOARD_PAGE_HTML so a build without
-      // hub auth keeps the token-paste behaviour it documents.
-      const boardAuthScript = deps.hubAuth
-        ? '<script>window.__ZEUS_HUB_AUTH__=true;</script>'
-        : '';
-      // Inject the org list so the pages can scope every call without holding
-      // an org-read credential. Read per request so an org created after boot
-      // appears on the next page load. Oldest first: a fresh browser lands on
-      // the primary org instead of an empty helper org.
-      const orgListScript = (): string => {
-        const orgs =
-          typeof deps.orgService!.listOrganizations === 'function'
-            ? deps.orgService!.listOrganizations()
-                .slice()
-                .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-                .map((org) => ({
-                  id: org.id,
-                  name: org.name,
-                  ...(org.code ? { code: org.code } : {}),
-                }))
-            : [];
-        // `<` is escaped so an org name can never close the script tag.
-        return `<script>window.__ZEUS_BOARD_ORGS__=${JSON.stringify(orgs).replace(
-          /</g,
-          '\\u003c',
-        )};</script>`;
-      };
       // The Web supervisor: zeus's own console (monitor / oversight / org /
       // runtimes / catalog / memory / roster / audit / grants). It used to ship
       // as a loose file that only opened through `python -m http.server 5173
       // --directory web`, so the product had no address of its own and every
       // API call needed a CORS whitelist. Served from here it shares the
       // origin with the API — no whitelist, no second process.
-      app.get('/supervisor', async (_request: FastifyRequest, reply: FastifyReply) => {
-        const html = supervisorPageHtml();
-        if (html === undefined) {
-          return reply
-            .code(404)
-            .send({ message: 'web/supervisor/index.html not found', error: 'Not Found', statusCode: 404 });
-        }
-        // Served from the same origin as the API it drives, so the page needs
-        // no hand-typed address and no CORS whitelist. The operator token is
-        // injected the same way the board page's org list is: the process
-        // already holds it, and asking the operator to paste it into a second
-        // page is what kept this console half-connected.
-        const connScript = deps.internalToken
-          ? `<script>window.__ZEUS_SUPERVISOR_CONN__=${JSON.stringify({
-              token: deps.internalToken,
-            }).replace(/</g, '\\u003c')};</script>`
-          : '';
-        return reply
-          .type('text/html; charset=utf-8')
-          .send(html.replace('</head>', `${ZEUS_FAVICON_LINK}${connScript}</head>`));
-      });
+      app.get('/supervisor', pageRoutes.supervisor);
       // The supervisor draws every colour from this file. Under the old setup
       // (`python -m http.server --directory web`) the page sat at
       // `/supervisor/index.html` and its `../zeus-tokens.css` resolved; served
@@ -1862,51 +1194,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // `/zeus-tokens.css` — which 404s. Missing it does not degrade gracefully:
       // every `var(--…)` becomes invalid and the console renders as unstyled
       // black-on-white, which reads as "the dark theme is gone".
-      app.get('/zeus-tokens.css', async (_request: FastifyRequest, reply: FastifyReply) => {
-        const css = readWebAsset('zeus-tokens.css');
-        if (css === undefined) {
-          return reply
-            .code(404)
-            .send({ message: 'web/zeus-tokens.css not found', error: 'Not Found', statusCode: 404 });
-        }
-        return reply.type('text/css; charset=utf-8').send(css);
-      });
-      app.get('/board', async (request: FastifyRequest, reply: FastifyReply) => {
-        // Embedded in the supervisor's #/board view (`?embed=1`): hand the
-        // frame the host's operator token instead of starting a hub sign-in,
-        // which inside the iframe would replace the board with a login form.
-        const embedded = (request.query as Record<string, unknown>).embed === '1';
-        const embeddedToken =
-          embedded && deps.internalToken
-            ? `<script>window.__ZEUS_PAGE_TOKEN__=${JSON.stringify(deps.internalToken).replace(
-                /</g,
-                '\\u003c',
-              )};</script>`
-            : '';
-        const authScript = embedded && deps.internalToken ? embeddedToken : boardAuthScript;
-        const html = BOARD_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
-        return reply.type('text/html; charset=utf-8').send(html);
-      });
+      app.get('/zeus-tokens.css', pageRoutes.tokensCss);
+      app.get('/board', pageRoutes.board);
       // The scheduled-prompt console: same credentials as the board, different
       // job — this is where a recurring prompt is authored, paused and fired.
-      app.get('/scheduled', async (request: FastifyRequest, reply: FastifyReply) => {
-        // Embedded in the supervisor's own content area (`?embed=1`). There the
-        // host already holds the operator token, so this hands the same token
-        // down instead of booting the hub sign-in: a sign-in redirect inside an
-        // iframe replaces the panel with a login form, which reads as "the
-        // console is gone" rather than "you are signed out".
-        const embedded = (request.query as Record<string, unknown>).embed === '1';
-        const embeddedToken =
-          embedded && deps.internalToken
-            ? `<script>window.__ZEUS_PAGE_TOKEN__=${JSON.stringify(deps.internalToken).replace(
-                /</g,
-                '\\u003c',
-              )};</script>`
-            : '';
-        const authScript = embedded && deps.internalToken ? embeddedToken : boardAuthScript;
-        const html = SCHEDULED_PAGE_HTML.replace('</head>', `${authScript}${orgListScript()}</head>`);
-        return reply.type('text/html; charset=utf-8').send(html);
-      });
+      app.get('/scheduled', pageRoutes.scheduled);
       // A scoped write credential may create cards in backlog/todo and move
       // cards along normal work edges. Human-gated outcomes (review settle and
       // moving in_review -> done) require admin/operator authority so an agent
@@ -2028,48 +1320,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // the socket open and counts against `liveSseStreams`. The raw socket is
       // hijacked so the CORS headers are re-applied by hand, matching the intent
       // events endpoint above.
-      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) => {
-        const { turnId } = request.params as { turnId: string };
-        const turn = chat.store.getTurn(turnId);
-        if (!turn) return error(reply, 404, 'not_found', `unknown turn: ${turnId}`);
-        if (!chat.hub) return error(reply, 503, 'unavailable', 'chat event hub is not assembled');
-
-        const terminal = isTerminalTurnStatus(turn.status);
-        if (!terminal && deps.sseMaxStreams !== undefined && liveSseStreams >= deps.sseMaxStreams) {
-          return error(reply, 503, 'sse_unavailable', 'live event stream capacity is exhausted');
-        }
-
-        const raw = reply.raw;
-        reply.hijack();
-        const origin = request.headers.origin;
-        const corsHeaders: Record<string, string> = {};
-        if (typeof origin === 'string' && deps.corsOrigins && deps.corsOrigins.includes(origin)) {
-          corsHeaders['Access-Control-Allow-Origin'] = origin;
-          corsHeaders['Vary'] = 'Origin';
-        }
-        raw.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'X-Accel-Buffering': 'no',
-          ...corsHeaders,
-        });
-        raw.flushHeaders();
-
-        if (terminal) {
-          streamChatTurnEvents(raw, { turnId, store: chat.store, hub: chat.hub });
-        } else {
-          liveSseStreams += 1;
-          streamChatTurnEvents(raw, {
-            turnId,
-            store: chat.store,
-            hub: chat.hub,
-            onTeardown: () => {
-              liveSseStreams -= 1;
-            },
-          });
-        }
-      });
+      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:chat:read') }, eventStreamRoutes.chatTurnEvents);
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and
@@ -2200,91 +1451,18 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     // a build without an operator face there is nothing for it to authorize.
     if (deps.hubAuth) {
       const hub = deps.hubAuth;
-      // The browser's own origin, never a configured one: the redirect_uri the
-      // hub will validate is the address the person actually typed, and a
-      // proxy that rewrites Host is what tells us that.
-      const originOf = (request: FastifyRequest): string => {
-        const first = (value: string | string[] | undefined): string | undefined => {
-          const raw = Array.isArray(value) ? value[0] : value;
-          return raw?.split(',')[0]?.trim() || undefined;
-        };
-        const proto = first(request.headers['x-forwarded-proto']) ?? request.protocol;
-        const host = first(request.headers['x-forwarded-host']) ?? request.headers.host;
-        return `${proto}://${host}`;
-      };
-      const callbackUrl = (request: FastifyRequest): string => `${originOf(request)}/auth/model-hub/callback`;
+      const authRoutes = createAuthRoutes(deps, { hub });
 
-      app.get('/auth/model-hub/login', async (request: FastifyRequest, reply: FastifyReply) => {
-        const state = randomBytes(18).toString('base64url');
-        const redirectUri = callbackUrl(request);
-        const query = request.query as Record<string, unknown>;
-        // Only a same-origin absolute path is a legal return target. Anything
-        // else (protocol-relative "//evil", an absolute URL, a backslash
-        // variant) would turn the callback into an open redirect.
-        const asked = typeof query.return_to === 'string' ? query.return_to : '';
-        const returnTo = asked.startsWith('/') && !asked.startsWith('//') && !asked.includes('\\') ? asked : '/board';
-        reply.header(
-          'set-cookie',
-          `${HUB_STATE_COOKIE}=${hub.sealState(state, redirectUri, returnTo)}; Path=/auth/model-hub; HttpOnly; SameSite=Lax; Max-Age=${HUB_STATE_TTL_SECONDS}`,
-        );
-        return reply.redirect(hub.authorizeUrl(state, redirectUri));
-      });
+      app.get('/auth/model-hub/login', authRoutes.login);
 
-      app.get('/auth/model-hub/callback', async (request: FastifyRequest, reply: FastifyReply) => {
-        const query = request.query as Record<string, unknown>;
-        const pending = hub.openState(readCookie(request, HUB_STATE_COOKIE));
-        const state = typeof query.state === 'string' ? query.state : '';
-        // The state check is what makes the callback belong to a login this
-        // process started; without it a stranger could feed us their own code.
-        if (!pending || !constantTimeEqual(state, pending.state)) {
-          return reply.code(400).send({ error: 'invalid_state', detail: 'login state missing, expired or not ours' });
-        }
-        const code = typeof query.code === 'string' ? query.code : '';
-        if (!code) {
-          return reply.code(400).send({ error: 'missing_code', detail: 'the hub returned no authorization code' });
-        }
-        let session: ReturnType<HubAuth['newSession']>;
-        try {
-          session = hub.newSession(await hub.exchangeCode(code, pending.redirectUri));
-        } catch (thrown) {
-          const detail = thrown instanceof HubAuthError ? thrown.message : String(thrown);
-          reply.log.error({ err: thrown }, 'model-hub code exchange failed');
-          return reply.code(502).send({ error: 'hub_exchange_failed', detail });
-        }
-        reply.header('set-cookie', [
-          `${HUB_SESSION_COOKIE}=${hub.seal(session)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, session.exp - Math.floor(Date.now() / 1000))}`,
-          // The pending login is spent either way; leaving it would let a
-          // replayed callback re-exchange a code the hub has already burned.
-          `${HUB_STATE_COOKIE}=; Path=/auth/model-hub; HttpOnly; SameSite=Lax; Max-Age=0`,
-        ]);
-        return reply.redirect(pending.returnTo);
-      });
+      app.get('/auth/model-hub/callback', authRoutes.callback);
 
-      app.post('/auth/model-hub/logout', async (_request: FastifyRequest, reply: FastifyReply) => {
-        reply.header('set-cookie', `${HUB_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
-        return reply.code(204).send();
-      });
+      app.post('/auth/model-hub/logout', authRoutes.logout);
 
       // What the board page asks before it renders: who am I, and what do I
       // echo on writes. A bearer caller gets the identity too but no CSRF half,
       // because its credential is not a cookie.
-      app.get('/api/auth/me', async (request: FastifyRequest, reply: FastifyReply) => {
-        const session = hub.open(readCookie(request, HUB_SESSION_COOKIE));
-        if (session) {
-          return reply.send({
-            user: { id: session.sub, email: session.email, ...(session.name ? { name: session.name } : {}) },
-            csrf: session.csrf,
-            expiresAt: new Date(session.exp * 1000).toISOString(),
-            kind: 'session',
-          });
-        }
-        const header = request.headers.authorization ?? '';
-        const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
-        if (presented && constantTimeEqual(presented, deps.internalToken as string)) {
-          return reply.send({ user: null, kind: 'operator-token' });
-        }
-        return reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
-      });
+      app.get('/api/auth/me', authRoutes.me);
     }
   }
 
@@ -2304,37 +1482,6 @@ export const DEFAULT_HTTP_PORT = 8787;
  *  ephemeral port (tests, probes) pass `port: 0` and read the bound port back
  *  from `app.server.address()`. Enterprise sits behind a gateway
  *  (design-http-transport §2.1). */
-let supervisorHtmlCache: string | undefined;
-/** The supervisor page as shipped in `web/`. Read once: it is a build-time
- *  artefact of this repo, not something the process writes. */
-function supervisorPageHtml(): string | undefined {
-  if (supervisorHtmlCache !== undefined) return supervisorHtmlCache;
-  try {
-    // `dist/http/server.js` and `src/http/server.ts` both sit one level under
-    // the package root, so `../../web` resolves identically in build and test.
-    supervisorHtmlCache = readFileSync(
-      new URL('../../web/supervisor/index.html', import.meta.url),
-      'utf8',
-    );
-  } catch {
-    return undefined;
-  }
-  return supervisorHtmlCache;
-}
-const webAssetCache = new Map<string, string>();
-/** A static file under `web/`, cached after the first read. Undefined when the
- *  file is missing, so the caller can answer 404 instead of a 500. */
-function readWebAsset(relativePath: string): string | undefined {
-  const hit = webAssetCache.get(relativePath);
-  if (hit !== undefined) return hit;
-  try {
-    const text = readFileSync(new URL(`../../web/${relativePath}`, import.meta.url), 'utf8');
-    webAssetCache.set(relativePath, text);
-    return text;
-  } catch {
-    return undefined;
-  }
-}
 export async function startServer(deps: HttpDeps, options: StartOptions = {}): Promise<FastifyInstance> {
   const app = await createHttpServer(deps);
   await app.listen({ host: options.host ?? DEFAULT_HTTP_HOST, port: options.port ?? DEFAULT_HTTP_PORT });
