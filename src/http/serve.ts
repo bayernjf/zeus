@@ -481,6 +481,7 @@ async function main(): Promise<void> {
   /** T0-M9a: office chat windows, mounted when the org face exists. */
   let chat: ChatDeps | undefined;
   let scheduledPromptRunner: ScheduledPromptRunner | undefined;
+  let scheduledEventTrigger: ScheduledEventTrigger | undefined;
   let apolloTaskLifecycle: TaskLifecycleService | undefined;
   let apolloControlPlane: { roles: RoleStore; teams: TeamStore; profiles: ProfileStore } | undefined;
   let apolloRunsStore: ApolloRunStore | undefined;
@@ -957,6 +958,12 @@ async function main(): Promise<void> {
       // gone. Say so instead of letting the console claim it is still working.
       const interrupted = scheduledStore.reconcileInterruptedRuns();
       if (interrupted > 0) log.warn('scheduled-prompts', 'reconciled interrupted runs', { count: interrupted });
+      // 6.3 / P4-36: must run AFTER reconcileInterruptedRuns() so interrupted
+      // run rows are already settled to failed and align without blind replay.
+      const eventQueueRecovery = scheduledStore.reconcileEventDeliveries(new Date().toISOString());
+      if (eventQueueRecovery.requeued > 0 || eventQueueRecovery.pruned > 0) {
+        log.info('scheduled-prompts', 'reconciled event delivery queue', eventQueueRecovery);
+      }
       const defaultOrganizationId =
         process.env.ZEUS_SCHEDULED_ORG?.trim() || orgService.listOrganizations()[0]?.id;
       if (defaultOrganizationId) {
@@ -1030,9 +1037,11 @@ async function main(): Promise<void> {
               error: error instanceof Error ? error.message : String(error),
             }),
         });
+        scheduledEventTrigger = eventTrigger;
+        eventTrigger.start();
         // The adapter decides what a column change means (a card entering
-        // review or done becomes an event); the dispatcher decides which
-        // prompts answer it.
+        // review, done, in_progress or blocked becomes an event); the
+        // dispatcher enqueues and serially runs the prompts that answer it.
         onBoardStatusChange = change => {
           const event = boardStatusEvent(change);
           if (!event) return;
@@ -1512,6 +1521,8 @@ async function main(): Promise<void> {
       log.error('runtime-state-unlock-failed', error instanceof Error ? error.message : String(error));
     }
     orgScheduler?.stop();
+    scheduledEventTrigger?.stop();
+    scheduledPromptRunner?.stop();
     await app.close();
     // Usage reports are fire-and-forget and the exit below is immediate: a
     // SIGTERM that arrives with a report still in flight would drop that row.
