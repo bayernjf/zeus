@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * server expects (which fields are posted, which labels are shown) so a page
  * edit cannot quietly drop the event trigger on the floor.
  */
-const PAGE = readFileSync('src/http/scheduled-page.ts', 'utf8');
+const PAGE = SCHEDULED_PAGE_HTML;
 
 describe('scheduled console trigger controls', () => {
   it('offers all three trigger kinds and a picker for the events', () => {

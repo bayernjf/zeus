@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -13,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 const SUPERVISOR = readFileSync('web/supervisor/index.html', 'utf8');
 const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
 const BOARD = readFileSync('src/http/board-page.ts', 'utf8');
-const SCHEDULED = readFileSync('src/http/scheduled-page.ts', 'utf8');
+const SCHEDULED = SCHEDULED_PAGE_HTML;
 
 function styleOf(source: string): string {
   const start = source.indexOf('<style>') + '<style>'.length;

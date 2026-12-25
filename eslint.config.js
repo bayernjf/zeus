@@ -68,7 +68,7 @@ export default tseslint.config(
     // scripts/*.mjs are operator-run clients calling a loopback Zeus, and
     // packages/zeus-client is an API client, not a server resolving URLs it was
     // handed.
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'src/**/*.js'],
     rules: {
       'no-restricted-globals': [
         'error',
@@ -110,6 +110,16 @@ export default tseslint.config(
     rules: {
       'no-restricted-globals': 'off',
       'no-restricted-syntax': 'off',
+    },
+  },
+  {
+    // Pure browser-side console scripts are embedded inline by the server and
+    // call same-origin HTTP from the operator's browser. Only the exact browser
+    // module is exempt from bare-fetch; globalThis.fetch stays fenced, and the
+    // server .ts shells are no longer exempt anywhere.
+    files: ['src/http/client/scheduled.js'],
+    rules: {
+      'no-restricted-globals': 'off',
     },
   },
   {

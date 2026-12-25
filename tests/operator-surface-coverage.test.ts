@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -35,7 +36,7 @@ const BOARD_PAGE = readFileSync(join('src', 'http', 'board-page.ts'), 'utf8');
 // The scheduled-prompt console is a second operator surface, not a board panel:
 // it creates, pauses and fires recurring prompts, so its api() sites are the
 // only thing that can drive those routes.
-const SCHEDULED_PAGE = readFileSync(join('src', 'http', 'scheduled-page.ts'), 'utf8');
+const SCHEDULED_PAGE = SCHEDULED_PAGE_HTML;
 const SCRIPTS = readdirSync('scripts')
   .filter(f => f.endsWith('.mjs'))
   .map(f => readFileSync(join('scripts', f), 'utf8'))

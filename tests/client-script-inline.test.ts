@@ -1,0 +1,38 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { ESLint } from 'eslint';
+import { readInlineClientScript } from '../src/http/client-script.js';
+import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
+
+describe('inline client script embedding', () => {
+  it('serves the external scheduled script inline without adding script tags', () => {
+    const script = readInlineClientScript('scheduled');
+    expect(script.length).toBeGreaterThan(1000);
+    expect(script).not.toMatch(/<\/script\b/i);
+    expect(SCHEDULED_PAGE_HTML.split('<script>')).toHaveLength(2);
+    expect(SCHEDULED_PAGE_HTML).toContain(script);
+  });
+
+  it('keeps the checked client module free of ts-nocheck and compiles from source', () => {
+    const source = readFileSync('src/http/client/scheduled.js', 'utf8');
+    expect(source.startsWith('// @ts-check\n')).toBe(true);
+    expect(source).not.toContain('@ts-nocheck');
+  });
+
+  it('fences bare fetch everywhere except the exact client script module', async () => {
+    const eslint = new ESLint();
+    const rulesFor = async (filePath: string, code: string) => {
+      const [result] = await eslint.lintText(code, { filePath });
+      if (!result) throw new Error('ESLint returned no result');
+      return result.messages.map(message => message.ruleId);
+    };
+
+    expect(await rulesFor('src/http/client/not-exempt.js', "fetch('/api/x');\n")).toContain('no-restricted-globals');
+
+    const exempt = await rulesFor('src/http/client/scheduled.js', "fetch('/api/x');\nglobalThis.fetch('/api/x');\n");
+    expect(exempt).not.toContain('no-restricted-globals');
+    expect(exempt).toContain('no-restricted-syntax');
+
+    expect(await rulesFor('src/http/scheduled-page.ts', "export const probe = fetch('https://example.com');\n")).toContain('no-restricted-globals');
+  });
+});
