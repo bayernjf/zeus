@@ -773,3 +773,62 @@ describe('monthly schedule over HTTP (6.7)', () => {
     expect(state.payload).toMatchObject({ hourLocal: 9, minuteLocal: 0, dayOfMonth: 1 });
   });
 });
+
+describe('interval schedule over HTTP (6.8)', () => {
+  const deps = (store: MemoryScheduledPromptStore) =>
+    ({ store, fire: vi.fn(), defaultOrganizationId: 'org:test' });
+
+  it('creates an interval prompt, ships intervalMinutes and a next run', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      deps(store),
+      { params: {}, body: { name: '心跳', prompt: '看板巡检', hourLocal: 0, minuteLocal: 0, intervalMinutes: 30 } } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as { id: string; intervalMinutes?: number; nextRunAt?: string };
+    expect(created.intervalMinutes).toBe(30);
+    expect(typeof created.nextRunAt).toBe('string');
+
+    const listed = fakeReply();
+    listScheduledPromptsRoute(deps(store), { query: {} } as never, listed.reply as never);
+    const rows = (listed.state.payload as { prompts: Array<{ id: string; intervalMinutes?: number }> }).prompts;
+    expect(rows.find(row => row.id === created.id)?.intervalMinutes).toBe(30);
+  });
+
+  it('refuses a cadence that does not tile a day and mixed day rules', () => {
+    const store = new MemoryScheduledPromptStore();
+    const bad = fakeReply();
+    createScheduledPromptRoute(
+      deps(store),
+      { params: {}, body: { name: '心跳', prompt: '看板巡检', hourLocal: 0, minuteLocal: 0, intervalMinutes: 7 } } as never,
+      bad.reply as never,
+    );
+    expect(bad.state.status).toBe(400);
+
+    const created = store.create(
+      { organizationId: 'org:test', name: '心跳', prompt: '看板巡检', hourLocal: 0, minuteLocal: 0, intervalMinutes: 30 },
+      new Date('2026-12-01T00:00:00Z'),
+    );
+    const conflict = fakeReply();
+    patchScheduledPromptRoute(
+      deps(store),
+      { params: { id: created.id }, body: { dayOfMonth: 15 } } as never,
+      conflict.reply as never,
+    );
+    expect(conflict.state.status).toBe(400);
+    expect((conflict.state.payload as { message?: string }).message).toContain('cannot be combined');
+  });
+
+  it('returns intervalMinutes from the one-sentence parser', () => {
+    const { reply, state } = fakeReply();
+    parseScheduledPromptTextRoute(
+      deps(new MemoryScheduledPromptStore()),
+      { params: {}, body: { text: '每隔 30 分钟' } } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(200);
+    expect(state.payload).toMatchObject({ intervalMinutes: 30 });
+  });
+});

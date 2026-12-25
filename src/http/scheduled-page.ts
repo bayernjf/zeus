@@ -154,7 +154,8 @@ ${ZEUS_FAVICON_LINK}
   #editor .editor-head .hint { margin-bottom: 12px; }
   /* The trigger switch hides the clock fields; an explicit rule keeps the
      attribute from being overridden by any future display declaration. */
-  #e-when[hidden], #e-event-field[hidden], #e-webhook-field[hidden], #e-dom-field[hidden] { display: none; }
+  #e-when[hidden], #e-event-field[hidden], #e-webhook-field[hidden], #e-dom-field[hidden],
+  #e-interval-field[hidden], #e-time-field[hidden], #e-holidays-field[hidden] { display: none; }
   #editor .editor-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 6px; }
   #editor .editor-modal > .actions { flex: none; margin-top: 0; padding: 12px 22px 18px; border-top: 1px solid var(--line-soft); background: var(--panel); }
   .pre {
@@ -341,12 +342,12 @@ ${ZEUS_FAVICON_LINK}
     <div class="field">
       <label for="e-nl" data-en="Describe the time in one sentence (optional, fills time and repeat below)">用一句话说时间（可选，会回填下面的时间与重复）</label>
       <div class="nl">
-        <input id="e-nl" aria-label="用一句话说时间" data-en-aria="Describe the time in one sentence" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 每月 1 号 9:00 / 纽约时间早上 9 点" data-en-ph="Every day at 8pm / Weekdays at 9:00 / Mon Wed Fri 20:00 / Monthly on the 1st at 9:00 / 9am New York time">
+        <input id="e-nl" aria-label="用一句话说时间" data-en-aria="Describe the time in one sentence" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 每月 1 号 9:00 / 每隔 30 分钟 / 纽约时间早上 9 点" data-en-ph="Every day at 8pm / Weekdays at 9:00 / Mon Wed Fri 20:00 / Monthly on the 1st at 9:00 / Every 30 minutes / 9am New York time">
         <button type="button" id="e-nl-parse" data-en="Parse">解析</button>
       </div>
     </div>
     <div class="grid2">
-      <div class="field"><label for="e-time" data-en="Time">时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
+      <div class="field" id="e-time-field"><label for="e-time" data-en="Time">时间</label><input id="e-time" type="time" value="20:00" step="60"></div>
       <div class="field">
         <label for="e-tz" data-en="Timezone">时区</label>
         <select id="e-tz">
@@ -365,6 +366,7 @@ ${ZEUS_FAVICON_LINK}
       <div class="days">
         <button type="button" class="day" id="e-daily" aria-pressed="true" data-en="Daily">每天</button>
         <button type="button" class="day" id="e-monthly" aria-pressed="false" data-en="Monthly">每月</button>
+        <button type="button" class="day" id="e-interval" aria-pressed="false" data-en="Interval">按间隔</button>
         <button type="button" class="day" data-day="1" data-en="Mon">一</button>
         <button type="button" class="day" data-day="2" data-en="Tue">二</button>
         <button type="button" class="day" data-day="3" data-en="Wed">三</button>
@@ -410,7 +412,21 @@ ${ZEUS_FAVICON_LINK}
           <option value="31">31</option>
       </select>
     </div>
-    <div class="field">
+    <div class="field" id="e-interval-field" hidden>
+      <label for="e-interval-minutes" data-en="Repeat every">按间隔重复</label>
+      <select id="e-interval-minutes">
+        <option value="5" data-en="Every 5 minutes">每 5 分钟</option>
+        <option value="10" data-en="Every 10 minutes">每 10 分钟</option>
+        <option value="15" data-en="Every 15 minutes">每 15 分钟</option>
+        <option value="30" data-en="Every 30 minutes">每 30 分钟</option>
+        <option value="60" data-en="Every hour">每 1 小时</option>
+        <option value="120" data-en="Every 2 hours">每 2 小时</option>
+        <option value="180" data-en="Every 3 hours">每 3 小时</option>
+        <option value="360" data-en="Every 6 hours">每 6 小时</option>
+        <option value="720" data-en="Every 12 hours">每 12 小时</option>
+      </select>
+    </div>
+    <div class="field" id="e-holidays-field">
       <label class="check"><input type="checkbox" id="e-holidays"> <span data-en="Skip Chinese public holidays (follows the State Council calendar: no run on holidays, runs on make-up workdays)">跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</span></label>
     </div>
     </div>

@@ -473,3 +473,24 @@ describe('monthly schedule persistence (6.7)', () => {
     }
   });
 });
+
+describe('interval schedule persistence (6.8)', () => {
+  it('round-trips intervalMinutes in both stores and clears it when switching rules', () => {
+    for (const store of [new MemoryScheduledPromptStore(), sqliteStore()]) {
+      const created = store.create({ ...input, intervalMinutes: 30 }, new Date('2026-12-01T00:00:00Z'));
+      expect(created.intervalMinutes).toBe(30);
+      expect(store.get(created.id)?.intervalMinutes).toBe(30);
+
+      expect(() => store.update(created.id, { weekdays: [1] }, new Date('2026-12-02T00:00:00Z'))).toThrow(/cannot be combined/);
+      const weekly = store.update(created.id, { intervalMinutes: null, weekdays: [1] }, new Date('2026-12-02T00:00:00Z'));
+      expect(weekly.intervalMinutes).toBeUndefined();
+      expect(weekly.weekdays).toEqual([1]);
+      expect(store.get(created.id)?.intervalMinutes).toBeUndefined();
+
+      const back = store.update(created.id, { intervalMinutes: 60, weekdays: [] }, new Date('2026-12-03T00:00:00Z'));
+      expect(back.intervalMinutes).toBe(60);
+      expect(back.weekdays).toBeUndefined();
+      expect(store.get(created.id)?.intervalMinutes).toBe(60);
+    }
+  });
+});

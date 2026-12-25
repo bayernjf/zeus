@@ -55,6 +55,13 @@ export interface ScheduledPrompt {
    * without that date (day 31 in February) is skipped silently.
    */
   dayOfMonth?: number | undefined;
+  /**
+   * Repeat every N minutes, aligned to local midnight in `timezone` (6.8).
+   * Must divide a full day so windows line up across midnight. Mutually
+   * exclusive with `weekdays` and `dayOfMonth`; calendar filters (weekday,
+   * holiday) do not apply in interval mode.
+   */
+  intervalMinutes?: number | undefined;
   /** Optional folder-like grouping label shown in the console list. */
   group?: string | undefined;
   /** Free-form labels for filtering: trimmed, de-duplicated, order kept. */
@@ -97,6 +104,7 @@ export interface CreateScheduledPromptInput {
   timezone?: string | undefined;
   weekdays?: number[] | undefined;
   dayOfMonth?: number | undefined;
+  intervalMinutes?: number | undefined;
   group?: string | undefined;
   tags?: string[] | undefined;
   skipHolidays?: boolean | undefined;
@@ -117,6 +125,7 @@ export interface UpdateScheduledPromptInput {
   timezone?: string | undefined;
   weekdays?: number[] | null | undefined;
   dayOfMonth?: number | null | undefined;
+  intervalMinutes?: number | null | undefined;
   group?: string | null | undefined;
   tags?: string[] | null | undefined;
   skipHolidays?: boolean | undefined;
@@ -171,10 +180,16 @@ export function localParts(now: Date, timezone: string): LocalParts {
 }
 
 /** Idempotency key for the window that `now` falls into. */
-export function fireKey(prompt: Pick<ScheduledPrompt, 'timezone' | 'hourLocal' | 'minuteLocal'>, now: Date): string {
+export function fireKey(
+  prompt: Pick<ScheduledPrompt, 'timezone' | 'hourLocal' | 'minuteLocal' | 'intervalMinutes'>,
+  now: Date,
+): string {
   const local = localParts(now, prompt.timezone);
-  const hh = String(prompt.hourLocal).padStart(2, '0');
-  const mm = String(prompt.minuteLocal).padStart(2, '0');
+  // An interval prompt has no fixed hour: its window is the local minute now.
+  const hour = prompt.intervalMinutes !== undefined ? local.hour : prompt.hourLocal;
+  const minute = prompt.intervalMinutes !== undefined ? local.minute : prompt.minuteLocal;
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
   return `${local.day}T${hh}:${mm}`;
 }
 
@@ -216,6 +231,11 @@ export function isDue(prompt: ScheduledPrompt, now: Date = new Date()): boolean 
   // them. Letting the runner pick them up would fire them at the wrong moment.
   if (prompt.triggerKind !== 'schedule') return false;
   const local = localParts(now, prompt.timezone);
+  if (prompt.intervalMinutes !== undefined) {
+    // Interval mode: any local minute on the N-minute grid, no calendar filter.
+    if ((local.hour * 60 + local.minute) % prompt.intervalMinutes !== 0) return false;
+    return prompt.lastFiredKey !== fireKey(prompt, now);
+  }
   if (local.hour !== prompt.hourLocal || local.minute !== prompt.minuteLocal) return false;
   if (!matchesLocalDay(prompt, local.day, local.weekday)) return false;
   return prompt.lastFiredKey !== fireKey(prompt, now);
@@ -248,7 +268,7 @@ export function zonedInstant(day: string, hour: number, minute: number, timezone
 
 /** Next instant this prompt would fire after `now`, or undefined when paused. */
 export function nextRunAt(
-  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'dayOfMonth' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
+  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'dayOfMonth' | 'intervalMinutes' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
   now: Date = new Date(),
 ): Date | undefined {
   if (!prompt.enabled) return undefined;
@@ -257,6 +277,18 @@ export function nextRunAt(
   const today = localParts(now, prompt.timezone);
   // Walking the calendar in UTC keeps a DST shift from skipping or repeating a day.
   const base = Date.parse(`${today.day}T00:00:00Z`);
+  if (prompt.intervalMinutes !== undefined) {
+    // First grid minute strictly after `now`; two extra days cover DST edges.
+    const step = prompt.intervalMinutes;
+    for (let offset = 0; offset <= 2; offset += 1) {
+      const day = new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
+      for (let minuteOfDay = 0; minuteOfDay < 1440; minuteOfDay += step) {
+        const at = zonedInstant(day, Math.floor(minuteOfDay / 60), minuteOfDay % 60, prompt.timezone);
+        if (at.getTime() > now.getTime()) return at;
+      }
+    }
+    return undefined;
+  }
   // 32 days covers the longest holiday block (9 days) plus any weekday filter;
   // a monthly date can be up to 61 days out (day 31 after a 30-day month), so
   // walk two months' worth when dayOfMonth is set.
@@ -320,6 +352,8 @@ export interface ParsedSchedule {
   weekdays?: number[] | undefined;
   /** 1–31 monthly date read from 每月 X 号 (6.7). */
   dayOfMonth?: number | undefined;
+  /** Cadence in minutes read from 每隔 N 分钟 / 每 N 小时 (6.8). */
+  intervalMinutes?: number | undefined;
   /** IANA zone read from the sentence (e.g. 纽约时间), when one was named. */
   timezone?: string | undefined;
   /** True when the sentence said 工作日: weekdays 1–5, excluding statutory holidays. */
@@ -355,9 +389,51 @@ function readTimezonePhrase(text: string): string | undefined {
  * Returns undefined when no time is recognisable — the form then keeps whatever
  * the operator picked by hand.
  */
+/** True when `minutes` is a cadence that tiles a full day evenly (6.8). */
+export function isValidIntervalMinutes(minutes: number): boolean {
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 && 1440 % minutes === 0;
+}
+
+/** Read 每隔 N 分钟 / 每 N 小时 / 每半小时 out of a sentence (6.8). */
+function readIntervalPhrase(text: string): { minutes: number; matched: string } | undefined {
+  const half = /每(?:隔)?半(?:个)?小时/.exec(text);
+  if (half) return { minutes: 30, matched: half[0] };
+  const minutesHit = /每(?:隔)?(\d{1,3}|[零〇一二两三四五六七八九十]{1,3})分钟/.exec(text);
+  if (minutesHit) {
+    const value = readNumber(minutesHit[1] ?? '');
+    return value !== undefined && isValidIntervalMinutes(value)
+      ? { minutes: value, matched: minutesHit[0] }
+      : undefined;
+  }
+  const hoursHit = /每(?:隔)?(\d{1,3}|[零〇一二两三四五六七八九十]{1,3})?(?:个)?小时/.exec(text);
+  if (hoursHit) {
+    const raw = hoursHit[1];
+    const hours = raw === undefined || raw === '' ? 1 : readNumber(raw);
+    if (hours === undefined) return undefined;
+    const total = hours * 60;
+    return isValidIntervalMinutes(total) ? { minutes: total, matched: hoursHit[0] } : undefined;
+  }
+  return undefined;
+}
+
 export function parseScheduleText(input: string): ParsedSchedule | undefined {
   const text = String(input ?? '').replace(/\s+/g, '');
   if (!text) return undefined;
+
+  // An interval phrase carries its own cadence and needs no clock; a clock in
+  // the same sentence is ignored rather than mixed into the frequency.
+  const interval = readIntervalPhrase(text);
+  if (interval) {
+    const timezone = readTimezonePhrase(text);
+    return {
+      hourLocal: 0,
+      minuteLocal: 0,
+      weekdays: undefined,
+      intervalMinutes: interval.minutes,
+      ...(timezone ? { timezone } : {}),
+      matched: interval.matched,
+    };
+  }
 
   let hour: number | undefined;
   let minute = 0;
@@ -484,10 +560,30 @@ export function normalizeDayOfMonth(value: unknown): number | undefined {
   return requireIntInRange(value, 'dayOfMonth', 1, 31);
 }
 
-/** A schedule is either weekday-based or monthly, never both. */
-export function assertDayRule(weekdays: number[] | undefined, dayOfMonth: number | undefined): void {
+/**
+ * Interval cadence in minutes: must tile a full day evenly so every window
+ * lands on the same grid across midnight. Null / empty clears it.
+ */
+export function normalizeIntervalMinutes(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const minutes = requireIntInRange(value, 'intervalMinutes', 1, 1440);
+  if (1440 % minutes !== 0) {
+    throw new Error('intervalMinutes must divide a full day evenly (for example 5, 15, 30, 60, 120, 180, 360, 720)');
+  }
+  return minutes;
+}
+
+/** A schedule picks one repeat rule: weekday, monthly date, or interval. */
+export function assertDayRule(
+  weekdays: number[] | undefined,
+  dayOfMonth: number | undefined,
+  intervalMinutes?: number | undefined,
+): void {
   if (weekdays !== undefined && dayOfMonth !== undefined) {
     throw new Error('dayOfMonth cannot be combined with weekdays');
+  }
+  if (intervalMinutes !== undefined && (weekdays !== undefined || dayOfMonth !== undefined)) {
+    throw new Error('intervalMinutes cannot be combined with weekdays or dayOfMonth');
   }
 }
 
@@ -539,7 +635,8 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
   const minuteLocal = triggerKind !== 'schedule' ? 0 : requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59);
   const weekdays = normalizeWeekdays(input.weekdays);
   const dayOfMonth = normalizeDayOfMonth(input.dayOfMonth);
-  assertDayRule(weekdays, dayOfMonth);
+  const intervalMinutes = normalizeIntervalMinutes(input.intervalMinutes);
+  assertDayRule(weekdays, dayOfMonth, intervalMinutes);
   return {
     organizationId: requireText(input.organizationId, 'organizationId'),
     name: requireText(input.name, 'name'),
@@ -554,6 +651,7 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
     timezone: normalizeTimezone(input.timezone),
     weekdays,
     dayOfMonth,
+    intervalMinutes,
     group: normalizeGroup(input.group),
     tags: normalizeTags(input.tags),
     skipHolidays: input.skipHolidays === true ? true : undefined,

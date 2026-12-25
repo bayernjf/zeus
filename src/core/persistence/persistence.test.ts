@@ -52,6 +52,7 @@ import {
   MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
   MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
   MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH,
+  MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -165,6 +166,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
   MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
   MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH,
+  MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -211,6 +213,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
   MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
   MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH,
+  MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
     ]);
     db.close();
   });

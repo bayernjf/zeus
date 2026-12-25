@@ -160,18 +160,42 @@ describe('scheduled console monthly schedule controls (6.7)', () => {
     expect(PAGE).toContain("base = T('每月 ', 'Monthly ') + p.dayOfMonth + T(' 号 ', ' ') + hh + ':' + mm;");
     expect(PAGE).toContain('domField.hidden = !state.monthly;');
     expect(PAGE).toContain("document.getElementById('e-monthly').addEventListener('click', function () {");
-    expect(PAGE).toContain('state.monthly = true; state.daily = false; state.days = []; syncDayButtons();');
+    expect(PAGE).toContain('state.monthly = true; state.daily = false; state.interval = false; state.days = []; syncDayButtons();');
   });
 
   it('posts dayOfMonth only in monthly mode and never together with weekdays', () => {
     expect(PAGE).toContain('dayOfMonth: state.monthly ? domValue : null,');
-    expect(PAGE).toContain('weekdays: state.daily || state.monthly ? [] : state.days.slice(),');
-    expect(PAGE).toContain("if (kind === 'schedule' && !state.daily && !state.monthly && !body.weekdays.length)");
+    expect(PAGE).toContain('weekdays: state.daily || state.monthly || state.interval ? [] : state.days.slice(),');
+    expect(PAGE).toContain("if (kind === 'schedule' && !state.daily && !state.monthly && !state.interval && !body.weekdays.length)");
   });
 
   it('fills the monthly controls from the one-sentence parser', () => {
-    expect(PAGE).toContain('state.monthly = !!parsed.dayOfMonth;');
+    expect(PAGE).toContain('state.monthly = !state.interval && !!parsed.dayOfMonth;');
     expect(PAGE).toContain("document.getElementById('e-dom').value = String(parsed.dayOfMonth);");
     expect(PAGE).toContain("T('每月 ', 'Monthly ') + parsed.dayOfMonth + T(' 号', '')");
+  });
+});
+
+describe('scheduled console interval schedule controls (6.8)', () => {
+  it('offers an interval mode with a cadence picker and hides the clock in that mode', () => {
+    expect(PAGE).toContain('id="e-interval"');
+    expect(PAGE).toContain('id="e-interval-field"');
+    expect(PAGE).toContain('id="e-interval-minutes"');
+    expect(PAGE).toContain('id="e-time-field"');
+    expect(PAGE).toContain('#e-interval-field[hidden]');
+    expect(PAGE).toContain('timeField.hidden = state.interval;');
+  });
+
+  it('labels an interval row in words and posts intervalMinutes instead of weekdays', () => {
+    expect(PAGE).toContain('if (p.intervalMinutes) return intervalLabel(p.intervalMinutes);');
+    expect(PAGE).toContain('intervalMinutes: state.interval ? intervalValue : null,');
+    expect(PAGE).toContain("document.getElementById('e-interval').addEventListener('click', function () {");
+    expect(PAGE).toContain('state.interval = true; state.daily = false; state.monthly = false; state.days = []; syncDayButtons();');
+  });
+
+  it('fills the interval controls from the one-sentence parser', () => {
+    expect(PAGE).toContain('state.interval = !!parsed.intervalMinutes;');
+    expect(PAGE).toContain('ensureIntervalOption(intervalPick, parsed.intervalMinutes);');
+    expect(PAGE).toContain('intervalLabel(parsed.intervalMinutes)');
   });
 });

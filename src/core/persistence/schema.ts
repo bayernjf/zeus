@@ -55,6 +55,7 @@ export const MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE = '0040_scheduled_run_lifecy
 export const MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY = '0041_scheduled_webhook_idempotency';
 export const MIGRATION_0042_SCHEDULED_EVENT_QUEUE = '0042_scheduled_event_queue';
 export const MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH = '0043_scheduled_prompt_day_of_month';
+export const MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL = '0044_scheduled_prompt_interval';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -200,6 +201,7 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   timezone TEXT NOT NULL,
   weekdays_json TEXT,
   day_of_month INTEGER,
+  interval_minutes INTEGER,
   enabled INTEGER NOT NULL DEFAULT 1,
   last_fired_key TEXT,
   last_fired_at TEXT,
@@ -1179,6 +1181,14 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH,
     up: (db) => {
       addColumnIfMissing(db, 'scheduled_prompts', 'day_of_month', 'INTEGER');
+    },
+  },
+  {
+    // 6.8 / P4-41: interval schedules — every N minutes on the local grid.
+    // NULL keeps the wall-clock / monthly rules.
+    id: MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompts', 'interval_minutes', 'INTEGER');
     },
   },
 ];
