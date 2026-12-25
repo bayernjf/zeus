@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）；6.9（P4-42）cron 表达式已落码（2026-12-25：`cronExpression` 5 字段按 prompt 时区求值、与 `weekdays`/`dayOfMonth`/`intervalMinutes` 四选一互斥、迁移 0045 加 `cron_expression`、控制台「Cron」模式；无新路由）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）；6.9（P4-42）cron 表达式已落码（2026-12-25：`cronExpression` 5 字段按 prompt 时区求值、与 `weekdays`/`dayOfMonth`/`intervalMinutes` 四选一互斥、迁移 0045 加 `cron_expression`、控制台「Cron」模式；无新路由）；6.10（P4-43）跑完通知 webhook 已落码（2026-12-25：run 结算为 `done`/`failed` 时向已注册的决策 webhook 订阅推 `type: "scheduled.run"` 签名通知，复用 `deliverSignedWebhook` 的 HMAC/重放头与有界重试，四条结算路径接 `onRunSettled` 钩子；无新路由、无迁移、无新 env）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -451,3 +451,14 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **HTTP**：create 透传 `cronExpression`；patch 可设可清；列表 / 单条视图原样带该字段。
 - **控制台 `/scheduled`**：重复区新增「Cron」按钮（`#e-cron`）+ 文本框（`#e-cron-expr`，placeholder `0 9 * * 1-5`，hint 说明 5 段含义与时区）；Cron 模式隐藏时间输入与节假日复选；行标签 `Cron 0 9 * * 1-5`；保存 `cronExpression: state.cron ? cronValue : null`、`weekdays: []`、`dayOfMonth: null`、`intervalMinutes: null`；空表达式在表单侧拦截；一句话解析会退出 Cron 模式。
 - **明确不做**：不支持 `@daily`/`@reboot` 宏、秒级（6 字段）与年字段；不做月份 / 星期英文缩写（`JAN`/`MON`）；节假日日历不参与 cron。
+
+### 9.13 跑完通知 webhook：run 结算即推送（P4-43 / 6.10，2026-12-25）
+
+`scheduled` 的「跑完了」过去只有 `/scheduled` 页面的未读红点（`zeus_sched_seen` 在 localStorage），人不开页面就不知道 20:00 那趟失败。6.10 把**结算事件**接到已经存在的**决策 webhook 订阅注册表**：scheduled prompt 的一轮 run 结算为 `done` 或 `failed` 时，向每个 `active` 订阅 POST 一条 `type: "scheduled.run"` 的签名 JSON。接收方不需要新注册，用 body 的 `type` 区分两条频道（决策生命周期 vs 定时跑完）。无新路由（普查保持 240）、无迁移、无新 env。
+
+- **载荷**（`ScheduledRunNotification`，`src/core/org/scheduled-run-notify.ts`）：`type:"scheduled.run"`、`runId`、`promptId`、`promptName`、`organizationId`、`trigger`（`schedule`/`event`/`webhook`/`manual`）、`status`（`done`|`failed`）、`firedAt`、`settledAt`；可选 `runtime`、`durationMs`、`failureKind`、`error`（截 500 字符）、`outputPreview`（答案前 200 字符，空答案不带）。`scheduledRunNotification(prompt, run, settledAt)` 是纯函数；run 仍是 `running` 时返回 undefined。
+- **签名与幂等**：复用 `deliverSignedWebhook`（从 `DecisionWebhookDispatcher.deliver` 抽出的共享函数）——同样的 `x-zeus-signature`（body-only）、`x-zeus-webhook-timestamp` / `x-zeus-webhook-nonce` / `x-zeus-webhook-signature`（v2 新鲜度签名）、`content-type`；投递幂等键 `x-zeus-delivery-id = scheduled:<runId>:<status>`（done 与 failed 不撞）；重试仍有界（默认 3 次、200ms 起指数退避），4xx（非 429）直接放弃。
+- **纪律**：`ScheduledRunNotifier.notify()` fire-and-forget（后台投递，不阻塞 run 路径），任何异常（注册表读失败、网络失败、订阅方失败）fail-soft 吞掉；只有 `active` 订阅收件；注册表为空即 no-op；无订阅时本机行为与 6.9 完全一致（`/scheduled` 红点照旧）。
+- **四条结算路径统一**（`onRunSettled?: ScheduledRunSettledHook` 钩子）：`ScheduledPromptRunner.tick`（到点）、`ScheduledWebhookTrigger.settle`（入站 webhook）、`ScheduledEventTrigger.drain`（事件队列）、`runScheduledPromptRoute`（手动 run，`wait:true` 与 202 分离路径都照样结算）。每条路径在 `finishRun` / `markFired` 之后回读结算行再调钩子；钩子抛错不影响 run 结果。
+- **装配**（`src/http/serve.ts`）：scheduled 块内用既有 `decisionWebhookStore` 构造一个 `ScheduledRunNotifier`，同一个 `onRunSettled` 回调传给四个构造点；不新增 env、不改迁移。
+- **明确不做**：不做每订阅的频道过滤（`type` 由接收方筛）；不做失败死信/重发；不做「连续 N 次失败才推」的抑制（每次结算各推一条，`trigger` 与 `failureKind` 随 payload 下发）；不改变 `/scheduled` 未读红点语义。
