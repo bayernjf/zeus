@@ -124,6 +124,7 @@ import { ScheduledPromptRunner } from '../core/org/scheduled-prompt-runner.js';
 import { ScheduledEventTrigger } from '../core/org/scheduled-event-trigger.js';
 import { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
 import { ScheduledWebhookTrigger } from '../core/org/scheduled-webhook-trigger.js';
+import { ScheduledRunNotifier, type ScheduledRunSettledHook } from '../core/org/scheduled-run-notify.js';
 import { boardStatusEvent } from '../core/org/scheduled-board-events.js';
 import type { ScheduledTriggerContext } from '../core/org/scheduled-triggers.js';
 import { createPromptExecutor } from '../core/org/scheduled-prompt-exec.js';
@@ -991,6 +992,16 @@ async function main(): Promise<void> {
         // the manual button: the runtime CLI serializes concurrent calls
         // anyway, and a silent queue is worse than an explicit refusal.
         const fireGuard = new ScheduledFireGuard();
+        // 6.10 / P4-43: when a run settles (done or failed), push one signed
+        // `scheduled.run` event to the decision webhook subscriptions — same
+        // registry, same signing headers; receivers tell the channels apart
+        // by `type`. No subscriptions registered means notify() is a no-op.
+        const runNotifier = decisionWebhookStore
+          ? new ScheduledRunNotifier({ store: decisionWebhookStore })
+          : undefined;
+        const onRunSettled: ScheduledRunSettledHook | undefined = runNotifier
+          ? (prompt, run) => runNotifier.notify(prompt, run)
+          : undefined;
         // Inbound webhooks need their own token; ZEUS_INTERNAL_TOKEN must not
         // double as a public webhook credential. A too-short token is refused
         // loudly and leaves the face unmounted (fail-closed).
@@ -1007,6 +1018,7 @@ async function main(): Promise<void> {
             store: scheduledStore,
             fire,
             guard: fireGuard,
+            onRunSettled,
             onError: (prompt, error) =>
               log.error('scheduled-webhook', 'fire failed', {
                 id: prompt.id,
@@ -1021,6 +1033,7 @@ async function main(): Promise<void> {
           guard: fireGuard,
           defaultOrganizationId,
           runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
+          onRunSettled,
           ...(webhookToken && webhookTrigger ? { webhookToken, webhookTrigger } : {}),
         };
         // Trigger model v2: event prompts. The dispatcher matches the event to
@@ -1030,6 +1043,7 @@ async function main(): Promise<void> {
           store: scheduledStore,
           fire,
           guard: fireGuard,
+          onRunSettled,
           onError: (prompt, error) =>
             log.error('scheduled-event', 'fire failed', {
               id: prompt.id,
@@ -1071,6 +1085,7 @@ async function main(): Promise<void> {
           store: scheduledStore,
           fire,
           guard: fireGuard,
+          onRunSettled,
           onError: (prompt, error) =>
             log.error('scheduled-prompt', 'fire failed', {
               id: prompt.id,

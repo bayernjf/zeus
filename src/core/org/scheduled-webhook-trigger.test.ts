@@ -133,6 +133,42 @@ describe('scheduled webhook trigger', () => {
     });
   });
 
+  it('hands a settled webhook run to onRunSettled (6.10)', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = createWebhookPrompt(store);
+    const seen: Array<{ status: string; trigger: string }> = [];
+    const fire = vi.fn(async () => ({ output: '部署摘要', runtime: 'doubao' })) as unknown as ScheduledPromptFire;
+    const trigger = new ScheduledWebhookTrigger({
+      store,
+      fire,
+      onRunSettled: (_prompt, run) => seen.push({ status: run.status, trigger: run.trigger }),
+    });
+
+    const accepted = await trigger.handle(prompt, 'notify-ok', {}, NOW);
+    expect(accepted.kind).toBe('accepted');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toEqual({ status: 'done', trigger: 'webhook' });
+  });
+
+  it('notifies onRunSettled when the webhook run fails too (6.10)', async () => {
+    const store = new MemoryScheduledPromptStore();
+    const prompt = createWebhookPrompt(store);
+    const seen: Array<{ status: string; failureKind?: string | undefined }> = [];
+    const fire = vi.fn(async () => {
+      throw new Error('runtime "doubao" timed out after 600s');
+    }) as unknown as ScheduledPromptFire;
+    const trigger = new ScheduledWebhookTrigger({
+      store,
+      fire,
+      onRunSettled: (_prompt, run) => seen.push({ status: run.status, failureKind: run.failureKind }),
+    });
+
+    const accepted = await trigger.handle(prompt, 'notify-fail', {}, NOW);
+    expect(accepted.kind).toBe('accepted');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toEqual({ status: 'failed', failureKind: 'timeout' });
+  });
+
   it('consumes the key when the accepted run fails, so a retry returns the failed run', async () => {
     const store = new MemoryScheduledPromptStore();
     const prompt = createWebhookPrompt(store);

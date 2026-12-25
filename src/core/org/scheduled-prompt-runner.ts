@@ -14,6 +14,7 @@ import {
 } from './scheduled-prompts.js';
 import { classifyRunFailure, type RunFailureKind } from './run-failure.js';
 import { cnCalendarCovers } from './cn-work-calendar.js';
+import type { ScheduledRunSettledHook } from './scheduled-run-notify.js';
 import type { ScheduledTriggerContext } from './scheduled-triggers.js';
 import type { ScheduledFireGuard } from './scheduled-fire-guard.js';
 import type { ScheduledPromptStore } from '../persistence/sqlite-scheduled-prompt-store.js';
@@ -44,6 +45,8 @@ export interface ScheduledPromptTickResult {
 export interface ScheduledPromptRunnerDeps {
   store: ScheduledPromptStore;
   fire: ScheduledPromptFire;
+  /** Called once a run settles (done or failed); fail-soft, never awaited (6.10). */
+  onRunSettled?: ScheduledRunSettledHook | undefined;
   /**
    * One fire per prompt at a time. When a prompt is already running (here or
    * in another process), this tick leaves it alone: the same window is still
@@ -72,6 +75,7 @@ export class ScheduledPromptRunner {
   private readonly guard: ScheduledFireGuard | undefined;
   private readonly onError: ((prompt: ScheduledPrompt, error: unknown) => void) | undefined;
   private readonly onCalendarCoverageGap: ((message: string) => void) | undefined;
+  private readonly onRunSettled: ScheduledRunSettledHook | undefined;
   private readonly clock: () => Date;
   private readonly intervalMs: number;
   private readonly setIntervalFn: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
@@ -87,6 +91,7 @@ export class ScheduledPromptRunner {
     this.guard = deps.guard;
     this.onError = deps.onError;
     this.onCalendarCoverageGap = deps.onCalendarCoverageGap;
+    this.onRunSettled = deps.onRunSettled;
     this.clock = deps.clock ?? (() => new Date());
     this.intervalMs = deps.intervalMs ?? DEFAULT_PROMPT_TICK_MS;
     this.setIntervalFn = deps.setIntervalFn ?? setInterval;
@@ -153,6 +158,7 @@ export class ScheduledPromptRunner {
             ...(fired.durationMs !== undefined ? { durationMs: fired.durationMs } : {}),
           });
           this.store.markFired(prompt.id, { key, at });
+          this.notifySettled(prompt, run.id);
           result.fired.push({
             id: prompt.id,
             name: prompt.name,
@@ -166,6 +172,7 @@ export class ScheduledPromptRunner {
           // flood the board; the operator sees it on the row and next window.
           this.store.finishRun(run.id, { status: 'failed', error: message, failureKind });
           this.store.markFired(prompt.id, { key, at, error: message });
+          this.notifySettled(prompt, run.id);
           result.failed.push({ id: prompt.id, name: prompt.name, error: message, failureKind });
           this.onError?.(prompt, error);
         } finally {
@@ -177,6 +184,21 @@ export class ScheduledPromptRunner {
       this.running = false;
     }
     return result;
+  }
+
+  /**
+   * 6.10: hand the settled row to the notification hook. Reads the settled run
+   * back (it now carries the answer / failure class) and swallows every error:
+   * a notification problem must never change the run outcome.
+   */
+  private notifySettled(prompt: ScheduledPrompt, runId: string): void {
+    if (!this.onRunSettled) return;
+    try {
+      const run = this.store.getRun(prompt.id, runId);
+      if (run) this.onRunSettled(prompt, run);
+    } catch {
+      // fail-soft by contract
+    }
   }
 
   /**
