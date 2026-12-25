@@ -446,3 +446,30 @@ describe('inbound webhook persistence (P4-27)', () => {
     expect(store.listRuns(created.id)).toHaveLength(2);
   });
 });
+
+describe('monthly schedule persistence (6.7)', () => {
+  it('round-trips dayOfMonth in both stores and lets a patch clear or replace it', () => {
+    for (const store of [new MemoryScheduledPromptStore(), sqliteStore()]) {
+      const created = store.create({ ...input, dayOfMonth: 15 }, new Date('2026-12-01T00:00:00Z'));
+      expect(created.dayOfMonth).toBe(15);
+      expect(store.get(created.id)?.dayOfMonth).toBe(15);
+
+      // A patch that leaves dayOfMonth alone keeps it.
+      expect(store.update(created.id, { name: '改名' }, new Date('2026-12-02T00:00:00Z')).dayOfMonth).toBe(15);
+
+      // The two day rules are mutually exclusive; moving between them has to
+      // clear the old one in the same patch.
+      expect(() => store.update(created.id, { weekdays: [1] }, new Date('2026-12-03T00:00:00Z'))).toThrow(/cannot be combined/);
+      const weekly = store.update(created.id, { dayOfMonth: null, weekdays: [1] }, new Date('2026-12-03T00:00:00Z'));
+      expect(weekly.dayOfMonth).toBeUndefined();
+      expect(weekly.weekdays).toEqual([1]);
+      expect(store.get(created.id)?.dayOfMonth).toBeUndefined();
+
+      expect(() => store.update(created.id, { dayOfMonth: 20 }, new Date('2026-12-04T00:00:00Z'))).toThrow(/cannot be combined/);
+      const back = store.update(created.id, { dayOfMonth: 20, weekdays: [] }, new Date('2026-12-04T00:00:00Z'));
+      expect(back.dayOfMonth).toBe(20);
+      expect(back.weekdays).toBeUndefined();
+      expect(store.get(created.id)?.dayOfMonth).toBe(20);
+    }
+  });
+});

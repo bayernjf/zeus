@@ -136,6 +136,7 @@ export function createScheduledPromptRoute(
         ...(body.minuteLocal !== undefined ? { minuteLocal: Number(body.minuteLocal) } : {}),
         ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
         ...(body.weekdays !== undefined ? { weekdays: body.weekdays } : {}),
+        ...(body.dayOfMonth !== undefined ? { dayOfMonth: body.dayOfMonth } : {}),
         ...(body.group !== undefined ? { group: body.group as string | undefined } : {}),
         ...(body.tags !== undefined ? { tags: body.tags as string[] | undefined } : {}),
         ...(body.skipHolidays !== undefined ? { skipHolidays: Boolean(body.skipHolidays) } : {}),

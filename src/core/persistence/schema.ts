@@ -54,6 +54,7 @@ export const MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS = '0039_scheduled_prompt_t
 export const MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE = '0040_scheduled_run_lifecycle';
 export const MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY = '0041_scheduled_webhook_idempotency';
 export const MIGRATION_0042_SCHEDULED_EVENT_QUEUE = '0042_scheduled_event_queue';
+export const MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH = '0043_scheduled_prompt_day_of_month';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -198,6 +199,7 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   minute_local INTEGER NOT NULL,
   timezone TEXT NOT NULL,
   weekdays_json TEXT,
+  day_of_month INTEGER,
   enabled INTEGER NOT NULL DEFAULT 1,
   last_fired_key TEXT,
   last_fired_at TEXT,
@@ -1169,6 +1171,14 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         ON scheduled_event_deliveries(status, not_before, enqueued_at);`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
         ON scheduled_event_deliveries(prompt_id, status);`);
+    },
+  },
+  {
+    // 6.7 / P4-40: monthly schedules — day of month 1..31. NULL keeps the
+    // existing daily / weekday rule.
+    id: MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompts', 'day_of_month', 'INTEGER');
     },
   },
 ];

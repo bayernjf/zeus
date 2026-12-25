@@ -144,3 +144,34 @@ describe('scheduled console list pending-deliveries badge (6.6)', () => {
     expect(PAGE).toContain('.badge.pending {');
   });
 });
+
+describe('scheduled console monthly schedule controls (6.7)', () => {
+  it('offers a monthly mode with a day-of-month picker next to the weekday chips', () => {
+    expect(PAGE).toContain('id="e-monthly"');
+    expect(PAGE).toContain('data-en="Monthly"');
+    expect(PAGE).toContain('id="e-dom-field"');
+    expect(PAGE).toContain('id="e-dom"');
+    expect(PAGE).toContain('<option value="31">31</option>');
+    expect(PAGE).toContain('#e-dom-field[hidden]');
+  });
+
+  it('labels a monthly row and keeps the picker in step with the mode', () => {
+    expect(PAGE).toContain("if (p.dayOfMonth) {");
+    expect(PAGE).toContain("base = T('每月 ', 'Monthly ') + p.dayOfMonth + T(' 号 ', ' ') + hh + ':' + mm;");
+    expect(PAGE).toContain('domField.hidden = !state.monthly;');
+    expect(PAGE).toContain("document.getElementById('e-monthly').addEventListener('click', function () {");
+    expect(PAGE).toContain('state.monthly = true; state.daily = false; state.days = []; syncDayButtons();');
+  });
+
+  it('posts dayOfMonth only in monthly mode and never together with weekdays', () => {
+    expect(PAGE).toContain('dayOfMonth: state.monthly ? domValue : null,');
+    expect(PAGE).toContain('weekdays: state.daily || state.monthly ? [] : state.days.slice(),');
+    expect(PAGE).toContain("if (kind === 'schedule' && !state.daily && !state.monthly && !body.weekdays.length)");
+  });
+
+  it('fills the monthly controls from the one-sentence parser', () => {
+    expect(PAGE).toContain('state.monthly = !!parsed.dayOfMonth;');
+    expect(PAGE).toContain("document.getElementById('e-dom').value = String(parsed.dayOfMonth);");
+    expect(PAGE).toContain("T('每月 ', 'Monthly ') + parsed.dayOfMonth + T(' 号', '')");
+  });
+});

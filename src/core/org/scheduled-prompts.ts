@@ -49,6 +49,12 @@ export interface ScheduledPrompt {
   timezone: string;
   /** 1=Monday … 7=Sunday. Absent or empty means every day. */
   weekdays?: number[] | undefined;
+  /**
+   * 1–31: run on that day of the month (6.7). Absent means the weekday rule
+   * (`weekdays` empty = every day). Mutually exclusive with `weekdays`; a month
+   * without that date (day 31 in February) is skipped silently.
+   */
+  dayOfMonth?: number | undefined;
   /** Optional folder-like grouping label shown in the console list. */
   group?: string | undefined;
   /** Free-form labels for filtering: trimmed, de-duplicated, order kept. */
@@ -90,6 +96,7 @@ export interface CreateScheduledPromptInput {
   minuteLocal?: number | undefined;
   timezone?: string | undefined;
   weekdays?: number[] | undefined;
+  dayOfMonth?: number | undefined;
   group?: string | undefined;
   tags?: string[] | undefined;
   skipHolidays?: boolean | undefined;
@@ -109,6 +116,7 @@ export interface UpdateScheduledPromptInput {
   minuteLocal?: number | undefined;
   timezone?: string | undefined;
   weekdays?: number[] | null | undefined;
+  dayOfMonth?: number | null | undefined;
   group?: string | null | undefined;
   tags?: string[] | null | undefined;
   skipHolidays?: boolean | undefined;
@@ -183,10 +191,16 @@ export function fireKey(prompt: Pick<ScheduledPrompt, 'timezone' | 'hourLocal' |
  * prompt, taking `skipHolidays` into account.
  */
 export function matchesLocalDay(
-  prompt: Pick<ScheduledPrompt, 'weekdays' | 'skipHolidays'>,
+  prompt: Pick<ScheduledPrompt, 'weekdays' | 'skipHolidays' | 'dayOfMonth'>,
   day: string,
   weekday: number,
 ): boolean {
+  if (prompt.dayOfMonth !== undefined) {
+    // A monthly date is the rule itself, so a make-up workday (调休补班) does
+    // not force an extra run; only `skipHolidays` can remove one.
+    if (prompt.skipHolidays === true && isCnHoliday(day)) return false;
+    return Number(day.slice(8, 10)) === prompt.dayOfMonth;
+  }
   const days = prompt.weekdays ?? [];
   if (prompt.skipHolidays === true) {
     if (isCnHoliday(day)) return false;
@@ -234,7 +248,7 @@ export function zonedInstant(day: string, hour: number, minute: number, timezone
 
 /** Next instant this prompt would fire after `now`, or undefined when paused. */
 export function nextRunAt(
-  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
+  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'dayOfMonth' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
   now: Date = new Date(),
 ): Date | undefined {
   if (!prompt.enabled) return undefined;
@@ -243,8 +257,11 @@ export function nextRunAt(
   const today = localParts(now, prompt.timezone);
   // Walking the calendar in UTC keeps a DST shift from skipping or repeating a day.
   const base = Date.parse(`${today.day}T00:00:00Z`);
-  // 32 days covers the longest holiday block (9 days) plus any weekday filter.
-  for (let offset = 0; offset <= 32; offset += 1) {
+  // 32 days covers the longest holiday block (9 days) plus any weekday filter;
+  // a monthly date can be up to 61 days out (day 31 after a 30-day month), so
+  // walk two months' worth when dayOfMonth is set.
+  const horizon = prompt.dayOfMonth !== undefined ? 62 : 32;
+  for (let offset = 0; offset <= horizon; offset += 1) {
     const cursor = new Date(base + offset * 86_400_000);
     const day = cursor.toISOString().slice(0, 10);
     const weekday = ((cursor.getUTCDay() + 6) % 7) + 1;
@@ -301,6 +318,8 @@ export interface ParsedSchedule {
   minuteLocal: number;
   /** 1=Monday … 7=Sunday; undefined means every day. */
   weekdays?: number[] | undefined;
+  /** 1–31 monthly date read from 每月 X 号 (6.7). */
+  dayOfMonth?: number | undefined;
   /** IANA zone read from the sentence (e.g. 纽约时间), when one was named. */
   timezone?: string | undefined;
   /** True when the sentence said 工作日: weekdays 1–5, excluding statutory holidays. */
@@ -373,7 +392,15 @@ export function parseScheduleText(input: string): ParsedSchedule | undefined {
 
   let weekdays: number[] | undefined;
   let skipHolidays: boolean | undefined;
-  if (/工作日|weekday/i.test(text)) {
+  let dayOfMonth: number | undefined;
+  const monthly = /每(?:个)?月(?:的)?(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})[号日]/.exec(text);
+  if (monthly) {
+    const date = readNumber(monthly[1] ?? '');
+    if (date !== undefined && date >= 1 && date <= 31) dayOfMonth = date;
+  }
+  if (dayOfMonth !== undefined) {
+    // 每月 X 号 is a date rule; weekday words in the same sentence are noise.
+  } else if (/工作日|weekday/i.test(text)) {
     weekdays = [1, 2, 3, 4, 5];
     // 工作日 in Chinese means the statutory working day, not just Mon–Fri.
     skipHolidays = true;
@@ -397,6 +424,7 @@ export function parseScheduleText(input: string): ParsedSchedule | undefined {
     hourLocal: hour,
     minuteLocal: minute,
     weekdays,
+    ...(dayOfMonth !== undefined ? { dayOfMonth } : {}),
     ...(timezone ? { timezone } : {}),
     ...(skipHolidays ? { skipHolidays } : {}),
     matched,
@@ -450,6 +478,19 @@ export function normalizeWeekdays(value: unknown): number[] | undefined {
   return [...new Set<number>(days)].sort((a, b) => a - b);
 }
 
+/** Monthly date 1–31; null / empty clears it and restores the weekday rule. */
+export function normalizeDayOfMonth(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  return requireIntInRange(value, 'dayOfMonth', 1, 31);
+}
+
+/** A schedule is either weekday-based or monthly, never both. */
+export function assertDayRule(weekdays: number[] | undefined, dayOfMonth: number | undefined): void {
+  if (weekdays !== undefined && dayOfMonth !== undefined) {
+    throw new Error('dayOfMonth cannot be combined with weekdays');
+  }
+}
+
 export const SCHEDULED_GROUP_MAX_CHARS = 40;
 export const SCHEDULED_TAG_MAX_CHARS = 24;
 export const SCHEDULED_TAGS_MAX = 10;
@@ -496,6 +537,9 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
   // and the console hides the time fields for them.
   const hourLocal = triggerKind !== 'schedule' ? 0 : requireIntInRange(input.hourLocal, 'hourLocal', 0, 23);
   const minuteLocal = triggerKind !== 'schedule' ? 0 : requireIntInRange(input.minuteLocal, 'minuteLocal', 0, 59);
+  const weekdays = normalizeWeekdays(input.weekdays);
+  const dayOfMonth = normalizeDayOfMonth(input.dayOfMonth);
+  assertDayRule(weekdays, dayOfMonth);
   return {
     organizationId: requireText(input.organizationId, 'organizationId'),
     name: requireText(input.name, 'name'),
@@ -508,7 +552,8 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
     hourLocal,
     minuteLocal,
     timezone: normalizeTimezone(input.timezone),
-    weekdays: normalizeWeekdays(input.weekdays),
+    weekdays,
+    dayOfMonth,
     group: normalizeGroup(input.group),
     tags: normalizeTags(input.tags),
     skipHolidays: input.skipHolidays === true ? true : undefined,
