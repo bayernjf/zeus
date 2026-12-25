@@ -1045,13 +1045,27 @@ async function main(): Promise<void> {
         onBoardStatusChange = change => {
           const event = boardStatusEvent(change);
           if (!event) return;
-          void eventTrigger.handle(event).catch((error: unknown) => {
-            log.warn('scheduled-event', 'dispatch failed', {
-              event: event.name,
-              card: change.task.id,
-              error: error instanceof Error ? error.message : String(error),
+          // 6.4: a delivery dropped at the queue cap (or on a disabled prompt)
+          // only existed as a row in SQLite; the operator could not see why the
+          // event never ran. One warn line per drop makes it observable.
+          void eventTrigger
+            .handle(event)
+            .then(result => {
+              if (result.dropped.length > 0) {
+                log.warn('scheduled-event', 'deliveries dropped', {
+                  event: event.name,
+                  card: change.task.id,
+                  dropped: result.dropped.map(row => ({ promptId: row.id, eventKey: row.eventKey, reason: row.reason })),
+                });
+              }
+            })
+            .catch((error: unknown) => {
+              log.warn('scheduled-event', 'dispatch failed', {
+                event: event.name,
+                card: change.task.id,
+                error: error instanceof Error ? error.message : String(error),
+              });
             });
-          });
         };
         scheduledPromptRunner = new ScheduledPromptRunner({
           store: scheduledStore,

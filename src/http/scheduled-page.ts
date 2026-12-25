@@ -187,6 +187,12 @@ ${ZEUS_FAVICON_LINK}
   .run .tag.webhook { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   .run a { color: var(--accent); cursor: pointer; }
   .run .err { color: var(--bad); }
+  .deliveries-head { font-size: 12px; color: var(--muted); letter-spacing: .04em; }
+  .run.delivery { flex-wrap: wrap; row-gap: 2px; }
+  .run .tag.d-running { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .run .tag.d-done { color: var(--done); border-color: color-mix(in srgb, var(--done) 45%, transparent); }
+  .run .tag.d-failed, .run .tag.d-dropped { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+  .run .d-due, .run .d-attempts { color: var(--muted); font-size: 12px; }
   .runs .none { color: var(--muted); font-size: 13px; }
   .toast.err { border-color: var(--st-bad-line); color: var(--btn-danger-text); }
   .filters { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }

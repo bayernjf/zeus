@@ -430,3 +430,94 @@ describe('a manual run refuses a busy prompt (P4-24)', () => {
     expect(store.listRuns(prompt.id)[0]?.output).toBe('答案');
   });
 });
+
+describe('run history carries the event delivery queue (6.4)', () => {
+  function listRuns(store: MemoryScheduledPromptStore, id: string, query: Record<string, string> = {}) {
+    const { reply, state } = fakeReply();
+    listScheduledPromptRunsRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { params: { id }, query } as never,
+      reply as never,
+    );
+    return { state };
+  }
+
+  it('ships newest-first deliveries and the pending count next to the runs', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    const older = store.enqueueEventDelivery({
+      promptId: prompt.id,
+      event: { name: 'board.task.review', id: 'card:1:review', at, summary: '卡片 #1 进入待评审' },
+      notBefore: at,
+      nowIso: at,
+    });
+    const newer = store.enqueueEventDelivery({
+      promptId: prompt.id,
+      event: { name: 'board.task.done', id: 'card:2:done', at, summary: '卡片 #2 完成' },
+      notBefore: '2026-12-25T10:00:10.000Z',
+      nowIso: at,
+    });
+
+    const { state } = listRuns(store, prompt.id);
+    const payload = state.payload as {
+      deliveries: Array<Record<string, unknown>>;
+      pendingDeliveries: number;
+      runs: unknown[];
+    };
+
+    expect(state.status).toBe(200);
+    expect(payload.pendingDeliveries).toBe(2);
+    expect(payload.deliveries.map(row => row.eventKey)).toEqual([newer.delivery.eventKey, older.delivery.eventKey]);
+    expect(payload.deliveries[0]).toMatchObject({
+      eventName: 'board.task.done',
+      summary: '卡片 #2 完成',
+      status: 'queued',
+      attempts: 0,
+      notBefore: '2026-12-25T10:00:10.000Z',
+    });
+    // The raw event payload (details, organizationId) stays on the server.
+    expect(payload.deliveries[0]).not.toHaveProperty('event');
+  });
+
+  it('surfaces the dropped reason and last error on settled rows', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    store.enqueueEventDelivery({
+      promptId: prompt.id,
+      event: { name: 'board.task.blocked', id: 'card:3:blocked', at, summary: '卡片 #3 阻塞' },
+      notBefore: at,
+      status: 'dropped',
+      lastError: 'queue cap reached (50)',
+      nowIso: at,
+    });
+
+    const { state } = listRuns(store, prompt.id);
+    const payload = state.payload as { deliveries: Array<Record<string, unknown>>; pendingDeliveries: number };
+
+    expect(payload.pendingDeliveries).toBe(0);
+    expect(payload.deliveries[0]).toMatchObject({
+      eventName: 'board.task.blocked',
+      status: 'dropped',
+      lastError: 'queue cap reached (50)',
+      settledAt: at,
+    });
+  });
+
+  it('keeps the same window as the runs list when limit is given', () => {
+    const { store, prompt } = seed();
+    for (let i = 0; i < 3; i += 1) {
+      store.enqueueEventDelivery({
+        promptId: prompt.id,
+        event: { name: 'board.task.started', id: `card:${i}:started`, at: '2026-12-25T10:00:00.000Z', summary: `卡片 #${i} 开始` },
+        notBefore: '2026-12-25T10:00:00.000Z',
+        nowIso: '2026-12-25T10:00:00.000Z',
+      });
+    }
+
+    const { state } = listRuns(store, prompt.id, { limit: '2' });
+    const payload = state.payload as { deliveries: Array<Record<string, unknown>> };
+    expect(payload.deliveries).toHaveLength(2);
+    expect(payload.deliveries[0]?.eventName).toBe('board.task.started');
+    expect(payload.deliveries[0]?.summary).toBe('卡片 #2 开始');
+  });
+});

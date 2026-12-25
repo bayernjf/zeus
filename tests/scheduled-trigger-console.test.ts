@@ -84,3 +84,27 @@ describe('scheduled console polls while a run works', () => {
     expect(PAGE).toContain('syncRunningPoll();');
   });
 });
+
+describe('scheduled console event delivery queue (6.4)', () => {
+  it('renders the delivery snapshot riding the run history response', () => {
+    expect(PAGE).toContain('function renderDeliveries(host, deliveries, timezone, pending)');
+    expect(PAGE).toContain("var deliveries = /** @type {ScheduledDelivery[]} */ ((body && body.deliveries) || []);");
+    expect(PAGE).toContain('renderDeliveries(host, deliveries, prompt.timezone, Number((body && body.pendingDeliveries) || 0));');
+    expect(PAGE).toContain("tag.className = 'tag d-' + delivery.status;");
+    // The page renders the server view as-is (label + summary), not a second shape.
+    expect(PAGE).toContain("eventLabel(delivery.eventName) + (delivery.summary ? ' · ' + delivery.summary : '')");
+  });
+
+  it('labels every delivery status', () => {
+    for (const status of ['queued', 'running', 'done', 'failed', 'dropped']) {
+      expect(PAGE).toContain(`if (status === '${status}') return T(`);
+    }
+  });
+
+  it('shows the throttle instant for queued rows and the error for dropped ones', () => {
+    expect(PAGE).toContain("if (delivery.status === 'queued' && delivery.notBefore) {");
+    expect(PAGE).toContain('delivery.lastError');
+    expect(PAGE).toContain("T('事件投递', 'Event deliveries')");
+    expect(PAGE).toContain("T('已丢弃', 'Dropped')");
+  });
+});
