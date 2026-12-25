@@ -298,3 +298,58 @@ describe('trigger model v2: schedule vs event', () => {
     expect(isDue(prompt(), at)).toBe(true);
   });
 });
+
+describe('monthly schedule: dayOfMonth (6.7)', () => {
+  it('fires only on the chosen day of the month', () => {
+    const monthly = prompt({ dayOfMonth: 15, hourLocal: 9, minuteLocal: 0 });
+    // 2026-12-15 09:00 in Shanghai is 01:00Z.
+    expect(isDue(monthly, new Date('2026-12-15T01:00:00Z'))).toBe(true);
+    expect(isDue(monthly, new Date('2026-12-14T01:00:00Z'))).toBe(false);
+    expect(isDue(monthly, new Date('2026-12-16T01:00:00Z'))).toBe(false);
+    // Window dedupe still applies once the date fired.
+    expect(isDue({ ...monthly, lastFiredKey: '2026-12-15T09:00' }, new Date('2026-12-15T01:00:00Z'))).toBe(false);
+  });
+
+  it('nextRunAt rolls over to next month once today’s window passed', () => {
+    const monthly = prompt({ dayOfMonth: 15, hourLocal: 9, minuteLocal: 0 });
+    expect(nextRunAt(monthly, new Date('2026-12-15T00:30:00Z'))?.toISOString()).toBe('2026-12-15T01:00:00.000Z');
+    expect(nextRunAt(monthly, new Date('2026-12-16T01:00:00Z'))?.toISOString()).toBe('2027-01-15T01:00:00.000Z');
+  });
+
+  it('skips months that have no such date and walks far enough for day 31', () => {
+    const monthly = prompt({ dayOfMonth: 31, hourLocal: 9, minuteLocal: 0 });
+    // Feb 2026 has no 31st -> 31 March.
+    expect(nextRunAt(monthly, new Date('2026-02-01T00:00:00Z'))?.toISOString()).toBe('2026-03-31T01:00:00.000Z');
+    // After 31 March the next one is 31 May (April has 30 days) — 61 days out.
+    expect(nextRunAt(monthly, new Date('2026-03-31T02:00:00Z'))?.toISOString()).toBe('2026-05-31T01:00:00.000Z');
+  });
+
+  it('keeps the holiday skip on a monthly date without firing on make-up workdays', () => {
+    const monthly = prompt({ dayOfMonth: 1, hourLocal: 9, minuteLocal: 0, skipHolidays: true });
+    // 2026-10-01 is a statutory holiday -> skipped.
+    expect(isDue(monthly, new Date('2026-10-01T01:00:00Z'))).toBe(false);
+    // 2026-10-10 is a make-up workday (Saturday) but not the 1st: no extra run.
+    expect(isDue(monthly, new Date('2026-10-10T01:00:00Z'))).toBe(false);
+    // 2026-11-01 is a plain Sunday: the monthly date fires.
+    expect(isDue(monthly, new Date('2026-11-01T01:00:00Z'))).toBe(true);
+  });
+
+  it('reads 每月 X 号 from one sentence', () => {
+    expect(parseScheduleText('每月 1 号 09:00')).toMatchObject({ hourLocal: 9, minuteLocal: 0, dayOfMonth: 1 });
+    expect(parseScheduleText('每个月15号晚上8点')).toMatchObject({ hourLocal: 20, minuteLocal: 0, dayOfMonth: 15 });
+    expect(parseScheduleText('每月31日 8:30')).toMatchObject({ hourLocal: 8, minuteLocal: 30, dayOfMonth: 31 });
+    // A monthly sentence must not also read weekday words out of it.
+    expect(parseScheduleText('每月 1 号 09:00')?.weekdays).toBeUndefined();
+  });
+
+  it('validates dayOfMonth and keeps it exclusive with weekdays', () => {
+    const base = { organizationId: 'org:test', name: '月报', prompt: '写月报', hourLocal: 9, minuteLocal: 0 };
+    const created = normalizeCreateInput({ ...base, dayOfMonth: 15 });
+    expect(created.dayOfMonth).toBe(15);
+    expect(created.weekdays).toBeUndefined();
+    expect(() => normalizeCreateInput({ ...base, dayOfMonth: 0 })).toThrow(/dayOfMonth/);
+    expect(() => normalizeCreateInput({ ...base, dayOfMonth: 32 })).toThrow(/dayOfMonth/);
+    expect(() => normalizeCreateInput({ ...base, dayOfMonth: 1.5 })).toThrow(/dayOfMonth/);
+    expect(() => normalizeCreateInput({ ...base, dayOfMonth: 15, weekdays: [1] })).toThrow(/cannot be combined/);
+  });
+});

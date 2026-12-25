@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -416,3 +416,14 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **控制台 `/scheduled`**：`buildRow` 在启用徽标后渲染 `.badge.pending`「待投递 N / Pending N」（`(p.pendingDeliveries || 0) > 0` 才出现，title 说明「还有事件投递在排队或运行」）；CSS 用 accent 色，与 `.badge.on`/`.badge.pause` 同形。
 - **轮询**：`syncRunningPoll()` 的 `busy` 条件从 `!!p.runningSince` 扩为 `!!p.runningSince || Number(p.pendingDeliveries || 0) > 0`——有待投递时沿用既有 3s 轮询，徽标随队列排空自动消失；既没运行中也没待投递时照旧停止轮询（不新增定时器）。
 - **明确不做**：不在列表行直接取消投递（取消仍在运行历史抽屉的投递区，见 §9.8）；不改 `GET /:id/runs` 的投递视图；不加新 HTTP 路由（普查保持 240）。
+
+### 9.10 月度触发：每月 X 号（P4-40 / 6.7，2026-12-25）
+
+时间触发此前只有「每天 / 工作日 / 每周 X + 时分」。6.7 补上**每月 X 号**：`dayOfMonth`（1–31）与 `weekdays` 互斥；迁移 0043 给 `scheduled_prompts` 加 `day_of_month INTEGER`（NULL = 原来的每天 / 每周规则）；**无新路由**（普查保持 240）、无新 env。
+
+- **模型**（`src/core/org/scheduled-prompts.ts`）：`ScheduledPrompt.dayOfMonth?: number`；`normalizeDayOfMonth` 校验 1–31 整数、`null`/空清除；`assertDayRule` 在创建与 patch 合并后都拒绝 `dayOfMonth + weekdays` 同时非空。`matchesLocalDay` 先看 `dayOfMonth`：日期数字相等才命中；`skipHolidays` 仍生效（法定假日跳过），但**调休补班日不会把月度任务拉出来跑**（补班只对 weekday 规则有意义）。`nextRunAt` 在 `dayOfMonth` 下把日历扫描窗口从 32 天放宽到 62 天（3/31 之后的下一次是 5/31，隔 61 天）。
+- **月份缺该日期**：自然跳过（2 月、4 月没有 31 号），不挪到月末。
+- **一句话解析**：`parseScheduleText` 认「每月 1 号 09:00」「每个月15号晚上8点」「每月31日 8:30」（中文数字、`号`/`日` 均可），返回 `dayOfMonth`；月度句式不再顺带解析星期词。
+- **HTTP**：`POST /api/v1/scheduled-prompts` 透传 `dayOfMonth`；`PATCH` 可传数字改日期、`null` 清除（切回 weekday 规则时同一 patch 里把 `weekdays` 一起清掉；否则 400 `VALIDATION_FAILED`）；列表 / 单条视图随 prompt 原样带 `dayOfMonth`。
+- **控制台 `/scheduled`**：重复区在「每天」旁新增「每月」模式（`#e-monthly`）与「每月几号」下拉（`#e-dom`，1–31，仅每月模式显示）；选「每天」或任一周几会退出每月模式；编辑回填 / 脏检查 / 保存（`dayOfMonth: state.monthly ? N : null`、`weekdays: []`）与一句话解析回填同步；行时间标签显示「每月 15 号 09:00」，`skipHolidays` 后缀照旧。
+- **明确不做**：不做「每月最后一个工作日 / 第 N 个周 X」相对日期；不做间隔 N 分钟 / cron 表达式（仍为后续候选）；无新路由、无新 env。

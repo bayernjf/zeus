@@ -81,6 +81,8 @@ interface Document {
   getElementById(id: 'detail'): HTMLElement;
   getElementById(id: 'e-cancel'): HTMLButtonElement;
   getElementById(id: 'e-daily'): HTMLButtonElement;
+  getElementById(id: 'e-dom'): HTMLSelectElement;
+  getElementById(id: 'e-dom-field'): HTMLElement;
   getElementById(id: 'e-error'): HTMLElement;
   getElementById(id: 'e-event'): HTMLSelectElement;
   getElementById(id: 'e-event-field'): HTMLElement;
@@ -89,6 +91,7 @@ interface Document {
   getElementById(id: 'e-heading'): HTMLElement;
   getElementById(id: 'e-holidays'): HTMLInputElement;
   getElementById(id: 'e-name'): HTMLInputElement;
+  getElementById(id: 'e-monthly'): HTMLButtonElement;
   getElementById(id: 'e-nl'): HTMLInputElement;
   getElementById(id: 'e-nl-parse'): HTMLButtonElement;
   getElementById(id: 'e-prompt'): HTMLTextAreaElement;

@@ -154,7 +154,7 @@ ${ZEUS_FAVICON_LINK}
   #editor .editor-head .hint { margin-bottom: 12px; }
   /* The trigger switch hides the clock fields; an explicit rule keeps the
      attribute from being overridden by any future display declaration. */
-  #e-when[hidden], #e-event-field[hidden], #e-webhook-field[hidden] { display: none; }
+  #e-when[hidden], #e-event-field[hidden], #e-webhook-field[hidden], #e-dom-field[hidden] { display: none; }
   #editor .editor-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 6px; }
   #editor .editor-modal > .actions { flex: none; margin-top: 0; padding: 12px 22px 18px; border-top: 1px solid var(--line-soft); background: var(--panel); }
   .pre {
@@ -341,7 +341,7 @@ ${ZEUS_FAVICON_LINK}
     <div class="field">
       <label for="e-nl" data-en="Describe the time in one sentence (optional, fills time and repeat below)">用一句话说时间（可选，会回填下面的时间与重复）</label>
       <div class="nl">
-        <input id="e-nl" aria-label="用一句话说时间" data-en-aria="Describe the time in one sentence" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 纽约时间早上 9 点" data-en-ph="Every day at 8pm / Weekdays at 9:00 / Mon Wed Fri 20:00 / 9am New York time">
+        <input id="e-nl" aria-label="用一句话说时间" data-en-aria="Describe the time in one sentence" placeholder="每天晚上八点 / 工作日早上 9:00 / 每周一三五 20:00 / 每月 1 号 9:00 / 纽约时间早上 9 点" data-en-ph="Every day at 8pm / Weekdays at 9:00 / Mon Wed Fri 20:00 / Monthly on the 1st at 9:00 / 9am New York time">
         <button type="button" id="e-nl-parse" data-en="Parse">解析</button>
       </div>
     </div>
@@ -364,6 +364,7 @@ ${ZEUS_FAVICON_LINK}
       <label data-en="Repeat">重复</label>
       <div class="days">
         <button type="button" class="day" id="e-daily" aria-pressed="true" data-en="Daily">每天</button>
+        <button type="button" class="day" id="e-monthly" aria-pressed="false" data-en="Monthly">每月</button>
         <button type="button" class="day" data-day="1" data-en="Mon">一</button>
         <button type="button" class="day" data-day="2" data-en="Tue">二</button>
         <button type="button" class="day" data-day="3" data-en="Wed">三</button>
@@ -372,6 +373,42 @@ ${ZEUS_FAVICON_LINK}
         <button type="button" class="day" data-day="6" data-en="Sat">六</button>
         <button type="button" class="day" data-day="7" data-en="Sun">日</button>
       </div>
+    </div>
+    <div class="field" id="e-dom-field" hidden>
+      <label for="e-dom" data-en="Day of month">每月几号</label>
+      <select id="e-dom">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+          <option value="8">8</option>
+          <option value="9">9</option>
+          <option value="10">10</option>
+          <option value="11">11</option>
+          <option value="12">12</option>
+          <option value="13">13</option>
+          <option value="14">14</option>
+          <option value="15">15</option>
+          <option value="16">16</option>
+          <option value="17">17</option>
+          <option value="18">18</option>
+          <option value="19">19</option>
+          <option value="20">20</option>
+          <option value="21">21</option>
+          <option value="22">22</option>
+          <option value="23">23</option>
+          <option value="24">24</option>
+          <option value="25">25</option>
+          <option value="26">26</option>
+          <option value="27">27</option>
+          <option value="28">28</option>
+          <option value="29">29</option>
+          <option value="30">30</option>
+          <option value="31">31</option>
+      </select>
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="e-holidays"> <span data-en="Skip Chinese public holidays (follows the State Council calendar: no run on holidays, runs on make-up workdays)">跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</span></label>

@@ -1,6 +1,6 @@
 # Scheduled 6.6 列表待投递徽标与轮询迭代记录（2026-12-25）
 
-状态：已完成（本地 `dev`，未 push / 未发版）
+状态：已完成并已随 PR #277 合入 main（2026-12-25）
 关联：`handoff.md` P4-39；设计稿 `docs/design-scheduled-triggers.md` §9.9；前置 6.5 见 `docs/iteration/2026-12-25-scheduled-delivery-cancel.md`
 
 ## 1. 起点与选题
@@ -38,4 +38,6 @@
 - **重建与重启**：Node v22.23.4 `npm run build`；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 76820 → 29930。`/healthz` `/supervisor` `/board` `/scheduled` 均 200。
 - **控制台 HTML**：`/scheduled` 下发的 HTML 含 `badge pending`、`Number(p.pendingDeliveries || 0) > 0`、「待投递 」。
 - **列表响应**：带 operator bearer 的 `GET /api/v1/scheduled-prompts` 返回 1 条任务，`pendingDeliveries: 0`（整数），即列表响应已带该字段。
-- **提交**：`238a8f6 feat(scheduled): badge pending deliveries in list`（feat 代码+测试）；本记录、设计稿 §9.9 与 handoff 回填见紧随的 docs 提交。**未 push、未发版；下一次发版随 `dev → main` PR 进 main。**
+- **提交**：`238a8f6 feat(scheduled): badge pending deliveries in list`（feat 代码+测试）；本记录、设计稿 §9.9 与 handoff 回填走 docs 提交 `f0c21fd`。
+- **合并**：`dev → main` PR [#277](https://github.com/bayernjf/zeus/pull/277) 用 merge commit `fed2374` 合入（2026-12-25T11:04:48Z）；PR CI run `51774466021` / `51774488257` 均 success（18/18 pass）；main CI run `51774970326` **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.6-merge-20261225.sqlite`（integrity ok）+ `.env`（0600）→ Node v22.23.4 重建 dist → `launchctl kickstart -k`（PID 29930 → 66626）→ 四页 200；`/scheduled` 含 `badge pending` 与新轮询条件；带 bearer 的 `GET /api/v1/scheduled-prompts` 返回 `pendingDeliveries: 0`（整数）。本次发布后回填为本地提交（未 push）。

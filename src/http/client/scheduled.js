@@ -11,6 +11,7 @@
  * @property {number} [hourLocal]
  * @property {number} [minuteLocal]
  * @property {number[]} [weekdays]
+ * @property {number} [dayOfMonth]
  * @property {string} timezone
  * @property {boolean} [skipHolidays]
  * @property {string} [group]
@@ -93,7 +94,7 @@
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   /**
-   * @type {{ prompts: ScheduledPrompt[]; runtimes: string[]; events: Array<{ name: string; label: string; description?: string }>; runs: ScheduledRun[]; orgs: Array<{ id: string; name?: string; code?: string }>; orgId: string; editingId: string | null; days: number[]; daily: boolean; groupFilter: string; tagFilter: string; seen: Record<string, string>; historyId: string | null; currentOutput: string; currentPromptId: string | null; currentRunId: string | null }}
+   * @type {{ prompts: ScheduledPrompt[]; runtimes: string[]; events: Array<{ name: string; label: string; description?: string }>; runs: ScheduledRun[]; orgs: Array<{ id: string; name?: string; code?: string }>; orgId: string; editingId: string | null; days: number[]; daily: boolean; monthly: boolean; groupFilter: string; tagFilter: string; seen: Record<string, string>; historyId: string | null; currentOutput: string; currentPromptId: string | null; currentRunId: string | null }}
    */
 var state = {
     prompts: [],
@@ -105,6 +106,7 @@ var state = {
     editingId: null,
     days: [],
     daily: true,
+    monthly: false,
     groupFilter: '',
     tagFilter: '',
     seen: {},
@@ -321,9 +323,14 @@ var confirmResolve = null;
     var mm = String(p.minuteLocal).padStart(2, '0');
     var days = p.weekdays || [];
     var weekdays = pageLang === 'en' ? ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : WEEK;
-    var base = !days.length
-      ? T('每天 ', 'Daily ') + hh + ':' + mm
-      : days.map(function (d) { return weekdays[d]; }).join('/') + ' ' + hh + ':' + mm;
+    var base;
+    if (p.dayOfMonth) {
+      base = T('每月 ', 'Monthly ') + p.dayOfMonth + T(' 号 ', ' ') + hh + ':' + mm;
+    } else {
+      base = !days.length
+        ? T('每天 ', 'Daily ') + hh + ':' + mm
+        : days.map(function (d) { return weekdays[d]; }).join('/') + ' ' + hh + ':' + mm;
+    }
     return p.skipHolidays ? base + T(' · 跳过法定节假日', ' · skips public holidays') : base;
   }
   /**
@@ -654,11 +661,15 @@ var runningPoll = null;
   function syncDayButtons() {
     var daily = document.getElementById('e-daily');
     daily.setAttribute('aria-pressed', state.daily ? 'true' : 'false');
+    var monthly = document.getElementById('e-monthly');
+    monthly.setAttribute('aria-pressed', state.monthly ? 'true' : 'false');
+    var domField = document.getElementById('e-dom-field');
+    if (domField) domField.hidden = !state.monthly;
     var chips = document.querySelectorAll('.day[data-day]');
     for (var i = 0; i < chips.length; i++) {
       var chip = /** @type {Element} */ (chips[i]);
       var day = Number(chip.getAttribute('data-day'));
-      chip.setAttribute('aria-pressed', (!state.daily && state.days.indexOf(day) >= 0) ? 'true' : 'false');
+      chip.setAttribute('aria-pressed', (!state.daily && !state.monthly && state.days.indexOf(day) >= 0) ? 'true' : 'false');
     }
   }
 
@@ -672,6 +683,8 @@ var runningPoll = null;
       time: document.getElementById('e-time').value,
       tz: document.getElementById('e-tz').value,
       days: state.daily ? [] : state.days.slice(),
+      monthly: state.monthly,
+      dom: document.getElementById('e-dom').value,
       holidays: document.getElementById('e-holidays').checked,
       trigger: document.getElementById('e-trigger').value,
       event: document.getElementById('e-event').value,
@@ -725,8 +738,10 @@ var runningPoll = null;
     document.getElementById('e-group').value = prompt && prompt.group ? prompt.group : '';
     document.getElementById('e-tags').value = prompt && prompt.tags ? prompt.tags.join(', ') : '';
     document.getElementById('e-holidays').checked = !!(prompt && prompt.skipHolidays);
+    state.monthly = !!(prompt && prompt.dayOfMonth);
+    document.getElementById('e-dom').value = String((prompt && prompt.dayOfMonth) || 1);
     state.days = prompt && prompt.weekdays ? prompt.weekdays.slice() : [];
-    state.daily = state.days.length === 0;
+    state.daily = !state.monthly && state.days.length === 0;
     syncDayButtons();
     // Trigger model v2: schedule keeps the clock, event waits for an event,
     // webhook waits for an inbound authenticated request.
@@ -783,6 +798,7 @@ var runningPoll = null;
     var kind = triggerValue === 'event' ? 'event' : triggerValue === 'webhook' ? 'webhook' : 'schedule';
     var time = document.getElementById('e-time').value || '20:00';
     var parts = time.split(':');
+    var domValue = Number(document.getElementById('e-dom').value);
     var body = {
       organizationId: state.orgId || undefined,
       name: name,
@@ -795,7 +811,8 @@ var runningPoll = null;
       hourLocal: Number(parts[0]),
       minuteLocal: Number(parts[1]),
       timezone: document.getElementById('e-tz').value,
-      weekdays: state.daily ? [] : state.days.slice(),
+      weekdays: state.daily || state.monthly ? [] : state.days.slice(),
+      dayOfMonth: state.monthly ? domValue : null,
       group: document.getElementById('e-group').value.trim(),
       tags: parseTagsInput(document.getElementById('e-tags').value),
       skipHolidays: document.getElementById('e-holidays').checked
@@ -804,7 +821,8 @@ var runningPoll = null;
     if (!name) { setEditorError(T('名称不能为空', 'Name is required'), 'e-name'); return; }
     if (!prompt) { setEditorError(T('指令不能为空', 'Instruction is required'), 'e-prompt'); return; }
     if (kind === 'event' && !body.eventName) { setEditorError(T('请选择事件', 'Pick an event'), 'e-event'); return; }
-    if (kind === 'schedule' && !state.daily && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
+    if (kind === 'schedule' && !state.daily && !state.monthly && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
+    if (kind === 'schedule' && state.monthly && !(domValue >= 1 && domValue <= 31)) { setEditorError(T('每月几号要在 1–31 之间', 'Day of month must be between 1 and 31'), 'e-dom'); return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
     var request = state.editingId
@@ -1461,7 +1479,12 @@ var para = [];
           var hh = String(parsed.hourLocal).padStart(2, '0');
           var mm = String(parsed.minuteLocal).padStart(2, '0');
           document.getElementById('e-time').value = hh + ':' + mm;
-          if (parsed.weekdays && parsed.weekdays.length) {
+          state.monthly = !!parsed.dayOfMonth;
+          if (parsed.dayOfMonth) {
+            document.getElementById('e-dom').value = String(parsed.dayOfMonth);
+            state.daily = false;
+            state.days = [];
+          } else if (parsed.weekdays && parsed.weekdays.length) {
             state.daily = false;
             state.days = parsed.weekdays.slice();
           } else {
@@ -1480,22 +1503,27 @@ var para = [];
             tzSel.value = parsed.timezone;
           }
           document.getElementById('e-holidays').checked = !!parsed.skipHolidays;
-          toast(T('已识别：', 'Parsed: ') + (parsed.weekdays && parsed.weekdays.length
-            ? parsed.weekdays.map(/** @param {number} d */ function (d) { return WEEK[d]; }).join('/')
-            : T('每天', 'Daily')) + ' ' + hh + ':' + mm +
+          toast(T('已识别：', 'Parsed: ') + (parsed.dayOfMonth
+            ? T('每月 ', 'Monthly ') + parsed.dayOfMonth + T(' 号', '')
+            : parsed.weekdays && parsed.weekdays.length
+              ? parsed.weekdays.map(/** @param {number} d */ function (d) { return WEEK[d]; }).join('/')
+              : T('每天', 'Daily')) + ' ' + hh + ':' + mm +
             (parsed.timezone ? ' · ' + parsed.timezone : '') +
             (parsed.skipHolidays ? T(' · 跳过法定节假日', ' · skips public holidays') : ''));
         })
         .catch(function (error) { toast(error.message, true); });
     });
     document.getElementById('e-daily').addEventListener('click', function () {
-      state.daily = true; state.days = []; syncDayButtons();
+      state.daily = true; state.monthly = false; state.days = []; syncDayButtons();
+    });
+    document.getElementById('e-monthly').addEventListener('click', function () {
+      state.monthly = true; state.daily = false; state.days = []; syncDayButtons();
     });
     var chips = document.querySelectorAll('.day[data-day]');
     for (var i = 0; i < chips.length; i++) {
       /** @type {Element} */ (chips[i]).addEventListener('click', /** @this {Element} */ function () {
         var day = Number(this.getAttribute('data-day'));
-        if (state.daily) { state.daily = false; state.days = []; }
+        if (state.daily || state.monthly) { state.daily = false; state.monthly = false; state.days = []; }
         var at = state.days.indexOf(day);
         if (at >= 0) state.days.splice(at, 1); else state.days.push(day);
         state.days.sort(function (a, b) { return a - b; });

@@ -697,3 +697,79 @@ describe('scheduled prompt list carries pending delivery counts (6.6)', () => {
     expect(listPrompts(store).prompts.find(row => row.id === prompt.id)?.pendingDeliveries).toBe(0);
   });
 });
+
+describe('monthly schedule over HTTP (6.7)', () => {
+  const deps = (store: MemoryScheduledPromptStore) =>
+    ({ store, fire: vi.fn(), defaultOrganizationId: 'org:test' });
+
+  it('creates a monthly prompt and ships dayOfMonth back', () => {
+    const store = new MemoryScheduledPromptStore();
+    const { reply, state } = fakeReply();
+    createScheduledPromptRoute(
+      deps(store),
+      {
+        params: {},
+        body: { name: '月报', prompt: '写月报', hourLocal: 9, minuteLocal: 0, dayOfMonth: 15 },
+      } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(201);
+    const created = state.payload as { id: string; dayOfMonth?: number; weekdays?: number[]; nextRunAt?: string };
+    expect(created.dayOfMonth).toBe(15);
+    expect(created.weekdays).toBeUndefined();
+    expect(typeof created.nextRunAt).toBe('string');
+
+    const listed = fakeReply();
+    listScheduledPromptsRoute(deps(store), { query: {} } as never, listed.reply as never);
+    const rows = (listed.state.payload as { prompts: Array<{ id: string; dayOfMonth?: number }> }).prompts;
+    expect(rows.find(row => row.id === created.id)?.dayOfMonth).toBe(15);
+  });
+
+  it('refuses dayOfMonth combined with weekdays and lets a patch clear it', () => {
+    const store = new MemoryScheduledPromptStore();
+    const created = store.create(
+      { organizationId: 'org:test', name: '月报', prompt: '写月报', hourLocal: 9, minuteLocal: 0, dayOfMonth: 15 },
+      new Date('2026-12-01T00:00:00Z'),
+    );
+
+    const bad = fakeReply();
+    patchScheduledPromptRoute(
+      deps(store),
+      { params: { id: created.id }, body: { weekdays: [1] } } as never,
+      bad.reply as never,
+    );
+    expect(bad.state.status).toBe(400);
+    expect((bad.state.payload as { code?: string }).code).toBe('VALIDATION_FAILED');
+
+    const badCreate = fakeReply();
+    createScheduledPromptRoute(
+      deps(store),
+      {
+        params: {},
+        body: { name: '月报', prompt: '写月报', hourLocal: 9, minuteLocal: 0, dayOfMonth: 32 },
+      } as never,
+      badCreate.reply as never,
+    );
+    expect(badCreate.state.status).toBe(400);
+
+    const cleared = fakeReply();
+    patchScheduledPromptRoute(
+      deps(store),
+      { params: { id: created.id }, body: { dayOfMonth: null } } as never,
+      cleared.reply as never,
+    );
+    expect(cleared.state.status).toBe(200);
+    expect((cleared.state.payload as { dayOfMonth?: number }).dayOfMonth).toBeUndefined();
+  });
+
+  it('returns dayOfMonth from the one-sentence parser', () => {
+    const { reply, state } = fakeReply();
+    parseScheduledPromptTextRoute(
+      deps(new MemoryScheduledPromptStore()),
+      { params: {}, body: { text: '每月 1 号 09:00' } } as never,
+      reply as never,
+    );
+    expect(state.status).toBe(200);
+    expect(state.payload).toMatchObject({ hourLocal: 9, minuteLocal: 0, dayOfMonth: 1 });
+  });
+});
