@@ -87,7 +87,7 @@
 | P4-45 | P2 结构债：`chat-turn-service.ts` 按职责拆分 + `board-page.ts` 内联 CSS 片段化 | done | p2 | self | 已随 PR #282 合入 main（merge `37cacf8`，main CI run `51793535064` 9/9 全绿）；本机 8787 已重启（PID 37655→41621）验证 | `chat-turn-service.ts` 1839 → 1303 行：拆出 `chat-turn-contracts.ts`（285 行：常量 / 依赖与结果类型 / 错误类 / `performFsRequest`，原模块 re-export 保持兼容）、`chat-turn-permissions.ts`（234 行：`ChatPermissionBook` 权限卡账本 + 会话授权 + TTL 定时器）、`chat-turn-generation.ts`（178 行：`planAcpGeneration` 等 ACP 会话规划纯函数）；`board-page.ts` 588 → 188 行，内联 CSS 移入 `board-page-style.ts`（410 行，`BOARD_PAGE_HTML` 输出字节不变）；无行为变化、lint 0 error / 1394 warning 持平；架构文档 v1.7 | 2026-12-25 |
 | P4-46 | 6.12 Apollo 控制面/DAG 休眠面开关化（`ZEUS_APOLLO_CONTROL=1` 才挂） | done | p2 | self | 已随 PR #283 合入 main（merge `9482b45`，main CI run `51796879685` 9/9 全绿）；本机 8787 已重启（PID 41621→98817）验证 | `src/http/serve.ts`：roles/teams/profiles + `TaskLifecycleService` 装配收进 `ZEUS_APOLLO_CONTROL=1`（默认关；日志 dormant face not mounted / assembled）；`src/http/server.ts`：`/api/v1/apollo/repos` 与 `/api/v1/apollo/runtimes` 两个页面读函数移出控制面块常挂；`apollo-control-v1.ts` 两读函数去掉未用 stores 参数；其余 49 条（tasks/runs/metrics 29 + roles/teams/profiles/role-templates 20）默认不挂；无新路由（静态普查 240）、无迁移；新 `tests/apollo-dormant-face.test.ts` 3 例；`docs/deferred-items.md` 锚点重钉 1366→1376 | 2026-12-25 |
 | P4-47 | 6.13 定时任务连续失败升级（`scheduled.failure-escalation` + /scheduled 徽标） | done | p2 | self | 已随 PR #284 合入 main（merge `935f574`，main CI run `51801016696` 9/9 全绿）；本机 8787 已重启（PID 98817→39454）验证 | 新 `src/core/org/scheduled-failure-escalation.ts`（阈值 3；newest-first 只数开头 `failed`、遇 `done`/`running` 停；只在 `streak.length === threshold` 时返回 payload；投递键 `scheduled:<firstFailedRunId>:failure-escalation`）；`ScheduledRunNotifier` 加 `listRuns`/`escalationThreshold`，失败结算后读历史、满阈值再推一条 `scheduled.failure-escalation`（fail-soft，不改变 per-run 的 `scheduled.run`）；`serve.ts` 装配 `listRuns: promptId => scheduledStore.listRuns(promptId)`；列表路由每 prompt 带 `consecutiveFailures`（0 缺省）+ 顶层 `failureEscalationThreshold`；`scheduled.js` 达阈值显示 `.badge.failing`「连续失败 N 次」/「Failed ×N」；无新路由（240）、无迁移、无新 env；新测试 12 + 通知器 +6 + HTTP +2 | 2026-12-25 |
-| P4-48 | 6.14 两套定时边界澄清（`ScheduledPromptRunner` vs `CronOrgScheduler`） | done | p3 | self | dev 已落码（待指令开 PR 与发布）；全量 370 文件 / 4071 项绿 | 设计稿 §9.16 边界表（入口/存储/触发/触发后/结果面/幂等键/活库现状：`org_goals` 0 行、`scheduled_prompts` 1 行）；`/scheduled` 导语补 zh+en 边界说明（不写对方路由字面量，避免被 operator-surface-coverage 误判）；两调度器头注释互指 §9.16；handoff P4-01 历史段补后注（P4-03 已改成 prompt 不建卡）；`scheduled-trigger-console.test.ts` +1 边界用例；无新路由（240）、无迁移、无新 env | 2026-12-25 |
+| P4-48 | 6.14 两套定时边界澄清（`ScheduledPromptRunner` vs `CronOrgScheduler`） | done | p3 | self | 已随 PR #285 合入 main（merge `7019d11`，main CI run `51808265610` 9/9 全绿）；本机 8787 已重启（PID 39454→99144）验证 | 设计稿 §9.16 边界表（入口/存储/触发/触发后/结果面/幂等键/活库现状：`org_goals` 0 行、`scheduled_prompts` 1 行）；`/scheduled` 导语补 zh+en 边界说明（不写对方路由字面量，避免被 operator-surface-coverage 误判）；两调度器头注释互指 §9.16；handoff P4-01 历史段补后注（P4-03 已改成 prompt 不建卡）；`scheduled-trigger-console.test.ts` +1 边界用例；无新路由（240）、无迁移、无新 env | 2026-12-25 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -186,7 +186,7 @@
 
 
 
-## 2026-12-25 6.14 两套定时边界澄清（P4-48，已落码于 dev，待开 PR）
+## 2026-12-25 6.14 两套定时边界澄清（P4-48，已随 PR #285 合入 main 并验证）
 
 - **起点**：仓库里 `ScheduledPromptRunner`（`/scheduled` 控制台：直接 spawn 运行时出答案、不建卡不过门）与 `CronOrgScheduler`（F5.2：扫 `org_goals` 按 UTC 窗口建 org task、走派单与门禁、只有 API 无控制台）并存，文档/页面/注释都没有一处把边界讲清；P4-01 历史段还写着「定时任务要产出可读可审的看板卡」（P4-03 已推翻）。
 - **改了什么**：
@@ -197,7 +197,9 @@
   - 测试：`tests/scheduled-trigger-console.test.ts` +1（导语含边界说明、且不含 `/api/v1/org/goals` 字面量——operator-surface-coverage 会把页面里的该路径判成控制台驱动写路由）。
 - **没做**：不合并两套、不迁移 goal、不删 `CronOrgScheduler`、不加开关；无新路由（普查 240）、无迁移、无新 env。
 - **验证**：定向 `scheduled-trigger-console` +1（26）、`operator-surface-coverage` 全绿、`scheduling/` 2 文件 13 例绿；全量 370 文件 / 4071 项绿（+1 项）；typecheck / build 过；lint 0 errors / 1394 warnings；doc-consistency 18/18、doc:anchors 0 漂移；活基线 4070/370 → 4071/370。
-- **提交**：feat + docs 本地提交（未 push、未开 PR）。
+- **提交**：`0443710 docs(handoff): record PR #284 merge and restart`（6.13 回填）、`eeaa5d5 feat(scheduled): clarify the goal-vs-prompt boundary`、`c8ac81d docs: record 6.14 scheduler boundary clarification`。
+- **合并**：`dev → main` PR [#285](https://github.com/bayernjf/zeus/pull/285) 用 merge commit `7019d11` 合入（2026-12-25T15:37:11Z）；PR CI run `51807727929`（push）与 `51807759276`（pull_request）均 success（18/18 pass）；main CI run [51808265610](https://github.com/bayernjf/zeus/actions/runs/51808265610) **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.14-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 39454 → 99144）→ `/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/scheduled` HTML 含新导语（zh `两者互不相通` ×1、en `API-only, no console` ×1）且不含 `/api/v1/org/goals` 字面量（×0）；boot 日志 15:41:05 `org-scheduler assembled` + `listening`、无 error/warn。
 
 ## 2026-12-25 6.13 定时任务连续失败升级（P4-47，已随 PR #284 合入 main 并验证）
 
@@ -1755,7 +1757,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-25 | **6.14 两套定时边界澄清（P4-48）**：设计稿 §9.16 对比 `ScheduledPromptRunner`（/scheduled，直接出答案不过门）vs `CronOrgScheduler`（`org_goals` 仅 API、建 org task 走派单与门禁；活库 0 行）；`/scheduled` 导语补边界说明（zh+en，不写路由字面量）；两调度器头注释互指；P4-01 历史段补后注；+1 边界用例；无新路由 / 无迁移 / 无 env；全量 370 文件 / 4071 项绿（活基线 4071/370 同步）；迭代记录 `docs/iteration/2026-12-25-scheduler-semantics.md`；已落码于 dev |
+| 2026-12-25 | **6.14 两套定时边界澄清（P4-48）**：设计稿 §9.16 对比 `ScheduledPromptRunner`（/scheduled，直接出答案不过门）vs `CronOrgScheduler`（`org_goals` 仅 API、建 org task 走派单与门禁；活库 0 行）；`/scheduled` 导语补边界说明（zh+en，不写路由字面量）；两调度器头注释互指；P4-01 历史段补后注；+1 边界用例；无新路由 / 无迁移 / 无 env；全量 370 文件 / 4071 项绿（活基线 4071/370 同步）；迭代记录 `docs/iteration/2026-12-25-scheduler-semantics.md`；PR #285 合并 `7019d11`（PR CI 18/18、main CI `51808265610` 9/9），8787 重启 PID 39454→99144 |
 | 2026-12-25 | **6.13 定时任务连续失败升级（P4-47）**：连续 3 次 run 失败在 `scheduled.run` 之外再推 `scheduled.failure-escalation`（每段 streak 一次、按首条失败 run id 幂等）；列表带 `consecutiveFailures` + `failureEscalationThreshold`，`/scheduled` 行达阈值显示「连续失败 N 次」徽标；无新路由 / 无迁移 / 无 env；新测试 12 + 通知器 +6 + HTTP +2；全量 370 文件 / 4070 项绿（活基线 4070/370 六处同步）；设计稿 §9.15（feature-inventory v1.28）、迭代记录 `docs/iteration/2026-12-25-scheduled-failure-escalation.md`；PR #284 合并 `935f574`（PR CI 18/18、main CI `51801016696` 9/9），8787 重启 PID 98817→39454 |
 | 2026-12-25 | **6.12 Apollo 控制面/DAG 休眠面开关化（P4-46）**：`ZEUS_APOLLO_CONTROL=1` 才装配 roles/teams/profiles 与 `TaskLifecycleService`（默认不挂 49 条路由）；`/api/v1/apollo/repos`、`/api/v1/apollo/runtimes` 常挂；无新路由 / 无迁移；新 `tests/apollo-dormant-face.test.ts` 3 例；全量 369 文件 / 4050 项绿（活基线 4050/369 六处同步）；设计稿无（架构图 v1.8、feature-inventory v1.27）、迭代记录 `docs/iteration/2026-12-25-apollo-dormant-switch.md`；PR #283 合并 `9482b45`（PR CI 18/18、main CI `51796879685` 9/9），8787 重启 PID 41621→98817，冒烟去竞态修 `82cb94b` |
 | 2026-12-25 | **项目文档基线刷新**：`feature-inventory` v1.25 → **v1.26**（6.7–6.11 摘要：定时任务三类时间规则 + 6.10 跑完通知 + 6.11 E2E/拆分）、`docs/README` 场景地图补定时任务设计稿入口并同步 v1.26 行、handoff Project documents 两条索引同步（架构图 v1.7 / 设计稿 6.3–6.11 / feature-inventory v1.26）；活基线 **3335/313 → 4047/368** 在 handoff（篇首、Current state、代码索引行）、`README.md`（gate 块与证据句）、`docs/pre-launch-checklist.md`（判定行与 §F-3）六处同步 |
