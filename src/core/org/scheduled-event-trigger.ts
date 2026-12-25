@@ -244,6 +244,11 @@ export class ScheduledEventTrigger {
           eventKey: key,
           reason: current.lastError ?? 'delivery dropped',
         });
+      } else if (current.status === 'cancelled') {
+        // The operator cancelled this delivery while handle() was awaiting the
+        // drain (6.5). It is no longer queued, so none of the result buckets
+        // apply: not fired, not failed, not waiting.
+        continue;
       } else {
         result.queued.push({
           id: entry.prompt.id,

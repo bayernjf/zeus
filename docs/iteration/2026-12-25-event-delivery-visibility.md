@@ -1,6 +1,6 @@
 # Scheduled 6.4 事件投递可见性迭代记录（2026-12-25）
 
-状态：代码、测试、文档已完成（本地提交 `6d0f8f1` + 本文档提交；未 push，随下一班发布）
+状态：已完成（PR #275 已合入 main `c057f2d`，本机 8787 已重启验证）
 关联：`handoff.md` P4-37；设计稿 `docs/design-scheduled-triggers.md` §9.7；前置 6.3 见 `docs/iteration/2026-12-25-inline-client-scripts-and-6-3.md`
 
 ## 1. 起点与选题
@@ -33,7 +33,9 @@
 - [x] 备份 `~/000mycodes-backups/zeus/zeus-pre-6.4-p4-37-20261225.sqlite`（`integrity_check` = ok）→ `launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`（PID 97928 → 68984）。
 - [x] 探测：`/healthz`、`/supervisor`、`/board`、`/scheduled` 均 200；`/scheduled` HTML 含 `事件投递` / `renderDeliveries`；`GET /api/v1/scheduled-prompts/sp-mxnizbj5-0001/runs` 响应键 = `['deliveries','pendingDeliveries','runs']`（runs 15、deliveries 0、pendingDeliveries 0；库中 `scheduled_event_deliveries` 0 行，符合当前无事件任务）。
 
-## 5. 待发布
+## 5. 发布记录（已完成）
 
-- [ ] 推 `origin/dev`（本地已累计 `19819ab` 发布回填 + `6d0f8f1` 6.4 代码 + 本次 docs 提交，均未 push）
-- [ ] 开 `dev → main` PR，CI 全绿后 merge commit 合并并确认 main CI 绿
+- [x] 推 `origin/dev`（`19819ab` + `6d0f8f1` + `ee742fb`）→ 开 `dev → main` PR [#275](https://github.com/bayernjf/zeus/pull/275)；CI run `51764342563`（push）与 `51764363507`（pull_request）均 success（18/18 pass）。
+- [x] PR #275 用 merge commit `c057f2d` 合入 main（2026-12-25T09:46:31Z）；main CI run [51765341973](https://github.com/bayernjf/zeus/actions/runs/51765341973) **9/9 success**。
+- [x] 合并后本机：备份 `~/000mycodes-backups/zeus/zeus-pre-6.4-merge-20261225.sqlite`（integrity ok）+ `.env` → Node v22.23.4 重建 dist → `launchctl kickstart -k`（PID 68984 → 1779）→ `/healthz` `/supervisor` `/board` `/scheduled` 200，runs 响应键 `deliveries`/`pendingDeliveries`/`runs`，`/scheduled` 含 `renderDeliveries`。
+- [x] 发布后回填（handoff P4-37 / 本记录 §5 / Recent changes）本地提交（未 push）。

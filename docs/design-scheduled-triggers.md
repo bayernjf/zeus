@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -389,5 +389,22 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **视图字段**：`{ id, eventKey, eventName, summary?, status, attempts, enqueuedAt, notBefore, settledAt?, lastError? }`；`event_json` 原始对象（`details` / `organizationId`）不下发，`summary` 只取事件的一行摘要。
 - **控制台 `/scheduled`**：运行历史抽屉在 run 列表上方渲染「事件投递」区（有投递才出现）：状态徽标 `queued 排队中 / running 运行中 / done 已完成 / failed 失败 / dropped 已丢弃`，事件标签 + 摘要 + 入队时间；`queued` 行显示 `notBefore`（最早可执行时间，即节流 / 忙退避）；`attempts > 0` 显示尝试次数；有 `lastError` 显示错误（dropped 的上限原因、failed 的错误）。「未完成 N」来自 `pendingDeliveries`。
 - **丢弃日志**：`serve.ts` 看板状态回调在 `eventTrigger.handle(event)` 返回 `dropped.length > 0` 时写一条 `scheduled-event` warn 日志（`event`、`card`、`dropped: [{ promptId, eventKey, reason }]`），不再只是表里的静默行。
-- **明确不做**：不加新 HTTP 路由；不做「从界面取消 / 重放投递」的写操作（重跑仍走既有手动运行入口）；不改 webhook 入站契约与投递终态对齐规则。
+- **明确不做**：不加新 HTTP 路由；不做「从界面取消 / 重放投递」的写操作（重跑仍走既有手动运行入口）；不改 webhook 入站契约与投递终态对齐规则。（「取消排队投递」已在 6.5 补上，见 §9.8；重放仍不做。）
+
+### 9.8 取消排队投递（P4-38 / 6.5，2026-12-25）
+
+6.4 让操作者看见了队列，但看见之后只能干等，或者把整个任务停用（连以后的新事件一起停）。6.5 补上**取消**这条写操作：只取消还在排队的投递（`queued`），不打断正在跑的 runtime，也不改 9.4 的投递状态机与入队/去重语义。
+
+- **新增终态 `cancelled`**：`SCHEDULED_EVENT_DELIVERY_STATUSES` 增加 `cancelled`（`queued | running | done | failed | dropped | cancelled`）。**无 schema 迁移**：`status` 是 TEXT、无 CHECK 约束；取消写 `settled_at = nowIso`，24h 终态清理照常生效。`countPendingEventDeliveries` 只数 `queued`+`running`，取消即腾出队列容量；`listDueEventDeliveries` / `drainPrompt` 都只看 `queued`，被取消的行永远不会被执行；`UNIQUE(prompt_id, event_key)` 不变——**取消后同一事件发生仍被去重，不会重新入队**。
+- **Store（SQLite 与 Memory 双实现）**：
+  - `cancelEventDelivery(promptId, deliveryId, nowIso): CancelEventDeliveryOutcome` → `{ kind: 'cancelled' | 'not-cancellable' | 'not-found', delivery? }`：只把属于该任务的 `queued` 行改成 `cancelled` 并写 `settled_at`；`running` / 终态行返回 `not-cancellable`；id 不存在或属于别的任务返回 `not-found`。
+  - `cancelQueuedEventDeliveries(promptId, nowIso): number`：批量只取消 `queued` 行，返回移动行数。
+  - `updateEventDelivery` 的终态集合补上 `cancelled`；`isDeliveryStatus` 认 `cancelled`（老库读回不被误判成 `queued`）。
+- **HTTP（新增 2 条路由，路由普查 238 → 240：11 公开 + 229 bearer；两条都要 `zeus:scheduled:write`）**：
+  - `POST /api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel` → 200 `{ delivery: ScheduledEventDeliveryView }`（与 6.4 投递视图同形，不下发原始 `event`）；未知任务 404 `SCHEDULED_PROMPT_NOT_FOUND`；未知投递或不属于该任务 404 `SCHEDULED_DELIVERY_NOT_FOUND`；非 `queued` 409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`（消息带当前状态）。
+  - `POST /api/v1/scheduled-prompts/:id/deliveries/cancel` → 一次取消该任务全部 `queued` 投递，200 `{ cancelled: number }`；未知任务 404。
+  - 两条都是操作者面写路由，由 `/scheduled` 控制台驱动（operator-surface 反向覆盖闸门自动纳入）。
+- **控制台 `/scheduled`**：运行历史抽屉的事件投递区里：`queued` 行尾加「取消」按钮（`data-cancel-delivery`）；有排队项时区头加「取消全部排队」按钮（`data-cancel-all`）。点击后 POST 对应路由、toast 提示并在原地重画抽屉（`loadHistory(id)` 从 `openHistory` 拆出作为刷新路径；重画把焦点按钮删掉时焦点交回抽屉关闭按钮）。`cancelled` 徽标「已取消」（虚线边框、muted 色，不当错误渲染）；`running` 行没有取消按钮。
+- **触发结果**：`handle()` 在等待 drain 期间若某条投递已被操作者取消，不归入 `queued`（fired / failed / skipped / queued / dropped 都不计）；重投同一 `eventKey` 走既有 `skipped` 去重。
+- **明确不做**：不取消 `running` 投递（不杀正在跑的 runtime 调用，运行中的 run 等它自然结束）；不做「重放 / 重试」按钮（重跑仍走手动运行入口）；不改 webhook 入站契约；不加 env、不加 `scheduled_prompts` 列。
 
