@@ -357,7 +357,6 @@ export async function listApolloTeamTasksRoute(
  * executables, so this is the machine's answer, not a static list.
  */
 export async function listApolloRuntimesRoute(
-  _stores: ApolloControlPlaneStores,
   _request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<unknown> {
@@ -374,7 +373,6 @@ export async function listApolloRuntimesRoute(
  * every card surface show "cannot load repos" while the rest of the flow worked.
  */
 export async function listApolloReposRoute(
-  _stores: ApolloControlPlaneStores,
   _request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<unknown> {

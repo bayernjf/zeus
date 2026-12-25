@@ -1299,30 +1299,40 @@ async function main(): Promise<void> {
     }
 
     // Apollo control plane: task projection/audit/export/budget over the same
-    // org task model. Roles/teams live beside the SQLite file as user-level
-    // JSON stores; without a DB there is no durable run evidence, so the API
-    // is not mounted in pure in-memory mode.
+    // org task model, plus the frozen Roles/Teams/Profiles CRUD (P3-06). The
+    // live board and org flows use /api/v1/board/* and /api/v1/org/* and never
+    // call this DAG face, so its code stays but it mounts only on request:
+    // ZEUS_APOLLO_CONTROL=1. The two read helpers the pages do call
+    // (/api/v1/apollo/repos, /api/v1/apollo/runtimes) are mounted from
+    // server.ts without these stores. Roles/teams live beside the SQLite file
+    // as user-level JSON stores; without a DB there is no durable run evidence,
+    // so the API is not mounted in pure in-memory mode either way.
+    const apolloControlEnabled = process.env.ZEUS_APOLLO_CONTROL?.trim() === '1';
     if (db && dbFile && orgService) {
-      const dataDirectory = dirname(dbFile);
-      const roles = new RoleStore(dataDirectory);
-      const teams = new TeamStore(dataDirectory, (id: string) => roles.getRole(id));
-      const profiles = new ProfileStore(dataDirectory);
-      apolloControlPlane = { roles, teams, profiles };
-      apolloTaskLifecycle = new TaskLifecycleService({
-        org: orgService,
-        runs: new SqliteApolloRunStore(db),
-        handoffs: new SqliteApolloHandoffStore(db),
-        audit: new SqliteKernelAuditStore(db),
-        roles,
-        teams,
-        profiles,
-        ...(armExecutors.apollo ? { executor: armExecutors.apollo } : {}),
-      });
-      log.info('apollo-control-plane', 'assembled', {
-        store: 'sqlite',
-        audit: 'apollo_audit_events',
-        tasks: 'org_tasks',
-      });
+      if (!apolloControlEnabled) {
+        log.info('apollo-control-plane', 'dormant face not mounted', { optIn: 'ZEUS_APOLLO_CONTROL=1' });
+      } else {
+        const dataDirectory = dirname(dbFile);
+        const roles = new RoleStore(dataDirectory);
+        const teams = new TeamStore(dataDirectory, (id: string) => roles.getRole(id));
+        const profiles = new ProfileStore(dataDirectory);
+        apolloControlPlane = { roles, teams, profiles };
+        apolloTaskLifecycle = new TaskLifecycleService({
+          org: orgService,
+          runs: new SqliteApolloRunStore(db),
+          handoffs: new SqliteApolloHandoffStore(db),
+          audit: new SqliteKernelAuditStore(db),
+          roles,
+          teams,
+          profiles,
+          ...(armExecutors.apollo ? { executor: armExecutors.apollo } : {}),
+        });
+        log.info('apollo-control-plane', 'assembled', {
+          store: 'sqlite',
+          audit: 'apollo_audit_events',
+          tasks: 'org_tasks',
+        });
+      }
     }
   }
 

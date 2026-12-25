@@ -1392,8 +1392,19 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         apolloControl.rejectApolloRunRoute(apollo, request, reply));
     }
 
-    // Apollo Roles / Teams / Profiles CRUD. These are the HTTP consumers of the
-    // stores migrated from apollo's storage-core; the stores stay authoritative.
+    // Apollo read helpers the live pages call unconditionally (board repo
+    // picker, supervisor runtime list). They never touch the control-plane
+    // stores, so they stay mounted while the dormant CRUD/DAG surface below is
+    // switched off (serve wires it only with ZEUS_APOLLO_CONTROL=1).
+    app.get('/api/v1/apollo/runtimes', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      apolloControl.listApolloRuntimesRoute(request, reply));
+
+    app.get('/api/v1/apollo/repos', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      apolloControl.listApolloReposRoute(request, reply));
+
+    // Apollo Roles / Teams / Profiles CRUD (P3-06: frozen, dormant by default in
+    // serve). These are the HTTP consumers of the stores migrated from apollo's
+    // storage-core; the stores stay authoritative when the face is mounted.
     if (deps.apolloControlPlane) {
       const stores = deps.apolloControlPlane;
       app.get('/api/v1/apollo/roles', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -1426,12 +1437,6 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         app.get('/api/v1/apollo/teams/:id/tasks', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
           apolloControl.listApolloTeamTasksRoute(stores, tasks, request, reply));
       }
-
-      app.get('/api/v1/apollo/runtimes', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        apolloControl.listApolloRuntimesRoute(stores, request, reply));
-
-      app.get('/api/v1/apollo/repos', { preHandler: requireServiceScope('zeus:board:read') }, (request: FastifyRequest, reply: FastifyReply) =>
-        apolloControl.listApolloReposRoute(stores, request, reply));
 
       app.get('/api/v1/apollo/profiles', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         apolloControl.listApolloProfilesRoute(stores, request, reply));
