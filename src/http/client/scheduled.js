@@ -34,6 +34,22 @@
  * @property {number} [durationMs]
  */
 /** @typedef {Record<string, any> & ScheduledRunShape} ScheduledRun */
+/**
+ * One event-delivery row as `GET /api/v1/scheduled-prompts/:id/runs` ships it
+ * (6.4): newest first, capped at the same window as the runs list.
+ * @typedef {object} ScheduledDeliveryShape
+ * @property {string} id
+ * @property {string} eventKey
+ * @property {string} eventName
+ * @property {string} [summary]
+ * @property {string} status
+ * @property {number} attempts
+ * @property {string} enqueuedAt
+ * @property {string} notBefore
+ * @property {string} [settledAt]
+ * @property {string} [lastError]
+ */
+/** @typedef {Record<string, any> & ScheduledDeliveryShape} ScheduledDelivery */
 
 (function () {
   /**
@@ -887,6 +903,69 @@ var runningPoll = null;
   }
 
   /**
+   * @param {string} status
+   */
+  function deliveryStatusLabel(status) {
+    if (status === 'queued') return T('排队中', 'Queued');
+    if (status === 'running') return T('运行中', 'Running');
+    if (status === 'done') return T('已完成', 'Done');
+    if (status === 'failed') return T('失败', 'Failed');
+    if (status === 'dropped') return T('已丢弃', 'Dropped');
+    return status;
+  }
+
+  /**
+   * Event delivery queue snapshot (6.4). Only event prompts have rows; without
+   * it an operator staring at "no runs yet" cannot tell a throttled queue from
+   * a failed fire or a delivery dropped at the queue cap.
+   * @param {HTMLElement} host
+   * @param {ScheduledDelivery[]} deliveries
+   * @param {string} timezone
+   * @param {number} pending
+   */
+  function renderDeliveries(host, deliveries, timezone, pending) {
+    if (!deliveries.length) return;
+    var head = document.createElement('div');
+    head.className = 'deliveries-head';
+    head.textContent = T('事件投递', 'Event deliveries') + (pending > 0 ? T(' · 未完成 ', ' · pending ') + pending : '');
+    host.append(head);
+    deliveries.forEach(function (delivery) {
+      var row = document.createElement('div');
+      row.className = 'run delivery';
+      var when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = fmtInZone(delivery.enqueuedAt, timezone);
+      var tag = document.createElement('span');
+      tag.className = 'tag d-' + delivery.status;
+      tag.textContent = deliveryStatusLabel(delivery.status);
+      row.append(when, tag);
+      var name = document.createElement('span');
+      name.className = 'd-name';
+      name.textContent = eventLabel(delivery.eventName) + (delivery.summary ? ' · ' + delivery.summary : '');
+      row.append(name);
+      if (delivery.status === 'queued' && delivery.notBefore) {
+        var due = document.createElement('span');
+        due.className = 'd-due';
+        due.textContent = T('最早 ', 'not before ') + fmtInZone(delivery.notBefore, timezone);
+        row.append(due);
+      }
+      if (delivery.attempts > 0) {
+        var tries = document.createElement('span');
+        tries.className = 'd-attempts';
+        tries.textContent = T('尝试 ', 'attempts ') + delivery.attempts;
+        row.append(tries);
+      }
+      if (delivery.lastError) {
+        var err = document.createElement('span');
+        err.className = 'err';
+        err.textContent = delivery.lastError;
+        row.append(err);
+      }
+      host.append(row);
+    });
+  }
+
+  /**
    * @param {string} id
    * @param {HTMLElement | null} [trigger]
    */
@@ -909,6 +988,8 @@ var runningPoll = null;
         state.runs = runs;
         var host = document.getElementById('h-body');
         host.textContent = '';
+        var deliveries = /** @type {ScheduledDelivery[]} */ ((body && body.deliveries) || []);
+        renderDeliveries(host, deliveries, prompt.timezone, Number((body && body.pendingDeliveries) || 0));
         if (!runs.length) {
           var none = document.createElement('div');
           none.className = 'none';

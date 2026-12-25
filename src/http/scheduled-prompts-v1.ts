@@ -8,6 +8,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type {
+  ScheduledEventDelivery,
+  ScheduledEventDeliveryStatus,
   ScheduledPromptRun,
   ScheduledPromptStore,
 } from '../core/persistence/sqlite-scheduled-prompt-store.js';
@@ -241,7 +243,49 @@ export async function runScheduledPromptRoute(
   return reply.code(202).send({ id: prompt.id, firedAt, run: outcome.run });
 }
 
-/** Newest-first run history; the UI opens it as a drawer per prompt. */
+/**
+ * One event delivery as the run-history drawer reads it (6.4).
+ *
+ * The full `event` object (details, organizationId) stays on the server; the
+ * drawer needs the event label, its one-line summary and where the delivery
+ * sits in the queue — queued (waiting on the throttle), running, done, failed
+ * or dropped (queue cap / disabled prompt).
+ */
+export interface ScheduledEventDeliveryView {
+  id: string;
+  eventKey: string;
+  eventName: string;
+  summary?: string | undefined;
+  status: ScheduledEventDeliveryStatus;
+  attempts: number;
+  enqueuedAt: string;
+  notBefore: string;
+  settledAt?: string | undefined;
+  lastError?: string | undefined;
+}
+
+function deliveryView(delivery: ScheduledEventDelivery): ScheduledEventDeliveryView {
+  return {
+    id: delivery.id,
+    eventKey: delivery.eventKey,
+    eventName: delivery.eventName,
+    ...(delivery.event.summary ? { summary: delivery.event.summary } : {}),
+    status: delivery.status,
+    attempts: delivery.attempts,
+    enqueuedAt: delivery.enqueuedAt,
+    notBefore: delivery.notBefore,
+    ...(delivery.settledAt ? { settledAt: delivery.settledAt } : {}),
+    ...(delivery.lastError ? { lastError: delivery.lastError } : {}),
+  };
+}
+
+/**
+ * Newest-first run history; the UI opens it as a drawer per prompt.
+ *
+ * 6.4: the event delivery queue snapshot rides along (recent rows in the same
+ * window as the runs list, newest first). Folding it into this response keeps
+ * the route census unchanged and gives the drawer one fetch for both.
+ */
 export function listScheduledPromptRunsRoute(
   deps: ScheduledPromptDeps,
   request: FastifyRequest,
@@ -257,7 +301,15 @@ export function listScheduledPromptRunsRoute(
   // The label and the "what to do" hint ride along with the row: the page is a
   // single inline script and cannot import the taxonomy, and duplicating seven
   // strings there guarantees they drift.
-  return reply.send({ runs: deps.store.listRuns(id, bounded).map(withFailureHelp) });
+  return reply.send({
+    runs: deps.store.listRuns(id, bounded).map(withFailureHelp),
+    deliveries: deps.store
+      .listEventDeliveries(id)
+      .slice(-bounded)
+      .reverse()
+      .map(deliveryView),
+    pendingDeliveries: deps.store.countPendingEventDeliveries(id),
+  });
 }
 
 function withFailureHelp(run: ScheduledPromptRun): ScheduledPromptRun & {
