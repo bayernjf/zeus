@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.6**（2026-12-25，在 v1.5 基础更新：`src/execution/apollo/control-plane/task-lifecycle.ts` 的流水线/DAG/并行方法群（11 个公开方法 + 运行体与 10 个私有 helper）外置为 `task-lifecycle-executor.ts`，服务侧保留 CRUD/评审/预算/导出并以 11 个委托方法转发，`normalizePipeline` 升为 public；本文行数均为现测值）
+> 状态：**现行 v1.7**（2026-12-25，在 v1.6 基础更新：`chat-turn-service.ts` 1839 → 1303 行，按职责拆出 `chat-turn-contracts.ts` / `chat-turn-permissions.ts` / `chat-turn-generation.ts`；`board-page.ts` 588 → 188 行，内联样式移入 `board-page-style.ts`；本文行数均为现测值）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -121,7 +121,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 看板 | `src/board/insight.ts` | 444 | 只读的卡片诊断、nudge 来源识别、失败归因 |
 | 看板 | `src/board/cli.ts` | 390 | `zeus board …`，一个 HTTP 客户端 |
 | 看板 | `src/http/board-v1.ts` | 539 | 路由，含审卡授权、产物下载与错误映射 |
-| 看板 | `src/http/board-page.ts` | 1997 | `/board` 单文件页面 |
+| 看板 | `src/http/board-page.ts` | 188 | `/board` 页面壳（标记）；样式在 `src/http/board-page-style.ts`（410），浏览器脚本在 `src/http/client/board.js` |
 | 执行臂 | `src/execution/apollo/executor.ts` | 482 | `ApolloOrgTaskExecutor.run`：提示词拼装、预算、等级关卡、spawn、证据、限流识别 |
 | 执行臂 | `src/execution/apollo/invoker.ts` | 135 | `planApolloRun`：提示词 → argv |
 | 执行臂 | `src/execution/apollo/host-spawn.ts` | 147 | 执行臂唯一的 `child_process` 出口：`merge`/`replace` 环境模式、独立进程组、超时回收进程组 |
@@ -175,7 +175,10 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/core/org/chat-turn-service.ts` | 1839 | `ChatTurnService`：`startTurn`（启动失败结算、员工在职校验）、ACP 会话规划、权限卡（仅 allow-once 自动应答）、停止、重试、限流处理、并发上限 |
+| `src/core/org/chat-turn-service.ts` | 1303 | `ChatTurnService`：`startTurn`（启动失败结算、员工在职校验）、停止、重试、限流 fallback 编排、并发上限；会话规划/权限卡/契约分别委托给下面三个模块 |
+| `src/core/org/chat-turn-contracts.ts` | 285 | 常量、`ChatTurnServiceDeps` 与输入/结果类型、错误类、`performFsRequest`（原服务公共符号在此 re-export） |
+| `src/core/org/chat-turn-permissions.ts` | 234 | `ChatPermissionBook`：`pendingAsks` 权限卡账本、`sessionGrants` 会话授权、TTL 定时器与 `createAsk`/`answerDetailed`/`cancelForTurn`/`clearGrants`/`hasGrant` |
+| `src/core/org/chat-turn-generation.ts` | 178 | `planAcpGeneration`（ACP session 代次规划）、`makeTurnProfileSnapshot`、`snapshotFields`、`appendReopenSystemMessage`（store 上的纯函数） |
 | `src/core/org/chat-turn-lifecycle.ts` | 396 | turn 状态机、`TurnRegistry`（单飞与取消钩子）、`reconcileInterruptedTurns` |
 | `src/core/org/acp-client.ts` | 707 | ACP v1 stdio JSON-RPC 客户端：初始化、开/载/续会话、prompt、取消、权限应答、进程组终止 |
 | `src/core/org/acp-runtime.ts` | 29 | ACP 启动命令表（`codebuddy --acp`、`doubao acp serve`）与 `isAcpRuntime` |
