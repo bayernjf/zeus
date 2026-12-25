@@ -96,6 +96,7 @@ ${ZEUS_FAVICON_LINK}
   .badge.on { color: var(--ok); border-color: var(--st-ok-line); background: color-mix(in srgb, var(--ok) 12%, transparent); }
   .badge.pause { color: var(--warn); border-color: var(--st-warn-line); background: color-mix(in srgb, var(--warn) 12%, transparent); }
   .badge.pending { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .badge.failing { color: var(--bad); border-color: var(--st-bad-line); background: color-mix(in srgb, var(--bad) 12%, transparent); }
   .row-prompt { color: var(--muted); font-size: 13px; margin: 8px 0 10px; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .row-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .row-meta b { color: var(--text); font-weight: 500; }

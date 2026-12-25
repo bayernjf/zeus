@@ -29,6 +29,10 @@ import { RUN_FAILURE_HINTS, RUN_FAILURE_LABELS, classifyRunFailure } from '../co
 import { contentDisposition, exportRunFilename, exportRunMarkdown } from '../core/org/scheduled-run-export.js';
 import type { ScheduledFireGuard } from '../core/org/scheduled-fire-guard.js';
 import type { ScheduledRunSettledHook } from '../core/org/scheduled-run-notify.js';
+import {
+  SCHEDULED_FAILURE_ESCALATION_THRESHOLD,
+  consecutiveFailureStreak,
+} from '../core/org/scheduled-failure-escalation.js';
 import type { ScheduledWebhookTrigger } from '../core/org/scheduled-webhook-trigger.js';
 
 export interface ScheduledPromptDeps {
@@ -65,6 +69,12 @@ export interface ScheduledPromptView extends ScheduledPrompt {
    * opening the run history drawer.
    */
   pendingDeliveries?: number | undefined;
+  /**
+   * 6.13: newest consecutive failed runs, shipped on the list route only and
+   * omitted while the streak is zero. The row shows a warning badge once it
+   * reaches `failureEscalationThreshold`, matching the webhook escalation.
+   */
+  consecutiveFailures?: number | undefined;
 }
 
 function view(prompt: ScheduledPrompt, now: Date = new Date()): ScheduledPromptView {
@@ -86,10 +96,15 @@ export function listScheduledPromptsRoute(
   const { organizationId } = (request.query ?? {}) as { organizationId?: string };
   const now = new Date();
   return reply.send({
-    prompts: deps.store.list(organizationId).map(prompt => ({
-      ...view(prompt, now),
-      pendingDeliveries: deps.store.countPendingEventDeliveries(prompt.id),
-    })),
+    prompts: deps.store.list(organizationId).map(prompt => {
+      const streak = consecutiveFailureStreak(deps.store.listRuns(prompt.id));
+      return {
+        ...view(prompt, now),
+        pendingDeliveries: deps.store.countPendingEventDeliveries(prompt.id),
+        ...(streak ? { consecutiveFailures: streak.length } : {}),
+      };
+    }),
+    failureEscalationThreshold: SCHEDULED_FAILURE_ESCALATION_THRESHOLD,
     runtimes: deps.runtimes?.() ?? [],
     // The event catalog travels with the list so the console can offer the
     // events that actually exist instead of hard-coding names in the page.

@@ -1,6 +1,6 @@
 # 6.12 Apollo 控制面休眠面开关化迭代记录（2026-12-25）
 
-状态：已落码于 dev（本地 feat + docs 提交，未 push、未开 PR）
+状态：已随 PR #283 合入 main 并验证（2026-12-25，merge `9482b45`，8787 PID 41621 → 98817）
 关联：`handoff.md` P4-46；架构文档 `docs/architecture-chat-org-apollo.md` v1.8；冻结决定见 `docs/design-org-model-phase3.md`（P3-06）；前置 6.11 见 `docs/iteration/2026-12-25-e2e-scheduled-and-chat-split.md`
 
 ## 1. 起点与选题
@@ -29,4 +29,13 @@
 
 ## 4. 提交
 
-- feat 与 docs 本地提交（未 push、未开 PR）。
+- `b6c20ee feat(apollo): gate dormant control-plane routes`
+- `2385623 docs: record 6.12 apollo dormant switch`
+- `82cb94b test(smoke): poll trace export after intent settles`
+
+## 5. 合并与发布（2026-12-25）
+
+- **PR CI 首跑一例失败**：push 侧 Node 26.x 的 `npm run smoke:core` 在「a settled intent appends its trace tree to the export file」失败（lines=7，缺 thisRun）。原因是 `exportSettledTrace` 在 `intent-finished` 上 fire-and-forget（`boot.ts:854`），HTTP 响应可能先于 JSONL append 返回；同批另一轮 17 项与 Node 22/24/26 三版本在该断言上均通过。修 `82cb94b`：冒烟脚本轮询导出文件 ≤3s 直到出现 settledRun，并跳过半个尾行，不再与写盘抢跑；本地 `npm run smoke:core` 50/50。
+- **合并**：`dev → main` PR [#283](https://github.com/bayernjf/zeus/pull/283) 用 merge commit `9482b45` 合入（2026-12-25T14:05:19Z）；PR CI 两轮（`51796400749` / `51796404750`）18/18 pass；main CI run [51796879685](https://github.com/bayernjf/zeus/actions/runs/51796879685) 9/9 success。
+- **备份与重启**：`~/000mycodes-backups/zeus/zeus-pre-6.12-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 41621 → 98817）。
+- **重启后探测**：`/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/api/v1/apollo/repos` 200、`/api/v1/apollo/runtimes` 200、`/api/v1/apollo/tasks` 404、`/api/v1/apollo/profiles` 404、`/api/v1/apollo/roles` 404；新 boot 日志 `apollo-control-plane dormant face not mounted`（`optIn: ZEUS_APOLLO_CONTROL=1`）。
