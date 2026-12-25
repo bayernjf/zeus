@@ -1,6 +1,6 @@
 # 内联页面脚本外置与 Scheduled 6.3 迭代记录（2026-12-25）
 
-状态：进行中（P4-35 第 1 刀完成；第 2、3 刀与 6.3 待续）
+状态：进行中（P4-35 第 1、2 刀完成；第 3 刀与 6.3 待续）
 关联：`handoff.md` P4-35 / §6.3；设计稿 `docs/design-scheduled-triggers.md`
 
 ## 1. 起点核验
@@ -43,10 +43,13 @@
   - 服务端壳 `scheduled-page.ts` 裸 `fetch` → 触发 `no-restricted-globals`。
 - 门禁（Node v22.23.4）：`npm run build` / `npm run typecheck` / `npm run lint`（0 error）/ `npm test` 全绿（365 文件、3953 项，较起点 +1 文件 +3 项）。路由普查 238 不变（相关测试在全量中通过）。
 
-### 第 2 刀：board-page（待完成）
+### 第 2 刀：board-page（已完成）
 
-- [ ] 从 `src/http/board-page.ts` 提取运行态 `<script>` 到 `src/http/client/board.js` 并做同等 JSDoc/DOM 类型收敛。
-- [ ] 壳文件移除 `CLIENT_SIDE_FETCH` 中的 `http/board-page.ts` 和 eslint 整文件豁免逻辑，`SCHEDULED_PAGE_HTML` 测试同步迁移。
+- [x] 从运行态 `BOARD_PAGE_HTML`（非模板源码，避免反斜杠转义残留）提取 2036 行 `<script>` 到 `src/http/client/board.js`；全项目严格 tsc 收敛至 0 错（初测 320 错，含 TS2339/TS7006/TS2532 等）。
+- [x] 合并 `scheduled-dom.d.ts` 为 `client-dom.d.ts`，并补 `getElementById(id: string)` 回退签名和最小 `EventTarget`/`Node` 声明；保留被测试钉住的 `event.target.closest('.card')`、`event.target.closest('[data-sort]')` 等原文子串。
+- [x] 壳文件移除 `CLIENT_SIDE_FETCH` 中的 `http/board-page.ts`；eslint 豁免块加 `src/http/client/board.js`；`ui-ux-refresh` / `operator-surface-coverage` 改读 `BOARD_PAGE_HTML`。
+- 行为保持说明：`new-btn` 点击回调里 `createReturnFocus = this` 改为直接赋 `document.getElementById('new-btn')`（click target 即该按钮，消除 `no-this-alias`）；`openers` 循环改用 `NodeList.item(oi)`（非空返回）并同步 1 条结构断言；其余下标循环改为先取局部变量判空，逻辑顺序不变。
+- 门禁：Node v22.23.4 下 build / typecheck / lint（0 error）/ 全量 test（365 文件、3954 项）全部通过。
 
 ### 第 3 刀：supervisor（待完成）
 
