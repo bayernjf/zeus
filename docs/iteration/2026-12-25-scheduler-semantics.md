@@ -1,6 +1,6 @@
 # Scheduled 6.14 两套定时边界澄清迭代记录（2026-12-25）
 
-状态：已落码于 dev（本地 feat + docs 提交，未 push、未开 PR）
+状态：已随 PR #285 合入 main 并验证（2026-12-25，merge `7019d11`，8787 PID 39454 → 99144）
 关联：`handoff.md` P4-48；设计稿 `docs/design-scheduled-triggers.md` §9.16；前序 6.13 见 `docs/iteration/2026-12-25-scheduled-failure-escalation.md`
 
 ## 1. 起点与选题
@@ -27,4 +27,12 @@
 
 ## 4. 提交
 
-- feat 与 docs 本地提交（未 push、未开 PR）。
+- `0443710 docs(handoff): record PR #284 merge and restart`（6.13 合并回填）
+- `eeaa5d5 feat(scheduled): clarify the goal-vs-prompt boundary`
+- `c8ac81d docs: record 6.14 scheduler boundary clarification`
+
+## 5. 合并与发布（2026-12-25）
+
+- **合并**：`dev → main` PR [#285](https://github.com/bayernjf/zeus/pull/285) 用 merge commit `7019d11` 合入（2026-12-25T15:37:11Z）；PR CI run `51807727929`（push）与 `51807759276`（pull_request）均 success（18/18 pass）；main CI run [51808265610](https://github.com/bayernjf/zeus/actions/runs/51808265610) 9/9 success。
+- **备份与重启**：`~/000mycodes-backups/zeus/zeus-pre-6.14-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 39454 → 99144）。
+- **重启后探测**：`/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/scheduled` HTML 含新导语（zh `两者互不相通` ×1、en `API-only, no console` ×1）且不含 `/api/v1/org/goals` 字面量（×0）；boot 日志 15:41:05 `org-scheduler assembled` + `listening`、无 error/warn。

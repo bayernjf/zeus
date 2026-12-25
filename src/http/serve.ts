@@ -456,6 +456,9 @@ async function main(): Promise<void> {
   let orgService: OrgService | undefined;
   // Phase-2 roster write surface (teams + employees); durable mode only.
   let rosterService: RosterService | undefined;
+  // Phase-3 employee skill catalog (`skill_registry` boot scan); durable mode
+  // only. Declared here so startServer can mount the console picker read face.
+  let skillCatalogStore: SqliteSkillCatalogStore | undefined;
   // T-M7-02: the assembled agent-world executor + async worker (undefined until
   // ZEUS_AGENT_WORLD_BASE_URL is configured; dispatch then stays 503-fail-closed).
   let orgExecutor: OrgTaskExecutor | undefined;
@@ -504,7 +507,6 @@ async function main(): Promise<void> {
     let recordStore: import('../core/decision-service/store.js').DecisionRecordStore;
     let orgStore: OrgStore | undefined;
     let rosterStore: SqliteRosterStore | undefined;
-    let skillCatalogStore: SqliteSkillCatalogStore | undefined;
     let db: import('node:sqlite').DatabaseSync | undefined;
     if (dbFile) {
       db = openSqlite(dbFile);
@@ -1524,6 +1526,7 @@ async function main(): Promise<void> {
     ...(orgExecutor ? { orgExecutor } : {}),
     ...(orgTaskWorker ? { orgTaskWorker } : {}),
     ...(rosterService ? { rosterService } : {}),
+    ...(skillCatalogStore ? { skillCatalog: skillCatalogStore } : {}),
     ...(boardService ? { boardService } : {}),
     ...(boardComments ? { boardComments } : {}),
     ...(scheduledPrompts ? { scheduledPrompts } : {}),

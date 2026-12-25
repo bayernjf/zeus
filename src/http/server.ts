@@ -30,7 +30,8 @@ import { addWebhookRoute, approvalRoute, createDecisionRoute, deleteWebhookRoute
 import { advanceRoute as advanceMeetingRoute, conveneRoute as conveneMeetingRoute, decideRoute as decideMeetingRoute, getMeetingRoute, listMeetingsRoute, markdownRoute as markdownMeetingRoute, openMeetingRoute, sayRoute as sayMeetingRoute } from './meetings-v1.js';
 import type { MeetingStore } from '../meeting/store.js';
 import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
-import { applyThresholdsRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
+import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
+import { applyThresholdsRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSkillCatalogRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
 import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, getBoardArtifactRoute, getBoardTaskRoute, listBoardArtifactsRoute, listBoardParticipantsRoute, listBoardTaskCommentsRoute, createBoardTaskCommentRoute, listBoardTasksRoute, moveBoardTaskRoute, patchBoardTaskRoute, rejectBoardReviewRoute, runBoardTaskRoute, syncBoardTaskRoute } from './board-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
@@ -187,6 +188,11 @@ export type HttpDeps = {
   log?: (event: string, msg?: string, fields?: Record<string, unknown>) => void;
   /** H2 (E2.2/E2.3): skill catalogue, lifecycle and team resolution. */
   skillRegistry?: SkillRegistry;
+  /**
+   * Phase-3 employee skill catalog (`skill_registry`): the `skills_json` ids
+   * the roster validator accepts. Read face for the supervisor picker.
+   */
+  skillCatalog?: { list(): SkillSourceSpec[] };
   /** H2 (E2.5): mentor-seatGranted skill transfer ledger. */
   mentorshipLedger?: MentorshipLedger;
   /** H2 (E7): MCP connector declarations, connect and revoke. */
@@ -1167,6 +1173,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listEmployeesRoute(roster, request, reply));
       app.patch('/api/v1/org/employees/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         updateEmployeeRoute(roster, request, reply));
+    }
+
+    // Phase-3 employee skill catalog: ids the profile validator accepts, so
+    // the org console offers a picker instead of free-text skill ids.
+    if (deps.skillCatalog) {
+      const skillCatalog = deps.skillCatalog;
+      app.get('/api/v1/org/skill-catalog', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        listSkillCatalogRoute(skillCatalog, request, reply));
     }
 
     // Delivery board (apollo's product face, rebased on zeus storage and the
