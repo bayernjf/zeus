@@ -16,6 +16,7 @@
  * @property {string} [group]
  * @property {string[]} [tags]
  * @property {string} [runningSince]
+ * @property {number} [pendingDeliveries]
  * @property {string} [runtime]
  */
 /** @typedef {Record<string, any> & ScheduledPromptShape} ScheduledPrompt */
@@ -552,6 +553,7 @@ var tags = {};
             '<span class="row-title">' + esc(p.name) + '</span>' +
             (p.group ? '<span class="group-badge">' + esc(p.group) + '</span>' : '') +
             '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? T('已启用', 'Enabled') : T('已暂停', 'Paused')) + '</span>' +
+            ((p.pendingDeliveries || 0) > 0 ? '<span class="badge pending" title="' + T('还有事件投递在排队或运行', 'Event deliveries still queued or running') + '">' + T('待投递 ', 'Pending ') + p.pendingDeliveries + '</span>' : '') +
           '</div>' +
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
           '<div class="row-meta">' +
@@ -602,14 +604,15 @@ var tags = {};
   function boot() { return loadPrompts(); }
 
   // A run that is working is only interesting while it works. The page polls
-  // the list while some prompt is running, so the answer appears without the
-  // operator reloading, and stops polling as soon as nothing is running.
+  // the list while some prompt is running or still has queued deliveries, so
+  // the answer and the pending badge clear without the operator reloading,
+  // and stop polling as soon as nothing is in flight.
   /**
    * @type {number | null}
    */
 var runningPoll = null;
   function syncRunningPoll() {
-    var busy = state.prompts.some(function (p) { return !!p.runningSince; });
+    var busy = state.prompts.some(function (p) { return !!p.runningSince || Number(p.pendingDeliveries || 0) > 0; });
     if (busy && runningPoll === null) {
       runningPoll = window.setTimeout(function () {
         runningPoll = null;

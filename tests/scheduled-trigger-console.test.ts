@@ -78,7 +78,7 @@ describe('scheduled console run lifecycle', () => {
 describe('scheduled console polls while a run works', () => {
   it('reloads the list while a prompt is running and stops when none is', () => {
     expect(PAGE).toContain('function syncRunningPoll()');
-    expect(PAGE).toContain("state.prompts.some(function (p) { return !!p.runningSince; })");
+    expect(PAGE).toContain("state.prompts.some(function (p) { return !!p.runningSince || Number(p.pendingDeliveries || 0) > 0; })");
     expect(PAGE).toContain('}, 3000);');
     expect(PAGE).toContain('clearTimeout(runningPoll);');
     expect(PAGE).toContain('syncRunningPoll();');
@@ -134,5 +134,13 @@ describe('scheduled console delivery cancel controls (6.5)', () => {
     expect(PAGE).toContain('return loadHistory(promptId);');
     expect(PAGE).toContain("var cancelAll = eventTarget.getAttribute('data-cancel-all');");
     expect(PAGE).toContain("var cancelId = eventTarget.getAttribute('data-cancel-delivery');");
+  });
+});
+
+describe('scheduled console list pending-deliveries badge (6.6)', () => {
+  it('shows a pending badge on a row whose deliveries are still queued or running', () => {
+    expect(PAGE).toContain("((p.pendingDeliveries || 0) > 0 ? '<span class=\"badge pending\"");
+    expect(PAGE).toContain("T('待投递 ', 'Pending ') + p.pendingDeliveries");
+    expect(PAGE).toContain('.badge.pending {');
   });
 });

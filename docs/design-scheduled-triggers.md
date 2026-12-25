@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -408,3 +408,11 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **触发结果**：`handle()` 在等待 drain 期间若某条投递已被操作者取消，不归入 `queued`（fired / failed / skipped / queued / dropped 都不计）；重投同一 `eventKey` 走既有 `skipped` 去重。
 - **明确不做**：不取消 `running` 投递（不杀正在跑的 runtime 调用，运行中的 run 等它自然结束）；不做「重放 / 重试」按钮（重跑仍走手动运行入口）；不改 webhook 入站契约；不加 env、不加 `scheduled_prompts` 列。
 
+### 9.9 列表行的待投递徽标与轮询（P4-39 / 6.6，2026-12-25）
+
+6.4/6.5 的队列可见性只做在运行历史抽屉里：不打开抽屉，就看不到某个任务还有排队的投递，也看不到队列何时排空。6.6 把这一位可见性抬到列表行，**不改任何投递语义、不加路由、无迁移**：
+
+- **列表响应**：`GET /api/v1/scheduled-prompts` 的每个 prompt 视图新增 `pendingDeliveries`（`countPendingEventDeliveries(prompt.id)`，`queued` + `running` 的计数）；单任务路由（get / create / patch）不带该字段。
+- **控制台 `/scheduled`**：`buildRow` 在启用徽标后渲染 `.badge.pending`「待投递 N / Pending N」（`(p.pendingDeliveries || 0) > 0` 才出现，title 说明「还有事件投递在排队或运行」）；CSS 用 accent 色，与 `.badge.on`/`.badge.pause` 同形。
+- **轮询**：`syncRunningPoll()` 的 `busy` 条件从 `!!p.runningSince` 扩为 `!!p.runningSince || Number(p.pendingDeliveries || 0) > 0`——有待投递时沿用既有 3s 轮询，徽标随队列排空自动消失；既没运行中也没待投递时照旧停止轮询（不新增定时器）。
+- **明确不做**：不在列表行直接取消投递（取消仍在运行历史抽屉的投递区，见 §9.8）；不改 `GET /:id/runs` 的投递视图；不加新 HTTP 路由（普查保持 240）。
