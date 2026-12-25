@@ -1,6 +1,6 @@
 # Scheduled 6.8 间隔触发（每隔 N 分钟 / 小时）迭代记录（2026-12-25）
 
-状态：已完成（本地 `dev`，未 push / 未发版）
+状态：已完成并已随 PR #279 合入 main（2026-12-25）
 关联：`handoff.md` P4-41；设计稿 `docs/design-scheduled-triggers.md` §9.11；前置 6.7 见 `docs/iteration/2026-12-25-scheduled-monthly-day.md`
 
 ## 1. 起点与选题
@@ -46,4 +46,6 @@
   - `POST /api/v1/scheduled-prompts {hourLocal:0, minuteLocal:0, intervalMinutes:15}` → 201 `intervalMinutes:15`、`nextRunAt:"2026-12-25T11:45:00.000Z"`（上海 19:45）；列表读回同值。
   - `PATCH {intervalMinutes:null, weekdays:[1]}` → 200 回到每周一；`PATCH {intervalMinutes:30, weekdays:[1]}` → 400 `VALIDATION_FAILED`（`intervalMinutes cannot be combined with weekdays or dayOfMonth`）；`PATCH {intervalMinutes:7}` → 400（`must divide a full day evenly`）。
   - `DELETE` → 204，列表回到 1 条。
-- **提交**：`e2a82e7 feat(scheduled): add interval cadence trigger`（feat 代码+测试）；本记录、设计稿 §9.11、feature-inventory 与 handoff 回填见紧随的 docs 提交。**未 push、未发版；下一次发版随 `dev → main` PR 进 main。**
+- **提交**：`e2a82e7 feat(scheduled): add interval cadence trigger`（feat 代码+测试）；本记录、设计稿 §9.11、feature-inventory 与 handoff 回填走 docs 提交 `d52c3d2`。
+- **合并**：`dev → main` PR [#279](https://github.com/bayernjf/zeus/pull/279) 用 merge commit `902d057` 合入（2026-12-25T11:51:18Z）；PR CI run `51780100569` / `51780104825` 均 success（18/18 pass）；main CI run `51780627910` **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.8-merge-20261225.sqlite`（integrity ok）+ `.env`（0600）→ Node v22.23.4 重建 dist → `launchctl kickstart -k`（PID 19824 → 55096）→ 四页 200；`/scheduled` 含 `e-interval` / `e-interval-minutes`；`schema_migrations` 0044 在；带 bearer 的 `POST /parse {"text":"每隔 30 分钟"}` → 200 `intervalMinutes:30`。本次发布后回填为本地提交（未 push）。
