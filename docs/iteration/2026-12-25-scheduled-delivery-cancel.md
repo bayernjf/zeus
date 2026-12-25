@@ -1,6 +1,6 @@
 # Scheduled 6.5 取消排队投递迭代记录（2026-12-25）
 
-状态：已完成（本地 `dev`，待发版）
+状态：已完成并已随 PR #276 合入 main（2026-12-25）
 关联：`handoff.md` P4-38；设计稿 `docs/design-scheduled-triggers.md` §9.8；前置 6.4 见 `docs/iteration/2026-12-25-event-delivery-visibility.md`
 
 ## 1. 起点与选题
@@ -50,4 +50,6 @@
   - `POST /api/v1/scheduled-prompts/:id/deliveries/sed-my2txf4d-0005/cancel` → 200 `{delivery.status: "cancelled", settledAt: "2026-12-25T10:10:15.832Z"}`；重复取消 → 409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`（当前状态 cancelled）；等过 `notBefore`（+9s）后该投递没有生成 run（runs 仍 2 条）、`pendingDeliveries: 0`。
   - 再造一轮排队后 `POST /api/v1/scheduled-prompts/:id/deliveries/cancel` → `{"cancelled":1}`，`pendingDeliveries: 0`，runs 3 条（只有立即触发的 3 张卡，排队卡 b-073 无 run）。
   - `serve.log` 仅 3 条预期的 `scheduled-event fire failed`（`no-such-runtime`），无其他异常。
-- **提交**：`437bcdc feat(scheduled): cancel queued event deliveries`（feat 代码+测试）；本记录与 handoff 回填走 docs 提交（本地 dev，未 push、未发版）。发版后回填 PR / CI / 合并 / 重启记录。
+- **提交**：`437bcdc feat(scheduled): cancel queued event deliveries`（feat 代码+测试）；本记录与 handoff 回填走 docs 提交 `87df271`。
+- **合并**：`dev → main` PR [#276](https://github.com/bayernjf/zeus/pull/276) 用 merge commit `670703a` 合入（2026-12-25T10:46:47Z）；PR CI run `51769107555` / `51769131749` 均 success（18/18 pass）；main CI run `51772803801` **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.5-merge-20261225.sqlite`（integrity ok）+ `.env` → Node v22.23.4 重建 dist → `launchctl kickstart -k`（PID 85872 → 76820）→ 四页 200、`/scheduled` 含 `data-cancel-delivery`/`data-cancel-all`；两条新 POST 无 token 401、带 bearer + 未知任务 404 `SCHEDULED_PROMPT_NOT_FOUND`。本次发布后回填为本地提交（未 push）。
