@@ -1,6 +1,6 @@
 # 组织 6.15 员工技能目录读面 + 监督台员工表单技能选择器迭代记录（2026-12-25）
 
-状态：已落码于 dev（本地 feat + docs 提交，未 push、未开 PR）
+状态：已随 PR #286 合入 main 并验证（2026-12-25，merge `6c1f9da`，8787 PID 99144 → 11934）
 关联：`handoff.md` P4-49；设计稿 `docs/design-org-model-phase3.md` §3 控制台读侧条；前序边界澄清见 `docs/iteration/2026-12-25-scheduler-semantics.md`
 
 ## 1. 起点与盘点更正
@@ -28,4 +28,12 @@
 
 ## 4. 提交
 
-- feat 与 docs 本地提交（未 push、未开 PR）。
+- `2cfaf63 docs(handoff): record PR #285 merge and restart`（6.14 合并回填）
+- `42e8712 feat(org): add employee skill catalog picker`
+- `2cfc980 docs: record 6.15 skill catalog picker`
+
+## 5. 合并与发布（2026-12-25）
+
+- **合并**：`dev → main` PR [#286](https://github.com/bayernjf/zeus/pull/286) 用 merge commit `6c1f9da` 合入（2026-12-25T17:28:12Z）；PR CI run `51821377087`（push）与 `51821411224`（pull_request）均 success（18/18 pass）；main CI run [51821935545](https://github.com/bayernjf/zeus/actions/runs/51821935545) 9/9 success。
+- **备份与重启**：`~/000mycodes-backups/zeus/zeus-pre-6.15-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 99144 → 11934）。
+- **重启后探测**：`/healthz` `/supervisor` `/board` `/scheduled` 均 200；`GET /api/v1/org/skill-catalog` 200 返回 2 条活跃技能（`apollo-board`、`docs`）且无 `instructions`/`sourceDir`；`/supervisor` HTML 含 `/api/v1/org/skill-catalog` ×1、`f.type === 'checks'` ×2、旧「技能（逗号分隔）」×0；boot 日志 17:32:39 `skill-catalog skills scanned discovered=2 errors=0` + `listening`、无 error/warn。
