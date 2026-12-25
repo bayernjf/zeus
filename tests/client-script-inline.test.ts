@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ESLint } from 'eslint';
 import { readInlineClientScript } from '../src/http/client-script.js';
 import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
+import { BOARD_PAGE_HTML } from '../src/http/board-page.js';
 
 describe('inline client script embedding', () => {
   it('serves the external scheduled script inline without adding script tags', () => {
@@ -11,12 +12,20 @@ describe('inline client script embedding', () => {
     expect(script).not.toMatch(/<\/script\b/i);
     expect(SCHEDULED_PAGE_HTML.split('<script>')).toHaveLength(2);
     expect(SCHEDULED_PAGE_HTML).toContain(script);
+
+    const boardScript = readInlineClientScript('board');
+    expect(boardScript.length).toBeGreaterThan(1000);
+    expect(boardScript).not.toMatch(/<\/script\b/i);
+    expect(BOARD_PAGE_HTML.split('<script>')).toHaveLength(2);
+    expect(BOARD_PAGE_HTML).toContain(boardScript);
   });
 
   it('keeps the checked client module free of ts-nocheck and compiles from source', () => {
-    const source = readFileSync('src/http/client/scheduled.js', 'utf8');
-    expect(source.startsWith('// @ts-check\n')).toBe(true);
-    expect(source).not.toContain('@ts-nocheck');
+    for (const name of ['scheduled', 'board']) {
+      const source = readFileSync(`src/http/client/${name}.js`, 'utf8');
+      expect(source.startsWith('// @ts-check\n')).toBe(true);
+      expect(source).not.toContain('@ts-nocheck');
+    }
   });
 
   it('fences bare fetch everywhere except the exact client script module', async () => {
@@ -33,6 +42,11 @@ describe('inline client script embedding', () => {
     expect(exempt).not.toContain('no-restricted-globals');
     expect(exempt).toContain('no-restricted-syntax');
 
+    const exemptBoard = await rulesFor('src/http/client/board.js', "fetch('/api/x');\nglobalThis.fetch('/api/x');\n");
+    expect(exemptBoard).not.toContain('no-restricted-globals');
+    expect(exemptBoard).toContain('no-restricted-syntax');
+
     expect(await rulesFor('src/http/scheduled-page.ts', "export const probe = fetch('https://example.com');\n")).toContain('no-restricted-globals');
+    expect(await rulesFor('src/http/board-page.ts', "export const probe = fetch('https://example.com');\n")).toContain('no-restricted-globals');
   });
 });

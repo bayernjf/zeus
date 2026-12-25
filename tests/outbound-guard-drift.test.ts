@@ -51,8 +51,8 @@ const BARE_CALL = /\bfetch\(/;
 // 同源 fetch 不走 Node 出站守卫。只按精确文件路径豁免，页面壳 .ts 不再整文件豁免。
 const CLIENT_SIDE_FETCH = new Set([
   join('util', 'outbound-dns.ts'),
-  join('http', 'board-page.ts'), // removed in slice 2
   join('http', 'client', 'scheduled.js'),
+  join('http', 'client', 'board.js'),
 ]);
 
 describe('P2-1 outbound guard drift fence', () => {
@@ -82,7 +82,9 @@ describe('P2-1 outbound guard drift fence', () => {
   it('keeps server page shells fenced and scans extracted browser client modules', () => {
     const walked = walk(SRC).map(file => relative(SRC, file));
     expect(CLIENT_SIDE_FETCH.has(join('http', 'scheduled-page.ts'))).toBe(false);
-        expect(walked).toContain(join('http', 'client', 'scheduled.js'));
+    expect(CLIENT_SIDE_FETCH.has(join('http', 'board-page.ts'))).toBe(false);
+    expect(walked).toContain(join('http', 'client', 'scheduled.js'));
+    expect(walked).toContain(join('http', 'client', 'board.js'));
   });
 
   it('guardedFetch stays the shared default and is exported', async () => {

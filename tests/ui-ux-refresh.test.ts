@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
+import { BOARD_PAGE_HTML } from '../src/http/board-page.js';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -13,7 +14,7 @@ import { describe, expect, it } from 'vitest';
  */
 const SUPERVISOR = readFileSync('web/supervisor/index.html', 'utf8');
 const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
-const BOARD = readFileSync('src/http/board-page.ts', 'utf8');
+const BOARD = BOARD_PAGE_HTML;
 const SCHEDULED = SCHEDULED_PAGE_HTML;
 
 function styleOf(source: string): string {
@@ -406,7 +407,7 @@ describe('mobile a11y verification follow-ups', () => {
     expect(BOARD).toContain('var createReturnFocus = null;');
     expect(BOARD).toContain('function closeCreate(restoreFocus)');
     expect(BOARD).toContain("var openers = document.querySelectorAll('.card[data-id], tr[data-id]');");
-    expect(BOARD).toContain('openers[oi].focus();');
+    expect(BOARD).toContain('openers.item(oi).focus();');
     expect(SCHEDULED).toContain('var editorReturnFocus = null;');
     expect(SCHEDULED).toContain('var historyReturnFocus = null;');
     expect(SCHEDULED).toContain('var resultReturnFocus = null;');
