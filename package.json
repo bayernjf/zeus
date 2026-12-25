@@ -53,6 +53,7 @@
     "e2e:m7": "node scripts/e2e-m7.mjs",
     "e2e:employee": "node scripts/e2e-employee.mjs",
     "e2e:chat-acp": "node scripts/e2e-chat-acp.mjs",
+    "e2e:scheduled": "node scripts/e2e-scheduled.mjs",
     "evals": "node scripts/eval-run.mjs",
     "watch:tick": "node scripts/run-watch-tick.mjs",
     "daemon": "node scripts/run-watch-tick.mjs --watch --notify",
