@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-24
+> 最近同步：2026-12-25
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -67,6 +67,12 @@
 | P4-26 | chat 保留策略节流日志 | done | p2 | self | - | 两个 chat store 加 `onTrim` 回调（裁剪真的删行才触发）；serve 接按「会话×类型」60 秒节流的 `chat-retention` 日志，量涨时可见该调哪个旋钮 | 2026-12-24 |
 | P4-27 | 入站 webhook 触发 | done | p1 | self | - | 新增第三种触发类型 `webhook` + 独立端点 `POST /api/v1/scheduled-webhooks/:promptId`（`ZEUS_SCHEDULED_WEBHOOK_TOKEN`，<24 字符按未配置处理不挂载；`X-Zeus-Scheduled-Webhook-Token` 常量时间比较）；必填 `Idempotency-Key`（1..200 ASCII）以 `window_key='webhook:<key>'` 落 `scheduled_prompt_runs` 并由迁移 0041 部分唯一索引兜底，重复 key 200 duplicate、忙 409 `SCHEDULED_PROMPT_RUNNING`（不消费 key）、停用 409 `SCHEDULED_PROMPT_DISABLED`；`composeWebhookInstruction` 独立于事件文案；控制台增加 Webhook 选项/只读地址与历史标签；不与 decision-webhooks 出站投递混用。测试 +18：新增 `scheduled-webhook-trigger.test.ts` 5、`scheduled-webhooks-http.test.ts` 7，扩展 triggers +1、exec +1、store +2、scheduled-prompts-http +1、console +1、operator-surface +1；全量 **364 文件 / 3946 项** 绿、typecheck/lint(0 error)/build/doc-consistency 18/18 过。真机（2026-12-24 17:39，重启 launchd 后）：缺 token 401、缺 key 400、首次 202、同 key 200 同 runId、真 doubao 7.5s 跑完 `trigger=webhook` 输出「webhook 已收到。」、停用 409、列表 `triggerKind=webhook`/`nextRunAt=null`、DELETE 204；临时任务与 scratch 已清理。路由 237 → **238**（11 公开 + 227 bearer）；设计稿 §八 状态已改为已落码。**控制台浏览器验收（2026-12-24 18:0x，真实 8787，Playwright）**：新建 webhook 任务 → 编辑回显只读 URL `http://127.0.0.1:8787/api/v1/scheduled-webhooks/<id>` → 调用 202 `accepted:true` → 真实 doubao 跑完 → 历史标签 `Webhook`、结果 meta `Webhook · doubao` → 清理删除；0 console/page error（临时任务与 scratch 已清） | 2026-12-24 |
 | P4-28 | 组织写面 UI（监督台组织视图） | done | p1 | self | - | 监督台「组织」从只读升级为操作者写面（页面 v1.23）：新建组织、新建/编辑团队、新建/编辑员工（状态、团队、authority、reportTo，agent 的 runtime/skills/concurrency/systemPrompt，human 的 role/contact/bio）；显式表单 + 二次确认、不做拖拽；服务端仍由 `zeus:org:write` 兜底，员工与看板 MCP 令牌无该 scope；`PATCH /api/v1/org/employees/:id` 的 `authority: null` 清空权限、空对象归一化。口径 `docs/ui-surfaces.md` §9。测试：web-supervisor-i18n 40/40、roster-service 30/30。**浏览器验收（隔离 serve:8799 + 临时 SQLite + Playwright）**：新建组织（校验非法 code 留表单、重复团队名 409 在表单内显示）→ 新建/编辑团队 → 新建 human owner → 新建 agent（doubao/docs/并发 3，scope 字段随类型显隐）→ 编辑 agent（停用/并发 4/清空技能）→ 清空 human authority，全部通过；中英切换正常，0 pageerror；临时库已清理 | 2026-12-24 |
+| P4-29 | Apollo 表格视图排序（列头点击 · 升降序 · 偏好持久化） | done | p2 | self | - | 表格 7 列列头改为可点按钮：升序 → 降序 → 第三下清除；locale 感知字符串比较（`localeCompare(localeLang(), {numeric, sensitivity:'base'})`）、状态按看板列序、更新时间按 `Date.parse`、空单元格无论升降序都沉底、同值按 ID 稳定；表头 `aria-sort` + 箭头，重渲染后焦点回到原列头；排序偏好存 `localStorage zeus_board_sort`（`initBoardUi` 里 `loadSort()` 在首次渲染前读取，`applyViewMode` 同步 `persistSort()`）。`tests/board-page-m10e.test.ts` +1（11 例）；typecheck/build/eslint 改动文件 0 error、doc-consistency 18/18、operator-surface 11/11、全量 **364 文件 / 3950 项** 绿；隔离 serve:8789 + 临时 SQLite + Playwright 18/18（排序/箭头/空值沉底/刷新持久化/点列头不弹详情/点行仍开详情/切英文标签/0 pageerror） | 2026-12-25 |
+| P4-30 | 结构债 6.2 第一刀：server.ts / task-lifecycle.ts 拆出辅助模块 | done | p2 | self | 下一刀（未立项）：createHttpServer 路由块按域外置（需先引入 ServerContext）；task-lifecycle 流水线/DAG 方法群；内联页面脚本纳入类型/lint 范围 | `src/http/server.ts` 4503→4001 行：34 个错误映射、解析与响应工具迁 `src/http/route-support.ts`（470 行），SSE `streamIntentProgress` 迁 `src/http/sse.ts`（120 行）；`task-lifecycle.ts` 2629→2168 行：类型与纯解析迁 `task-lifecycle-model.ts`（525 行）；原公共导出名由 server.ts 与 task-lifecycle.ts 重导出；doc:anchors 163 锚点 0 漂移、doc-consistency 18/18、typecheck/eslint/build 过、全量 364 文件 / 3950 项绿 | 2026-12-25 |
+| P4-31 | 结构债 6.2 第二刀：server.ts 三组路由 handler 体外置 | done | p2 | self | 下一刀（未立项）：其余域 handler（connectors / intents / escalation / dataDomain 等）同模式外置；task-lifecycle 流水线/DAG 方法群；内联页面脚本纳入类型/lint 范围 | `server.ts` 4001→3454 行：31 个 handler 体按域外置为 `src/http/memory-routes.ts`（400 行，14 个）、`src/http/diary-routes.ts`（108 行，3 个）、`src/http/skills-routes.ts`（284 行，技能 9 + 师徒 5 = 14 个），签名统一为 `(deps: HttpDeps, request: FastifyRequest, reply: FastifyReply): Promise<unknown>`；路由注册字面量与 `requireBearer` / `requireMemoryServiceToken` 原样留在 `server.ts`，路由普查（238 条）与 operator-surface 反向覆盖闸门零变化；handler 体与原代码逐字一致（仅 2 处无参箭头改 `return ({...})` 包装、未用形参前缀 `_`），3 处行号锚点用 `doc:anchors:write` 重钉，模块地图升 v1.3；typecheck/eslint 0 error/build/全量 364 文件 3950 项/doc:anchors 163 锚点 0 漂移/doc-consistency 全绿 | 2026-12-25 |
+| P4-32 | 结构债 6.2 第三刀：server.ts 再外置 6 个域 39 个 handler 体 | done | p2 | self | 下一刀（未立项）：剩余内联 handler（agent-card POST 169 行、executors / roster / audit / decision / meetings / org / chat / scheduled 等）继续外置；`GET /api/intents/:id/events` 与 chat turns events 共享 `liveSseStreams`；`task-lifecycle.ts` 流水线/DAG 方法群；内联页面脚本纳入类型/lint 范围 | `server.ts` 3454→2363 行：外置 `intents-routes.ts`（344 行，9 个）、`escalations-routes.ts`（226 行，7 个）、`connectors-routes.ts`（158 行，6 个）、`data-domain-routes.ts`（280 行，8 个）、`delegation-routes.ts`（129 行，4 个）、`watches-routes.ts`（141 行，5 个），39 个 handler 函数体逐字搬移；`VALID_TASK_STATES`、`ESCALATION_STATUSES`/`ESCALATION_KINDS`、`CONNECTOR_STATUSES` 常量随 handlers 迁入；块内闭包 `dataDomainScopeOf` 改为 `dataDomainScopeOf(deps, id)` 模块函数（5 处调用点加 `deps` 实参）；`GET /api/intents/:id/events` 因与 chat turns events 共享 `liveSseStreams` 计数留在 `server.ts`；路由注册字面量与 `requireBearer`/`requireServiceScope` 原样保留，路由普查 238 条不变；`doc:anchors:write` 重钉 3 处行号漂移，模块地图升 v1.4；typecheck / eslint 0 error（1394 warning 基线）/ build / 全量 364 文件 3950 项 / doc-consistency 18/18 / operator-surface 11/11 全绿 | 2026-12-25 |
+| P4-33 | 结构债 6.2 第四刀：server.ts 剩余内联 handler 全部外置 | done | p2 | self | 6.2 剩余：`task-lifecycle.ts` 流水线/DAG 方法群外置；三份内联页面脚本纳入类型/lint 范围 | `server.ts` 2363→1510 行：剩余内联 handler 外置为 8 个工厂模块 `roster-routes.ts`（93 行）、`inbound-a2a-routes.ts`（209 行，含 `untrustedCallerName`）、`executor-routes.ts`（72 行）、`mcp-routes.ts`（108 行，dataDomain / runtime 两组）、`observability-routes.ts`（199 行，trace / eval-runs / audit / metrics 四工厂）、`page-routes.ts`（152 行）、`auth-routes.ts`（97 行）、`event-stream-routes.ts`（112 行）；闭包在工厂创建时绑定一次，路由注册行与 preHandler 原样留在 `server.ts`（路由普查 238 条不变）；`POST /api/intents/recognize` 迁入 `intents-routes.ts`（`recognizeIntentRoute`，380 行）；`sse.ts` 新增导出 `liveSseStreams = { count: 0 }` 共享计数，两个 SSE handler 的 attachGraceMs 改工厂 ctx 传入；`doc:anchors:write` 重钉 4 处，`docs/audit-2026-09.md` 4 处越界裸行号改指 `route-support.ts`；模块地图升 v1.5；typecheck / eslint 0 error（1394 warning 基线）/ build / 全量 364 文件 3950 项 / doc-consistency + operator-surface 29/29 全绿；常驻服务重启后 healthz/supervisor/board/scheduled 均 200 | 2026-12-25 |
+| P4-34 | 结构债 6.2 第五刀：task-lifecycle.ts 流水线/DAG/并行方法群外置 | done | p2 | self | 6.2 剩余：三份内联页面脚本纳入类型/lint 范围 | `src/execution/apollo/control-plane/task-lifecycle.ts` 2168→902 行：将 11 个公开流水线/DAG/并行方法（executeTaskPipeline / retry / rerun / executeTaskPipelineDag / approve / rejectPipelineStep / planTeamPipeline / applyTeamPipeline / coordinatorSummary / executeParallelTeam / selectFinalLane）与运行体、10 个私有 helper（runSerial/runDag/runDagStep/runDagStepAsLane / pipelineDependencies / orderPipelineResults / pipelineConflicts / acceptPipelineStep / resolveStepRuntime / pipelineStepInstruction / findStepRun / withStepResult / savePipeline，另重复 recordAudit / nextRunSeq）逐字搬入新模块 `task-lifecycle-executor.ts`（1413 行）；`TaskLifecycleExecutor` 持有自有 `TaskLifecycleDeps`，经窄接口 `TaskLifecycleHost` 回调宿主服务（getTask / provisionTask / listRuns / acceptRun / rejectRun / normalizePipeline），宿主保留 CRUD/评审/预算/导出并以 11 个委托方法转发，`normalizePipeline` 升为 public；service 侧清掉 9 个不再使用的 import；typecheck 0 error / eslint 0 error（1394 warning 基线）/ build / 全量 364 文件 3950 项 / doc-consistency + operator-surface 29/29 全绿；模块地图升 v1.6；常驻服务重启后 healthz/supervisor/board/scheduled 均 200 | 2026-12-25 |
 | MCP-BOARD | Zeus Board MCP 工具层（scoped tools + ACP 接线 + scope 拆分） | done | p0 | self | - | 9 个 board_* 工具（含 board_search_tasks）+ board profile；scope 拆 board read/write/admin、chat/scheduled 各自 read/write；ZEUS_BOARD_AGENT_TOKEN 仅 board read/write；ACP session/new·load·resume 接 zeus-board MCP；create 支持 `clientRef` 幂等（迁移 0037，按组织唯一）；search 支持 q/status/assignee/organizationId/limit；真机 CodeBuddy 经 MCP 完成 participants/create/comment/move/get + 第二批 MCP stdio 真机验证 clientRef 重放/search（b-058 已清理）；全量 3720/3720 绿；提交 5afef86/5876d19/120535b/ece6199/8013b62/d2f3a78/870b623/fc2cd2e/263371e/3864a5b/d10bdfe/74ebe56 | 2026-12-19 |
 <!-- /tier0:todos -->
 
@@ -165,6 +171,105 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-25 结构债 6.2 第一刀：server.ts / task-lifecycle.ts 拆出辅助模块
+
+- **做什么**：交接文档 6.2「结构性债务」第一轮——两个单体的纯辅助部分外置。动刀前确认 `npm run doc:anchors` 可用（163 个带词锚点 0 漂移），符合 12-20 记录里「拆分排在锚点工具之后」的前置条件；`createHttpServer` 的 238 条路由注册仍在 `server.ts`，路由块外置留待下一轮。
+- **HTTP（`src/http/server.ts` 4503 → 4001 行）**：
+  - `src/http/route-support.ts`（470 行）：34 个导出函数——错误分类/映射（`mapRuntimeError`、`mapDiaryError`、`mapDataDomainQueryError`、`mapConnectorError` 等）、响应信封（`error` / `problemDetails`）、请求形态解析（`parseDagSpec`、`parseDataDomainSource`、`parseDiarySelection` 等）与 `readCookie` / `isSafeMethod` / `constantTimeEqual`；`AGGREGATION_KINDS` 随 `validAggregation` 迁入。
+  - `src/http/sse.ts`（120 行）：`EventStreamSocket`、`StreamIntentProgressOptions`、`streamIntentProgress`（keepalive / attach grace / 幂等 teardown 原样搬移）。
+  - `server.ts` 以 `export { … } from` 重导出原先导出的公共名（`classify*`、`map*`、`streamIntentProgress` 等 14 个），测试与调用方零改动；内部 import 改为从两个新模块取 28 个辅助函数 + `streamIntentProgress`，原导入里不再使用的 12 个符号一并清掉。
+- **Apollo 执行臂（`src/execution/apollo/control-plane/task-lifecycle.ts` 2629 → 2168 行）**：类型、`TaskLifecycleDeps` 与纯解析（`parsePayload` / `parsePipeline` / `toTaskRecord` / `capturePipelineOutput` / `sumReported` 等）迁入 `task-lifecycle-model.ts`（525 行）；`task-lifecycle.ts` 重导出原公共类型（`src/execution/apollo/index.ts` 无需改动），并 import 服务实际用到的 7 个解析函数。
+- **搬移核验**：脚本比对确认迁出区间与原文逐字一致（仅加 `export` 前缀），未顺手改逻辑。
+- **锚点与文档**：`npm run doc:anchors:write` 重钉 3 处漂移（`#internalToken` ×2、`#content`）；2 处 `#setTimeout` 锚点（`docs/design-self-host-loop.md`、`docs/verify-self-host-pilot.md`）改指 `src/http/sse.ts:111-111`；`handoff.md` 两条历史记录里越界的裸行号引用改为不带行号的路径，避免 doc-consistency 判越界；模块地图升 v1.2（`docs/architecture-chat-org-apollo.md` 行数 4001 / 470 / 120 / 2168 / 525，`docs/README.md` 与 Project documents 同步）。`doc:anchors` 163 锚点 0 漂移、doc-consistency 18/18。
+- **门禁**：typecheck ✅、改动文件 eslint 0 error、`npm run build` ✅、全量 **364 文件 / 3950 项** 绿（测试数不变：纯搬移未加用例，原有 14 例 SSE 与 21 例 http-server 测试直接覆盖）。
+- **提交**：`8d63029`（refactor(http)：route-support + sse）、`9183e01`（refactor(apollo)：task-lifecycle-model）。
+- **下一轮 6.2 建议顺序**：① `createHttpServer` 引入 `ServerContext`（deps + 鉴权闭包 + 辅助函数）后按域外置路由块（memory → skills/connectors → intents/escalation → pages，每项独立验证）；② `task-lifecycle.ts` 的流水线/DAG 方法群继续外置；③ 三份内联页面脚本纳入类型/lint 范围（先评估抽取方式与 outbound fence 豁免）。
+
+## 2026-12-25 结构债 6.2 第五刀：task-lifecycle.ts 流水线/DAG/并行方法群外置
+
+- **做什么**：延续 6.2 第四刀（P4-33），把 `src/execution/apollo/control-plane/task-lifecycle.ts` 里单体类 `TaskLifecycleService` 的流水线/DAG/并行执行方法群外置为独立模块，进一步拆分这个 2168 行的大类。这是单体类拆分而非 HTTP handler 外置，故与路由普查无关。
+- **拆分（`task-lifecycle.ts` 2168 → 902 行，新模块 `task-lifecycle-executor.ts` 1413 行）**：
+  - 11 个公开方法搬入 `TaskLifecycleExecutor`：`executeTaskPipeline` / `retryTaskPipeline` / `rerunTaskPipeline` / `executeTaskPipelineDag` / `approvePipelineStep` / `rejectPipelineStep` / `planTeamPipeline` / `applyTeamPipeline` / `coordinatorSummary` / `executeParallelTeam` / `selectFinalLane`，以及运行体 `runSerialPipeline` / `runDagPipeline` / `runDagStep` / `runDagStepAsLane`。
+  - 10 个私有 helper 随搬：`pipelineDependencies` / `orderPipelineResults` / `pipelineConflicts` / `acceptPipelineStep` / `resolveStepRuntime` / `pipelineStepInstruction` / `findStepRun` / `withStepResult` / `savePipeline`，另把 `recordAudit` / `nextRunSeq` 在 executor 里各复制一份（服务侧评审/交接路径仍用）。
+  - `TaskLifecycleExecutor` 持有自有 `TaskLifecycleDeps`，经窄接口 `TaskLifecycleHost` 回调宿主服务（`getTask` / `provisionTask` / `listRuns` / `acceptRun` / `rejectRun` / `normalizePipeline`）；搬移时仅把 `this.<宿主方法>(` 改写为 `this.host.<...>(`，方法体逐字一致。
+  - 宿主 `TaskLifecycleService` 保留 CRUD/评审/预算/导出，并以 11 个委托方法转发给 `this.executor`；`normalizePipeline` 由 private 升为 public（executor 经 host 调用），构造函数体里初始化 `readonly executor = new TaskLifecycleExecutor(deps, this)`；清掉 9 个不再使用的 import。
+- **门禁**：typecheck 0 error、eslint 0 error（1394 warning 与基线一致）、`npm run build` ✅、全量 **364 文件 / 3950 项** 全绿；doc-consistency + operator-surface-coverage 29/29；模块地图升 v1.6（`docs/README.md` 与本文档 Project documents 索引同步）；常驻服务重启后 `curl /healthz` `/supervisor` `/board` `/scheduled` 均 200。
+- **下一轮 6.2 建议顺序**：① 三份内联页面脚本纳入类型/lint 范围（`web/supervisor/index.html`、`src/http/board-page.ts`、`src/http/scheduled-page.ts`，先评估抽取方式与 outbound fence 豁免）。
+
+## 2026-12-25 结构债 6.2 第四刀：server.ts 剩余内联 handler 全部外置
+
+- **做什么**：延续 6.2 第三刀（P4-32），把 `src/http/server.ts` 中剩余的全部内联路由 handler 外置为工厂模块。闭包在工厂创建时绑定一次；**路由注册行 `app.<method>('path', ...)` 与 preHandler 仍原样留在 `server.ts`**（doc-consistency 路由普查 238 条与 operator-surface-coverage 只扫 `server.ts` 文本）。
+- **拆分（`src/http/server.ts` 2363 → 1510 行）**：
+  - `src/http/roster-routes.ts`（93 行）：`createRosterRoutes(deps, { now, maxAge, attestationTtl })`，覆盖 `GET /api/roster/public`、`/api/roster/keys`、`/api/roster`。
+  - `src/http/inbound-a2a-routes.ts`（209 行）：`createInboundA2aRoutes(deps, { now, maxAge, attestationTtl })`，覆盖 `GET`/`POST /.well-known/agent-card.json`（含迁入的 `untrustedCallerName`）。
+  - `src/http/executor-routes.ts`（72 行）：`createExecutorRoutes(deps)`，覆盖 `POST /api/executors`、`DELETE /api/executors/:name`、`POST /api/executors/:name/reinstate`。
+  - `src/http/mcp-routes.ts`（108 行）：`createDataDomainMcpRoutes(deps, { mcp, dataDomainStore, actorHeader })` 与 `createRuntimeMcpRoutes(deps, { operatorToken, memoryServiceTokens })`，覆盖 `GET`/`POST /mcp`、`GET`/`POST /api/mcp`。
+  - `src/http/observability-routes.ts`（199 行）：`createTraceRoutes` / `createEvalRunRoutes` / `createAuditRoutes` / `createMetricsRoutes`，覆盖 `GET /api/v1/traces`、`/api/v1/eval-runs`、`/api/audit/summary`、`/api/audit`、`/metrics`、`/api/metrics/history`。`createTraceRoutes` / `createEvalRunRoutes` 的 deps 未使用故加 `_` 前缀；`/api/metrics/history` 位于第二个 `if (deps.metrics)` 块，单独 `createMetricsRoutes(deps, { metricsToken: deps.metricsToken, log })` 得 `metricsHistoryRoutes.history`。
+  - `src/http/page-routes.ts`（152 行）：`createPageRoutes(deps)`（内含 `supervisorPageHtml`、`readWebAsset`、boardAuthScript、orgListScript），覆盖 `GET /`、`/supervisor`、`/zeus-tokens.css`、`/board`、`/scheduled`。
+  - `src/http/auth-routes.ts`（97 行）：`createAuthRoutes(deps, { hub })`（内含 `originOf`/`callbackUrl`），覆盖 `GET /auth/model-hub/login`、`/auth/model-hub/callback`、`POST /auth/model-hub/logout`、`GET /api/auth/me`。
+  - `src/http/event-stream-routes.ts`（112 行）：`createEventStreamRoutes(deps, { attachGraceMs })`，覆盖 `GET /api/intents/:id/events`、`GET /api/v1/chat/turns/:turnId/events`。
+- **其它改动**：
+  - `src/http/sse.ts`（128 行）：新增 `export const liveSseStreams = { count: 0 }` 共享计数；两个 SSE handler 内改读 `liveSseStreams.count`；`server.ts` 删掉 `let liveSseStreams = 0`。
+  - 两个 SSE handler 的 attachGraceMs 改为工厂 ctx 传入：`createEventStreamRoutes(deps, { attachGraceMs: deps.sseAttachGraceMs ?? DEFAULT_SSE_ATTACH_GRACE_MS })`。
+  - `src/http/intents-routes.ts`（380 行）：新增 `recognizeIntentRoute`（迁入 `POST /api/intents/recognize`，并 import `recognizeIntent`）；`server.ts` 注册行改为 `(request, reply) => intentsRoutes.recognizeIntentRoute(deps, request, reply)`。
+- **锚点与文档**：`doc:anchors:write` 重钉 4 处（`deferred-items.md` / `feature-inventory.md` 的 `#internalToken` → `server.ts:595-596`；`design-self-host-loop.md` / `verify-self-host-pilot.md` 的 `#setTimeout` → `sse.ts:119`）；`docs/audit-2026-09.md` 4 处越界裸行号手工改指 `http/route-support.ts:462-470`、`:196`、`:458`、`src/http/route-support.ts:139-142`；模块地图升 v1.5（`docs/README.md` 与本文档 Project documents 索引同步）。
+- **门禁**：typecheck ✅、eslint 0 error（1394 warning 与基线一致）、`npm run build` ✅、全量 **364 文件 / 3950 项** 全绿；doc-consistency + operator-surface-coverage 29/29；服务重启后 `curl /healthz` `/supervisor` `/board` `/scheduled` 均 200。
+- **下一轮 6.2 建议顺序**：① `task-lifecycle.ts`（2168 行）流水线/DAG 方法群外置；② 三份内联页面脚本纳入类型/lint 范围（先评估抽取方式与 outbound fence 豁免）。
+
+## 2026-12-25 结构债 6.2 第三刀：intents / escalations / connectors / data-domain / delegation / watches 处理体外置
+
+- **做什么**：延续 6.2 第二刀（P4-31），把 `src/http/server.ts` 中剩余的大块域级内联 handler 体按域外置成六个模块。路由注册行与 `preHandler` 依旧留在 `server.ts`（路由普查与 operator-surface 反向覆盖只扫 `server.ts` 文本里的 `app.<method>(...)` 字面量）。
+- **拆分（`src/http/server.ts` 3454 → 2363 行，39 个 handler）**：
+  - `src/http/intents-routes.ts`（344 行，9 个）：`POST /api/a2a/push-notifications`、`POST /api/intents`（含 DAG 分支）、`GET /api/intents/:id`、cancel、dag、`GET /api/active-intents`、`GET /api/cost`、replay、trace；`VALID_TASK_STATES` 常量迁入。`GET /api/intents/:id/events` 因共享闭包可变状态 `liveSseStreams`（与 chat turns events 共用并发上限计数）仍留在 `server.ts`。
+  - `src/http/escalations-routes.ts`（226 行，7 个）：列表/单条/approve/reject/approve-resume/approve-contract/resolve；`ESCALATION_STATUSES`、`ESCALATION_KINDS` 迁入。
+  - `src/http/connectors-routes.ts`（158 行，6 个）：列表/单条/declare/connect/revoke/tools call；`CONNECTOR_STATUSES` 迁入。
+  - `src/http/data-domain-routes.ts`（280 行，8 个）：`/api/domains`、access 干跑、grants 签发/撤销、`/api/dataDomains/:id/disconnect`、retarget-tenant、`/api/dataDomain/write-grants`、`/api/execution-delegations`；原 `if (deps.dataDomainStore && deps.domainGrants)` 块内的闭包辅助 `dataDomainScopeOf` 改为模块函数 `dataDomainScopeOf(deps, dataDomainId)`，5 处调用点补 `deps` 实参（搬移时唯一的结构性改写）。
+  - `src/http/delegation-routes.ts`（129 行，4 个）：`/api/delegation-contracts` 签发/列表/单条/撤销。
+  - `src/http/watches-routes.ts`（141 行，5 个）：`/api/watches` 注册/列表/单条/撤销与 `POST /api/watch-tick`。
+- **搬移细节**：用 TypeScript AST 定位原箭头函数精确字符区间切片，统一成 `export async function name(deps: HttpDeps, request: FastifyRequest, reply: FastifyReply): Promise<unknown>`；未用形参改 `_request` / `_reply`；`GET /api/cost` 表达式体包 `return`；trace handler 顶部补一行 `const log = deps.log ?? (() => {});`（原闭包等价）。逐字比对 39 个函数体与 `HEAD` 原码一致（上述 3 类改写除外）。
+- **导入与清理**：六个模块按 `HEAD` 导入来源补齐依赖（type-only 与 value 分开）；`server.ts` 清掉 20+ 个不再使用的导入（`ConnectorError`、`DataDomainError`、`issueExecutionDelegation`、`WatchError`、`buildActor`、`mapGrantError`、`optionalNote`、`parseDagSpec`、`redactConnector` 等）并保留 `mapDataDomainQueryError` 的尾部重导出。
+- **门禁**：`doc:anchors:write` 重钉 3 处（`#internalToken` ×2、`#content`）后 `doc:anchors` 163 锚点 0 漂移；typecheck、eslint（0 error，1394 warning 与基线一致）、`npm run build`、全量 **364 文件 / 3950 项** 全绿；doc-consistency 18/18、operator-surface 11/11；模块地图升 v1.4（`docs/README.md` 与本文档索引行同步）。
+- **下一轮 6.2 建议顺序**：① 剩余内联 handler 继续外置（`/.well-known/agent-card.json` POST 169 行、executors、roster、audit、decision、meetings、org / chat / scheduled / board 页面与协议面）；② `GET /api/intents/:id/events` 与 chat turns events 的 `liveSseStreams` 可改共享计数对象后一并外置；③ `task-lifecycle.ts`（2168 行）流水线/DAG 方法群；④ 内联页面脚本纳入类型/lint 范围。
+
+## 2026-12-25 结构债 6.2 第二刀：memory / diary / skills / mentorships 处理体外置
+
+- **做什么**：延续交接文档 6.2「结构性债务」第一刀（P4-30），把 `src/http/server.ts` 中四组连续内联的路由 handler 函数体外置成独立模块。注意未把 `app.<method>(...)` 注册语句移出 `server.ts`：`tests/doc-consistency.test.ts` 的路由普查与 `tests/operator-surface-coverage.test.ts` 的写路由反向覆盖都只扫描 `server.ts` 文本里的 `app.get/post(...)` 字面量，注册行移走会直接判「路由消失」。
+- **拆分（`src/http/server.ts` 4001 → 3454 行）**：
+  - `src/http/memory-routes.ts`（400 行，14 个导出函数）：操作者面 `/api/memory/*`（events、facts、replay、recall、retract、forget-subject、retractions、integrity、snapshot、reconcile 共 10 个）与 `if (deps.memoryServiceTokens)` 内的 `/api/v1/memory/*`（recall、remember、forget、counts 共 4 个）；`MEMORY_KINDS` 常量随 remember/recall 迁入，`snapshot` 内 `const now = deps.now ?? (() => new Date())` 与 `server.ts` 闭包等价。
+  - `src/http/diary-routes.ts`（108 行，3 个导出函数）：`/api/diary` 读取与导出、`/api/diary/generate` 生成并落盘。
+  - `src/http/skills-routes.ts`（284 行，14 个导出函数）：`/api/skills*` 9 个（含 `/api/skills/team`）与 `/api/mentorships*` 5 个；`SKILL_STATUSES` 与 `MENTORSHIP_STATUSES` 常量随 handlers 迁入（`server.ts` 其余位置无引用，已删）。
+- **挂载方式**：`server.ts` 用 `import * as memoryRoutes / diaryRoutes / skillsRoutes` 引入三个模块，每条路由的 handler 参数写 `(request: FastifyRequest, reply: FastifyReply) => xxxRoutes.fn(deps, request, reply)`；`preHandler`（`requireBearer`、`requireMemoryServiceToken`）不动，预处理和命名空间注入（`request.memoryNamespace`）行为不变。
+- **核验与门禁**：用 TypeScript AST 定位原箭头函数精确字符区间做搬移，逐字比对 31 个函数体确认除 2 个表达式体包 `return`、未使用的 `_request`/`_reply` 形参前缀与 `snapshot` 的局部 `now` 外与原码一致；清理 `server.ts` 不再引用的 13 个 route-support 符号与 8 条模块/类型 import；`doc:anchors:write` 重钉 3 处行号漂移（`#internalToken` ×2、`#content`），`doc:anchors` 163 锚点 0 漂移、0 need a person，doc-consistency 与 operator-surface-coverage 通过，typecheck、eslint（0 error，1394 warning 与基线一致）、`npm run build`、全量 **364 文件 / 3950 项** 全绿；模块地图升 v1.3（`docs/README.md` 与本文档 Project documents 索引同步）。
+- **下一轮 6.2 建议顺序**：① 其余依赖 `deps` 自足的内联 handler（connectors、intents、escalation、dataDomain 等）按同样模式外置 handler 体、保留注册行；② `task-lifecycle.ts`（2168 行）的流水线/DAG 方法群外置；③ 三份内联页面脚本纳入类型/lint 范围。
+
+## 2026-12-25 Apollo 表格视图排序（P4-29）+ 前序两批补记
+
+- **做什么**：收口 P4-18 已知限制「Apollo 表格无排序」（P4-29）；同时把同日稍早由前序会话推送、待办表尚未落账的两批补记在此（节假日日历过期告警 + 审批升级哨兵、保存筛选删除）。
+- **排序（`src/http/board-page.ts`）**：新增 `TABLE_SORT_COLS` / `statusOrder` / `sortValue` / `compareTableTasks` / `sortedTableTasks` / `tableHeadHtml` / `toggleSort` / `loadSort` / `persistSort`；`renderTable` 先 `sortedTableTasks(tasks)` 再渲染，空态与有数据共用 `tableHeadHtml()`。
+  - 点击列头三态：升序 → 降序 → 清除（回到接口原序）；`th[aria-sort]` + 箭头（↑/↓，未排序列 ↕ 低透明度）；列头是原生 `<button>`，支持键盘 Enter/Space；重渲染后焦点回到同一列头。
+  - 比较：ID / 标题 / 负责人 / 运行时 / 仓库走 `localeCompare(localeLang(), { numeric: true, sensitivity: 'base' })`（跟随中/英文页面）；状态按看板列序（backlog→todo→in_progress→in_review→blocked→done）；更新时间按 `Date.parse`（无效兜底 0）；同值按 ID 稳定；空单元格无论升/降序都沉底。
+  - 持久化：`localStorage['zeus_board_sort'] = {key, dir}`；`initBoardUi` 里 `loadSort()` 在首次渲染前读取，`applyViewMode` 非 silent 时同步 `persistSort()`。
+  - 样式：`.task-table th` padding 归零，`.th-sort` 按钮撑满单元格（hover / focus-visible 可见），`.sort-arrow` 只用 12px（守住 ui-ux-refresh 的 tiny-text 闸）；交互上点表头不会触发 `tr[data-id]` 的详情弹窗。
+- **补记（前序会话，未登记进待办表）**：
+  - `3a5a40a` scheduled 节假日日历过期告警：`cnCalendarCoverage()` / `cnCalendarCovers(year)` + runner `onCalendarCoverageGap`（未覆盖年份每年 warn 一次），不再静默退化成普通工作日规则。
+  - `3a9d7b5` org 审批升级哨兵：`onEscalationSkipped` 区分「position 遗留静默」与「roster 未接线告警」；`6c0e017` 重钉 serve.ts 锚点。
+  - `3703b36` / `ac2145f` 看板保存筛选补删除（`#saved-filter-delete` / `deleteCurrentFilter` / `syncSavedFilterDelete`；删除只移除已保存条目，不清当前视图条件）。
+  - P4-18 已知限制现状：保存筛选删除与表格排序均已收口；iOS Safari 真机 + 屏幕阅读器仍无法本地验证（无设备）。
+- **测试**：`tests/board-page-m10e.test.ts` +1（11 例；静态契约：表头 `aria-sort` / `data-sort`、三态切换、`localeCompare` / `Date.parse` / `statusOrder`、两处 `tableHeadHtml()`、`localStorage zeus_board_sort`、`loadSort()`、`.th-sort` 样式）。
+- **门禁**：typecheck ✅、eslint 改动文件 0 error、`npm run build` 过、全量 **364 文件 / 3950 项** 绿（接力实测基线 364 / 3949，+1）、doc-consistency 18/18、operator-surface 11/11、config-surface 3/3、`npm run doc:anchors` 0 漂移。
+- **浏览器验收（隔离 serve:8789 + 临时 SQLite + Playwright headless）**：18/18——7 个表头按钮、初始 aria-sort 全 none、标题升/降/清三态与原序还原、状态按看板列序、更新时间升/降、负责人空值升/降均沉底、ID 升序 + 刷新后保持（表格视图 + 排序偏好）、点表头不弹详情、点行仍开详情、切英文标签正确、0 pageerror；临时库与临时目录已删。
+- **提交**：`ed65d50`（feat：表格列头排序）/ `375be78`（test：静态契约）。
+
+## 2026-12-25 supervisor 监督台 UI 精修（org 卡标题 / chat presence 三态 / scheduled iframe 高度）
+
+- **做什么**：P4-18 二轮走查后补的 4 条精修，落在 `web/supervisor/index.html`，同步 1 条测试断言。
+- **org**：组织卡名从 `h2` 降为 `h3`（配 `.org-card-title` 样式）修正文档大纲层级；顶部「＋新建员工」从跳 `#/runtimes` 改为复用卡内 `data-act="org-new-employee"` 处理，无组织时 toast `org.newEmployeeNoOrg`（zh/en 已补）。
+- **chat**：员工 presence 从两态（online/running）扩为三态（online/offline/running）——`chatEnabled===false` 或无 runtime 的员工不再显示在线绿点，列表与详情面板同步加 disabled 分支并显示停用原因。
+- **scheduled**：iframe 高度基准从 `min-height:74vh` 统一为 `calc(100vh - 130px)`，与 board iframe 对齐。
+- **测试**：`web-supervisor-chat-layout.test.ts` presence 断言改三态 + 详情 disabled 分支断言。
+- **门禁**：`git diff --check` 干净；`chat-layout` + `i18n` 相关 45 例绿（改动不涉及 `src/`，typecheck/build 不受影响）。
+- **提交**：`ca81ef7`（org 卡标题 + 顶部按钮）/ `c52916b`（chat presence + iframe 高度）/ `7c91d12`（测试断言）。
 
 ## 2026-12-24 事件目录再扩一类：卡片完成 `board.task.done`
 
@@ -302,7 +407,7 @@
 ### 门禁
 
 - `npm run build` 过、`npx tsc --noEmit` 过；`acp-client.test.ts` 8/8 绿。
-- 全量 vitest **329 files / 3474 tests，3471 pass / 3 fail**——3 处为既有基线失败、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator，apollo 冻结遗留 P3-06）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点随删路由漂移）。
+- 全量 vitest **329 files / 3474 tests，3471 pass / 3 fail**——3 处为既有基线失败、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator，apollo 冻结遗留 P3-06）+ `doc-consistency.test.ts` ×1（`src/http/server.ts` 的 `#setTimeout` 锚点随删路由漂移）。
 
 ## 2026-12-17 T0-M10a a2：迁移 0035 四层基数模型 + chat_events + 快照落库
 
@@ -325,7 +430,7 @@
 ### 门禁
 
 - `npm run build` 过、`npx tsc --noEmit` 过。
-- 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts:4345` 的 `#setTimeout` 锚点漂移）。
+- 全量 vitest **329 files / 3478 tests，3475 pass / 3 fail**——3 处为既有基线失败、与 a1 相同、与本次无关，如实记录不冒充绿：`operator-surface-coverage.test.ts` ×2（GET/POST `/api/v1/apollo/profiles` 无 reader/operator）+ `doc-consistency.test.ts` ×1（`src/http/server.ts` 的 `#setTimeout` 锚点漂移）。
 - 提交 `507f6c9`（feat persistence 0035）/ `cb210e2`（feat org 类型 + deleteConversation）/ `9519588`（test）。
 
 ## 2026-12-18 T0-M10a a3：turn 状态机 + 消息行生命周期
@@ -1317,7 +1422,7 @@ State of Zeus as of 2026-10-17.
 
 * [handoff-archive.md](handoff-archive.md) — 历史批次归档（Active work 1–212，2026-09-21 – 2026-10-10）：逐批原始记录与溯源，冻结只读、不再追加；当前实施进度以本文件 Active work 区（213 起）为准
 * [handoff-archive-2.md](handoff-archive-2.md) — 历史批次归档第二卷（Active work 213–276，2026-10-11 – 2026-10-27；274 留主文件）：逐批原始记录与溯源，冻结只读、不再追加；当前实施进度以本文件 Active work 区（274、277、278）为准
-* [docs/architecture-chat-org-apollo.md](docs/architecture-chat-org-apollo.md) — **聊天、组织结构、Apollo 任务管理模块地图（现行 v1.1，2026-12-20）**：三个模块的文件清单、规则与执行点、一轮对话与一张卡从运行到合并的路径、依赖方向与边界、测试覆盖；接手或跨模块排查时先读
+* [docs/architecture-chat-org-apollo.md](docs/architecture-chat-org-apollo.md) — **聊天、组织结构、Apollo 任务管理模块地图（现行 v1.6，2026-12-25）**：三个模块的文件清单、规则与执行点、一轮对话与一张卡从运行到合并的路径、依赖方向与边界、测试覆盖；接手或跨模块排查时先读
 * [docs/reviews/2026-12-20-chat-org-apollo-review.md](docs/reviews/2026-12-20-chat-org-apollo-review.md) — 三模块代码审查（2026-12-20，审查加修复）：审查重点、九条起始线索、20 条发现的严重度、触发条件、影响、复现与处置；2 条挂 deferred #48/#49 已决并落地
 * [handoff-archive-2026-12-20.md](docs/handoff-archive-2026-12-20.md) — 历史批次归档第三卷（2026-12-20 滚出：2026-11 的 18 个日期段，以及本文件「Recent changes」全表 184 条，2026-12-14 – 2026-10-01）：原样搬运、冻结只读、不再追加；本文件只保留最新 5 条变更
 * [docs/design-scheduled-triggers.md](docs/design-scheduled-triggers.md) — **定时任务触发模型 v2 设计稿（2026-12-24）**：任务级 `triggerKind`（`schedule`/`event`）与运行级 `run.trigger`；封闭事件目录（首批 `board.task.review`）；事件契约与去重键（事件名+本次发生标识）；上下文拼装；运行与失败语义（失败写 run、不重放）；五条明确边界（尽力而为不入队、首批只有一个事件、入站 webhook 不与 decision-webhook 出站投递混用、事件触发无时区/节假日概念、组织隔离）；数据与迁移 0039；验收清单
@@ -1413,6 +1518,10 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-25 | **结构债 6.2 第五刀（P4-34）**：`src/execution/apollo/control-plane/task-lifecycle.ts` 2168→902 行，流水线/DAG/并行执行方法群（11 个公开方法 + 运行体 + 10 个私有 helper）逐字外置为 `task-lifecycle-executor.ts`（1413 行），宿主保留 CRUD/评审/预算/导出并以 11 个委托方法转发，`normalizePipeline` 升 public；typecheck/eslint/build/全量 364 文件 3950 项/doc 门禁全绿，常驻服务重启验证 200。 |
+| 2026-12-25 | **结构债 6.2 第四刀（P4-33）**：`src/http/server.ts` 2363→1510 行，剩余内联 handler 全部外置为 8 个工厂模块（`roster-routes.ts`、`inbound-a2a-routes.ts`、`executor-routes.ts`、`mcp-routes.ts`、`observability-routes.ts`、`page-routes.ts`、`auth-routes.ts`、`event-stream-routes.ts`）；`POST /api/intents/recognize` 并入 `intents-routes.ts`；`sse.ts` 导出共享 `liveSseStreams` 计数；路由注册与 preHandler 留在 `server.ts`；模块地图升 v1.5，typecheck/eslint/build/全量 364 文件 3950 项/doc 门禁全绿，常驻服务重启验证 200。 |
+| 2026-12-25 | **结构债 6.2 第三刀（P4-32）**：`src/http/server.ts` 3454→2363 行，再外置 39 个路由 handler 体为 `intents-routes.ts`（9）、`escalations-routes.ts`（7）、`connectors-routes.ts`（6）、`data-domain-routes.ts`（8）、`delegation-routes.ts`（4）、`watches-routes.ts`（5）；路由注册与 preHandler 留在 `server.ts`；`dataDomainScopeOf` 改 `(deps, id)` 模块函数；模块地图升 v1.4，typecheck/eslint/build/全量 364 文件 3950 项/doc 门禁全绿。 |
+| 2026-12-25 | **结构债 6.2 第二刀（P4-31）**：`src/http/server.ts` 4001→3454 行，31 个内联路由 handler 体按域外置到 `src/http/memory-routes.ts`（14）、`src/http/diary-routes.ts`（3）、`src/http/skills-routes.ts`（14），路由注册行与 preHandler 留在 `server.ts`（路由普查与 operator-surface 不变）；模块地图升 v1.3，typecheck/eslint/build/全量 364 文件 3950 项/doc 门禁全绿。 |
 | 2026-12-24 | **组织写面 UI（P4-28）**：监督台组织视图 v1.23 从只读升级为操作者写面——新建组织/团队/员工与编辑团队/员工（显式表单 + 二次确认，不做拖拽），写权限仍由服务端 `zeus:org:write` 兜底；`PATCH /api/v1/org/employees/:id` 支持 `authority: null` 清空权限并归一化空对象；口径 `docs/ui-surfaces.md` §9；全量 **364 文件 / 3948 项** 绿（web-supervisor-i18n 40、roster-service 30、operator-surface 11、doc-consistency 18）。 |
 | 2026-12-24 | **入站 webhook 触发（P4-27）**：新增第三种任务/运行触发类型 `webhook`；`POST /api/v1/scheduled-webhooks/:promptId` 独立入站面（`ZEUS_SCHEDULED_WEBHOOK_TOKEN` 未配置或 <24 字符不挂载，请求头 `X-Zeus-Scheduled-Webhook-Token` 常量时间比较，认证先于查任务）；必填 `Idempotency-Key` 经 `webhook:<key>` 落 `scheduled_prompt_runs.window_key`，迁移 0041 建部分唯一索引 `(prompt_id, window_key) WHERE trigger='webhook' AND window_key IS NOT NULL`；首次 202、同 key 200 duplicate 同 runId、忙 409 不消费 key、停用 409、缺/错 token 401、未知或非 webhook 任务 404、非法 key/body 400；`composeWebhookInstruction` 独立于事件文案并进入执行器指令；控制台新增 Webhook 触发选项、只读地址/请求头说明与历史标签；`.env.example` 登记 env；新增 2 个测试文件并扩展相关用例（+18），全量 **364 文件 / 3946 项** 绿、typecheck/lint 0 error/build 过；重启常驻服务真机走通 401/400/202/200 duplicate/真 doubao 7.5s 成功/409/204 并清理残留；路由 238（11 公开 + 227 bearer）。 |
 | 2026-12-24 | **同一任务同时只跑一个（单飞护栏）+ 控制台运行中自动轮询**：手动跑撞上正在跑的任务返回 409（不排队）；定时路径忙时跳过、窗口仍开着下个 tick 补上；事件路径丢弃本次发生并计入 `skipped`；控制台在有任务在跑时每 3 秒自动刷新。新增 `scheduled-fire-guard.ts`；真机验证事件在跑时手动跑 409；新增测试 12 例。 |

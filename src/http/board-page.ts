@@ -259,7 +259,13 @@ ${ZEUS_FAVICON_LINK}
   .filter-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--bg); font: 12px/1 var(--mono); }
   .task-table-wrap { padding: 16px 22px 24px; overflow-x: auto; }
   .task-table { width: 100%; min-width: 760px; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-  .task-table th { text-align: left; font-size: 12px; color: var(--text-3); font-weight: 500; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .task-table th { text-align: left; font-size: 12px; color: var(--text-3); font-weight: 500; padding: 0; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .task-table th .th-sort { display: flex; align-items: center; gap: 4px; width: 100%; padding: 10px 12px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; white-space: nowrap; }
+  .task-table th .th-sort:hover { background: var(--panel); color: var(--text); }
+  .task-table th .th-sort:focus-visible { outline-offset: -2px; }
+  .task-table th .sort-arrow { opacity: .38; }
+  .task-table th.sorted .th-sort { color: var(--text); }
+  .task-table th.sorted .sort-arrow { color: var(--accent); opacity: 1; }
   .task-table td { padding: 10px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; vertical-align: top; }
   .task-table tr:last-child td { border-bottom: 0; }
   .task-table tbody tr { cursor: pointer; }
@@ -450,6 +456,7 @@ ${ZEUS_FAVICON_LINK}
       <button type="button" id="view-table-btn" data-view-btn="table" aria-pressed="false" data-en="Table">表格</button>
     </div>
     <select id="saved-filter-select" title="保存的筛选" data-en-title="Saved filters"></select>
+    <button type="button" id="saved-filter-delete" class="ghost" title="删除当前筛选" data-en-title="Delete current filter" data-en="Delete" hidden>删除</button>
     <button id="new-btn" class="primary" data-en="＋ New task">＋ 新建任务</button>
     <button id="token-btn" class="ghost" title="设置访问令牌" data-en-title="Set access token" data-en="Set token">设置令牌</button>
   </div>
@@ -673,7 +680,7 @@ ${ZEUS_FAVICON_LINK}
   };
   var state = {
     tasks: [], participants: [], search: '', assignee: '', runtime: '', repo: '',
-    viewMode: 'board', savedFilters: [], activeSavedFilter: '',
+    viewMode: 'board', savedFilters: [], activeSavedFilter: '', sortKey: '', sortDir: '',
     detailId: null, detailTab: 'detail', detailReviewable: false,
     detailTask: null, detailDiagnostics: null, detailArtifacts: null, detailMergeBlocked: null,
     mergeBlocked: {},
@@ -1097,14 +1104,101 @@ ${ZEUS_FAVICON_LINK}
       else if (left + activeBtn.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = left + activeBtn.offsetWidth - nav.clientWidth;
     }
   }
+  // ===== Table view column sorting =====
+  var TABLE_SORT_COLS = [
+    ['id', 'ID', 'ID'],
+    ['status', '状态', 'Status'],
+    ['title', '标题', 'Title'],
+    ['assignee', '负责人', 'Assignee'],
+    ['runtime', '运行时', 'Runtime'],
+    ['repo', '仓库', 'Repository'],
+    ['updated', '更新', 'Updated']
+  ];
+  function statusOrder(status) {
+    for (var i = 0; i < COLS.length; i++) if (COLS[i][0] === status) return i;
+    return COLS.length;
+  }
+  function localeLang() { return pageLang === 'en' ? 'en' : 'zh-CN'; }
+  function sortValue(task, key) {
+    if (key === 'status') return colLabel(task.status);
+    if (key === 'title') return displayTitle(task.title);
+    if (key === 'assignee') return task.assignee ? shortAssignee(task.assignee) : '';
+    if (key === 'runtime') return runtimeOf(task) || '';
+    if (key === 'repo') return repoOf(task) ? shortRepo(repoOf(task)) : '';
+    if (key === 'updated') return task.updatedAt || '';
+    return task.id || '';
+  }
+  function compareTableTasks(a, b) {
+    var key = state.sortKey;
+    if (!key) return 0;
+    var dir = state.sortDir === 'desc' ? -1 : 1;
+    var cmp = 0;
+    if (key === 'status') {
+      // Follow the board's column order, not the localized label.
+      return (statusOrder(a.status) - statusOrder(b.status)) * dir || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    }
+    if (key === 'updated') {
+      cmp = (Date.parse(a.updatedAt) || 0) - (Date.parse(b.updatedAt) || 0);
+    } else {
+      var av = String(sortValue(a, key) || ''), bv = String(sortValue(b, key) || '');
+      // Blank cells sink to the bottom whichever way the column is sorted.
+      if (!av && !bv) cmp = 0;
+      else if (!av) return 1;
+      else if (!bv) return -1;
+      else cmp = av.localeCompare(bv, localeLang(), { numeric: true, sensitivity: 'base' });
+    }
+    if (cmp === 0) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    return cmp * dir;
+  }
+  function sortedTableTasks(tasks) {
+    if (!state.sortKey) return tasks;
+    return tasks.slice().sort(compareTableTasks);
+  }
+  function tableHeadHtml() {
+    return '<thead><tr>' + TABLE_SORT_COLS.map(function (col) {
+      var key = col[0];
+      var active = state.sortKey === key;
+      var dir = active ? (state.sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
+      var arrow = active ? (state.sortDir === 'desc' ? '↓' : '↑') : '↕';
+      return '<th scope="col" aria-sort="' + dir + '"' + (active ? ' class="sorted"' : '') + '>'
+        + '<button type="button" class="th-sort" data-sort="' + key + '" title="' + esc(T('按此列排序', 'Sort by this column')) + '">'
+        + esc(T(col[1], col[2])) + '<span class="sort-arrow" aria-hidden="true">' + arrow + '</span></button></th>';
+    }).join('') + '</tr></thead>';
+  }
+  function toggleSort(key) {
+    if (state.sortKey !== key) { state.sortKey = key; state.sortDir = 'asc'; }
+    else if (state.sortDir === 'asc') state.sortDir = 'desc';
+    else { state.sortKey = ''; state.sortDir = ''; }
+    persistSort();
+    if (state.tasks.length) render();
+    else renderTable([]);
+    var again = document.querySelector('#table-wrap [data-sort="' + key + '"]');
+    if (again) { try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); } }
+  }
+  function loadSort() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('zeus_board_sort') || 'null');
+      if (!raw || !raw.key) return;
+      var known = TABLE_SORT_COLS.some(function (col) { return col[0] === raw.key; });
+      if (!known) return;
+      state.sortKey = raw.key;
+      state.sortDir = raw.dir === 'desc' ? 'desc' : 'asc';
+    } catch (e) { /* private mode */ }
+  }
+  function persistSort() {
+    try {
+      if (!state.sortKey) localStorage.removeItem('zeus_board_sort');
+      else localStorage.setItem('zeus_board_sort', JSON.stringify({ key: state.sortKey, dir: state.sortDir }));
+    } catch (e) { /* private mode */ }
+  }
   function renderTable(tasks) {
     var wrap = document.getElementById('table-wrap');
     if (!wrap) return;
     if (!tasks.length) {
-      wrap.innerHTML = '<table class="task-table"><thead><tr><th>' + T('ID', 'ID') + '</th><th>' + T('状态', 'Status') + '</th><th>' + T('标题', 'Title') + '</th><th>' + T('负责人', 'Assignee') + '</th><th>' + T('运行时', 'Runtime') + '</th><th>' + T('仓库', 'Repository') + '</th><th>' + T('更新', 'Updated') + '</th></tr></thead><tbody><tr><td colspan="7" class="empty-row">' + (hasAnyFilter(currentFilter()) ? T('没有匹配的任务', 'No matching tasks') : T('暂无任务', 'No tasks')) + '</td></tr></tbody></table>';
+      wrap.innerHTML = '<table class="task-table">' + tableHeadHtml() + '<tbody><tr><td colspan="7" class="empty-row">' + (hasAnyFilter(currentFilter()) ? T('没有匹配的任务', 'No matching tasks') : T('暂无任务', 'No tasks')) + '</td></tr></tbody></table>';
       return;
     }
-    var rows = tasks.map(function (task) {
+    var rows = sortedTableTasks(tasks).map(function (task) {
       var repo = repoOf(task);
       return '<tr tabindex="0" role="button" data-id="' + esc(task.id) + '">'
         + '<td class="mono">' + esc(task.id) + '</td>'
@@ -1116,7 +1210,7 @@ ${ZEUS_FAVICON_LINK}
         + '<td class="tt-meta">' + esc(fmtShort(task.updatedAt)) + '</td>'
         + '</tr>';
     }).join('');
-    wrap.innerHTML = '<table class="task-table"><thead><tr><th>' + T('ID', 'ID') + '</th><th>' + T('状态', 'Status') + '</th><th>' + T('标题', 'Title') + '</th><th>' + T('负责人', 'Assignee') + '</th><th>' + T('运行时', 'Runtime') + '</th><th>' + T('仓库', 'Repository') + '</th><th>' + T('更新', 'Updated') + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    wrap.innerHTML = '<table class="task-table">' + tableHeadHtml() + '<tbody>' + rows + '</tbody></table>';
   }
   function updateFilterBadge() {
     var badge = document.getElementById('filters-count');
@@ -1187,11 +1281,30 @@ ${ZEUS_FAVICON_LINK}
     });
     sel.innerHTML = html;
     sel.value = state.activeSavedFilter || '';
+    syncSavedFilterDelete();
   }
   function clearActiveSavedFilter() {
     state.activeSavedFilter = '';
     var sel = document.getElementById('saved-filter-select');
     if (sel && sel.value !== '__save') sel.value = '';
+    syncSavedFilterDelete();
+  }
+  function syncSavedFilterDelete() {
+    var del = document.getElementById('saved-filter-delete');
+    if (!del) return;
+    var active = false;
+    for (var i = 0; i < state.savedFilters.length; i++) {
+      if (state.savedFilters[i].id === state.activeSavedFilter) { active = true; break; }
+    }
+    del.hidden = !active;
+  }
+  function deleteCurrentFilter() {
+    if (!state.activeSavedFilter) return;
+    state.savedFilters = state.savedFilters.filter(function (f) { return f.id !== state.activeSavedFilter; });
+    state.activeSavedFilter = '';
+    persistSavedFilters();
+    renderSavedFilters();
+    toast(T('已删除筛选', 'Filter deleted'));
   }
   function saveCurrentFilter() {
     var f = currentFilter();
@@ -1241,6 +1354,7 @@ ${ZEUS_FAVICON_LINK}
     });
     if (!silent) {
       try { localStorage.setItem('zeus_board_view', state.viewMode); } catch (e) { /* private mode */ }
+      persistSort();
     }
     showView(location.hash === '#scheduled' ? 'scheduled' : 'board');
     if (state.tasks.length) render();
@@ -1251,6 +1365,7 @@ ${ZEUS_FAVICON_LINK}
       if (savedMode === 'table' || savedMode === 'board') state.viewMode = savedMode;
     } catch (e) { /* private mode */ }
     state.savedFilters = loadSavedFilters();
+    loadSort();
     applyViewMode(state.viewMode, true);
     renderSavedFilters();
     var toggle = document.getElementById('filters-toggle');
@@ -1270,9 +1385,13 @@ ${ZEUS_FAVICON_LINK}
       if (value === '__save') { saveCurrentFilter(); return; }
       applySavedFilter(value);
     });
+    var delBtn = document.getElementById('saved-filter-delete');
+    if (delBtn) delBtn.addEventListener('click', deleteCurrentFilter);
     var tableWrap = document.getElementById('table-wrap');
     if (tableWrap) {
       tableWrap.addEventListener('click', function (event) {
+        var sortBtn = event.target && event.target.closest ? event.target.closest('[data-sort]') : null;
+        if (sortBtn) { toggleSort(sortBtn.getAttribute('data-sort')); return; }
         var row = event.target && event.target.closest ? event.target.closest('tr[data-id]') : null;
         if (row) openDetail(row.getAttribute('data-id'));
       });

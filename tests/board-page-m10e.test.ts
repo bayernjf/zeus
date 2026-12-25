@@ -207,4 +207,46 @@ describe('board page M10e P2 polish', () => {
     expect(BOARD_PAGE_HTML).toContain('id="new-btn"');
     expect(BOARD_PAGE_HTML).not.toContain('body.embedded .top { display: none');
   });
+
+  it('lets the operator delete a saved filter', () => {
+    expect(BOARD_PAGE_HTML).toContain('id="saved-filter-delete"');
+    expect(BOARD_PAGE_HTML).toContain('function deleteCurrentFilter()');
+    expect(BOARD_PAGE_HTML).toContain('function syncSavedFilterDelete()');
+    expect(BOARD_PAGE_HTML).toContain("getElementById('saved-filter-delete')");
+    expect(BOARD_PAGE_HTML).toContain("addEventListener('click', deleteCurrentFilter)");
+    // Deleting removes only the active filter, persists and re-renders.
+    expect(BOARD_PAGE_HTML).toContain('state.savedFilters.filter(function (f) { return f.id !== state.activeSavedFilter; })');
+    expect(BOARD_PAGE_HTML).toContain('已删除筛选');
+    expect(BOARD_PAGE_HTML).toContain("'Filter deleted'");
+  });
+
+  it('sorts the table view by column with a tri-state header toggle and persists the preference', () => {
+    expect(BOARD_PAGE_HTML).toContain('function tableHeadHtml()');
+    expect(BOARD_PAGE_HTML).toContain('id="table-wrap"');
+    expect(BOARD_PAGE_HTML).toContain("event.target.closest('[data-sort]')");
+    const head = between('function tableHeadHtml()', 'function toggleSort(key)');
+    expect(head).toContain('aria-sort="');
+    expect(head).toContain('ascending');
+    expect(head).toContain('descending');
+    expect(head).toContain('data-sort="');
+    const toggle = between('function toggleSort(key)', 'function renderTable(tasks)');
+    expect(toggle).toContain("state.sortDir = 'asc'");
+    expect(toggle).toContain("state.sortDir = 'desc'");
+    expect(toggle).toContain('persistSort()');
+    const sortFns = between('function compareTableTasks(a, b)', 'function tableHeadHtml()');
+    expect(sortFns).toContain('localeCompare');
+    expect(sortFns).toContain('Date.parse(a.updatedAt)');
+    expect(sortFns).toContain('statusOrder');
+    expect(sortFns).toContain('Blank cells sink to the bottom');
+    const table = between('function renderTable(tasks)', 'function updateFilterBadge()');
+    expect(table).toContain('sortedTableTasks(tasks)');
+    expect(table).toContain('tableHeadHtml()');
+    // Table header buttons stay in both the populated and empty states.
+    expect(table.match(/tableHeadHtml\(\)/g)?.length).toBe(2);
+    // Sort preference survives reloads in localStorage and is loaded before the first render.
+    expect(BOARD_PAGE_HTML).toContain("localStorage.getItem('zeus_board_sort')");
+    expect(BOARD_PAGE_HTML).toContain("localStorage.setItem('zeus_board_sort'");
+    expect(BOARD_PAGE_HTML).toContain('loadSort();');
+    expect(BOARD_PAGE_HTML).toContain('.task-table th .th-sort');
+  });
 });

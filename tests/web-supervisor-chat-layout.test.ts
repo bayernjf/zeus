@@ -48,7 +48,8 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('e.role || t(\'chat.noRole\')');
     expect(HTML).toContain('e.teamName || e.teamId || t(\'chat.noTeam\')');
     expect(HTML).toContain('class="chat-runtime-badge"');
-    expect(HTML).toContain("const presence = running ? ' running' : ' online';");
+    expect(HTML).toContain("const presence = running ? ' running' : (disabled ? ' offline' : ' online');");
     expect(HTML).toContain("$('chatEmployeeState')");
+    expect(HTML).toContain("(running ? ' running' : (disabled ? ' offline' : ' online'))");
   });
 });
