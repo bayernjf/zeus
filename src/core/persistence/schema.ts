@@ -56,6 +56,7 @@ export const MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY = '0041_scheduled_webh
 export const MIGRATION_0042_SCHEDULED_EVENT_QUEUE = '0042_scheduled_event_queue';
 export const MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH = '0043_scheduled_prompt_day_of_month';
 export const MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL = '0044_scheduled_prompt_interval';
+export const MIGRATION_0045_SCHEDULED_PROMPT_CRON = '0045_scheduled_prompt_cron';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -202,6 +203,7 @@ CREATE TABLE IF NOT EXISTS scheduled_prompts (
   weekdays_json TEXT,
   day_of_month INTEGER,
   interval_minutes INTEGER,
+  cron_expression TEXT,
   enabled INTEGER NOT NULL DEFAULT 1,
   last_fired_key TEXT,
   last_fired_at TEXT,
@@ -1189,6 +1191,13 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
     up: (db) => {
       addColumnIfMissing(db, 'scheduled_prompts', 'interval_minutes', 'INTEGER');
+    },
+  },
+  {
+    // 6.9 / P4-42: 5-field cron expression evaluated on the local wall clock.
+    id: MIGRATION_0045_SCHEDULED_PROMPT_CRON,
+    up: (db) => {
+      addColumnIfMissing(db, 'scheduled_prompts', 'cron_expression', 'TEXT');
     },
   },
 ];

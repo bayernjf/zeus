@@ -1,4 +1,5 @@
 import { isCnHoliday, isCnMakeupWorkday } from './cn-work-calendar.js';
+import { cronDayMatches, parseCronExpression } from './scheduled-cron.js';
 import {
   normalizeEventName,
   normalizeTriggerKind,
@@ -62,6 +63,13 @@ export interface ScheduledPrompt {
    * holiday) do not apply in interval mode.
    */
   intervalMinutes?: number | undefined;
+  /**
+   * 5-field cron expression evaluated on the local wall clock in `timezone`
+   * (6.9): `minute hour day-of-month month day-of-week`. Mutually exclusive
+   * with `weekdays`, `dayOfMonth` and `intervalMinutes`; the holiday calendar
+   * does not apply in cron mode.
+   */
+  cronExpression?: string | undefined;
   /** Optional folder-like grouping label shown in the console list. */
   group?: string | undefined;
   /** Free-form labels for filtering: trimmed, de-duplicated, order kept. */
@@ -105,6 +113,7 @@ export interface CreateScheduledPromptInput {
   weekdays?: number[] | undefined;
   dayOfMonth?: number | undefined;
   intervalMinutes?: number | undefined;
+  cronExpression?: string | undefined;
   group?: string | undefined;
   tags?: string[] | undefined;
   skipHolidays?: boolean | undefined;
@@ -126,6 +135,7 @@ export interface UpdateScheduledPromptInput {
   weekdays?: number[] | null | undefined;
   dayOfMonth?: number | null | undefined;
   intervalMinutes?: number | null | undefined;
+  cronExpression?: string | null | undefined;
   group?: string | null | undefined;
   tags?: string[] | null | undefined;
   skipHolidays?: boolean | undefined;
@@ -181,13 +191,15 @@ export function localParts(now: Date, timezone: string): LocalParts {
 
 /** Idempotency key for the window that `now` falls into. */
 export function fireKey(
-  prompt: Pick<ScheduledPrompt, 'timezone' | 'hourLocal' | 'minuteLocal' | 'intervalMinutes'>,
+  prompt: Pick<ScheduledPrompt, 'timezone' | 'hourLocal' | 'minuteLocal' | 'intervalMinutes' | 'cronExpression'>,
   now: Date,
 ): string {
   const local = localParts(now, prompt.timezone);
-  // An interval prompt has no fixed hour: its window is the local minute now.
-  const hour = prompt.intervalMinutes !== undefined ? local.hour : prompt.hourLocal;
-  const minute = prompt.intervalMinutes !== undefined ? local.minute : prompt.minuteLocal;
+  // An interval or cron prompt has no fixed hour: its window is the local
+  // minute now (the stored clock fields are meaningless for both).
+  const dynamic = prompt.intervalMinutes !== undefined || prompt.cronExpression !== undefined;
+  const hour = dynamic ? local.hour : prompt.hourLocal;
+  const minute = dynamic ? local.minute : prompt.minuteLocal;
   const hh = String(hour).padStart(2, '0');
   const mm = String(minute).padStart(2, '0');
   return `${local.day}T${hh}:${mm}`;
@@ -236,6 +248,13 @@ export function isDue(prompt: ScheduledPrompt, now: Date = new Date()): boolean 
     if ((local.hour * 60 + local.minute) % prompt.intervalMinutes !== 0) return false;
     return prompt.lastFiredKey !== fireKey(prompt, now);
   }
+  if (prompt.cronExpression !== undefined) {
+    const fields = parseCronExpression(prompt.cronExpression);
+    if (!fields) return false;
+    if (!cronDayMatches(fields, local.day, local.weekday)) return false;
+    if (!fields.hours.has(local.hour) || !fields.minutes.has(local.minute)) return false;
+    return prompt.lastFiredKey !== fireKey(prompt, now);
+  }
   if (local.hour !== prompt.hourLocal || local.minute !== prompt.minuteLocal) return false;
   if (!matchesLocalDay(prompt, local.day, local.weekday)) return false;
   return prompt.lastFiredKey !== fireKey(prompt, now);
@@ -268,7 +287,7 @@ export function zonedInstant(day: string, hour: number, minute: number, timezone
 
 /** Next instant this prompt would fire after `now`, or undefined when paused. */
 export function nextRunAt(
-  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'dayOfMonth' | 'intervalMinutes' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
+  prompt: Pick<ScheduledPrompt, 'enabled' | 'weekdays' | 'skipHolidays' | 'dayOfMonth' | 'intervalMinutes' | 'cronExpression' | 'hourLocal' | 'minuteLocal' | 'timezone' | 'triggerKind'>,
   now: Date = new Date(),
 ): Date | undefined {
   if (!prompt.enabled) return undefined;
@@ -285,6 +304,26 @@ export function nextRunAt(
       for (let minuteOfDay = 0; minuteOfDay < 1440; minuteOfDay += step) {
         const at = zonedInstant(day, Math.floor(minuteOfDay / 60), minuteOfDay % 60, prompt.timezone);
         if (at.getTime() > now.getTime()) return at;
+      }
+    }
+    return undefined;
+  }
+  if (prompt.cronExpression !== undefined) {
+    const fields = parseCronExpression(prompt.cronExpression);
+    if (!fields) return undefined;
+    const hours = [...fields.hours].sort((a, b) => a - b);
+    const minutes = [...fields.minutes].sort((a, b) => a - b);
+    // Four years covers the leap-day cycle ("0 0 29 2 *").
+    for (let offset = 0; offset <= 1464; offset += 1) {
+      const cursor = base + offset * 86_400_000;
+      const day = new Date(cursor).toISOString().slice(0, 10);
+      const weekday = ((new Date(cursor).getUTCDay() + 6) % 7) + 1;
+      if (!cronDayMatches(fields, day, weekday)) continue;
+      for (const hour of hours) {
+        for (const minute of minutes) {
+          const at = zonedInstant(day, hour, minute, prompt.timezone);
+          if (at.getTime() > now.getTime()) return at;
+        }
       }
     }
     return undefined;
@@ -573,17 +612,36 @@ export function normalizeIntervalMinutes(value: unknown): number | undefined {
   return minutes;
 }
 
-/** A schedule picks one repeat rule: weekday, monthly date, or interval. */
+/**
+ * 5-field cron expression on the local wall clock: trimmed, single-spaced, and
+ * validated with the same parser `isDue` uses. Null / empty clears it.
+ */
+export function normalizeCronExpression(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new Error('cronExpression must be a 5-field string');
+  const text = value.trim().replace(/\s+/g, ' ');
+  if (!text) return undefined;
+  if (!parseCronExpression(text)) {
+    throw new Error('cronExpression must be a valid 5-field cron expression (minute hour day-of-month month day-of-week)');
+  }
+  return text;
+}
+
+/** A schedule picks one repeat rule: weekday, monthly date, interval, or cron. */
 export function assertDayRule(
   weekdays: number[] | undefined,
   dayOfMonth: number | undefined,
   intervalMinutes?: number | undefined,
+  cronExpression?: string | undefined,
 ): void {
   if (weekdays !== undefined && dayOfMonth !== undefined) {
     throw new Error('dayOfMonth cannot be combined with weekdays');
   }
   if (intervalMinutes !== undefined && (weekdays !== undefined || dayOfMonth !== undefined)) {
     throw new Error('intervalMinutes cannot be combined with weekdays or dayOfMonth');
+  }
+  if (cronExpression !== undefined && (weekdays !== undefined || dayOfMonth !== undefined || intervalMinutes !== undefined)) {
+    throw new Error('cronExpression cannot be combined with weekdays, dayOfMonth or intervalMinutes');
   }
 }
 
@@ -636,7 +694,8 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
   const weekdays = normalizeWeekdays(input.weekdays);
   const dayOfMonth = normalizeDayOfMonth(input.dayOfMonth);
   const intervalMinutes = normalizeIntervalMinutes(input.intervalMinutes);
-  assertDayRule(weekdays, dayOfMonth, intervalMinutes);
+  const cronExpression = normalizeCronExpression(input.cronExpression);
+  assertDayRule(weekdays, dayOfMonth, intervalMinutes, cronExpression);
   return {
     organizationId: requireText(input.organizationId, 'organizationId'),
     name: requireText(input.name, 'name'),
@@ -652,6 +711,7 @@ export function normalizeCreateInput(input: CreateScheduledPromptInput): Omit<Sc
     weekdays,
     dayOfMonth,
     intervalMinutes,
+    cronExpression,
     group: normalizeGroup(input.group),
     tags: normalizeTags(input.tags),
     skipHolidays: input.skipHolidays === true ? true : undefined,

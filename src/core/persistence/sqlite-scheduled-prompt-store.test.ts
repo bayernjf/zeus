@@ -494,3 +494,24 @@ describe('interval schedule persistence (6.8)', () => {
     }
   });
 });
+
+describe('cron schedule persistence (6.9)', () => {
+  it('round-trips cronExpression in both stores and keeps it exclusive', () => {
+    for (const store of [new MemoryScheduledPromptStore(), sqliteStore()]) {
+      const created = store.create({ ...input, cronExpression: '0 9 * * 1-5' }, new Date('2026-12-01T00:00:00Z'));
+      expect(created.cronExpression).toBe('0 9 * * 1-5');
+      expect(store.get(created.id)?.cronExpression).toBe('0 9 * * 1-5');
+
+      expect(() => store.update(created.id, { weekdays: [1] }, new Date('2026-12-02T00:00:00Z'))).toThrow(/cannot be combined/);
+      const weekly = store.update(created.id, { cronExpression: null, weekdays: [1] }, new Date('2026-12-02T00:00:00Z'));
+      expect(weekly.cronExpression).toBeUndefined();
+      expect(weekly.weekdays).toEqual([1]);
+      expect(store.get(created.id)?.cronExpression).toBeUndefined();
+
+      const back = store.update(created.id, { cronExpression: '30 8 * * *', weekdays: [] }, new Date('2026-12-03T00:00:00Z'));
+      expect(back.cronExpression).toBe('30 8 * * *');
+      expect(back.weekdays).toBeUndefined();
+      expect(store.get(created.id)?.cronExpression).toBe('30 8 * * *');
+    }
+  });
+});

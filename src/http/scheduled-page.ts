@@ -155,7 +155,7 @@ ${ZEUS_FAVICON_LINK}
   /* The trigger switch hides the clock fields; an explicit rule keeps the
      attribute from being overridden by any future display declaration. */
   #e-when[hidden], #e-event-field[hidden], #e-webhook-field[hidden], #e-dom-field[hidden],
-  #e-interval-field[hidden], #e-time-field[hidden], #e-holidays-field[hidden] { display: none; }
+  #e-interval-field[hidden], #e-cron-field[hidden], #e-time-field[hidden], #e-holidays-field[hidden] { display: none; }
   #editor .editor-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 6px; }
   #editor .editor-modal > .actions { flex: none; margin-top: 0; padding: 12px 22px 18px; border-top: 1px solid var(--line-soft); background: var(--panel); }
   .pre {
@@ -367,6 +367,7 @@ ${ZEUS_FAVICON_LINK}
         <button type="button" class="day" id="e-daily" aria-pressed="true" data-en="Daily">每天</button>
         <button type="button" class="day" id="e-monthly" aria-pressed="false" data-en="Monthly">每月</button>
         <button type="button" class="day" id="e-interval" aria-pressed="false" data-en="Interval">按间隔</button>
+        <button type="button" class="day" id="e-cron" aria-pressed="false" data-en="Cron">Cron</button>
         <button type="button" class="day" data-day="1" data-en="Mon">一</button>
         <button type="button" class="day" data-day="2" data-en="Tue">二</button>
         <button type="button" class="day" data-day="3" data-en="Wed">三</button>
@@ -425,6 +426,11 @@ ${ZEUS_FAVICON_LINK}
         <option value="360" data-en="Every 6 hours">每 6 小时</option>
         <option value="720" data-en="Every 12 hours">每 12 小时</option>
       </select>
+    </div>
+    <div class="field" id="e-cron-field" hidden>
+      <label for="e-cron-expr" data-en="Cron expression (5 fields)">Cron 表达式（5 段）</label>
+      <input id="e-cron-expr" type="text" placeholder="0 9 * * 1-5" spellcheck="false" autocomplete="off">
+      <p class="hint" data-en="minute hour day-of-month month day-of-week, e.g. 0 9 * * 1-5 = 09:00 Mon–Fri; evaluated in the timezone above">分 时 日 月 周，例如 0 9 * * 1-5 = 周一至周五 09:00；按上面的时区计算</p>
     </div>
     <div class="field" id="e-holidays-field">
       <label class="check"><input type="checkbox" id="e-holidays"> <span data-en="Skip Chinese public holidays (follows the State Council calendar: no run on holidays, runs on make-up workdays)">跳过中国法定节假日（按国务院放假安排：放假日不跑，调休补班日照常跑）</span></label>

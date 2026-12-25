@@ -409,3 +409,41 @@ describe('interval schedule: intervalMinutes (6.8)', () => {
     expect(() => normalizeCreateInput({ ...base, intervalMinutes: 30, dayOfMonth: 1 })).toThrow(/cannot be combined/);
   });
 });
+
+describe('cron schedule: cronExpression (6.9)', () => {
+  it('fires only on minutes the expression names', () => {
+    const weekdayMorning = prompt({ cronExpression: '0 9 * * 1-5', hourLocal: 0, minuteLocal: 0 });
+    // 2026-12-25 is a Friday; 09:00 in Shanghai is 01:00Z.
+    expect(isDue(weekdayMorning, new Date('2026-12-25T01:00:00Z'))).toBe(true);
+    expect(isDue(weekdayMorning, new Date('2026-12-25T01:01:00Z'))).toBe(false);
+    // Saturday 09:00 is not matched by 1-5.
+    expect(isDue(weekdayMorning, new Date('2026-12-26T01:00:00Z'))).toBe(false);
+    // Window dedupe uses the local minute as the key.
+    expect(isDue({ ...weekdayMorning, lastFiredKey: '2026-12-25T09:00' }, new Date('2026-12-25T01:00:00Z'))).toBe(false);
+  });
+
+  it('keys each cron window by the local minute', () => {
+    const quarter = prompt({ cronExpression: '*/15 * * * *', hourLocal: 0, minuteLocal: 0 });
+    expect(fireKey(quarter, new Date('2026-12-15T01:45:00Z'))).toBe('2026-12-15T09:45');
+  });
+
+  it('nextRunAt walks to the next matching weekday and month', () => {
+    const weekdayMorning = prompt({ cronExpression: '30 8 * * 1-5', timezone: 'Asia/Shanghai' });
+    // Friday 10:00 in Shanghai: the 08:30 window already passed -> Monday 08:30.
+    expect(nextRunAt(weekdayMorning, new Date('2026-12-25T02:00:00Z'))?.toISOString()).toBe('2026-12-28T00:30:00.000Z');
+
+    // Leap day: next 29 February is 2028 (the walk must cover the leap cycle).
+    const leap = prompt({ cronExpression: '0 0 29 2 *', timezone: 'UTC' });
+    expect(nextRunAt(leap, new Date('2026-12-25T00:00:00Z'))?.toISOString()).toBe('2028-02-29T00:00:00.000Z');
+  });
+
+  it('normalizes the expression and keeps it exclusive with the other day rules', () => {
+    const base = { organizationId: 'org:test', name: '早报', prompt: '总结昨天', hourLocal: 0, minuteLocal: 0 };
+    const created = normalizeCreateInput({ ...base, cronExpression: '  0   9 * * 1-5 ' });
+    expect(created.cronExpression).toBe('0 9 * * 1-5');
+    expect(() => normalizeCreateInput({ ...base, cronExpression: 'not a cron' })).toThrow(/cronExpression/);
+    expect(() => normalizeCreateInput({ ...base, cronExpression: '0 9 * * 1-5', weekdays: [1] })).toThrow(/cannot be combined/);
+    expect(() => normalizeCreateInput({ ...base, cronExpression: '0 9 * * 1-5', dayOfMonth: 1 })).toThrow(/cannot be combined/);
+    expect(() => normalizeCreateInput({ ...base, cronExpression: '0 9 * * 1-5', intervalMinutes: 30 })).toThrow(/cannot be combined/);
+  });
+});

@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）；6.9（P4-42）cron 表达式已落码（2026-12-25：`cronExpression` 5 字段按 prompt 时区求值、与 `weekdays`/`dayOfMonth`/`intervalMinutes` 四选一互斥、迁移 0045 加 `cron_expression`、控制台「Cron」模式；无新路由）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -439,3 +439,15 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **HTTP**：create 透传 `intervalMinutes`；patch 可设可清（`null`），与 `weekdays`/`dayOfMonth` 冲突 400 `VALIDATION_FAILED`，不能整除一天也 400；列表 / 单条视图原样带该字段。
 - **控制台 `/scheduled`**：重复区「按间隔」模式（`#e-interval`）+ 间隔下拉（`#e-interval-minutes`：5/10/15/30 分钟与 1/2/3/6/12 小时）；间隔模式下隐藏时间输入（`#e-time-field`）与节假日复选（`#e-holidays-field`）；行标签「每 30 分钟 / 每 2 小时」；解析回填时若解析值不在下拉里动态补选项；保存 `intervalMinutes: state.interval ? N : null`、`weekdays: []`、`dayOfMonth: null`。
 - **明确不做**：不做「每 N 天的某时刻」；不做 cron 表达式；UI 间隔下限 5 分钟（API 接受 1 分钟起，但节流/并发仍由 `ScheduledFireGuard` 与单任务串行兜底）。
+
+### 9.12 cron 表达式（P4-42 / 6.9，2026-12-25）
+
+时间触发第三刀：**5 字段 cron 表达式** `cronExpression`（`分 时 日 月 周`，`*`/`?`/列表/区间/步长，`7`＝周日），按 prompt 的 `timezone` 本地墙上时钟求值（不是 UTC）。与 `weekdays`、`dayOfMonth`、`intervalMinutes` 四选一互斥；节假日日历在 cron 模式下不生效。迁移 0045 给 `scheduled_prompts` 加 `cron_expression TEXT`；无新路由（普查保持 240）、无新 env。
+
+- **求值器**（新 `src/core/org/scheduled-cron.ts`）：`parseCronExpression` 沿用 orchestrator UTC 求值器同款语法解析成集合；`cronDayMatches(fields, day, weekday)` 把 localParts 的 `1=Mon…7=Sun` 换成 cron 的 `0=Sun…6=Sat`，`日` 与 `周` 同时受限时取 **OR**（手写 crontab 的语义），月份字段先过滤。
+- **`isDue`**：`cronDayMatches` + `hours.has(local.hour)` + `minutes.has(local.minute)` + `lastFiredKey !== fireKey(...)`；`fireKey` 在 cron 模式下用当前本地分钟（同间隔模式），每个命中分钟只跑一次。
+- **`nextRunAt`**：从今天起按天走最多 1464 天（覆盖闰日 `0 0 29 2 *` 的 4 年周期），命中日按升序的 `hours × minutes` 用 `zonedInstant` 找第一个 `> now` 的时刻。
+- **校验**：`normalizeCronExpression` 去首尾空白、压缩连续空白，用同一解析器校验，非法 400 `VALIDATION_FAILED`；`null`/空清除；与其它规则同时给出一律 `cannot be combined`。
+- **HTTP**：create 透传 `cronExpression`；patch 可设可清；列表 / 单条视图原样带该字段。
+- **控制台 `/scheduled`**：重复区新增「Cron」按钮（`#e-cron`）+ 文本框（`#e-cron-expr`，placeholder `0 9 * * 1-5`，hint 说明 5 段含义与时区）；Cron 模式隐藏时间输入与节假日复选；行标签 `Cron 0 9 * * 1-5`；保存 `cronExpression: state.cron ? cronValue : null`、`weekdays: []`、`dayOfMonth: null`、`intervalMinutes: null`；空表达式在表单侧拦截；一句话解析会退出 Cron 模式。
+- **明确不做**：不支持 `@daily`/`@reboot` 宏、秒级（6 字段）与年字段；不做月份 / 星期英文缩写（`JAN`/`MON`）；节假日日历不参与 cron。

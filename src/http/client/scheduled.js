@@ -13,6 +13,7 @@
  * @property {number[]} [weekdays]
  * @property {number} [dayOfMonth]
  * @property {number} [intervalMinutes]
+ * @property {string} [cronExpression]
  * @property {string} timezone
  * @property {boolean} [skipHolidays]
  * @property {string} [group]
@@ -95,7 +96,7 @@
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   /**
-   * @type {{ prompts: ScheduledPrompt[]; runtimes: string[]; events: Array<{ name: string; label: string; description?: string }>; runs: ScheduledRun[]; orgs: Array<{ id: string; name?: string; code?: string }>; orgId: string; editingId: string | null; days: number[]; daily: boolean; monthly: boolean; interval: boolean; groupFilter: string; tagFilter: string; seen: Record<string, string>; historyId: string | null; currentOutput: string; currentPromptId: string | null; currentRunId: string | null }}
+   * @type {{ prompts: ScheduledPrompt[]; runtimes: string[]; events: Array<{ name: string; label: string; description?: string }>; runs: ScheduledRun[]; orgs: Array<{ id: string; name?: string; code?: string }>; orgId: string; editingId: string | null; days: number[]; daily: boolean; monthly: boolean; interval: boolean; cron: boolean; groupFilter: string; tagFilter: string; seen: Record<string, string>; historyId: string | null; currentOutput: string; currentPromptId: string | null; currentRunId: string | null }}
    */
 var state = {
     prompts: [],
@@ -109,6 +110,7 @@ var state = {
     daily: true,
     monthly: false,
     interval: false,
+    cron: false,
     groupFilter: '',
     tagFilter: '',
     seen: {},
@@ -344,6 +346,7 @@ var confirmResolve = null;
     if (p.triggerKind === 'event') return T('事件 · ', 'Event · ') + eventLabel(p.eventName);
     if (p.triggerKind === 'webhook') return T('Webhook', 'Webhook');
     if (p.intervalMinutes) return intervalLabel(p.intervalMinutes);
+    if (p.cronExpression) return 'Cron ' + p.cronExpression;
     var hh = String(p.hourLocal).padStart(2, '0');
     var mm = String(p.minuteLocal).padStart(2, '0');
     var days = p.weekdays || [];
@@ -690,21 +693,25 @@ var runningPoll = null;
     monthly.setAttribute('aria-pressed', state.monthly ? 'true' : 'false');
     var interval = document.getElementById('e-interval');
     interval.setAttribute('aria-pressed', state.interval ? 'true' : 'false');
+    var cron = document.getElementById('e-cron');
+    cron.setAttribute('aria-pressed', state.cron ? 'true' : 'false');
     var domField = document.getElementById('e-dom-field');
     if (domField) domField.hidden = !state.monthly;
     var intervalField = document.getElementById('e-interval-field');
     if (intervalField) intervalField.hidden = !state.interval;
-    // An interval is a pure cadence: the clock and the holiday calendar drop
-    // out of the picture while it is selected.
+    var cronField = document.getElementById('e-cron-field');
+    if (cronField) cronField.hidden = !state.cron;
+    // An interval or a cron expression is a pure cadence: the clock and the
+    // holiday calendar drop out of the picture while either is selected.
     var timeField = document.getElementById('e-time-field');
-    if (timeField) timeField.hidden = state.interval;
+    if (timeField) timeField.hidden = state.interval || state.cron;
     var holidaysField = document.getElementById('e-holidays-field');
-    if (holidaysField) holidaysField.hidden = state.interval;
+    if (holidaysField) holidaysField.hidden = state.interval || state.cron;
     var chips = document.querySelectorAll('.day[data-day]');
     for (var i = 0; i < chips.length; i++) {
       var chip = /** @type {Element} */ (chips[i]);
       var day = Number(chip.getAttribute('data-day'));
-      chip.setAttribute('aria-pressed', (!state.daily && !state.monthly && !state.interval && state.days.indexOf(day) >= 0) ? 'true' : 'false');
+      chip.setAttribute('aria-pressed', (!state.daily && !state.monthly && !state.interval && !state.cron && state.days.indexOf(day) >= 0) ? 'true' : 'false');
     }
   }
 
@@ -722,6 +729,8 @@ var runningPoll = null;
       dom: document.getElementById('e-dom').value,
       interval: state.interval,
       intervalMinutes: document.getElementById('e-interval-minutes').value,
+      cron: state.cron,
+      cronExpr: document.getElementById('e-cron-expr').value,
       holidays: document.getElementById('e-holidays').checked,
       trigger: document.getElementById('e-trigger').value,
       event: document.getElementById('e-event').value,
@@ -775,16 +784,18 @@ var runningPoll = null;
     document.getElementById('e-group').value = prompt && prompt.group ? prompt.group : '';
     document.getElementById('e-tags').value = prompt && prompt.tags ? prompt.tags.join(', ') : '';
     document.getElementById('e-holidays').checked = !!(prompt && prompt.skipHolidays);
-    state.interval = !!(prompt && prompt.intervalMinutes);
-    if (prompt && prompt.intervalMinutes) {
+    state.cron = !!(prompt && prompt.cronExpression);
+    document.getElementById('e-cron-expr').value = prompt && prompt.cronExpression ? prompt.cronExpression : '';
+    state.interval = !state.cron && !!(prompt && prompt.intervalMinutes);
+    if (state.interval && prompt && prompt.intervalMinutes) {
       var intervalSelect = document.getElementById('e-interval-minutes');
       ensureIntervalOption(intervalSelect, prompt.intervalMinutes);
       intervalSelect.value = String(prompt.intervalMinutes);
     }
-    state.monthly = !state.interval && !!(prompt && prompt.dayOfMonth);
+    state.monthly = !state.interval && !state.cron && !!(prompt && prompt.dayOfMonth);
     document.getElementById('e-dom').value = String((prompt && prompt.dayOfMonth) || 1);
     state.days = prompt && prompt.weekdays ? prompt.weekdays.slice() : [];
-    state.daily = !state.monthly && !state.interval && state.days.length === 0;
+    state.daily = !state.monthly && !state.interval && !state.cron && state.days.length === 0;
     syncDayButtons();
     // Trigger model v2: schedule keeps the clock, event waits for an event,
     // webhook waits for an inbound authenticated request.
@@ -843,6 +854,7 @@ var runningPoll = null;
     var parts = time.split(':');
     var domValue = Number(document.getElementById('e-dom').value);
     var intervalValue = Number(document.getElementById('e-interval-minutes').value);
+    var cronValue = document.getElementById('e-cron-expr').value.trim();
     var body = {
       organizationId: state.orgId || undefined,
       name: name,
@@ -855,9 +867,10 @@ var runningPoll = null;
       hourLocal: Number(parts[0]),
       minuteLocal: Number(parts[1]),
       timezone: document.getElementById('e-tz').value,
-      weekdays: state.daily || state.monthly || state.interval ? [] : state.days.slice(),
+      weekdays: state.daily || state.monthly || state.interval || state.cron ? [] : state.days.slice(),
       dayOfMonth: state.monthly ? domValue : null,
       intervalMinutes: state.interval ? intervalValue : null,
+      cronExpression: state.cron ? cronValue : null,
       group: document.getElementById('e-group').value.trim(),
       tags: parseTagsInput(document.getElementById('e-tags').value),
       skipHolidays: document.getElementById('e-holidays').checked
@@ -866,9 +879,10 @@ var runningPoll = null;
     if (!name) { setEditorError(T('名称不能为空', 'Name is required'), 'e-name'); return; }
     if (!prompt) { setEditorError(T('指令不能为空', 'Instruction is required'), 'e-prompt'); return; }
     if (kind === 'event' && !body.eventName) { setEditorError(T('请选择事件', 'Pick an event'), 'e-event'); return; }
-    if (kind === 'schedule' && !state.daily && !state.monthly && !state.interval && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
+    if (kind === 'schedule' && !state.daily && !state.monthly && !state.interval && !state.cron && !body.weekdays.length) { setEditorError(T('选了「指定星期」就至少选一天', 'Select at least one day when using specific weekdays'), null); return; }
     if (kind === 'schedule' && state.monthly && !(domValue >= 1 && domValue <= 31)) { setEditorError(T('每月几号要在 1–31 之间', 'Day of month must be between 1 and 31'), 'e-dom'); return; }
     if (kind === 'schedule' && state.interval && !(intervalValue >= 1)) { setEditorError(T('请选择间隔', 'Pick an interval'), 'e-interval-minutes'); return; }
+    if (kind === 'schedule' && state.cron && !cronValue) { setEditorError(T('请填写 Cron 表达式', 'Enter a cron expression'), 'e-cron-expr'); return; }
     var saveBtn = document.getElementById('e-save');
     saveBtn.disabled = true;
     var request = state.editingId
@@ -1525,6 +1539,7 @@ var para = [];
           var hh = String(parsed.hourLocal).padStart(2, '0');
           var mm = String(parsed.minuteLocal).padStart(2, '0');
           document.getElementById('e-time').value = hh + ':' + mm;
+          state.cron = false;
           state.interval = !!parsed.intervalMinutes;
           state.monthly = !state.interval && !!parsed.dayOfMonth;
           if (parsed.intervalMinutes) {
@@ -1569,19 +1584,22 @@ var para = [];
         .catch(function (error) { toast(error.message, true); });
     });
     document.getElementById('e-daily').addEventListener('click', function () {
-      state.daily = true; state.monthly = false; state.interval = false; state.days = []; syncDayButtons();
+      state.daily = true; state.monthly = false; state.interval = false; state.cron = false; state.days = []; syncDayButtons();
     });
     document.getElementById('e-monthly').addEventListener('click', function () {
-      state.monthly = true; state.daily = false; state.interval = false; state.days = []; syncDayButtons();
+      state.monthly = true; state.daily = false; state.interval = false; state.cron = false; state.days = []; syncDayButtons();
     });
     document.getElementById('e-interval').addEventListener('click', function () {
-      state.interval = true; state.daily = false; state.monthly = false; state.days = []; syncDayButtons();
+      state.interval = true; state.daily = false; state.monthly = false; state.cron = false; state.days = []; syncDayButtons();
+    });
+    document.getElementById('e-cron').addEventListener('click', function () {
+      state.cron = true; state.daily = false; state.monthly = false; state.interval = false; state.days = []; syncDayButtons();
     });
     var chips = document.querySelectorAll('.day[data-day]');
     for (var i = 0; i < chips.length; i++) {
       /** @type {Element} */ (chips[i]).addEventListener('click', /** @this {Element} */ function () {
         var day = Number(this.getAttribute('data-day'));
-        if (state.daily || state.monthly || state.interval) { state.daily = false; state.monthly = false; state.interval = false; state.days = []; }
+        if (state.daily || state.monthly || state.interval || state.cron) { state.daily = false; state.monthly = false; state.interval = false; state.cron = false; state.days = []; }
         var at = state.days.indexOf(day);
         if (at >= 0) state.days.splice(at, 1); else state.days.push(day);
         state.days.sort(function (a, b) { return a - b; });

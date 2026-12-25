@@ -84,6 +84,9 @@ interface Document {
   getElementById(id: 'e-dom'): HTMLSelectElement;
   getElementById(id: 'e-dom-field'): HTMLElement;
   getElementById(id: 'e-holidays-field'): HTMLElement;
+  getElementById(id: 'e-cron'): HTMLButtonElement;
+  getElementById(id: 'e-cron-field'): HTMLElement;
+  getElementById(id: 'e-cron-expr'): HTMLInputElement;
   getElementById(id: 'e-interval'): HTMLButtonElement;
   getElementById(id: 'e-interval-field'): HTMLElement;
   getElementById(id: 'e-interval-minutes'): HTMLSelectElement;
