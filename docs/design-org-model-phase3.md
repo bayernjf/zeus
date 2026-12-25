@@ -183,6 +183,7 @@ skill_registry(
 
 - `employee_profiles.skills_json` 只存 skill id 列表；写入时校验 id 在 registry 中 active；执行时按 id 解析 instruction 注入。
 - **接线状态（2026-12-14）**：启动扫描 + `skills_json` 写入校验 + 执行期解析已落码——`syncSkillCatalog` 在 `serve.ts` 启动时扫描 `ZEUS_SKILLS_DIR`（默认 `data/skills`）并 upsert；`RosterService` 写 profile 时按 registry 校验（未知/已废弃 id 拒绝，无 catalog 时非空列表 fail-closed）；`OrgService.employeePlan` 把 id 解析成 Instructions 放进 `ExecutionTarget.skillInstructions`，apollo 执行器将其前置到 instruction（employee `systemPrompt` → skill Instructions → Profile preset）；声明了 skill 但注册表漂移时 claim 阶段 fail-closed。
+- **控制台读侧（6.15，2026-12-25）**：新增 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂载；只回 id/name/description/version/tags/status，不含 instructions/sourceDir）。监督台组织页 `loadOrg` 并行拉该目录，员工表单「技能」从逗号文本换成 `orgFormDialog` 的 `type:'checks'` 复选组——活跃技能可选；已有但不在目录 / 已弃用的 id 带「（不在目录）」「（已弃用）」后缀保留在选项里，避免保存时静默丢失；目录为空时退化为文本框并提示 `ZEUS_SKILLS_DIR`。
 - 迁移 `0022` 建表（或并入 3.1 的第一个迁移）。
 
 **与现有 `SkillRegistry` 的关系（关键）**
