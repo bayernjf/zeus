@@ -32,10 +32,19 @@ describe('boardStatusEvent', () => {
   });
 
   it('produces nothing for a column that no event cares about', () => {
-    expect(boardStatusEvent(change({ to: 'in_progress' }))).toBeUndefined();
     expect(boardStatusEvent(change({ to: 'backlog' }))).toBeUndefined();
-    expect(boardStatusEvent(change({ to: 'blocked' }))).toBeUndefined();
     expect(boardStatusEvent(change({ to: 'todo' }))).toBeUndefined();
+  });
+
+  it('maps a card entering in_progress to board.task.started and blocked to board.task.blocked (6.3)', () => {
+    const started = boardStatusEvent(change({ to: 'in_progress' }));
+    expect(started?.name).toBe('board.task.started');
+    expect(started?.summary).toBe('卡片 b-032《每日巡检》进入进行中');
+    expect(started?.details).toEqual({ 卡片: 'b-032', 标题: '每日巡检', 列: 'in_progress' });
+    const blocked = boardStatusEvent(change({ to: 'blocked' }));
+    expect(blocked?.name).toBe('board.task.blocked');
+    expect(blocked?.summary).toBe('卡片 b-032《每日巡检》进入阻塞');
+    expect(blocked?.details).toEqual({ 卡片: 'b-032', 标题: '每日巡检', 列: 'blocked' });
   });
 
   it('produces nothing for a card without an organization', () => {

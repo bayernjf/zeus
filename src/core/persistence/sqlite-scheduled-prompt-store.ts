@@ -19,8 +19,10 @@ import {
   type UpdateScheduledPromptInput,
 } from '../org/scheduled-prompts.js';
 import {
+  eventKey as computeEventKey,
   normalizeEventName,
   normalizeTriggerKind,
+  type ScheduledEvent,
   type ScheduledTriggerKind,
 } from '../org/scheduled-triggers.js';
 
@@ -134,6 +136,42 @@ export interface RecordRunInput {
   status?: ScheduledRunStatus | undefined;
 }
 
+export const SCHEDULED_EVENT_DELIVERY_STATUSES = ['queued', 'running', 'done', 'failed', 'dropped'] as const;
+export type ScheduledEventDeliveryStatus = (typeof SCHEDULED_EVENT_DELIVERY_STATUSES)[number];
+
+export const DEFAULT_EVENT_SETTLED_RETENTION_MS = 86_400_000;
+
+export interface ScheduledEventDelivery {
+  id: string;
+  promptId: string;
+  eventKey: string;
+  eventName: string;
+  event: ScheduledEvent;
+  status: ScheduledEventDeliveryStatus;
+  notBefore: string;
+  attempts: number;
+  enqueuedAt: string;
+  updatedAt: string;
+  settledAt?: string | undefined;
+  lastError?: string | undefined;
+}
+
+export interface EnqueueEventDeliveryInput {
+  promptId: string;
+  event: ScheduledEvent;
+  notBefore: string;
+  status?: 'queued' | 'dropped' | undefined;
+  lastError?: string | undefined;
+  nowIso: string;
+}
+
+export interface UpdateEventDeliveryPatch {
+  status?: ScheduledEventDeliveryStatus | undefined;
+  notBefore?: string | undefined;
+  lastError?: string | null | undefined;
+  incrementAttempts?: boolean | undefined;
+}
+
 export interface ScheduledPromptStore {
   list(organizationId?: string): ScheduledPrompt[];
   get(id: string): ScheduledPrompt | undefined;
@@ -195,6 +233,23 @@ export interface ScheduledPromptStore {
    * answer a repeated Idempotency-Key with the run it already produced.
    */
   findRunByWindowKey(promptId: string, windowKey: string): ScheduledPromptRun | undefined;
+  /**
+   * Durable event delivery queue (6.3 / P4-36). One row per (prompt, occurrence)
+   * keyed by UNIQUE(prompt_id, event_key): repeated arrivals return the existing
+   * row with `created: false` and never re-arm a settled delivery.
+   */
+  enqueueEventDelivery(input: EnqueueEventDeliveryInput): { delivery: ScheduledEventDelivery; created: boolean };
+  getEventDelivery(promptId: string, eventKey: string): ScheduledEventDelivery | undefined;
+  /** Insertion order (rowid ASC on SQLite). */
+  listEventDeliveries(promptId?: string): ScheduledEventDelivery[];
+  listDueEventDeliveries(nowIso: string, limit?: number): ScheduledEventDelivery[];
+  countPendingEventDeliveries(promptId: string): number;
+  updateEventDelivery(id: string, patch: UpdateEventDeliveryPatch, nowIso: string): void;
+  /**
+   * Boot recovery AFTER `reconcileInterruptedRuns()`: requeue `running` rows,
+   * drop orphan rows and prune settled rows older than retention.
+   */
+  reconcileEventDeliveries(nowIso: string, settledRetentionMs?: number): { requeued: number; pruned: number };
 }
 
 let counter = 0;
@@ -424,6 +479,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
     // (the page lists runs per prompt), so leaving it is a table that only
     // grows. Three such rows had already accumulated before this existed.
     this.db.prepare('DELETE FROM scheduled_prompt_runs WHERE prompt_id = ?').run(id);
+    this.db.prepare('DELETE FROM scheduled_event_deliveries WHERE prompt_id = ?').run(id);
     const result = this.db.prepare('DELETE FROM scheduled_prompts WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
@@ -590,6 +646,159 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
       .get(promptId, windowKey) as Row | undefined;
     return row ? runFromRow(row) : undefined;
   }
+  enqueueEventDelivery(input: EnqueueEventDeliveryInput): { delivery: ScheduledEventDelivery; created: boolean } {
+    const key = computeEventKey(input.event);
+    const status = input.status ?? 'queued';
+    const settledAt = status === 'dropped' ? input.nowIso : null;
+    const id = newDeliveryId(input.nowIso);
+    const result = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO scheduled_event_deliveries
+          (id, prompt_id, event_key, event_name, event_json, status, not_before, attempts, enqueued_at, updated_at, settled_at, last_error)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.promptId,
+        key,
+        input.event.name,
+        JSON.stringify(input.event),
+        status,
+        input.notBefore,
+        input.nowIso,
+        input.nowIso,
+        settledAt,
+        input.lastError ?? null,
+      );
+    if (Number(result.changes) > 0) {
+      const delivery = this.getEventDeliveryById(id);
+      if (!delivery) throw new Error('inserted event delivery row missing');
+      return { delivery, created: true };
+    }
+    const existing = this.getEventDelivery(input.promptId, key);
+    if (!existing) throw new Error('existing event delivery row missing');
+    return { delivery: existing, created: false };
+  }
+
+  private getEventDeliveryById(id: string): ScheduledEventDelivery | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM scheduled_event_deliveries WHERE id = ?')
+      .get(id) as Row | undefined;
+    return row ? deliveryFromRow(row) : undefined;
+  }
+
+  getEventDelivery(promptId: string, eventKey: string): ScheduledEventDelivery | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM scheduled_event_deliveries WHERE prompt_id = ? AND event_key = ?')
+      .get(promptId, eventKey) as Row | undefined;
+    return row ? deliveryFromRow(row) : undefined;
+  }
+
+  listEventDeliveries(promptId?: string): ScheduledEventDelivery[] {
+    const rows = (promptId === undefined
+      ? this.db.prepare('SELECT * FROM scheduled_event_deliveries ORDER BY rowid ASC').all()
+      : this.db.prepare('SELECT * FROM scheduled_event_deliveries WHERE prompt_id = ? ORDER BY rowid ASC').all(promptId)) as Row[];
+    return rows.map(deliveryFromRow);
+  }
+
+  listDueEventDeliveries(nowIso: string, limit = 100): ScheduledEventDelivery[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM scheduled_event_deliveries
+         WHERE status = 'queued' AND not_before <= ?
+         ORDER BY not_before ASC, enqueued_at ASC, rowid ASC
+         LIMIT ?`,
+      )
+      .all(nowIso, limit) as Row[];
+    return rows.map(deliveryFromRow);
+  }
+
+  countPendingEventDeliveries(promptId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM scheduled_event_deliveries
+         WHERE prompt_id = ? AND status IN ('queued', 'running')`,
+      )
+      .get(promptId) as { count?: number } | undefined;
+    return Number(row?.count ?? 0);
+  }
+
+  updateEventDelivery(id: string, patch: UpdateEventDeliveryPatch, nowIso: string): void {
+    const current = this.getEventDeliveryById(id);
+    if (!current) return;
+    const status = patch.status ?? current.status;
+    const terminal = status === 'done' || status === 'failed' || status === 'dropped';
+    const lastError = patch.lastError === null
+      ? null
+      : patch.lastError !== undefined
+        ? patch.lastError
+        : current.lastError ?? null;
+    this.db
+      .prepare(
+        `UPDATE scheduled_event_deliveries SET
+          status = ?, not_before = ?, attempts = ?, updated_at = ?, settled_at = ?, last_error = ?
+         WHERE id = ?`,
+      )
+      .run(
+        status,
+        patch.notBefore ?? current.notBefore,
+        current.attempts + (patch.incrementAttempts ? 1 : 0),
+        nowIso,
+        terminal ? nowIso : null,
+        lastError,
+        id,
+      );
+  }
+
+  reconcileEventDeliveries(
+    nowIso: string,
+    settledRetentionMs = DEFAULT_EVENT_SETTLED_RETENTION_MS,
+  ): { requeued: number; pruned: number } {
+    const requeued = this.db
+      .prepare(
+        `UPDATE scheduled_event_deliveries
+         SET status = 'queued', not_before = ?, updated_at = ?, settled_at = NULL
+         WHERE status = 'running'`,
+      )
+      .run(nowIso, nowIso).changes;
+    const orphanDeleted = this.db
+      .prepare('DELETE FROM scheduled_event_deliveries WHERE prompt_id NOT IN (SELECT id FROM scheduled_prompts)')
+      .run().changes;
+    const cutoff = new Date(Date.parse(nowIso) - settledRetentionMs).toISOString();
+    const expiredDeleted = this.db
+      .prepare('DELETE FROM scheduled_event_deliveries WHERE settled_at IS NOT NULL AND settled_at < ?')
+      .run(cutoff).changes;
+    return {
+      requeued: Number(requeued) || 0,
+      pruned: (Number(orphanDeleted) || 0) + (Number(expiredDeleted) || 0),
+    };
+  }
+}
+
+function isDeliveryStatus(value: unknown): value is ScheduledEventDeliveryStatus {
+  return value === 'queued' || value === 'running' || value === 'done' || value === 'failed' || value === 'dropped';
+}
+
+function deliveryFromRow(row: Row): ScheduledEventDelivery {
+  return {
+    id: String(row.id),
+    promptId: String(row.prompt_id),
+    eventKey: String(row.event_key),
+    eventName: String(row.event_name),
+    event: JSON.parse(String(row.event_json)) as ScheduledEvent,
+    status: isDeliveryStatus(row.status) ? row.status : 'queued',
+    notBefore: String(row.not_before),
+    attempts: typeof row.attempts === 'number' ? row.attempts : 0,
+    enqueuedAt: String(row.enqueued_at),
+    updatedAt: String(row.updated_at),
+    settledAt: optionalText(row.settled_at),
+    lastError: optionalText(row.last_error),
+  };
+}
+
+function newDeliveryId(nowIso: string): string {
+  counter = (counter + 1) % 1_296_000;
+  return `sed-${new Date(nowIso).getTime().toString(36)}-${counter.toString(36).padStart(4, '0')}`;
 }
 
 function runFromRow(row: Row): ScheduledPromptRun {
@@ -618,6 +827,7 @@ function runFromRow(row: Row): ScheduledPromptRun {
 export class MemoryScheduledPromptStore implements ScheduledPromptStore {
   private readonly prompts = new Map<string, ScheduledPrompt>();
   private readonly runs: ScheduledPromptRun[] = [];
+  private readonly deliveries: ScheduledEventDelivery[] = [];
   private readonly keepRuns: number;
 
   constructor(options: ScheduledPromptStoreOptions = {}) {
@@ -667,6 +877,9 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
     // unreachable from the page, which lists runs one prompt at a time.
     for (let at = this.runs.length - 1; at >= 0; at -= 1) {
       if (this.runs[at]?.promptId === id) this.runs.splice(at, 1);
+    }
+    for (let at = this.deliveries.length - 1; at >= 0; at -= 1) {
+      if (this.deliveries[at]?.promptId === id) this.deliveries.splice(at, 1);
     }
     return existed;
   }
@@ -790,4 +1003,97 @@ export class MemoryScheduledPromptStore implements ScheduledPromptStore {
   findRunByWindowKey(promptId: string, windowKey: string): ScheduledPromptRun | undefined {
     return this.runs.find(run => run.promptId === promptId && run.windowKey === windowKey);
   }
+
+  enqueueEventDelivery(input: EnqueueEventDeliveryInput): { delivery: ScheduledEventDelivery; created: boolean } {
+    const key = computeEventKey(input.event);
+    const existing = this.deliveries.find(row => row.promptId === input.promptId && row.eventKey === key);
+    if (existing) return { delivery: copyDelivery(existing), created: false };
+    const status = input.status ?? 'queued';
+    const row: ScheduledEventDelivery = {
+      id: newDeliveryId(input.nowIso),
+      promptId: input.promptId,
+      eventKey: key,
+      eventName: input.event.name,
+      event: JSON.parse(JSON.stringify(input.event)) as ScheduledEvent,
+      status,
+      notBefore: input.notBefore,
+      attempts: 0,
+      enqueuedAt: input.nowIso,
+      updatedAt: input.nowIso,
+      settledAt: status === 'dropped' ? input.nowIso : undefined,
+      lastError: input.lastError,
+    };
+    this.deliveries.push(row);
+    return { delivery: copyDelivery(row), created: true };
+  }
+
+  getEventDelivery(promptId: string, eventKey: string): ScheduledEventDelivery | undefined {
+    const row = this.deliveries.find(item => item.promptId === promptId && item.eventKey === eventKey);
+    return row ? copyDelivery(row) : undefined;
+  }
+
+  listEventDeliveries(promptId?: string): ScheduledEventDelivery[] {
+    return this.deliveries
+      .filter(item => promptId === undefined || item.promptId === promptId)
+      .map(copyDelivery);
+  }
+
+  listDueEventDeliveries(nowIso: string, limit = 100): ScheduledEventDelivery[] {
+    return this.deliveries
+      .filter(item => item.status === 'queued' && item.notBefore <= nowIso)
+      .sort((a, b) => a.notBefore.localeCompare(b.notBefore) || a.enqueuedAt.localeCompare(b.enqueuedAt))
+      .slice(0, limit)
+      .map(copyDelivery);
+  }
+
+  countPendingEventDeliveries(promptId: string): number {
+    return this.deliveries.filter(item => item.promptId === promptId && (item.status === 'queued' || item.status === 'running')).length;
+  }
+
+  updateEventDelivery(id: string, patch: UpdateEventDeliveryPatch, nowIso: string): void {
+    const at = this.deliveries.findIndex(item => item.id === id);
+    if (at < 0) return;
+    const current = this.deliveries[at]!;
+    const status = patch.status ?? current.status;
+    const terminal = status === 'done' || status === 'failed' || status === 'dropped';
+    this.deliveries[at] = {
+      ...current,
+      status,
+      notBefore: patch.notBefore ?? current.notBefore,
+      attempts: current.attempts + (patch.incrementAttempts ? 1 : 0),
+      updatedAt: nowIso,
+      settledAt: terminal ? nowIso : undefined,
+      lastError: patch.lastError === null ? undefined : patch.lastError !== undefined ? patch.lastError : current.lastError,
+    };
+  }
+
+  reconcileEventDeliveries(
+    nowIso: string,
+    settledRetentionMs = DEFAULT_EVENT_SETTLED_RETENTION_MS,
+  ): { requeued: number; pruned: number } {
+    let requeued = 0;
+    for (let at = 0; at < this.deliveries.length; at += 1) {
+      const row = this.deliveries[at];
+      if (!row || row.status !== 'running') continue;
+      this.deliveries[at] = { ...row, status: 'queued', notBefore: nowIso, updatedAt: nowIso, settledAt: undefined };
+      requeued += 1;
+    }
+    const cutoff = new Date(Date.parse(nowIso) - settledRetentionMs).toISOString();
+    let pruned = 0;
+    for (let at = this.deliveries.length - 1; at >= 0; at -= 1) {
+      const row = this.deliveries[at];
+      if (!row) continue;
+      const orphan = !this.prompts.has(row.promptId);
+      const expired = row.settledAt !== undefined && row.settledAt < cutoff;
+      if (orphan || expired) {
+        this.deliveries.splice(at, 1);
+        pruned += 1;
+      }
+    }
+    return { requeued, pruned };
+  }
+}
+
+function copyDelivery(row: ScheduledEventDelivery): ScheduledEventDelivery {
+  return { ...row, event: { ...row.event } };
 }

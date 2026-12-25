@@ -136,9 +136,9 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 共享 | `src/core/org/audit-gate.ts` | 232 | `createAuditGate`：在 worktree 里运行 themis，保留报告；超时回收整组进程 |
 | 共享 | `src/core/org/workspace/git-worktree.ts` | 252 | worktree 的获取、归档、释放、合并 |
 | 共享 | `src/core/org/execution/runner.ts` | 302 | `runTask`：工具守卫、等级守卫、截止时间、重试、动作幂等 |
-| 定时 | `src/core/org/scheduled-triggers.ts` | 119 | 触发模型 v2：触发类型（`schedule`/`event`）、封闭事件目录、去重键、事件上下文拼装（设计稿 `docs/design-scheduled-triggers.md`） |
-| 定时 | `src/core/org/scheduled-event-trigger.ts` | 149 | 事件派发器：匹配同组织同事件的启用任务、去重、跑完写 run（`trigger='event'`） |
-| 定时 | `src/core/org/scheduled-board-events.ts` | 54 | 看板列变化 → 调度事件（只有「进入待评审」产出事件；无组织的卡不产出） |
+| 定时 | `src/core/org/scheduled-triggers.ts` | 267 | 触发模型 v2：触发类型（`schedule`/`event`/`webhook`）、封闭事件目录（4 项）、去重键、事件上下文拼装（设计稿 `docs/design-scheduled-triggers.md`） |
+| 定时 | `src/core/org/scheduled-event-trigger.ts` | 432 | 持久队列事件派发器：匹配任务、SQLite 队列去重与上限（超限显式 `dropped`）、按任务最小间隔节流、严格 FIFO 串行 drain 与忙退避、崩溃/已有 run 状态对齐（`trigger='event'`） |
+| 定时 | `src/core/org/scheduled-board-events.ts` | 69 | 看板列变化 → 调度事件（`in_review`/`done`/`in_progress`/`blocked` 分别映射 `board.task.review`/`done`/`started`/`blocked`；`backlog`/`todo` 与无组织的卡不产出） |
 | 定时 | `src/core/org/scheduled-fire-guard.ts` | 50 | 同一任务同时只跑一个：进程内 in-flight 集合 + 任务行的 `running_since`（别的进程开的火） |
 
 ### 5.2 一张卡从运行到合并
@@ -157,16 +157,16 @@ SQLite（src/core/persistence/*，node:sqlite）
 12. accept：看板路径 `acceptTaskReview` 调 `GitWorktreeManager.merge` 做 `git merge --no-ff`，冲突或基仓/worktree 有已跟踪未提交更改时抛 `TASK_CONFLICT`（HTTP 409），任务留在 review；成功则 worktree 归档为 tar.gz，任务转 `done`，卡片跟随。apollo 路径 `acceptRun` 先 `commitWorktree`，再调用 `acceptTaskReview` 合并，成功后才 `pinRunCommit`、`recordRun`、`appendEvent`、`syncFinalLaneCommit`、`recordAudit`。
 13. reject：归档并移除 worktree，清空结果与动作缓存，任务回到 `pending`，卡片回到 todo；下次 run 走 `reclaimTask` 重认领。
 
-定时任务是同一条执行面的简化分支：`ScheduledPromptRunner` 每 30 秒扫描，到点后在临时目录直接 spawn 运行时，10 分钟超时，遇限流换备用运行时重试一次；不建卡、不建 org task、不过门、不评审。三条触发路径（定时／事件／手动）共用一套运行生命周期：运行时开始就落一行 `status='running'` 的 run，结束后结算为 `done`/`failed`，任务行用 `running_since` 标记「此刻有火在飞」；进程重启把遗留的 `running` 行归为 `failed`/`interrupted`（boot reconcile），不留永远不会结束的「运行中」。同一任务同时只跑一个（`scheduled-fire-guard.ts`）：手动跑撞上正在跑的任务返回 409，定时路径这一轮跳过、事件路径丢弃本次发生并计入 `skipped`——CLI 自己会排队，显式拒绝比静默等待好。
+定时任务是同一条执行面的简化分支：`ScheduledPromptRunner` 每 30 秒扫描，到点后在临时目录直接 spawn 运行时，10 分钟超时，遇限流换备用运行时重试一次；不建卡、不建 org task、不过门、不评审。三条触发路径（定时／事件／手动）共用一套运行生命周期：运行时开始就落一行 `status='running'` 的 run，结束后结算为 `done`/`failed`，任务行用 `running_since` 标记「此刻有火在飞」；进程重启把遗留的 `running` 行归为 `failed`/`interrupted`（boot reconcile），不留永远不会结束的「运行中」。同一任务同时只跑一个（`scheduled-fire-guard.ts`）：手动跑撞上正在跑的任务返回 409，定时路径这一轮跳过、事件路径投递保持 `queued` 退避稍后串行补跑（不丢弃）；`scheduled_event_deliveries` 队列把「任务已在跑 / 节流窗口未开」与「事件已接收」解耦——进程内并发调用串行化、队列深度超限（默认 50）才显式落 `dropped` 终态行。
 
-触发模型 v2：定时任务除了墙上时间还可以等一个领域事件（首批只有「卡片进入待评审」，见 `docs/design-scheduled-triggers.md`）。看板改列后经 `BoardService.onStatusChange` 广播，`scheduled-board-events.ts` 把它翻译成事件，`ScheduledEventTrigger` 找到同组织、事件名相同、启用的任务跑一次；去重键是「事件名+本次发生标识」（卡片用 `卡号@改列时刻`），同一次发生只触发一次，失败也写 run 但不重放。
+触发模型 v2：定时任务除了墙上时间还可以等一个领域事件（事件目录 4 项：`board.task.review` 卡片进入待评审、`board.task.done` 完成、`board.task.started` 开始执行、`board.task.blocked` 进入阻塞，见 `docs/design-scheduled-triggers.md`）。看板改列后经 `BoardService.onStatusChange` 广播，`scheduled-board-events.ts` 把它翻译成事件，`ScheduledEventTrigger` 按事件 `organizationId` 匹配同组织、事件名相同的任务（停用任务入队后 drain 时落 `dropped`），先入队 `scheduled_event_deliveries`（迁移 0042，`UNIQUE(prompt_id, event_key)` 幂等）再按每任务串行 FIFO 跑；去重键是「事件名+本次发生标识」（卡片用 `卡号@改列时刻`），同一次发生只入队一次、最多成功执行一次；runtime 失败写 `failed` run 不重放。
 
 ### 5.3 边界
 
 - **鉴权**：看板路由用 `zeus:board:read|write|admin`，apollo 路由用 `zeus:org:read|write`。`ZEUS_BOARD_AGENT_TOKEN` 只满足 board 的读写，删卡、评审、同步、移到 done 一律 403。
 - **MCP**：9 个 `board_*` 工具（`src/mcp-server.ts`）与路由一一对应，不含删卡、同步、评审、产物下载。
 - **nudge**：zeus 仓内没有 nudge 代码；nudge 持有 board 凭据建卡，zeus 按 `origin` 或描述形状识别它。
-- **看板 → 定时**：看板只广播「卡改了列」，不导入定时任务模块；事件的含义、匹配与运行都在定时侧（`scheduled-board-events.ts` + `scheduled-event-trigger.ts`）。事件触发是尽力而为：事件到达与运行之间进程崩溃则该次事件丢失，不补跑。
+- **看板 → 定时**：看板只广播「卡改了列」，不导入定时任务模块；事件的含义、匹配与运行都在定时侧（`scheduled-board-events.ts` + `scheduled-event-trigger.ts`）。事件触发持久化（迁移 0042）：**一次运行真正开始之前**进程崩溃，重启经 `reconcileEventDeliveries` 把遗留 `running` 投递重排回 `queued` 补跑（按 `(prompt_id, event_key)` 幂等不重复入队）；若 run 已开始后因进程崩溃中断，`reconcileInterruptedRuns()` 先将 run 结算为 `failed`/`interrupted`，队列 drain 对齐为 `failed` 而**不自动重放 runtime**（避免重复外部副作用）；节流与忙退避只推迟执行不丢事件，仅超深度上限或任务停用/删除时显式落 `dropped`。
 - **冻结**：`task-lifecycle.ts` 里的流水线、DAG、lanes、coordinator 只能通过 `POST /api/v1/apollo/tasks` 建的任务触达，看板卡不经过它们；按 P3-06 冻结。`agent-runtime/pipeline.ts`、`policy/account-discovery.ts`、`policy/confirmations.ts` 等文件没有测试以外的引用方。
 
 ## 六、聊天（办公室对话）

@@ -11,7 +11,7 @@
  * 逃生通道照旧是 ZEUS_OUTBOUND_ALLOW_HOSTS。
  *
  * 豁免见 CLIENT_SIDE_FETCH：guardedFetch 定义处包装全局 fetch；board /
- * scheduled 两个页面文件里的 `fetch(` 在内联给浏览器的脚本文本里，不经过
+ * scheduled / supervisor 页面客户端脚本模块里的 `fetch(` 内联给浏览器执行，不经过
  * Node 出站。这是文本匹配，认空格和注释，只是一道轻量防线；精确到语法树的
  * 那一层在 eslint.config.js（no-restricted-globals / no-restricted-syntax /
  * no-restricted-imports，范围同为 src/）。两层互补：这里抓得到内联脚本文本，
@@ -33,7 +33,7 @@ function walk(dir: string): string[] {
     for (const entry of readdirSync(cur, { withFileTypes: true })) {
       const full = join(cur, entry.name);
       if (entry.isDirectory()) stack.push(full);
-      else if (entry.name.endsWith('.ts')) out.push(full);
+      else if (entry.name.endsWith('.ts') || entry.name.endsWith('.js')) out.push(full);
     }
   }
   return out;
@@ -47,12 +47,13 @@ const BARE_DEFAULT = /=\s*(?:globalThis\.)?fetch\s*[,;)\n]/;
 // 无空格紧贴 `(`：注释里的 "fetch (tests)" 这类带空格散文不会误报，本仓调用点一律无空格。
 const BARE_CALL = /\bfetch\(/;
 
-// 合法豁免：guardedFetch 定义处包装全局 fetch；两个页面脚本里的 fetch 是
-// 浏览器侧相对请求（board / scheduled page 编译进静态页面），不走 Node 出站守卫。
+// 合法豁免：guardedFetch 定义处包装全局 fetch；拆出的纯浏览器客户端脚本里的
+// 同源 fetch 不走 Node 出站守卫。只按精确文件路径豁免，页面壳 .ts 不再整文件豁免。
 const CLIENT_SIDE_FETCH = new Set([
   join('util', 'outbound-dns.ts'),
-  join('http', 'board-page.ts'),
-  join('http', 'scheduled-page.ts'),
+  join('http', 'client', 'scheduled.js'),
+  join('http', 'client', 'board.js'),
+  join('http', 'client', 'supervisor.js'),
 ]);
 
 describe('P2-1 outbound guard drift fence', () => {
@@ -77,6 +78,16 @@ describe('P2-1 outbound guard drift fence', () => {
       if (BARE_CALL.test(text)) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('keeps server page shells fenced and scans extracted browser client modules', () => {
+    const walked = walk(SRC).map(file => relative(SRC, file));
+    expect(CLIENT_SIDE_FETCH.has(join('http', 'scheduled-page.ts'))).toBe(false);
+    expect(CLIENT_SIDE_FETCH.has(join('http', 'board-page.ts'))).toBe(false);
+    expect(CLIENT_SIDE_FETCH.has(join('http', 'page-routes.ts'))).toBe(false);
+    expect(walked).toContain(join('http', 'client', 'scheduled.js'));
+    expect(walked).toContain(join('http', 'client', 'board.js'));
+    expect(walked).toContain(join('http', 'client', 'supervisor.js'));
   });
 
   it('guardedFetch stays the shared default and is exported', async () => {

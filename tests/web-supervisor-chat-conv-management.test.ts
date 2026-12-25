@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10a a5 leftovers: conversation row hover rename/delete (PATCH/DELETE
  * contracts, running guard) and the chat empty state showing profile role,
  * whitelisted skills and suggested openers.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 
 function loadRes(): Record<string, Record<string, string>> {
   const begin = HTML.indexOf('// I18N-RES-BEGIN');

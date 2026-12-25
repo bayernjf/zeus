@@ -50,6 +50,7 @@ import {
   MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS,
   MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE,
   MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
+  MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -161,6 +162,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS,
   MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE,
   MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
+  MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -205,6 +207,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS,
   MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE,
   MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY,
+  MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
     ]);
     db.close();
   });

@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10b b2/b4 (frontend half of retry + readable failure attribution): a turn
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
  * web-supervisor-chat-stop), so a renamed state field or an inverted branch
  * fails here instead of only in a browser.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 const SCRIPT = HTML.slice(HTML.indexOf('// I18N-RES-END'));
 
 function slice(startMarker: string, endMarker: string): string {

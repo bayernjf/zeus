@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * Contract guard for the supervisor SSE client's resilience policy:
@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
  * pattern the I18N tables use); the wiring around it is pinned with
  * normalized substring guards like the rest of the web supervisor tests.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 function loadPolicy(): {
