@@ -1,6 +1,6 @@
 # 内联页面脚本外置与 Scheduled 6.3 迭代记录（2026-12-25）
 
-状态：进行中（P4-35 第 1、2 刀完成；第 3 刀与 6.3 待续）
+状态：已完成（PR #274 已合入 main，本机 8787 已重启并验证）
 关联：`handoff.md` P4-35 / §6.3；设计稿 `docs/design-scheduled-triggers.md`
 
 ## 1. 起点核验
@@ -85,7 +85,10 @@
 - 全量门禁：`npm run build` ✅、`npm run typecheck` ✅、`npm run lint` ✅（0 errors / **1394 warnings** 与 P4-35 基线持平，修掉了测试中 `expect.stringContaining` 带来的 1 条 `no-unsafe-assignment` warning）、`npm test` ✅（**366 文件 / 3974 项**，较 3954 净增 20 项、新增 1 个测试文件，0 失败）。
 - `doc:anchors`：3 处因 `serve.ts` 插行引起的 `file.ts:line` 偏移经 `npm run doc:anchors:write` 重钉（`docs/audit-2026-09.md` 2 处、`docs/deferred-items.md` 1 处）。
 
-## 5. 发布计划（待完成）
+## 5. 发布记录（已完成）
 
-- [ ] 三刀与 6.3 在 feature 分支验证后合入对齐后的 `dev`（合前确认无 open `dev → main` PR 且 `origin/dev` 与 `origin/main` 内容一致）。
-- [ ] 开第二班 `dev → main` PR，CI 全绿后 merge commit 合并并确认 main CI 绿；本机 8787 launchd 重跑前备份 SQLite 与 env（launchd 会自动应用新迁移）。
+- [x] 三刀与 6.3 在 feature 分支验证后合入对齐后的 `dev`（合前确认无 open `dev → main` PR 且 `origin/dev` 与 `origin/main` 内容一致）：merge commit `95abaec`；首次 CI 因 `tests/scheduled-event-board.test.ts` 的 `fire` mock 类型（第二参数原为 `{ name?: string }` 却断言 `.summary`）在 typecheck 失败，PR 窗口内修复提交 `fa08ab8`（mock 改 `ScheduledEvent` 类型、`eventArg?.name` 可选访问）。
+- [x] 第二班 `dev → main` PR [#274](https://github.com/bayernjf/zeus/pull/274) 用 merge commit `1d9f797` 合入（2026-12-25T09:18:33Z）；PR 绿色 run `51757364476` / `51757359430`（head `fa08ab8`，9/9）；main CI run [51761781359](https://github.com/bayernjf/zeus/actions/runs/51761781359) **9/9 success**（typecheck/build/test Node 22·24·26、eval、capacity、acceptance、image build + smoke、image container verify、wall-clock gate）。
+- [x] 本机 8787 重启：备份 `~/000mycodes-backups/zeus/zeus-pre-0042-20261225.sqlite`（`PRAGMA integrity_check` = ok）与 `zeus-pre-0042-20261225.env`（0600）→ Node v22.23.4 重建 `dist` → `launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`（PID 74670 → 97928）→ 启动自动应用迁移 `0042_scheduled_event_queue`（`schema_migrations` 最后一行 `0042_scheduled_event_queue|2026-12-25T09:20:20.440Z`），新表 `scheduled_event_deliveries` 已建。
+- [x] 真机探测：`/healthz`、`/supervisor`、`/board`、`/scheduled` 均 200；`GET /api/v1/scheduled-prompts`（operator bearer）`events` 下发 4 项（`board.task.review` / `board.task.done` / `board.task.started` / `board.task.blocked`）；新表无遗留队列，本次启动未出现 `reconciled event delivery queue` 日志（该日志仅在 requeued/pruned > 0 时打印）。
+- [x] 收尾：移除 worktree `zeus-client-scripts-wt`、删除本地 `feature/inline-client-scripts`（`-d`，`4c51216` 已在 dev 内；远端分支原已不存在）；本次文档回填提交随下一班发布进 main。
