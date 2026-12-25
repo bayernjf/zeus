@@ -79,6 +79,7 @@
 | P4-37 | 6.4 事件投递可见性：runs 响应带 deliveries + 控制台渲染 + dropped 日志 | done | p2 | self | 已随 PR #275 合入 main（merge `c057f2d`，main CI run 51765341973 全绿）；本机 8787 已重启（PID 1779）验证 | 设计稿 §9.7 落码：`GET /api/v1/scheduled-prompts/:id/runs` 新增 `deliveries`（最新在前、与 limit 同窗、默认 20 最多 100、原始 `event` 对象不下发）与 `pendingDeliveries`；`/scheduled` 运行历史抽屉渲染「事件投递」区（状态徽标 / 事件摘要 / `notBefore` / `attempts` / `lastError`）；`serve.ts` 在 `handle` 返回 `dropped` 时写 `scheduled-event` warn 日志；无新路由（普查 238）、无迁移；全量门禁 366 文件 / 3980 项绿（+6）、lint 0 error / 1394 warning、doc-consistency 18/18、锚点 0 漂移（`deferred-items` serve.ts:1337→1351 重钉）；本机 8787 重启（PID 97928→68984）后 runs 响应实测含 `deliveries`/`pendingDeliveries`；已随 PR #275 合入 main（merge `c057f2d`，main CI run 51765341973 9/9） | 2026-12-25 |
 | P4-38 | 6.5 取消排队投递：`cancelled` 终态 + 两条取消路由 + 控制台取消按钮 | done | p2 | self | 已随 PR #276 合入 main（merge `670703a`，main CI run `51772803801` 9/9 全绿）；本机 8787 已重启（PID 85872→76820）验证 | 设计稿 §9.8 落码：`cancelled` 终态（**无迁移**），`cancelEventDelivery`/`cancelQueuedEventDeliveries` 双 store（只取消 `queued`，`running`/终态 409，取消腾容量但 `(prompt_id, event_key)` 去重不变）；两条 POST（`zeus:scheduled:write`）`POST /api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel`（200 `{delivery}`；404 `SCHEDULED_DELIVERY_NOT_FOUND`；409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`）与 `POST /api/v1/scheduled-prompts/:id/deliveries/cancel`（200 `{cancelled}`），路由普查 238 → 240（11 公开 + 229 bearer）；`handle()` 对被取消投递不计 `queued`；`/scheduled` 投递区 queued 行「取消」+ 区头「取消全部排队」，取消后 `loadHistory` 原地刷新抽屉；全量门禁 366 文件 / 3988 项绿（+8）、lint 0 error / 1394 warning、doc-consistency 18/18、锚点 0 漂移；真机验证：入队→单条取消 200+二次 409+过窗口无 run、批量 `{"cancelled":1}`，临时任务与卡片已清理 | 2026-12-25 |
 | P4-39 | 6.6 列表行待投递徽标 + 有待投递时轮询 | done | p2 | self | 已随 PR #277 合入 main（merge `fed2374`，main CI run `51774970326` 9/9 全绿）；本机 8787 已重启（PID 29930→66626）验证 | 设计稿 §9.9 落码：`GET /api/v1/scheduled-prompts` 每个 prompt 视图内联 `pendingDeliveries`（`countPendingEventDeliveries`，`queued`+`running`；get/create/patch 不带）；`/scheduled` 行头 `.badge.pending`「待投递 N / Pending N」（>0 才出，accent 色）；`syncRunningPoll()` `busy` 条件扩为 `!!p.runningSince \|\| Number(p.pendingDeliveries \|\| 0) > 0`（沿用 3s 轮询，排空自动停）；无新路由（普查 240）、无迁移；全量门禁 366 文件 / 3991 项绿（+3）、lint 0 error / 1394 warning、doc-consistency 18/18、锚点 0 漂移 | 2026-12-25 |
+| P4-40 | 6.7 月度触发：每月 X 号（`dayOfMonth` 1–31 + 迁移 0043 + 解析 + 控制台） | done | p2 | self | 本地 `dev` 完成（`43ab967` + docs，未 push、未发版）；本机 8787 已重启（PID 66626→18923）并真机验证迁移 0043 与月度 CRUD | 设计稿 §9.10 落码：`ScheduledPrompt.dayOfMonth`（1–31，与 `weekdays` 互斥；`null` 清除；`assertDayRule` 创建与 patch 都查），`matchesLocalDay` 月度分支（`skipHolidays` 只跳法定假日，调休补班日不额外触发），`nextRunAt` 扫描窗口 32 → 62 天（3/31 后下一次 5/31 隔 61 天），`parseScheduleText` 认「每月 1 号 / 每个月15号 / 每月31日」；迁移 0043 加 `scheduled_prompts.day_of_month`；HTTP create 透传 `dayOfMonth`、patch 可改可清、互斥 400；控制台重复区「每月」+ 几号下拉、`timeLabel`「每月 15 号 09:00」；无新路由（普查 240）、无新 env；全量门禁 366 文件 / 4005 项绿（+14）、lint 0 error / 1394 warning、doc-consistency 18/18、锚点 0 漂移 | 2026-12-25 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -176,6 +177,21 @@
 - [x] **运行失败根因不进卡片证据**（2026-12-14 已修）— `syncBoardTask` 的 `summarize` 现在读 `apollo_runs` 最后一个 run 的 `artifacts.output`（stdout+stderr 合并、64KB 上限）尾部 2000 字符，追加进卡片 evidence（标注 `output (tail):`、截断加 `…`）；serve 在 SQLite 模式装配 `apolloRunsStore`（`SqliteApolloRunStore`）经 `HttpDeps.apolloRunsStore` → boardDeps `runs` 注入。新增 `exec.test.ts` 2 例（短 output 全量 / 长 output 截尾+标 `…`）。未 push。
 
 
+
+## 2026-12-25 6.7 月度触发：每月 X 号（P4-40，本地 dev 已完成，未 push / 未发版）
+
+- **起点**：scheduled 时间触发只有「每天 / 工作日 / 每周 X + 时分」，没有「每月 X 号」，`parseScheduleText` 也认不出（P1 功能缺口「触发模型扩展」第一刀）。
+- **改了什么**：
+  - 模型：`ScheduledPrompt.dayOfMonth`（1–31）；`normalizeDayOfMonth` + `assertDayRule`（与 `weekdays` 互斥，创建与 patch 合并后都查）；`matchesLocalDay` 月度分支（`skipHolidays` 跳法定假日，调休补班日不额外触发）；`nextRunAt` 月度扫描窗口 32 → 62 天；`parseScheduleText` 认「每月 1 号 09:00 / 每个月15号晚上8点 / 每月31日 8:30」。
+  - 迁移 0043：`scheduled_prompts.day_of_month INTEGER`（`addColumnIfMissing`，幂等），`SCHEMA_SQL` 同步，`persistence.test.ts` 清单补 0043。
+  - Store：`rowToPrompt` / `applyUpdate` / INSERT / UPDATE 增列，Memory 共用。
+  - HTTP：create 透传 `dayOfMonth`；patch 可改可清，互斥组合 400 `VALIDATION_FAILED`；parse 回带 `dayOfMonth`。
+  - 控制台：重复区「每月」按钮（`#e-monthly`）+「每月几号」下拉（`#e-dom`，1–31，仅每月模式显示）；编辑回填 / 脏检查 / 保存 `dayOfMonth: state.monthly ? domValue : null`、`weekdays: []`；行标签「每月 15 号 09:00」；parse 回填并 toast。
+- **没做**：不做「每月最后一个工作日 / 第 N 个周 X」；不做间隔 N 分钟 / cron 表达式（后续候选）；无新路由（普查 240）、无新 env。
+- **测试**：`scheduled-prompts.test.ts` +6、`sqlite-scheduled-prompt-store.test.ts` +1、`scheduled-prompts-http.test.ts` +3、`scheduled-trigger-console.test.ts` +4。
+- **门禁（Node v22.23.4）**：`npm run build` ✅、`typecheck` ✅、`npm run lint` ✅ 0 errors / 1394 warnings、全量 `npm test` ✅ 366 文件 / 4005 项（+14）、`doc-consistency` 18/18、`doc:anchors` 163 锚点 0 漂移。
+- **本机重启验证**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.7-p4-40-20261225.sqlite`（integrity ok）+ `.env` → `launchctl kickstart -k`（PID 66626 → 18923）→ `schema_migrations` 出现 0043、`scheduled_prompts.day_of_month` 列在；`/scheduled` 含 `e-monthly` / `e-dom`；临时月度任务创建（`dayOfMonth:15`，`nextRunAt 2027-01-15T01:00:00.000Z`）→ 列表读回 → PATCH 切每周一 → 切回每月 20 → 互斥组合 400 → DELETE 204，临时任务已清理。
+- **提交**：`43ab967 feat(scheduled): add monthly day-of-month trigger`（feat 代码+测试）；docs（设计稿 §9.10、迭代记录 `docs/iteration/2026-12-25-scheduled-monthly-day.md`、feature-inventory、handoff）见紧随的 docs 提交。**未 push、未发版；下一次发版随 `dev → main` PR 进 main。**
 
 ## 2026-12-25 6.6 列表待投递徽标与轮询（P4-39，已随 PR #277 合入 main 并验证）
 
@@ -1620,6 +1636,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-25 | **6.7 月度触发（P4-40）**：`dayOfMonth` 1–31（与 `weekdays` 互斥，`null` 清除）；迁移 0043 加 `scheduled_prompts.day_of_month`；`parseScheduleText` 认「每月 X 号」；`nextRunAt` 月度窗口 62 天（3/31 后跳到 5/31）；控制台重复区「每月」+ 几号下拉，行标签「每月 N 号 HH:MM」；无新路由 / 无新 env；全量 366 文件 / 4005 项绿（+14）；本机 8787 重启（PID 66626→18923）验证迁移与 CRUD；设计稿 §9.10、迭代记录 `docs/iteration/2026-12-25-scheduled-monthly-day.md`（本地 `dev`，未 push/未发版） |
 | 2026-12-25 | **6.6 列表待投递徽标与轮询（P4-39）**：`GET /api/v1/scheduled-prompts` 每项新增 `pendingDeliveries`（queued+running 计数）；`/scheduled` 行头 `.badge.pending`「待投递 N / Pending N」；`syncRunningPoll` 有待投递时沿用 3s 轮询、排空自动停；无新路由 / 无迁移；全量 366 文件 / 3991 项绿（+3）；本机 8787 重启（PID 76820→29930）验证通过；设计稿 §9.9、迭代记录 `docs/iteration/2026-12-25-scheduled-pending-badge.md`；已随 PR #277 合入 main（merge `fed2374`，main CI `51774970326` 9/9 绿）并重启验证（PID 29930→66626） |
 | 2026-12-25 | **6.5 取消排队投递（P4-38）**：投递新增终态 `cancelled`（无迁移）；新增 `POST /api/v1/scheduled-prompts/:id/deliveries/:deliveryId/cancel`（200 `{delivery}`；404 `SCHEDULED_DELIVERY_NOT_FOUND`；409 `SCHEDULED_DELIVERY_NOT_CANCELLABLE`）与 `POST /api/v1/scheduled-prompts/:id/deliveries/cancel`（200 `{cancelled}`），只取消 `queued` 不打断 `running`，取消腾容量但 `(prompt_id, event_key)` 去重保持；`/scheduled` 投递区 queued 行「取消」+ 区头「取消全部排队」；路由普查 238 → 240；全量 366 文件 / 3988 项绿（+8）；本机 8787 重启（PID 1779→85872）真机验证通过；设计稿 §9.8、迭代记录 `docs/iteration/2026-12-25-scheduled-delivery-cancel.md`；已随 PR #276 合入 main（merge `670703a`，main CI `51772803801` 9/9 绿）并重启验证（PID 85872→76820） |
 | 2026-12-25 | **6.4 事件投递可见性（P4-37）**：`GET /api/v1/scheduled-prompts/:id/runs` 新增 `deliveries`（最新在前、与 limit 同窗）与 `pendingDeliveries`；`/scheduled` 运行历史抽屉渲染「事件投递」区（queued/running/done/failed/dropped 徽标、事件摘要、`notBefore`、attempts、`lastError`）；`serve.ts` 对 `handle` 返回 `dropped` 写 `scheduled-event` warn 日志；无新路由/无迁移；全量 366 文件 / 3980 项全绿（+6）；本机 8787 已重启（PID 97928→68984）验证；PR [#275](https://github.com/bayernjf/zeus/pull/275) merge `c057f2d` 合入 main，main CI run 51765341973 9/9 success，合并后重启（PID 1779）验证。 |
