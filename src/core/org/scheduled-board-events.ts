@@ -28,6 +28,12 @@ export const BOARD_REVIEW_EVENT = 'board.task.review';
 /** A card entering the done column. */
 export const BOARD_DONE_EVENT = 'board.task.done';
 
+/** A card entering the in_progress column (6.3 / P4-36). */
+export const BOARD_STARTED_EVENT = 'board.task.started';
+
+/** A card entering the blocked column (6.3 / P4-36). */
+export const BOARD_BLOCKED_EVENT = 'board.task.blocked';
+
 /**
  * The event a board change produces, or undefined when the change means
  * nothing to the scheduler.
@@ -38,38 +44,26 @@ export const BOARD_DONE_EVENT = 'board.task.done';
  */
 export function boardStatusEvent(change: BoardStatusChangeLike): ScheduledEvent | undefined {
   if (!change.task.organizationId) return undefined;
-  if (change.to === 'in_review') {
-    return {
-      name: BOARD_REVIEW_EVENT,
-      // The transition instant makes every occurrence distinct: a card that is
-      // rejected and run again enters review a second time, and that is a new
-      // event rather than a redelivery of the old one.
-      id: `${change.task.id}@${change.at}`,
-      at: change.at,
-      summary: `卡片 ${change.task.id}《${change.task.title}》进入待评审`,
-      organizationId: change.task.organizationId,
-      details: {
-        卡片: change.task.id,
-        标题: change.task.title,
-        列: change.to,
-      },
-    };
-  }
-  if (change.to === 'done') {
-    return {
-      name: BOARD_DONE_EVENT,
-      // Same rule as review: `done` is terminal but a personal card can be
-      // reopened, so each entry into the column is its own occurrence.
-      id: `${change.task.id}@${change.at}`,
-      at: change.at,
-      summary: `卡片 ${change.task.id}《${change.task.title}》已完成`,
-      organizationId: change.task.organizationId,
-      details: {
-        卡片: change.task.id,
-        标题: change.task.title,
-        列: change.to,
-      },
-    };
-  }
-  return undefined;
+  const mapping: Record<string, { name: string; summary: string } | undefined> = {
+    in_review: { name: BOARD_REVIEW_EVENT, summary: `卡片 ${change.task.id}《${change.task.title}》进入待评审` },
+    done: { name: BOARD_DONE_EVENT, summary: `卡片 ${change.task.id}《${change.task.title}》已完成` },
+    in_progress: { name: BOARD_STARTED_EVENT, summary: `卡片 ${change.task.id}《${change.task.title}》进入进行中` },
+    blocked: { name: BOARD_BLOCKED_EVENT, summary: `卡片 ${change.task.id}《${change.task.title}》进入阻塞` },
+  };
+  const target = mapping[change.to];
+  if (!target) return undefined;
+  return {
+    name: target.name,
+    // The transition instant makes every occurrence distinct: a card that
+    // re-enters a column later is a new occurrence, not a redelivery.
+    id: `${change.task.id}@${change.at}`,
+    at: change.at,
+    summary: target.summary,
+    organizationId: change.task.organizationId,
+    details: {
+      卡片: change.task.id,
+      标题: change.task.title,
+      列: change.to,
+    },
+  };
 }

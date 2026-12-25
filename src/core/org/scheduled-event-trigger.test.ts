@@ -233,25 +233,40 @@ describe('scheduled event trigger run lifecycle (P4-23)', () => {
 });
 
 describe('scheduled event trigger single flight (P4-24)', () => {
-  it('drops an event that arrives while the prompt is still running', async () => {
+  it('queues (never drops) an event that arrives while the prompt is still running and runs it after release', async () => {
     const store = new MemoryScheduledPromptStore();
     const prompt = eventPrompt(store);
     const guard = new ScheduledFireGuard();
     // The prompt is busy with another fire.
     store.markRunning(prompt.id, { at: '2026-12-24T09:59:00.000Z' });
-    const fire = vi.fn(async () => ({ output: '不该跑' }));
-    const trigger = new ScheduledEventTrigger({ store, fire, guard });
+    const fire = vi.fn(async () => ({ output: '补跑结果' }));
+    const trigger = new ScheduledEventTrigger({ store, fire, guard, busyRetryMs: 0 });
 
     const result = await trigger.handle(event());
 
     expect(fire).not.toHaveBeenCalled();
     expect(result.fired).toHaveLength(0);
-    expect(result.skipped).toEqual([
-      { id: prompt.id, name: '评审要点', event: 'board.task.review' },
+    expect(result.skipped).toHaveLength(0);
+    expect(result.queued).toEqual([
+      {
+        id: prompt.id,
+        name: '评审要点',
+        event: 'board.task.review',
+        eventKey: 'board.task.review:b-1@2026-12-24T10:00:00.000Z',
+      },
     ]);
-    // The occurrence is not consumed: the prompt never answered it.
+    // The occurrence is not consumed while waiting in the queue.
     expect(store.listRuns(prompt.id)).toHaveLength(0);
     expect(store.get(prompt.id)?.lastFiredKey).toBeUndefined();
+    expect(store.getEventDelivery(prompt.id, 'board.task.review:b-1@2026-12-24T10:00:00.000Z')?.status).toBe('queued');
+
+    store.clearRunning(prompt.id);
+    await trigger.drain();
+
+    expect(fire).toHaveBeenCalledTimes(1);
+    expect(store.getEventDelivery(prompt.id, 'board.task.review:b-1@2026-12-24T10:00:00.000Z')?.status).toBe('done');
+    expect(store.listRuns(prompt.id)).toHaveLength(1);
+    expect(store.listRuns(prompt.id)[0]?.output).toBe('补跑结果');
   });
 
   it('takes the prompt again once the other fire finished', async () => {

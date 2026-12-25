@@ -12,3 +12,5 @@ evals/reports/
 
 # playwright-cli browser session artifacts (snapshots, console logs)
 .playwright-cli/
+# local design & verification materials (kept out of git per owner preference)
+/materials/

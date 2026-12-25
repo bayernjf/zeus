@@ -33,6 +33,16 @@ export const SCHEDULED_EVENTS = {
     label: '卡片完成',
     description: '看板上的卡片进入「完成」列时触发一次。',
   },
+  'board.task.started': {
+    name: 'board.task.started',
+    label: '卡片开始执行',
+    description: '看板上的卡片进入「进行中」列时触发一次（6.3 / P4-36）。',
+  },
+  'board.task.blocked': {
+    name: 'board.task.blocked',
+    label: '卡片进入阻塞',
+    description: '看板上的卡片进入「阻塞」列时触发一次，含组织任务执行失败映射为阻塞（6.3 / P4-36）。',
+  },
 } as const;
 
 export type ScheduledEventName = keyof typeof SCHEDULED_EVENTS;

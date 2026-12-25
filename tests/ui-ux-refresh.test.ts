@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
+import { BOARD_PAGE_HTML } from '../src/http/board-page.js';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * Guards for the UI/UX pass over the supervisor shell and the embedded
@@ -10,10 +13,10 @@ import { describe, expect, it } from 'vitest';
  *  - the supervisor chat collapses to a single pane on phones with a way back;
  *  - dialogs expose dialog semantics and keep keyboard focus inside.
  */
-const SUPERVISOR = readFileSync('web/supervisor/index.html', 'utf8');
+const SUPERVISOR = readSupervisorHtml();
 const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
-const BOARD = readFileSync('src/http/board-page.ts', 'utf8');
-const SCHEDULED = readFileSync('src/http/scheduled-page.ts', 'utf8');
+const BOARD = BOARD_PAGE_HTML;
+const SCHEDULED = SCHEDULED_PAGE_HTML;
 
 function styleOf(source: string): string {
   const start = source.indexOf('<style>') + '<style>'.length;
@@ -405,7 +408,7 @@ describe('mobile a11y verification follow-ups', () => {
     expect(BOARD).toContain('var createReturnFocus = null;');
     expect(BOARD).toContain('function closeCreate(restoreFocus)');
     expect(BOARD).toContain("var openers = document.querySelectorAll('.card[data-id], tr[data-id]');");
-    expect(BOARD).toContain('openers[oi].focus();');
+    expect(BOARD).toContain('openers.item(oi).focus();');
     expect(SCHEDULED).toContain('var editorReturnFocus = null;');
     expect(SCHEDULED).toContain('var historyReturnFocus = null;');
     expect(SCHEDULED).toContain('var resultReturnFocus = null;');

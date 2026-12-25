@@ -53,6 +53,7 @@ export const MIGRATION_0038_CHAT_EVENTS_CONVERSATION_INDEX = '0038_chat_events_c
 export const MIGRATION_0039_SCHEDULED_PROMPT_TRIGGERS = '0039_scheduled_prompt_triggers';
 export const MIGRATION_0040_SCHEDULED_RUN_LIFECYCLE = '0040_scheduled_run_lifecycle';
 export const MIGRATION_0041_SCHEDULED_WEBHOOK_IDEMPOTENCY = '0041_scheduled_webhook_idempotency';
+export const MIGRATION_0042_SCHEDULED_EVENT_QUEUE = '0042_scheduled_event_queue';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -237,6 +238,28 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_prompt
 CREATE UNIQUE INDEX IF NOT EXISTS idx_scheduled_prompt_runs_webhook_key
   ON scheduled_prompt_runs(prompt_id, window_key)
   WHERE trigger = 'webhook' AND window_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS scheduled_event_deliveries (
+  id TEXT PRIMARY KEY,
+  prompt_id TEXT NOT NULL REFERENCES scheduled_prompts(id) ON DELETE CASCADE,
+  event_key TEXT NOT NULL,
+  event_name TEXT NOT NULL,
+  event_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  not_before TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  enqueued_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  settled_at TEXT,
+  last_error TEXT,
+  UNIQUE (prompt_id, event_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_due
+  ON scheduled_event_deliveries(status, not_before, enqueued_at);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
+  ON scheduled_event_deliveries(prompt_id, status);
 
 CREATE TABLE IF NOT EXISTS org_tasks (
   id TEXT PRIMARY KEY,
@@ -1120,6 +1143,32 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
          ON scheduled_prompt_runs(prompt_id, window_key)
          WHERE trigger = 'webhook' AND window_key IS NOT NULL`,
       );
+    },
+  },
+  {
+    // 6.3 / P4-36: durable event delivery queue. Cross-restart dedupe comes from
+    // UNIQUE(prompt_id, event_key) (run window_key is only unique for webhooks).
+    id: MIGRATION_0042_SCHEDULED_EVENT_QUEUE,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS scheduled_event_deliveries (
+        id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL REFERENCES scheduled_prompts(id) ON DELETE CASCADE,
+        event_key TEXT NOT NULL,
+        event_name TEXT NOT NULL,
+        event_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        not_before TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        enqueued_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        settled_at TEXT,
+        last_error TEXT,
+        UNIQUE (prompt_id, event_key)
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_due
+        ON scheduled_event_deliveries(status, not_before, enqueued_at);`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
+        ON scheduled_event_deliveries(prompt_id, status);`);
     },
   },
 ];

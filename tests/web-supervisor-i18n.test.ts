@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * Contract guard for the supervisor web console's design foundations
@@ -13,7 +14,7 @@ import { describe, expect, it } from 'vitest';
  *  - the theme toggle and dialog root exist.
  */
 
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
 
 function loadRes(): Record<string, Record<string, string>> {
