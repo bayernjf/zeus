@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10b b3 (frontend half of idempotency): every send carries a client
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
  * `chatClientRequestId` and `sendChat` are evaluated for real out of the page
  * script, so a change to the send body or to the draft lifecycle fails here.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 const SCRIPT = HTML.slice(HTML.indexOf('// I18N-RES-END'));
 
 function sendBlock(): string {

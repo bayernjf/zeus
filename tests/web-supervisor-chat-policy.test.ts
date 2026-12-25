@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * Contract guard for office-chat runtime display and in-flight conversation
  * ownership. The console is one inline script; pure state policy lives in a
  * marker block so it can run under VM without mounting the DOM.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 
 function loadChatPolicy(): {
   chatEffectiveRuntime: (conversation: unknown, employee: unknown) => string;

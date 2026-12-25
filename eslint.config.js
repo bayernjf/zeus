@@ -117,7 +117,7 @@ export default tseslint.config(
     // call same-origin HTTP from the operator's browser. Only the exact browser
     // module is exempt from bare-fetch; globalThis.fetch stays fenced, and the
     // server .ts shells are no longer exempt anywhere.
-    files: ['src/http/client/scheduled.js', 'src/http/client/board.js'],
+    files: ['src/http/client/scheduled.js', 'src/http/client/board.js', 'src/http/client/supervisor.js'],
     rules: {
       'no-restricted-globals': 'off',
     },

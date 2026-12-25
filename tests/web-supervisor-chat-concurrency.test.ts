@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10b b5 follow-up: a 409 CHAT_CONCURRENCY_LIMIT becomes a readable
  * bilingual toast instead of the raw JSON response text. The helper, the real
  * api() error shape and both i18n tables are exercised directly.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 const SCRIPT = HTML.slice(HTML.indexOf('// I18N-RES-END'));
 
 function slice(startMarker: string, endMarker: string): string {

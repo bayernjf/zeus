@@ -1,12 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10a a5 layout V1: the chat is the default workspace, the old navigation
  * moves into a grouped menu without losing routes, and the employee column
  * exposes the metadata needed to identify who is answering.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 
 describe('supervisor chat layout V1', () => {
   it('opens on chat and gives it the full workspace layout', () => {

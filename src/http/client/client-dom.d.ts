@@ -1,6 +1,7 @@
 /** Combined per-id DOM types and minimal browser-target types for embedded consoles. */
 interface EventTarget {
   closest?(selector: string): Element | null;
+  dataset?: Record<string, string | undefined>;
 }
 interface Node {
   contains(other?: Node | EventTarget | null): boolean;
@@ -139,4 +140,21 @@ interface Document {
   getElementById(id: 'view-scheduled'): HTMLElement;
   getElementById(id: 'view-table-btn'): HTMLButtonElement;
   getElementById(id: string): HTMLElement | null;
+}
+
+interface Element {
+  getAttribute(qualifiedName: string): string;
+  title?: string;
+  hidden?: boolean;
+  disabled?: boolean;
+  dataset: DOMStringMap;
+  offsetLeft?: number;
+  offsetWidth?: number;
+  offsetParent?: Element | null;
+  selectionStart?: number | null;
+  focus(options?: FocusOptions): void;
+  select(): void;
+  click(): void;
+  scrollIntoView(arg?: boolean | ScrollIntoViewOptions): void;
+  querySelector(selectors: string): HTMLElement & Record<string, any>;
 }

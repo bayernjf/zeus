@@ -10,6 +10,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { HttpDeps } from './server.js';
 import { readFileSync } from 'node:fs';
+import { readSupervisorHtml } from './supervisor-page.js';
 import { BOARD_PAGE_HTML } from './board-page.js';
 import { SCHEDULED_PAGE_HTML } from './scheduled-page.js';
 import { ZEUS_FAVICON_LINK } from './page-icon.js';
@@ -22,10 +23,7 @@ function supervisorPageHtml(): string | undefined {
   try {
     // `dist/http/server.js` and `src/http/server.ts` both sit one level under
     // the package root, so `../../web` resolves identically in build and test.
-    supervisorHtmlCache = readFileSync(
-      new URL('../../web/supervisor/index.html', import.meta.url),
-      'utf8',
-    );
+    supervisorHtmlCache = readSupervisorHtml();
   } catch {
     return undefined;
   }

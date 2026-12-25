@@ -5,4 +5,5 @@ interface Window {
   __ZEUS_HUB_AUTH__?: boolean;
   __ZEUS_BOARD_ORGS__?: Array<{ id: string; name?: string; code?: string }>;
   __ZEUS_ON_LANG__?: (lang: string) => void;
+  __ZEUS_SUPERVISOR_CONN__?: { token?: string } | null;
 }

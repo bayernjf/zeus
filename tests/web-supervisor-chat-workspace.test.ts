@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10c console contract: workspace chip, switch dialog (repo list from the
@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * three-way permission card (allow once / session / reject) and zh/en parity
  * for every new key.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 
 function loadRes(): Record<string, Record<string, string>> {
   const begin = HTML.indexOf('// I18N-RES-BEGIN');

@@ -3,6 +3,7 @@ import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
 import { BOARD_PAGE_HTML } from '../src/http/board-page.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * Reverse half of the capability <-> drivable-surface audit (#44 follow-up,
@@ -28,7 +29,7 @@ const SERVER = readFileSync('src/http/server.ts', 'utf8');
 // call sites left the gate green because the panel label still named the path.
 // Prose is not a reader, exactly as a comment is not (comments were stripped
 // for the same reason).
-const WEB = readFileSync(join('web', 'supervisor', 'index.html'), 'utf8').replace(/^[\s\S]*?<script>/, '');
+const WEB = readSupervisorHtml().replace(/^[\s\S]*?<script>/, '');
 const TUI = readdirSync('src/tui')
   .filter(f => f.endsWith('.ts'))
   .map(f => readFileSync(join('src', 'tui', f), 'utf8'))

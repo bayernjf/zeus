@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 /**
  * T0-M10a a5 (remaining frontend): the `/` skill menu is narrowed to the
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
  * trick as web-supervisor-i18n), so a renamed field or an inverted condition
  * fails here instead of only in a browser.
  */
-const HTML = readFileSync('web/supervisor/index.html', 'utf8');
+const HTML = readSupervisorHtml();
 
 interface ChatSandbox {
   state: {

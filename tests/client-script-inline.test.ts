@@ -4,6 +4,7 @@ import { ESLint } from 'eslint';
 import { readInlineClientScript } from '../src/http/client-script.js';
 import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
 import { BOARD_PAGE_HTML } from '../src/http/board-page.js';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
 
 describe('inline client script embedding', () => {
   it('serves the external scheduled script inline without adding script tags', () => {
@@ -18,10 +19,17 @@ describe('inline client script embedding', () => {
     expect(boardScript).not.toMatch(/<\/script\b/i);
     expect(BOARD_PAGE_HTML.split('<script>')).toHaveLength(2);
     expect(BOARD_PAGE_HTML).toContain(boardScript);
+
+    const supervisorScript = readInlineClientScript('supervisor');
+    expect(supervisorScript.length).toBeGreaterThan(1000);
+    expect(supervisorScript).not.toMatch(/<\/script\b/i);
+    const supervisorHtml = readSupervisorHtml();
+    expect(supervisorHtml.split('<script>')).toHaveLength(2);
+    expect(supervisorHtml).toContain(supervisorScript);
   });
 
   it('keeps the checked client module free of ts-nocheck and compiles from source', () => {
-    for (const name of ['scheduled', 'board']) {
+    for (const name of ['scheduled', 'board', 'supervisor']) {
       const source = readFileSync(`src/http/client/${name}.js`, 'utf8');
       expect(source.startsWith('// @ts-check\n')).toBe(true);
       expect(source).not.toContain('@ts-nocheck');
@@ -48,5 +56,10 @@ describe('inline client script embedding', () => {
 
     expect(await rulesFor('src/http/scheduled-page.ts', "export const probe = fetch('https://example.com');\n")).toContain('no-restricted-globals');
     expect(await rulesFor('src/http/board-page.ts', "export const probe = fetch('https://example.com');\n")).toContain('no-restricted-globals');
+
+    const exemptSupervisor = await rulesFor('src/http/client/supervisor.js', "fetch('/api/x');\nglobalThis.fetch('/api/x');\n");
+    expect(exemptSupervisor).not.toContain('no-restricted-globals');
+    expect(exemptSupervisor).toContain('no-restricted-syntax');
+    expect(await rulesFor('src/http/page-routes.ts', "export const probe = fetch('https://example.com');\n")).toContain('no-restricted-globals');
   });
 });
