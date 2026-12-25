@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）；6.9（P4-42）cron 表达式已落码（2026-12-25：`cronExpression` 5 字段按 prompt 时区求值、与 `weekdays`/`dayOfMonth`/`intervalMinutes` 四选一互斥、迁移 0045 加 `cron_expression`、控制台「Cron」模式；无新路由）；6.10（P4-43）跑完通知 webhook 已落码（2026-12-25：run 结算为 `done`/`failed` 时向已注册的决策 webhook 订阅推 `type: "scheduled.run"` 签名通知，复用 `deliverSignedWebhook` 的 HMAC/重放头与有界重试，四条结算路径接 `onRunSettled` 钩子；无新路由、无迁移、无新 env）；隔离 E2E `npm run e2e:scheduled` 已落（2026-12-25：`scripts/e2e-scheduled.mjs`，cron 到点→runner→exec→run 行→导出→重启持久化，21 条断言）；6.13（P4-47）连续失败升级已落码（2026-12-25：同一 prompt 连续 3 次 run 失败时，在每次结算照推的 `scheduled.run` 之外再向决策 webhook 订阅推一条 `type: "scheduled.failure-escalation"`，每段 streak 只推一次、按首条失败 run id 幂等；列表带 `consecutiveFailures` + 顶层 `failureEscalationThreshold`，`/scheduled` 行达到阈值显示「连续失败 N 次」徽标；无新路由、无迁移、无新 env）
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）；6.5（P4-38）取消排队投递已落码（2026-12-25：新增 `cancelled` 终态与两条 POST 取消路由，路由普查 238 → 240；无迁移）；6.6（P4-39）列表待投递徽标已落码（2026-12-25：列表响应带 `pendingDeliveries`、行头 `.badge.pending`、有待投递时沿用既有 3s 轮询；无新路由、无迁移）；6.7（P4-40）月度触发已落码（2026-12-25：`dayOfMonth` 1–31 与 `weekdays` 互斥、迁移 0043 加 `day_of_month`、parse 认「每月 X 号」、控制台「每月」模式；无新路由）；6.8（P4-41）间隔触发已落码（2026-12-25：`intervalMinutes` 整除一天的 N 分钟网格、与 `weekdays`/`dayOfMonth` 互斥、迁移 0044 加 `interval_minutes`、parse 认「每隔 N 分钟 / 每 N 小时 / 每半小时」、控制台「按间隔」模式；无新路由）；6.9（P4-42）cron 表达式已落码（2026-12-25：`cronExpression` 5 字段按 prompt 时区求值、与 `weekdays`/`dayOfMonth`/`intervalMinutes` 四选一互斥、迁移 0045 加 `cron_expression`、控制台「Cron」模式；无新路由）；6.10（P4-43）跑完通知 webhook 已落码（2026-12-25：run 结算为 `done`/`failed` 时向已注册的决策 webhook 订阅推 `type: "scheduled.run"` 签名通知，复用 `deliverSignedWebhook` 的 HMAC/重放头与有界重试，四条结算路径接 `onRunSettled` 钩子；无新路由、无迁移、无新 env）；隔离 E2E `npm run e2e:scheduled` 已落（2026-12-25：`scripts/e2e-scheduled.mjs`，cron 到点→runner→exec→run 行→导出→重启持久化，21 条断言）；6.13（P4-47）连续失败升级已落码（2026-12-25：同一 prompt 连续 3 次 run 失败时，在每次结算照推的 `scheduled.run` 之外再向决策 webhook 订阅推一条 `type: "scheduled.failure-escalation"`，每段 streak 只推一次、按首条失败 run id 幂等；列表带 `consecutiveFailures` + 顶层 `failureEscalationThreshold`，`/scheduled` 行达到阈值显示「连续失败 N 次」徽标；无新路由、无迁移、无新 env）；6.14 两套定时边界澄清已落码（2026-12-25：§9.16 对比 `ScheduledPromptRunner`（/scheduled 控制台，直接让运行时回答、不建卡不过门）与 `CronOrgScheduler`（`org_goals` 仅 API、按 UTC 窗口建 org task 走派单与门禁；活库 0 行）；`/scheduled` 导语补「组织目标调度器不在这页、互不相通」（zh+en）；两调度器头注释互指 §9.16；无新路由、无迁移、无新 env）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -478,3 +478,27 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **装配**（`src/http/serve.ts`）：`ScheduledRunNotifier` 加 `listRuns: promptId => scheduledStore.listRuns(promptId)`；四条结算路径共用 `onRunSettled`，只改一处、四路全得。
 - **控制台**（`/api/v1/scheduled-prompts` + `src/http/client/scheduled.js`）：列表每条 prompt 带 `consecutiveFailures`（为 0 时缺省），响应顶层带 `failureEscalationThreshold`；行内徽标只在达到阈值时出现（「连续失败 N 次」/ `Failed ×N`）。
 - **明确不做**：不自动暂停任务（升级只是通知，暂停仍由操作者决定）；不补发上线前已存在的 streak；不做每 prompt 自定义阈值或静默窗口；不改变 `scheduled.run` 每次结算照推的语义（§9.13）。
+
+### 9.16 两套定时的边界：`ScheduledPromptRunner` vs `CronOrgScheduler`（6.14，2026-12-25）
+
+仓库里有两个都叫「调度器」的东西，操作者（和后来读代码的人）容易把它们当成一套。6.14 把边界钉死：**并存、互不相通、本次不合并**——两者各自回答一个不同的问题。
+
+| 维度 | `ScheduledPromptRunner`（`/scheduled` 控制台） | `CronOrgScheduler`（F5.2，组织目标） |
+|---|---|---|
+| 入口 | `/scheduled` 页面 + `/api/v1/scheduled-prompts`（11 条） | 只有 API：`/api/v1/org/goals`（5 条）+ `/api/v1/org/goal-templates`，**没有控制台** |
+| 存储 | `scheduled_prompts` + `scheduled_prompt_runs` + `scheduled_event_deliveries` | `org_goals` |
+| 触发 | 每日/每周/每月/间隔/cron（按 prompt 自己时区）+ 事件队列 + 入站 webhook + 手动 | 只扫 `status=active` 的 daily/weekly goal，按 **UTC** 窗口，`ZEUS_ORG_SCHEDULER_INTERVAL_MS`（默认 60s） |
+| 触发后做什么 | 直接 spawn 运行时回答 → 写 run 行与答案（不建卡、不过门、不占仓库） | 每窗口建一张 **org task**（或按 `goal-templates` 逐步建 task）→ `claim` + `TaskWorker` 派单 → 走执行器与评审门 |
+| 结果面 | `/scheduled` 历史抽屉 + 导出 `.md` + `scheduled.run` / 失败升级 webhook | 组织任务面（`/api/v1/org/tasks`、监督台组织页） |
+| 幂等键 | `fireKey`（本地分钟窗口 / 事件键 / webhook 幂等键） | `goal:<id>:<window ISO>` 或 `goal:<id>:<window ISO>:<stepId>` |
+| 活库现状（2026-12-25） | `scheduled_prompts` 1 行 | `org_goals` **0 行**；每次 boot 仍装配 `org-scheduler assembled intervalMs=60000 execution=worker` |
+
+怎么选：
+- 「到点让运行时给一段答案 / 一条通知」→ 用 `/scheduled`。
+- 「到点给组织派一张有工作区、执行器、审批门禁的任务」→ 走 `org_goals` API（目前没有控制台）。
+
+明确不做（6.14 只澄清，不迁移）：
+- 不把 goal 搬进 `/scheduled`，也不把未过门的 prompt 答案伪装成 org task；
+- 不删 `CronOrgScheduler`/`org_goals`（F5.3 目标模板测试仍在钉，删除是另一个决策）；也不像 6.12 的 apollo 面那样加开关——空表时它只每 60s 扫一次空表；
+- 历史 handoff 的 P4-01 段写过「定时任务要产出可读可审的看板卡、不复用 cron 的 goal」——P4-03 已改成「定时任务直接让运行时回答、不建卡」，真实边界以本节为准（handoff 已补后注）。
+- 守卫：`/scheduled` 页面导语用「API-only, no console」描述 goal 调度器而**不写它的路由字面量**——`tests/operator-surface-coverage.test.ts` 会把页面里出现的 `/api/v1/org/goals` 字样判成「控制台驱动了这条写路由」；`tests/scheduled-trigger-console.test.ts` 的边界用例同时钉住「导语含边界说明」与「导语不含该路径」。
