@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.7**（2026-12-25，在 v1.6 基础更新：`chat-turn-service.ts` 1839 → 1303 行，按职责拆出 `chat-turn-contracts.ts` / `chat-turn-permissions.ts` / `chat-turn-generation.ts`；`board-page.ts` 588 → 188 行，内联样式移入 `board-page-style.ts`；本文行数均为现测值）
+> 状态：**现行 v1.8**（2026-12-25，在 v1.7 基础更新：Apollo 控制面/DAG 生命周期 HTTP 面默认不装配，serve 仅在 `ZEUS_APOLLO_CONTROL=1` 时构造 roles/teams/profiles 与 `TaskLifecycleService`，`/api/v1/apollo/repos` 与 `/api/v1/apollo/runtimes` 两个读函数常挂；上一版 v1.7：`chat-turn-service.ts` 1839 → 1303 行，按职责拆出 `chat-turn-contracts.ts` / `chat-turn-permissions.ts` / `chat-turn-generation.ts`；`board-page.ts` 588 → 188 行，内联样式移入 `board-page-style.ts`；本文行数均为现测值）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -107,7 +107,7 @@ SQLite（src/core/persistence/*，node:sqlite）
 - **消费者**：看板（参与者、负责人解析、派单、审卡授权）；对话（员工、技能、运行时）；Apollo 执行臂（`runtimeId`、`systemPrompt`、技能指令、工具清单、并发、预算）；定时任务调度器；`board_list_participants` MCP 工具；监督台组织视图。
 - **依赖**：persistence、decision-service、grading policy、SOP、experience、goal-templates、workspace manager、audit gate、skill catalog。不依赖运行时注册表。
 - **只在 SQLite 模式下装配**：`RosterService` 与团队、员工路由要求设置了 `ZEUS_DB_FILE`；内存模式下没有这两组路由，`MemoryRosterStore` 只用于测试。
-- **冻结与遗留**：apollo 的 roles / teams / profiles 是另一套并行模型（JSON 文件存储，路由在 `/api/v1/apollo/{roles,teams,profiles}`），按 handoff P3-06 冻结，不删不迁；实测活库里三张表全为空。`DEPARTMENT_NOT_FOUND`、`DEPARTMENT_CONFLICT`、`POSITION_CONFLICT`、`HIERARCHY_CYCLE` 四个错误码已无抛出点。`src/registry/roster.ts` 与监督台的「名册」页指的是执行器注册表，不是组织花名册。
+- **冻结与遗留**：apollo 的 roles / teams / profiles 是另一套并行模型（JSON 文件存储，路由在 `/api/v1/apollo/{roles,teams,profiles}`），按 handoff P3-06 冻结，不删不迁；实测活库里三张表全为空。6.12 起该面与 DAG 任务生命周期默认不装配（serve 仅 `ZEUS_APOLLO_CONTROL=1` 时构造 stores 与 `TaskLifecycleService`，49 条路由不挂）；页面在用的 `/api/v1/apollo/repos`、`/api/v1/apollo/runtimes` 两个读函数常挂，不触 stores。`DEPARTMENT_NOT_FOUND`、`DEPARTMENT_CONFLICT`、`POSITION_CONFLICT`、`HIERARCHY_CYCLE` 四个错误码已无抛出点。`src/registry/roster.ts` 与监督台的「名册」页指的是执行器注册表，不是组织花名册。
 
 ## 五、Apollo 任务管理与交付看板
 

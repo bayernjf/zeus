@@ -698,13 +698,24 @@ try {
       && costAccount.json?.totals?.intents >= 1,
     `status=${costAccount.status} configured=${costAccount.json?.configured} cap=${costAccount.json?.limits?.maxWindowCost} spent=${costAccount.json?.totals?.spent} intents=${costAccount.json?.totals?.intents} refused=${costAccount.json?.refusals}`,
   );
-  /** @type {any[]} */
-  const exportedTraces = existsSync(traceFile)
-    ? readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
-    : [];
   // buildTraceTree keys an exported tree by its root run id (no intent id is
   // passed at the boot call site), so the pin is the run this step just made.
   const settledRun = afterRestart.json?.runId;
+  // exportSettledTrace is fire-and-forget on intent-finished (boot.ts:854):
+  // the HTTP response can land before the JSONL append does (seen once on a
+  // Node 26 CI runner, lines=7 without thisRun). Poll briefly, and treat a
+  // half-written trailing line as not-yet-written instead of throwing.
+  /** @type {any[]} */
+  let exportedTraces = [];
+  for (let attempt = 0; attempt < 60; attempt++) {
+    exportedTraces = existsSync(traceFile)
+      ? readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).flatMap(line => {
+          try { return [JSON.parse(line)]; } catch { return []; }
+        })
+      : [];
+    if (exportedTraces.some(entry => entry.tree?.traceId === settledRun)) break;
+    await sleep(50);
+  }
   record(
     'a settled intent appends its trace tree to the export file',
     exportedTraces.length >= 1 &&

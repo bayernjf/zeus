@@ -1,6 +1,6 @@
 # 6.11 scheduled 隔离 E2E + P2 结构债迭代记录（2026-12-25）
 
-状态：已落码于 dev（本地 feat + docs 提交，未 push、未开 PR）
+状态：已完成并已随 PR #282 合入 main（2026-12-25）
 关联：`handoff.md` P4-44 / P4-45；设计稿 `docs/design-scheduled-triggers.md` §9.14；架构文档 `docs/architecture-chat-org-apollo.md` v1.7；前置 6.10 见 `docs/iteration/2026-12-25-scheduled-run-notify.md`
 
 ## 1. 起点与选题
@@ -33,4 +33,11 @@
 - `34d6e93 test(scheduled): add isolated e2e suite`（`scripts/e2e-scheduled.mjs` + `package.json` 的 `e2e:scheduled`）。
 - `a3684df refactor(chat): split turn service by role`（`chat-turn-service.ts` 与 contracts / permissions / generation 三模块）。
 - `cd9b1c6 refactor(http): extract board page styles`（`board-page.ts` 与 `board-page-style.ts`）。
-- 本记录、架构文档 v1.7、设计稿 §9.14、feature-inventory、handoff 与 docs/README 版本行回填走 docs 本地提交（未 push、未开 PR）。
+- `289c3b9 docs: record 6.11 e2e and structure splits`；`45d2f4e docs: refresh project docs baselines and versions`（基线刷新：feature-inventory v1.26、活基线 3335/313 → 4047/368，handoff/README/checklist 六处同步；本记录、架构文档 v1.7、设计稿 §9.14、feature-inventory、handoff 与 docs/README 版本行回填走这两笔 docs 提交）。
+
+## 5. 合并与合并后验证
+
+- **合并**：`dev → main` PR [#282](https://github.com/bayernjf/zeus/pull/282) 用 merge commit `37cacf8` 合入（2026-12-25T13:37:36Z）；PR CI run `51793040874`（push）与 `51793072537`（pull_request）均 success（18/18 pass）；main CI run [51793535064](https://github.com/bayernjf/zeus/actions/runs/51793535064) **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.11-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 37655 → 41621）→ `/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/board` 重启前后 HTML 字节一致（长度 158705、sha256 前缀 `4a366335d933f5d3`）；`/scheduled` 含 `e-cron`（12 处）；API 探测 scheduled-prompts 1 条 / decision-webhooks 0 条 / chat/employees 200；`schema_migrations` 最新仍 `0045_scheduled_prompt_cron`（无迁移）。
+- **合并后 E2E**：在合并后构建上复跑 `npm run e2e:scheduled` **21/21 PASS**（约 30s）。
+- 本次发布后回填为本地 docs 提交（未 push）。
