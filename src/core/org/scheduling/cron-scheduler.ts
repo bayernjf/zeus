@@ -10,6 +10,12 @@
  * delivered when all their dependencies are `done`; a blocked step stays
  * pending and is retried on the next tick. Without an executor the scheduler
  * still registers tasks and leaves them pending.
+ *
+ * Sibling scheduler (6.14 boundary, docs/design-scheduled-triggers.md §9.16):
+ * `ScheduledPromptRunner` drives `/scheduled` prompts that answer directly
+ * with no board card and no gate. This class only serves `/api/v1/org/goals`
+ * (API-only, no console) and its tasks flow through dispatch + the review
+ * gate; the two share no store.
  */
 import type { OrgService } from '../org-service.js';
 import type { Json, OrgGoal, OrgTask } from '../types.js';

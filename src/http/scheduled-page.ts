@@ -285,8 +285,8 @@ ${ZEUS_FAVICON_LINK}
 </header>
 
 <main>
-  <p class="lede" data-en-html="Each scheduled task = a time + an instruction + a runtime. When due, zeus asks the runtime to answer the instruction and stores the answer here for reading. No board card, no approval, no repository.">每条定时任务 = 一个时间 + 一段指令 + 一个运行时。到点后 zeus 直接让运行时回答这条指令，
-    答案就存在这里，点开即可读全文。不建看板卡、不进审批、不占仓库。</p>
+  <p class="lede" data-en-html="Each scheduled task = a time + an instruction + a runtime. When due, zeus asks the runtime to answer the instruction and stores the answer here for reading. No board card, no approval, no repository. The separate goal scheduler (API-only, no console; org tasks that go through dispatch and review gates) is not this page; the two share no state.">每条定时任务 = 一个时间 + 一段指令 + 一个运行时。到点后 zeus 直接让运行时回答这条指令，
+    答案就存在这里，点开即可读全文。不建看板卡、不进审批、不占仓库。另一套定时——组织「目标」（仅有 API、没有控制台；由组织调度器按 UTC 窗口建 org 任务并走派单与门禁）——不在这页，两者互不相通。</p>
   <section id="filters" class="filters hidden">
     <div class="filter-line"><span class="filter-label" data-en="Group">分组</span><div class="chips" id="group-chips"></div></div>
     <div class="filter-line"><span class="filter-label" data-en="Tag">标签</span><div class="chips" id="tag-chips"></div></div>
