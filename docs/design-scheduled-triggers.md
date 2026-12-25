@@ -1,6 +1,6 @@
 # 定时任务触发模型 v2（scheduled triggers）
 
-状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变
+状态：事件持久队列 + 目录扩至四类 + 节流已按 P4-36（6.3）修订（2026-12-25 起；推翻原「忙时丢弃 / 崩溃即丢」边界）；§八入站 webhook 已落码（P4-27）且契约不变；6.4（P4-37）队列可见性已落码（2026-12-25：runs 响应带 `deliveries`/`pendingDeliveries`、控制台渲染事件投递、dropped 写 warn 日志；无新路由、无迁移）
 范围：`src/core/org/scheduled-*.ts`、`src/core/persistence/sqlite-scheduled-prompt-store.ts`、`src/http/scheduled-prompts-v1.ts`、`src/http/scheduled-page.ts`、`src/board/service.ts`
 
 ## 一、为什么要改
@@ -378,4 +378,16 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_event_deliveries_prompt
 - **不做跨进程抢活消费者**：Zeus 为单进程部署模型（`ScheduledFireGuard` 防同任务并发）；`delivery` 的 `running` 状态与 Promise 尾链用于崩溃恢复与进程内串行，不宣称多 worker 分布式消费队列。
 - **不改 webhook 入站契约**：§八 的 HTTP 状态码、`409 WEBHOOK_BUSY` 不消费键、失败消费键不重放保持不变；webhook 不经过事件队列表。
 - **节流阈值不暴露 env、不加 `scheduled_prompts` 列**：用进程级默认常量 + `Deps` 注入；未来若需按任务单独调最小间隔，再加列与 UI 表单。
+
+### 9.7 队列可见性（P4-37 / 6.4，2026-12-25）
+
+6.3 把事件放进了持久队列，但操作者在界面上看不见队列状态，也不知道事件为什么没跑（dropped 只是 SQLite 里的一行）。6.4 只做「读面」，**不改 9.4 的投递状态机与任何投递语义**：
+
+- **不新增路由**：`GET /api/v1/scheduled-prompts/:id/runs` 的响应加两个字段（路由普查 238 不变）：
+  - `deliveries`：最近 N 条投递的视图（N 与 `limit` 同窗：默认 20、最多 100），取自 `listEventDeliveries(promptId)` 插入序的尾部，反转为最新在前。
+  - `pendingDeliveries`：`countPendingEventDeliveries(promptId)`，`queued` + `running` 的计数。
+- **视图字段**：`{ id, eventKey, eventName, summary?, status, attempts, enqueuedAt, notBefore, settledAt?, lastError? }`；`event_json` 原始对象（`details` / `organizationId`）不下发，`summary` 只取事件的一行摘要。
+- **控制台 `/scheduled`**：运行历史抽屉在 run 列表上方渲染「事件投递」区（有投递才出现）：状态徽标 `queued 排队中 / running 运行中 / done 已完成 / failed 失败 / dropped 已丢弃`，事件标签 + 摘要 + 入队时间；`queued` 行显示 `notBefore`（最早可执行时间，即节流 / 忙退避）；`attempts > 0` 显示尝试次数；有 `lastError` 显示错误（dropped 的上限原因、failed 的错误）。「未完成 N」来自 `pendingDeliveries`。
+- **丢弃日志**：`serve.ts` 看板状态回调在 `eventTrigger.handle(event)` 返回 `dropped.length > 0` 时写一条 `scheduled-event` warn 日志（`event`、`card`、`dropped: [{ promptId, eventKey, reason }]`），不再只是表里的静默行。
+- **明确不做**：不加新 HTTP 路由；不做「从界面取消 / 重放投递」的写操作（重跑仍走既有手动运行入口）；不改 webhook 入站契约与投递终态对齐规则。
 
