@@ -51,10 +51,13 @@
 - 行为保持说明：`new-btn` 点击回调里 `createReturnFocus = this` 改为直接赋 `document.getElementById('new-btn')`（click target 即该按钮，消除 `no-this-alias`）；`openers` 循环改用 `NodeList.item(oi)`（非空返回）并同步 1 条结构断言；其余下标循环改为先取局部变量判空，逻辑顺序不变。
 - 门禁：Node v22.23.4 下 build / typecheck / lint（0 error）/ 全量 test（365 文件、3954 项）全部通过。
 
-### 第 3 刀：supervisor（待完成）
+### 第 3 刀：supervisor（已完成，commit `97bb71b`）
 
-- [ ] 从 `web/supervisor/index.html` 提取 `<script>` 到 `src/http/client/supervisor.js`，保持 `page-routes.ts` 内联拼装与 `__ZEUS_SUPERVISOR_CONN__` 注入不变。
-- [ ] 将 11 个直接读 `web/supervisor/index.html` 后切 `<script>` 字符串的测试统一改为共享读取辅助函数。
+- [x] 从 `web/supervisor/index.html` 提取 `<script>` 到 `src/http/client/supervisor.js`（`// @ts-check`、严格 tsc 全项目 0 error、无 `@ts-nocheck`），壳内留占位注释；新建 `src/http/supervisor-page.ts` 导出 `readSupervisorHtml()` 内联拼装脚本并缓存，`page-routes.ts` 的 `supervisorPageHtml()` 调用它并保留 try/catch → `undefined` 语义，`__ZEUS_SUPERVISOR_CONN__` 注入不变。
+- [x] 将 13 个直接读 `web/supervisor/index.html` 的测试（11 个 `web-supervisor-*` + `ui-ux-refresh` + `operator-surface-coverage`）统一改为读 `readSupervisorHtml()` 组装结果，避免改读空壳导致 `operator-surface-coverage` 丢失脚本内 API 写路由语料。
+- [x] eslint 精确豁免文件集扩为 `scheduled.js`/`board.js`/`supervisor.js` 三个文件，`outbound-guard-drift.test.ts` 同步并把壳文件（含 `page-routes.ts`）排除在豁免外；`client-script-inline.test.ts` 覆盖三客户端与三壳。
+- 类型收敛记录：845 个初始错误全部为 `supervisor.js`（其他文件 0），收敛手段为领域 JSDoc、`state` 的 `Record<string, any>`、`$` 的 `'chatLog'` 精确重载（保护 `function (ev)` 原串）、`Element`/`EventTarget` 声明合并；删除 zh/en 各 1 条重复 `col.predicate` 键（运行时等价）；无测试断言的声明允许局部 inline JSDoc cast。
+- 门禁（Node v22.23.4）：`npm run build` ✅（含 `dist/http/client/supervisor.js` 与 dist 组装验证）、`npm run typecheck` ✅、`npm run lint` ✅（0 errors，1394 warnings 与前基线持平）、`npm test` ✅（365 文件 / 3954 项全绿）。
 
 ## 4. 6.3 Scheduled 事件迭代（待完成）
 
