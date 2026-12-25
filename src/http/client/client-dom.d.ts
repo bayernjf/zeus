@@ -83,6 +83,11 @@ interface Document {
   getElementById(id: 'e-daily'): HTMLButtonElement;
   getElementById(id: 'e-dom'): HTMLSelectElement;
   getElementById(id: 'e-dom-field'): HTMLElement;
+  getElementById(id: 'e-holidays-field'): HTMLElement;
+  getElementById(id: 'e-interval'): HTMLButtonElement;
+  getElementById(id: 'e-interval-field'): HTMLElement;
+  getElementById(id: 'e-interval-minutes'): HTMLSelectElement;
+  getElementById(id: 'e-time-field'): HTMLElement;
   getElementById(id: 'e-error'): HTMLElement;
   getElementById(id: 'e-event'): HTMLSelectElement;
   getElementById(id: 'e-event-field'): HTMLElement;

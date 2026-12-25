@@ -1,6 +1,6 @@
 # Scheduled 6.7 月度触发（每月 X 号）迭代记录（2026-12-25）
 
-状态：已完成（本地 `dev`，未 push / 未发版）
+状态：已完成并已随 PR #278 合入 main（2026-12-25）
 关联：`handoff.md` P4-40；设计稿 `docs/design-scheduled-triggers.md` §9.10；前置 6.6 见 `docs/iteration/2026-12-25-scheduled-pending-badge.md`
 
 ## 1. 起点与选题
@@ -45,4 +45,6 @@
   - `POST /api/v1/scheduled-prompts {hourLocal:9, minuteLocal:0, dayOfMonth:15}` → 201 `dayOfMonth:15`、`nextRunAt:"2027-01-15T01:00:00.000Z"`（上海 09:00）；列表读回同值。
   - `PATCH {dayOfMonth:null, weekdays:[1]}` → 200 回到每周一；`PATCH {dayOfMonth:20, weekdays:[]}` → 200 回到每月 20；`PATCH {dayOfMonth:20, weekdays:[2]}` → 400 `VALIDATION_FAILED`（`dayOfMonth cannot be combined with weekdays`）。
   - `DELETE` → 204，列表回到 1 条。
-- **提交**：`43ab967 feat(scheduled): add monthly day-of-month trigger`（feat 代码+测试）；本记录、设计稿 §9.10、feature-inventory 与 handoff 回填见紧随的 docs 提交。**未 push、未发版；下一次发版随 `dev → main` PR 进 main。**
+- **提交**：`43ab967 feat(scheduled): add monthly day-of-month trigger`（feat 代码+测试）；本记录、设计稿 §9.10、feature-inventory 与 handoff 回填走 docs 提交 `97d0731`。
+- **合并**：`dev → main` PR [#278](https://github.com/bayernjf/zeus/pull/278) 用 merge commit `df4c0d4` 合入（2026-12-25T11:34:43Z）；PR CI run `51778093667` / `51778101670` 均 success（18/18 pass）；main CI run `51778670180` **9/9 success**。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.7-merge-20261225.sqlite`（integrity ok）+ `.env`（0600）→ Node v22.23.4 重建 dist → `launchctl kickstart -k`（PID 18923 → 76695）→ 四页 200；`/scheduled` 含 `e-monthly` / `e-dom`；`schema_migrations` 0043 在；带 bearer 的 `POST /parse {"text":"每月 15 号 09:00"}` → 200 `dayOfMonth:15`。本次发布后回填为本地提交（未 push）。

@@ -353,3 +353,59 @@ describe('monthly schedule: dayOfMonth (6.7)', () => {
     expect(() => normalizeCreateInput({ ...base, dayOfMonth: 15, weekdays: [1] })).toThrow(/cannot be combined/);
   });
 });
+
+describe('interval schedule: intervalMinutes (6.8)', () => {
+  it('fires on every N-minute grid minute in the prompt zone', () => {
+    const every15 = prompt({ intervalMinutes: 15, hourLocal: 0, minuteLocal: 0 });
+    // 2026-12-15 20:00 in Shanghai is 12:00Z -> minute-of-day 1200, divisible by 15.
+    expect(isDue(every15, new Date('2026-12-15T12:00:00Z'))).toBe(true);
+    expect(isDue(every15, new Date('2026-12-15T12:15:00Z'))).toBe(true);
+    expect(isDue(every15, new Date('2026-12-15T12:07:00Z'))).toBe(false);
+    // Window dedupe: once this minute fired it does not fire again.
+    expect(isDue({ ...every15, lastFiredKey: '2026-12-15T20:00' }, new Date('2026-12-15T12:00:00Z'))).toBe(false);
+  });
+
+  it('ignores weekday and holiday filters in interval mode', () => {
+    // 2026-10-01 09:00 in Shanghai (National Day) with skipHolidays on.
+    const beat = prompt({ intervalMinutes: 60, skipHolidays: true, hourLocal: 0, minuteLocal: 0 });
+    expect(isDue(beat, new Date('2026-10-01T01:00:00Z'))).toBe(true);
+  });
+
+  it('keys each interval window by the local minute, not the stored clock', () => {
+    const every30 = prompt({ intervalMinutes: 30, hourLocal: 0, minuteLocal: 0 });
+    // 2026-12-15 09:45 in Shanghai -> the 09:45 window.
+    expect(fireKey(every30, new Date('2026-12-15T01:45:00Z'))).toBe('2026-12-15T09:45');
+    // A clock prompt keeps its configured window.
+    expect(fireKey(prompt({ hourLocal: 20, minuteLocal: 0 }), new Date('2026-12-15T12:00:00Z'))).toBe('2026-12-15T20:00');
+  });
+
+  it('nextRunAt points at the next grid minute, across midnight too', () => {
+    const every30 = prompt({ intervalMinutes: 30, hourLocal: 0, minuteLocal: 0 });
+    // 09:10 in Shanghai -> 09:30.
+    expect(nextRunAt(every30, new Date('2026-12-15T01:10:00Z'))?.toISOString()).toBe('2026-12-15T01:30:00.000Z');
+    // Right on the grid minute the next one is 30 minutes later.
+    expect(nextRunAt(every30, new Date('2026-12-15T01:30:00Z'))?.toISOString()).toBe('2026-12-15T02:00:00.000Z');
+    // 23:50 in Shanghai -> 00:00 next day.
+    expect(nextRunAt(every30, new Date('2026-12-15T15:50:00Z'))?.toISOString()).toBe('2026-12-15T16:00:00.000Z');
+  });
+
+  it('reads 每隔 N 分钟 / 每 N 小时 / 每半小时 from one sentence', () => {
+    expect(parseScheduleText('每隔 30 分钟')).toMatchObject({ intervalMinutes: 30 });
+    expect(parseScheduleText('每2小时')).toMatchObject({ intervalMinutes: 120 });
+    expect(parseScheduleText('每隔两小时')).toMatchObject({ intervalMinutes: 120 });
+    expect(parseScheduleText('每小时')).toMatchObject({ intervalMinutes: 60 });
+    expect(parseScheduleText('每半小时')).toMatchObject({ intervalMinutes: 30 });
+    // A cadence that does not tile a day is refused, not rounded.
+    expect(parseScheduleText('每7分钟')).toBeUndefined();
+  });
+
+  it('validates intervalMinutes and keeps it exclusive with the day rules', () => {
+    const base = { organizationId: 'org:test', name: '心跳', prompt: '看一眼', hourLocal: 0, minuteLocal: 0 };
+    const created = normalizeCreateInput({ ...base, intervalMinutes: 30 });
+    expect(created.intervalMinutes).toBe(30);
+    expect(() => normalizeCreateInput({ ...base, intervalMinutes: 7 })).toThrow(/divide a full day/);
+    expect(() => normalizeCreateInput({ ...base, intervalMinutes: 0 })).toThrow(/intervalMinutes/);
+    expect(() => normalizeCreateInput({ ...base, intervalMinutes: 30, weekdays: [1] })).toThrow(/cannot be combined/);
+    expect(() => normalizeCreateInput({ ...base, intervalMinutes: 30, dayOfMonth: 1 })).toThrow(/cannot be combined/);
+  });
+});

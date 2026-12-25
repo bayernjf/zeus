@@ -12,6 +12,7 @@ import {
   normalizeCreateInput,
   normalizeDayOfMonth,
   normalizeGroup,
+  normalizeIntervalMinutes,
   normalizeRuntime,
   normalizeTags,
   normalizeTimezone,
@@ -93,6 +94,7 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     timezone: String(row.timezone),
     weekdays: parseWeekdays(row.weekdays_json),
     dayOfMonth: optionalInt(row.day_of_month),
+    intervalMinutes: optionalInt(row.interval_minutes),
     group: optionalText(row.group_name),
     tags: parseTags(row.tags_json),
     skipHolidays: Number(row.skip_holidays) === 1 ? true : undefined,
@@ -340,7 +342,10 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     : normalizeTriggerKind(patch.triggerKind);
   const weekdays = patch.weekdays === undefined ? current.weekdays : normalizeWeekdays(patch.weekdays);
   const dayOfMonth = patch.dayOfMonth === undefined ? current.dayOfMonth : normalizeDayOfMonth(patch.dayOfMonth);
-  assertDayRule(weekdays, dayOfMonth);
+  const intervalMinutes = patch.intervalMinutes === undefined
+    ? current.intervalMinutes
+    : normalizeIntervalMinutes(patch.intervalMinutes);
+  assertDayRule(weekdays, dayOfMonth, intervalMinutes);
 
   return {
     organizationId: current.organizationId,
@@ -356,6 +361,7 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     timezone: patch.timezone === undefined ? current.timezone : normalizeTimezone(patch.timezone),
     weekdays,
     dayOfMonth,
+    intervalMinutes,
     group: patch.group === undefined ? current.group : normalizeGroup(patch.group),
     tags: patch.tags === undefined ? current.tags : normalizeTags(patch.tags),
     skipHolidays: patch.skipHolidays === undefined
@@ -430,11 +436,11 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         `INSERT INTO scheduled_prompts (
           id, organization_id, name, prompt, assignee, repo, runtime,
           trigger_kind, event_name,
-          hour_local, minute_local, timezone, weekdays_json, day_of_month, enabled,
+          hour_local, minute_local, timezone, weekdays_json, day_of_month, interval_minutes, enabled,
           group_name, tags_json, skip_holidays,
           last_fired_key, last_fired_at, last_card_id, last_error,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
       )
       .run(
         prompt.id,
@@ -451,6 +457,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         prompt.timezone,
         prompt.weekdays ? JSON.stringify(prompt.weekdays) : null,
         prompt.dayOfMonth ?? null,
+        prompt.intervalMinutes ?? null,
         prompt.enabled ? 1 : 0,
         prompt.group ?? null,
         prompt.tags ? JSON.stringify(prompt.tags) : null,
@@ -471,7 +478,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         `UPDATE scheduled_prompts SET
           name = ?, prompt = ?, assignee = ?, repo = ?, runtime = ?,
           trigger_kind = ?, event_name = ?,
-          hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?, day_of_month = ?,
+          hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?, day_of_month = ?, interval_minutes = ?,
           enabled = ?, group_name = ?, tags_json = ?, skip_holidays = ?,
           last_fired_key = ?, last_fired_at = ?, last_card_id = ?,
           last_error = ?, updated_at = ?
@@ -490,6 +497,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         next.timezone,
         next.weekdays ? JSON.stringify(next.weekdays) : null,
         next.dayOfMonth ?? null,
+        next.intervalMinutes ?? null,
         next.enabled ? 1 : 0,
         next.group ?? null,
         next.tags ? JSON.stringify(next.tags) : null,
