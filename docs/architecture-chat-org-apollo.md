@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.5**（2026-12-25，在 v1.4 基础更新：`src/http/server.ts` 剩余内联路由 handler 全部外置为 8 个工厂模块 `roster-routes.ts` / `inbound-a2a-routes.ts` / `executor-routes.ts` / `mcp-routes.ts` / `observability-routes.ts` / `page-routes.ts` / `auth-routes.ts` / `event-stream-routes.ts`，`POST /api/intents/recognize` 并入 `intents-routes.ts`；路由注册与 preHandler 仍保留在 `server.ts`，本文行数均为现测值）
+> 状态：**现行 v1.6**（2026-12-25，在 v1.5 基础更新：`src/execution/apollo/control-plane/task-lifecycle.ts` 的流水线/DAG/并行方法群（11 个公开方法 + 运行体与 10 个私有 helper）外置为 `task-lifecycle-executor.ts`，服务侧保留 CRUD/评审/预算/导出并以 11 个委托方法转发，`normalizePipeline` 升为 public；本文行数均为现测值）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -129,7 +129,8 @@ SQLite（src/core/persistence/*，node:sqlite）
 | 执行臂 | `src/execution/apollo/agent-runtime/catalog.ts` | 394 | CLI 发现、版本探测、PATH 之外的目录回退 |
 | 执行臂 | `src/execution/apollo/agent-runtime/execution-preset.ts` | 61 | 运行时 → 适配器，叠加 profile 提示词前缀、env、命令覆盖 |
 | 执行臂 | `src/execution/apollo/agent-runtime/rate-limit.ts` | 73 | `detectRateLimit`：429 / 配额用尽的输出识别 |
-| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle.ts` | 2168 | apollo 任务投影、指标、预算、导出、`acceptRun` / `rejectRun`（`acceptRun` 先结算 org task 再写 run/audit）、DAG 与流水线 |
+| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle.ts` | 902 | apollo 任务投影、指标、预算、导出、`acceptRun` / `rejectRun`（`acceptRun` 先结算 org task 再写 run/audit）；流水线/DAG 方法群经 11 个委托方法转发给 `TaskLifecycleExecutor` |
+| 执行臂 | `src/execution/apollo/control-plane/task-lifecycle-executor.ts` | 1413 | `TaskLifecycleExecutor`：serial/DAG/parallel 执行方法群（execute/retry/rerun/dag/approve/reject + 运行体与 10 个私有 helper），持有自有 `TaskLifecycleDeps` 并经窄接口 `TaskLifecycleHost` 回调宿主服务（task 投影/运行存取/accept/reject/`normalizePipeline`）；2026-12-25 自 `task-lifecycle.ts` 外置 |
 | 执行臂 | `src/execution/apollo/control-plane/task-lifecycle-model.ts` | 525 | 任务 / 流水线 / 运行记录的类型与纯解析（`parsePayload` / `parsePipeline` / `toTaskRecord` 等）；2026-12-25 自 `task-lifecycle.ts` 拆出，后者重导出公共类型 |
 | 执行臂 | `src/execution/apollo/store/run-evidence.ts` | 325 | `ApolloRunStore` 端口、SQLite 实现、预算评估 |
 | 共享 | `src/core/org/audit-gate.ts` | 232 | `createAuditGate`：在 worktree 里运行 themis，保留报告；超时回收整组进程 |
