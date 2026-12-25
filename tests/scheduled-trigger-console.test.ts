@@ -160,13 +160,13 @@ describe('scheduled console monthly schedule controls (6.7)', () => {
     expect(PAGE).toContain("base = T('每月 ', 'Monthly ') + p.dayOfMonth + T(' 号 ', ' ') + hh + ':' + mm;");
     expect(PAGE).toContain('domField.hidden = !state.monthly;');
     expect(PAGE).toContain("document.getElementById('e-monthly').addEventListener('click', function () {");
-    expect(PAGE).toContain('state.monthly = true; state.daily = false; state.interval = false; state.days = []; syncDayButtons();');
+    expect(PAGE).toContain('state.monthly = true; state.daily = false; state.interval = false; state.cron = false; state.days = []; syncDayButtons();');
   });
 
   it('posts dayOfMonth only in monthly mode and never together with weekdays', () => {
     expect(PAGE).toContain('dayOfMonth: state.monthly ? domValue : null,');
-    expect(PAGE).toContain('weekdays: state.daily || state.monthly || state.interval ? [] : state.days.slice(),');
-    expect(PAGE).toContain("if (kind === 'schedule' && !state.daily && !state.monthly && !state.interval && !body.weekdays.length)");
+    expect(PAGE).toContain('weekdays: state.daily || state.monthly || state.interval || state.cron ? [] : state.days.slice(),');
+    expect(PAGE).toContain("if (kind === 'schedule' && !state.daily && !state.monthly && !state.interval && !state.cron && !body.weekdays.length)");
   });
 
   it('fills the monthly controls from the one-sentence parser', () => {
@@ -183,19 +183,38 @@ describe('scheduled console interval schedule controls (6.8)', () => {
     expect(PAGE).toContain('id="e-interval-minutes"');
     expect(PAGE).toContain('id="e-time-field"');
     expect(PAGE).toContain('#e-interval-field[hidden]');
-    expect(PAGE).toContain('timeField.hidden = state.interval;');
+    expect(PAGE).toContain('timeField.hidden = state.interval || state.cron;');
   });
 
   it('labels an interval row in words and posts intervalMinutes instead of weekdays', () => {
     expect(PAGE).toContain('if (p.intervalMinutes) return intervalLabel(p.intervalMinutes);');
     expect(PAGE).toContain('intervalMinutes: state.interval ? intervalValue : null,');
     expect(PAGE).toContain("document.getElementById('e-interval').addEventListener('click', function () {");
-    expect(PAGE).toContain('state.interval = true; state.daily = false; state.monthly = false; state.days = []; syncDayButtons();');
+    expect(PAGE).toContain('state.interval = true; state.daily = false; state.monthly = false; state.cron = false; state.days = []; syncDayButtons();');
   });
 
   it('fills the interval controls from the one-sentence parser', () => {
     expect(PAGE).toContain('state.interval = !!parsed.intervalMinutes;');
     expect(PAGE).toContain('ensureIntervalOption(intervalPick, parsed.intervalMinutes);');
     expect(PAGE).toContain('intervalLabel(parsed.intervalMinutes)');
+  });
+});
+
+describe('scheduled console cron controls (6.9)', () => {
+  it('offers a cron mode with a text input and hides the clock in that mode', () => {
+    expect(PAGE).toContain('id="e-cron"');
+    expect(PAGE).toContain('id="e-cron-field"');
+    expect(PAGE).toContain('id="e-cron-expr"');
+    expect(PAGE).toContain('#e-cron-field[hidden]');
+    expect(PAGE).toContain('cronField.hidden = !state.cron;');
+    expect(PAGE).toContain('placeholder="0 9 * * 1-5"');
+  });
+
+  it('labels a cron row and posts cronExpression instead of the day rules', () => {
+    expect(PAGE).toContain("if (p.cronExpression) return 'Cron ' + p.cronExpression;");
+    expect(PAGE).toContain('cronExpression: state.cron ? cronValue : null,');
+    expect(PAGE).toContain("document.getElementById('e-cron').addEventListener('click', function () {");
+    expect(PAGE).toContain('state.cron = true; state.daily = false; state.monthly = false; state.interval = false; state.days = []; syncDayButtons();');
+    expect(PAGE).toContain("if (kind === 'schedule' && state.cron && !cronValue)");
   });
 });

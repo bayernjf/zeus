@@ -10,6 +10,7 @@ import { isRunFailureKind, type RunFailureKind } from '../org/run-failure.js';
 import {
   assertDayRule,
   normalizeCreateInput,
+  normalizeCronExpression,
   normalizeDayOfMonth,
   normalizeGroup,
   normalizeIntervalMinutes,
@@ -95,6 +96,7 @@ function rowToPrompt(row: Row): ScheduledPrompt {
     weekdays: parseWeekdays(row.weekdays_json),
     dayOfMonth: optionalInt(row.day_of_month),
     intervalMinutes: optionalInt(row.interval_minutes),
+    cronExpression: optionalText(row.cron_expression),
     group: optionalText(row.group_name),
     tags: parseTags(row.tags_json),
     skipHolidays: Number(row.skip_holidays) === 1 ? true : undefined,
@@ -345,7 +347,10 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
   const intervalMinutes = patch.intervalMinutes === undefined
     ? current.intervalMinutes
     : normalizeIntervalMinutes(patch.intervalMinutes);
-  assertDayRule(weekdays, dayOfMonth, intervalMinutes);
+  const cronExpression = patch.cronExpression === undefined
+    ? current.cronExpression
+    : normalizeCronExpression(patch.cronExpression);
+  assertDayRule(weekdays, dayOfMonth, intervalMinutes, cronExpression);
 
   return {
     organizationId: current.organizationId,
@@ -362,6 +367,7 @@ function applyUpdate(current: ScheduledPrompt, patch: UpdateScheduledPromptInput
     weekdays,
     dayOfMonth,
     intervalMinutes,
+    cronExpression,
     group: patch.group === undefined ? current.group : normalizeGroup(patch.group),
     tags: patch.tags === undefined ? current.tags : normalizeTags(patch.tags),
     skipHolidays: patch.skipHolidays === undefined
@@ -436,11 +442,11 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         `INSERT INTO scheduled_prompts (
           id, organization_id, name, prompt, assignee, repo, runtime,
           trigger_kind, event_name,
-          hour_local, minute_local, timezone, weekdays_json, day_of_month, interval_minutes, enabled,
+          hour_local, minute_local, timezone, weekdays_json, day_of_month, interval_minutes, cron_expression, enabled,
           group_name, tags_json, skip_holidays,
           last_fired_key, last_fired_at, last_card_id, last_error,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
       )
       .run(
         prompt.id,
@@ -458,6 +464,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         prompt.weekdays ? JSON.stringify(prompt.weekdays) : null,
         prompt.dayOfMonth ?? null,
         prompt.intervalMinutes ?? null,
+        prompt.cronExpression ?? null,
         prompt.enabled ? 1 : 0,
         prompt.group ?? null,
         prompt.tags ? JSON.stringify(prompt.tags) : null,
@@ -478,7 +485,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         `UPDATE scheduled_prompts SET
           name = ?, prompt = ?, assignee = ?, repo = ?, runtime = ?,
           trigger_kind = ?, event_name = ?,
-          hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?, day_of_month = ?, interval_minutes = ?,
+          hour_local = ?, minute_local = ?, timezone = ?, weekdays_json = ?, day_of_month = ?, interval_minutes = ?, cron_expression = ?,
           enabled = ?, group_name = ?, tags_json = ?, skip_holidays = ?,
           last_fired_key = ?, last_fired_at = ?, last_card_id = ?,
           last_error = ?, updated_at = ?
@@ -498,6 +505,7 @@ export class SqliteScheduledPromptStore implements ScheduledPromptStore {
         next.weekdays ? JSON.stringify(next.weekdays) : null,
         next.dayOfMonth ?? null,
         next.intervalMinutes ?? null,
+        next.cronExpression ?? null,
         next.enabled ? 1 : 0,
         next.group ?? null,
         next.tags ? JSON.stringify(next.tags) : null,
