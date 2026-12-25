@@ -15,15 +15,26 @@
  *  - One notification per settled run (`done` or `failed`), whichever trigger
  *    path fired it (`schedule` / `event` / `webhook` / `manual`); the payload
  *    carries `trigger` so a receiver can filter.
+ *  - 6.13 / P4-47: when a failed settle brings the prompt's consecutive-failure
+ *    streak to the threshold (and `listRuns` was given), one additional
+ *    `scheduled.failure-escalation` event goes out on the same subscriptions.
+ *    The per-run event still fires for every settle, so receivers that only
+ *    read `scheduled.run` see no change.
  *  - Fail-soft: `notify()` never throws into the run path and never blocks it
  *    (delivery is fired in the background). No subscriptions = no-op.
  *
- * Design: docs/design-scheduled-triggers.md §9.13
+ * Design: docs/design-scheduled-triggers.md §9.13 / §9.15
  */
 import type { DecisionWebhookStore, DecisionWebhookSubscription } from '../decision-service/webhook.js';
 import { deliverSignedWebhook } from '../decision-service/webhook.js';
 import type { RunFailureKind } from './run-failure.js';
 import type { ScheduledPrompt } from './scheduled-prompts.js';
+import {
+  SCHEDULED_FAILURE_ESCALATION_THRESHOLD,
+  scheduledFailureDeliveryId,
+  scheduledFailureEscalation,
+  type ScheduledFailureEscalationNotification,
+} from './scheduled-failure-escalation.js';
 import type {
   ScheduledPromptRun,
   ScheduledPromptRunTrigger,
@@ -98,6 +109,14 @@ export type ScheduledRunSettledHook = (
 
 export interface ScheduledRunNotifierDeps {
   store: DecisionWebhookStore;
+  /**
+   * 6.13: newest-first run history for a prompt (usually
+   * `listRuns(promptId)`). Only read on a failed settle, to decide whether the
+   * streak just reached the escalation threshold; omitted = no escalation.
+   */
+  listRuns?: ((promptId: string) => ScheduledPromptRun[]) | undefined;
+  /** Overrides `SCHEDULED_FAILURE_ESCALATION_THRESHOLD` (tests / tuning). */
+  escalationThreshold?: number | undefined;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   maxAttempts?: number;
@@ -107,6 +126,8 @@ export interface ScheduledRunNotifierDeps {
 
 export class ScheduledRunNotifier {
   private readonly store: DecisionWebhookStore;
+  private readonly listRuns: ((promptId: string) => ScheduledPromptRun[]) | undefined;
+  private readonly escalationThreshold: number;
   private readonly fetchImpl: typeof fetch | undefined;
   private readonly sleepImpl: ((ms: number) => Promise<void>) | undefined;
   private readonly maxAttempts: number | undefined;
@@ -115,6 +136,8 @@ export class ScheduledRunNotifier {
 
   constructor(deps: ScheduledRunNotifierDeps) {
     this.store = deps.store;
+    this.listRuns = deps.listRuns;
+    this.escalationThreshold = deps.escalationThreshold ?? SCHEDULED_FAILURE_ESCALATION_THRESHOLD;
     this.fetchImpl = deps.fetch;
     this.sleepImpl = deps.sleep;
     this.maxAttempts = deps.maxAttempts;
@@ -132,14 +155,62 @@ export class ScheduledRunNotifier {
     run: ScheduledPromptRun,
   ): void {
     try {
-      const notification = scheduledRunNotification(prompt, run, this.clock().toISOString());
+      const nowIso = this.clock().toISOString();
+      const notification = scheduledRunNotification(prompt, run, nowIso);
       if (!notification) return;
       void this.deliver(notification).catch(() => {
         // fail-soft: delivery failures never surface into the run path
       });
+      this.maybeEscalate(prompt, run, nowIso);
     } catch {
       // fail-soft by contract
     }
+  }
+
+  /**
+   * 6.13: a failed settle is the only moment a streak can cross the threshold.
+   * Reading the run history is fail-soft and never changes the run outcome.
+   */
+  private maybeEscalate(
+    prompt: Pick<ScheduledPrompt, 'id' | 'name' | 'organizationId'>,
+    run: ScheduledPromptRun,
+    nowIso: string,
+  ): void {
+    if (!this.listRuns || run.status !== 'failed') return;
+    let runs: ScheduledPromptRun[];
+    try {
+      runs = this.listRuns(prompt.id);
+    } catch {
+      return; // a broken run history never costs the per-run notification
+    }
+    const escalation = scheduledFailureEscalation(prompt, runs, nowIso, this.escalationThreshold);
+    if (!escalation) return;
+    void this.deliverEscalation(escalation).catch(() => {
+      // fail-soft: delivery failures never surface into the run path
+    });
+  }
+
+  private async deliverEscalation(escalation: ScheduledFailureEscalationNotification): Promise<void> {
+    let subscriptions: DecisionWebhookSubscription[];
+    try {
+      subscriptions = await this.store.list();
+    } catch {
+      return;
+    }
+    const active = subscriptions.filter(subscription => subscription.active);
+    if (active.length === 0) return;
+    const body = JSON.stringify(escalation);
+    const deliveryId = scheduledFailureDeliveryId(escalation);
+    await Promise.all(
+      active.map(subscription =>
+        deliverSignedWebhook(subscription, body, deliveryId, {
+          ...(this.fetchImpl !== undefined ? { fetchImpl: this.fetchImpl } : {}),
+          ...(this.sleepImpl !== undefined ? { sleepImpl: this.sleepImpl } : {}),
+          ...(this.maxAttempts !== undefined ? { maxAttempts: this.maxAttempts } : {}),
+          ...(this.baseBackoffMs !== undefined ? { baseBackoffMs: this.baseBackoffMs } : {}),
+        }),
+      ),
+    );
   }
 
   private async deliver(notification: ScheduledRunNotification): Promise<void> {

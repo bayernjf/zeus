@@ -997,7 +997,12 @@ async function main(): Promise<void> {
         // registry, same signing headers; receivers tell the channels apart
         // by `type`. No subscriptions registered means notify() is a no-op.
         const runNotifier = decisionWebhookStore
-          ? new ScheduledRunNotifier({ store: decisionWebhookStore })
+          ? new ScheduledRunNotifier({
+            store: decisionWebhookStore,
+            // 6.13: a failed settle reads the newest runs back to decide
+            // whether this failure is the one that reaches the streak threshold.
+            listRuns: promptId => scheduledStore.listRuns(promptId),
+          })
           : undefined;
         const onRunSettled: ScheduledRunSettledHook | undefined = runNotifier
           ? (prompt, run) => runNotifier.notify(prompt, run)

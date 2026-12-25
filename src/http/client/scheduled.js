@@ -20,6 +20,7 @@
  * @property {string[]} [tags]
  * @property {string} [runningSince]
  * @property {number} [pendingDeliveries]
+ * @property {number} [consecutiveFailures]
  * @property {string} [runtime]
  */
 /** @typedef {Record<string, any> & ScheduledPromptShape} ScheduledPrompt */
@@ -96,7 +97,7 @@
   }
   var WEEK = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   /**
-   * @type {{ prompts: ScheduledPrompt[]; runtimes: string[]; events: Array<{ name: string; label: string; description?: string }>; runs: ScheduledRun[]; orgs: Array<{ id: string; name?: string; code?: string }>; orgId: string; editingId: string | null; days: number[]; daily: boolean; monthly: boolean; interval: boolean; cron: boolean; groupFilter: string; tagFilter: string; seen: Record<string, string>; historyId: string | null; currentOutput: string; currentPromptId: string | null; currentRunId: string | null }}
+   * @type {{ prompts: ScheduledPrompt[]; runtimes: string[]; events: Array<{ name: string; label: string; description?: string }>; runs: ScheduledRun[]; orgs: Array<{ id: string; name?: string; code?: string }>; orgId: string; editingId: string | null; days: number[]; daily: boolean; monthly: boolean; interval: boolean; cron: boolean; groupFilter: string; tagFilter: string; seen: Record<string, string>; failureEscalationThreshold: number; historyId: string | null; currentOutput: string; currentPromptId: string | null; currentRunId: string | null }}
    */
 var state = {
     prompts: [],
@@ -114,6 +115,7 @@ var state = {
     groupFilter: '',
     tagFilter: '',
     seen: {},
+    failureEscalationThreshold: 3,
     historyId: null,
     currentOutput: '',
     currentPromptId: null,
@@ -589,6 +591,7 @@ var tags = {};
             (p.group ? '<span class="group-badge">' + esc(p.group) + '</span>' : '') +
             '<span class="badge ' + (p.enabled ? 'on' : 'pause') + '">' + (p.enabled ? T('已启用', 'Enabled') : T('已暂停', 'Paused')) + '</span>' +
             ((p.pendingDeliveries || 0) > 0 ? '<span class="badge pending" title="' + T('还有事件投递在排队或运行', 'Event deliveries still queued or running') + '">' + T('待投递 ', 'Pending ') + p.pendingDeliveries + '</span>' : '') +
+            ((p.consecutiveFailures || 0) >= state.failureEscalationThreshold ? '<span class="badge failing" title="' + T('最近连续失败的运行次数已达升级阈值，详见历史', 'Consecutive failed runs reached the escalation threshold; see history') + '">' + T('连续失败 ', 'Failed ×') + p.consecutiveFailures + '</span>' : '') +
           '</div>' +
           '<div class="row-prompt">' + esc(p.prompt.length > 180 ? p.prompt.slice(0, 180) + '…' : p.prompt) + '</div>' +
           '<div class="row-meta">' +
@@ -632,6 +635,7 @@ var tags = {};
       // The event catalog ships with the list, so the editor offers the events
       // the server actually knows instead of names hard-coded in the page.
       if (body && body.events) state.events = body.events;
+      if (body && typeof body.failureEscalationThreshold === 'number') state.failureEscalationThreshold = body.failureEscalationThreshold;
       render();
       syncRunningPoll();
     });

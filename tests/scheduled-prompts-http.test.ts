@@ -747,6 +747,40 @@ describe('scheduled prompt list carries pending delivery counts (6.6)', () => {
   });
 });
 
+describe('scheduled prompt list carries consecutive failure counts (6.13)', () => {
+  function listPrompts(store: MemoryScheduledPromptStore) {
+    const { reply, state } = fakeReply();
+    listScheduledPromptsRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { query: {} } as never,
+      reply as never,
+    );
+    return state.payload as {
+      prompts: Array<{ id: string; consecutiveFailures?: number }>;
+      failureEscalationThreshold: number;
+    };
+  }
+
+  it('ships the streak and the shared threshold so a row can raise a badge', () => {
+    const { store, prompt } = seed();
+    for (const at of ['2026-12-23T12:00:00.000Z', '2026-12-24T12:00:00.000Z', '2026-12-25T12:00:00.000Z']) {
+      store.recordRun({ promptId: prompt.id, firedAt: at, trigger: 'schedule', status: 'failed', error: 'boom' });
+    }
+    const payload = listPrompts(store);
+    expect(payload.failureEscalationThreshold).toBe(3);
+    expect(payload.prompts.find(row => row.id === prompt.id)?.consecutiveFailures).toBe(3);
+  });
+
+  it('omits the field once a successful run resets the streak', () => {
+    const { store, prompt } = seed();
+    store.recordRun({ promptId: prompt.id, firedAt: '2026-12-24T12:00:00.000Z', trigger: 'schedule', status: 'failed', error: 'boom' });
+    store.recordRun({ promptId: prompt.id, firedAt: '2026-12-25T12:00:00.000Z', trigger: 'schedule', status: 'done', output: 'ok' });
+    const row = listPrompts(store).prompts.find(candidate => candidate.id === prompt.id);
+    expect(row).toBeDefined();
+    expect('consecutiveFailures' in row!).toBe(false);
+  });
+});
+
 describe('monthly schedule over HTTP (6.7)', () => {
   const deps = (store: MemoryScheduledPromptStore) =>
     ({ store, fire: vi.fn(), defaultOrganizationId: 'org:test' });

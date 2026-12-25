@@ -217,3 +217,147 @@ describe('ScheduledRunNotifier', () => {
     expect(calls).toHaveLength(0);
   });
 });
+describe('ScheduledRunNotifier consecutive-failure escalation (6.13)', () => {
+  type Call = { url: string; headers: Record<string, string>; body: string };
+
+  function stubFetch(calls: Call[]) {
+    return (async (url: unknown, init?: { headers?: Record<string, string>; body?: string }) => {
+      calls.push({ url: String(url), headers: init?.headers ?? {}, body: init?.body ?? '' });
+      return { ok: true, status: 200 } as Response;
+    }) as unknown as typeof fetch;
+  }
+
+  function storeWithOneActive() {
+    const store = new MemoryDecisionWebhookStore();
+    store.add({ id: 'wh-1', url: 'http://127.0.0.1:9/a', secret: 'top-secret-value-16', active: true });
+    return store;
+  }
+
+  const at = new Date('2026-12-25T12:00:05.000Z');
+
+  function failed(id: string, firedAt: string, overrides: Partial<ScheduledPromptRun> = {}) {
+    return run({ id, firedAt, status: 'failed', error: `boom ${id}`, ...overrides });
+  }
+
+  it('sends one escalation when a failed settle brings the streak to the threshold', async () => {
+    const calls: Call[] = [];
+    const history = [
+      failed('run_3', '2026-12-25T12:00:00.000Z', { failureKind: 'rate_limit', runtime: 'doubao' }),
+      failed('run_2', '2026-12-24T12:00:00.000Z'),
+      failed('run_1', '2026-12-23T12:00:00.000Z'),
+    ];
+    const notifier = new ScheduledRunNotifier({
+      store: storeWithOneActive(),
+      fetch: stubFetch(calls),
+      listRuns: promptId => (promptId === 'sp_1' ? history : []),
+      clock: () => at,
+    });
+
+    notifier.notify(prompt, history[0]!);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+
+    const runCall = calls.find(c => JSON.parse(c.body).type === 'scheduled.run');
+    const escCall = calls.find(c => JSON.parse(c.body).type === 'scheduled.failure-escalation');
+    expect(runCall?.headers['x-zeus-delivery-id']).toBe('scheduled:run_3:failed');
+    expect(escCall).toBeDefined();
+    expect(escCall!.headers['x-zeus-delivery-id']).toBe('scheduled:run_1:failure-escalation');
+    expect(escCall!.headers['x-zeus-signature']).toBe(signWebhookBody('top-secret-value-16', escCall!.body));
+    expect(JSON.parse(escCall!.body)).toMatchObject({
+      type: 'scheduled.failure-escalation',
+      promptId: 'sp_1',
+      promptName: '每日英语单词',
+      organizationId: 'org:test',
+      consecutiveFailures: 3,
+      threshold: 3,
+      firstFailedRunId: 'run_1',
+      lastRunId: 'run_3',
+      failureKind: 'rate_limit',
+      runtime: 'doubao',
+      escalatedAt: '2026-12-25T12:00:05.000Z',
+    });
+  });
+
+  it('stays with the per-run event below the threshold', async () => {
+    const calls: Call[] = [];
+    const history = [failed('run_2', '2026-12-25T12:00:00.000Z'), failed('run_1', '2026-12-24T12:00:00.000Z')];
+    const notifier = new ScheduledRunNotifier({
+      store: storeWithOneActive(),
+      fetch: stubFetch(calls),
+      listRuns: () => history,
+      clock: () => at,
+    });
+    notifier.notify(prompt, history[0]!);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body).type).toBe('scheduled.run');
+  });
+
+  it('does not re-send when the streak is already past the threshold', async () => {
+    const calls: Call[] = [];
+    const history = [
+      failed('run_4', '2026-12-25T12:00:00.000Z'),
+      failed('run_3', '2026-12-24T12:00:00.000Z'),
+      failed('run_2', '2026-12-23T12:00:00.000Z'),
+      failed('run_1', '2026-12-22T12:00:00.000Z'),
+    ];
+    const notifier = new ScheduledRunNotifier({
+      store: storeWithOneActive(),
+      fetch: stubFetch(calls),
+      listRuns: () => history,
+      clock: () => at,
+    });
+    notifier.notify(prompt, history[0]!);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body).type).toBe('scheduled.run');
+  });
+
+  it('never escalates on a successful settle, even with listRuns wired', async () => {
+    const calls: Call[] = [];
+    const notifier = new ScheduledRunNotifier({
+      store: storeWithOneActive(),
+      fetch: stubFetch(calls),
+      listRuns: () => [run({ id: 'run_1', status: 'failed' })],
+      clock: () => at,
+    });
+    notifier.notify(prompt, run({ id: 'run_5', status: 'done', output: 'ok' }));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body).type).toBe('scheduled.run');
+  });
+
+  it('keeps the per-run event when the run history cannot be read', async () => {
+    const calls: Call[] = [];
+    const notifier = new ScheduledRunNotifier({
+      store: storeWithOneActive(),
+      fetch: stubFetch(calls),
+      listRuns: () => {
+        throw new Error('run history offline');
+      },
+      clock: () => at,
+    });
+    const failedRun = failed('run_9', '2026-12-25T12:00:00.000Z');
+    expect(() => notifier.notify(prompt, failedRun)).not.toThrow();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(JSON.parse(calls[0]!.body).type).toBe('scheduled.run');
+  });
+
+  it('honours a custom escalation threshold', async () => {
+    const calls: Call[] = [];
+    const history = [failed('run_2', '2026-12-25T12:00:00.000Z'), failed('run_1', '2026-12-24T12:00:00.000Z')];
+    const notifier = new ScheduledRunNotifier({
+      store: storeWithOneActive(),
+      fetch: stubFetch(calls),
+      listRuns: () => history,
+      escalationThreshold: 2,
+      clock: () => at,
+    });
+    notifier.notify(prompt, history[0]!);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls.filter(c => JSON.parse(c.body).type === 'scheduled.failure-escalation')).toHaveLength(1);
+  });
+});
