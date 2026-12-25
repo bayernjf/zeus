@@ -83,7 +83,7 @@
 | 翻译项目术语（执行 Agent/结果回传/备份清单 → 行业用语） | [terminology.md](terminology.md)（31 行映射表：叙事隐喻 ↔ 工程原语 ↔ 行业标准用语 + **冲突风险分级 A/B/C**（哪些可直说、哪些要加注、哪些与既有术语同名异义必须改写）+ 使用约定：内部保留隐喻、对外用专业词） |
 | 了解 AI 协作 / commit 约定 | [AGENTS.md](../AGENTS.md) + [git-commit-message.md](../git-commit-message.md) |
 | 查 2026-11 及更早的日期段，或 handoff 已滚出的变更记录（2026-12-14 之前的 179 条） | [handoff-archive-2026-12-20.md](handoff-archive-2026-12-20.md)（2026-12-20 滚出，原样搬运、冻结只读；handoff.md 只保留最新 5 条变更） |
-| 接手或跨模块排查：看板、组织、对话各由哪些文件组成、怎么依赖、关键路径怎么走 | [architecture-chat-org-apollo.md](architecture-chat-org-apollo.md) v1.4（2026-12-25：模块总览、依赖方向、三个模块的规则与路径、连接层、测试覆盖；含审查修复后的函数与边界；server.ts / task-lifecycle.ts 拆出 route-support.ts、sse.ts、task-lifecycle-model.ts，server.ts 路由 handler 体外置为 memory-routes.ts、diary-routes.ts、skills-routes.ts、intents-routes.ts、escalations-routes.ts、connectors-routes.ts、data-domain-routes.ts、delegation-routes.ts、watches-routes.ts） |
+| 接手或跨模块排查：看板、组织、对话各由哪些文件组成、怎么依赖、关键路径怎么走 | [architecture-chat-org-apollo.md](architecture-chat-org-apollo.md) v1.5（2026-12-25：模块总览、依赖方向、三个模块的规则与路径、连接层、测试覆盖；含审查修复后的函数与边界；server.ts / task-lifecycle.ts 拆出 route-support.ts、sse.ts、task-lifecycle-model.ts，server.ts 路由 handler 体外置为 memory-routes.ts、diary-routes.ts、skills-routes.ts、intents-routes.ts、escalations-routes.ts、connectors-routes.ts、data-domain-routes.ts、delegation-routes.ts、watches-routes.ts、roster-routes.ts、inbound-a2a-routes.ts、executor-routes.ts、mcp-routes.ts、observability-routes.ts、page-routes.ts、auth-routes.ts、event-stream-routes.ts） |
 | 查看看板 / 组织 / 对话三模块的代码审查发现与处置 | [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)（审查加修复：20 条发现已处置，deferred #48/#49 已销项并有隔离 E2E 覆盖，另有 2 条保留边界） |
 
 ## 文档状态约定

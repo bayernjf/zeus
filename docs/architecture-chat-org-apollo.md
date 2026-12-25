@@ -1,6 +1,6 @@
 # 聊天、组织结构、Apollo 任务管理：模块地图
 
-> 状态：**现行 v1.4**（2026-12-25，在 v1.3 基础更新：`src/http/server.ts` 再外置 39 个路由 handler 体为 `intents-routes.ts` / `escalations-routes.ts` / `connectors-routes.ts` / `data-domain-routes.ts` / `delegation-routes.ts` / `watches-routes.ts`，路由注册与 preHandler 仍保留在 `server.ts`）
+> 状态：**现行 v1.5**（2026-12-25，在 v1.4 基础更新：`src/http/server.ts` 剩余内联路由 handler 全部外置为 8 个工厂模块 `roster-routes.ts` / `inbound-a2a-routes.ts` / `executor-routes.ts` / `mcp-routes.ts` / `observability-routes.ts` / `page-routes.ts` / `auth-routes.ts` / `event-stream-routes.ts`，`POST /api/intents/recognize` 并入 `intents-routes.ts`；路由注册与 preHandler 仍保留在 `server.ts`，本文行数均为现测值）
 > 关系：本文回答"这三个模块由哪些文件组成、彼此怎么依赖、关键路径怎么走"。各模块的设计取舍分别在 [design-board.md](design-board.md)、[design-org-model.md](design-org-model.md) 及其阶段二、三文档；发现的问题与处置在 [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)。行号会随改动漂移，本文只引文件与函数名。
 
 ## 一、为什么有这份文档
@@ -227,8 +227,8 @@ SQLite（src/core/persistence/*，node:sqlite）
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/http/server.ts` | 2363 | 全部路由注册（含 memory / diary / skills / mentorships / intents / escalations / connectors / data-domain / delegation / watches 的路由字面量与 preHandler，handler 委托给对应 `*-routes.ts`）；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
-| `src/http/intents-routes.ts` | 344 | 意图编排 9 个 handler：`POST /api/intents`（含 DAG 意图）、`GET /api/intents/:id`、cancel、dag、`GET /api/active-intents`、`GET /api/cost`、replay、trace 与 A2A push 回调；`VALID_TASK_STATES` 常量随迁；事件流 `GET /api/intents/:id/events` 因共享 `liveSseStreams` 计数留在 `server.ts`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/server.ts` | 1510 | 全部路由注册（含 memory / diary / skills / mentorships / intents / escalations / connectors / data-domain / delegation / watches / roster / inbound-a2a / executor / mcp / observability / page / auth / event-stream 的路由字面量与 preHandler，handler 委托给对应 `*-routes.ts` 或其工厂产物）；`requireServiceScope` 接受操作员 bearer、hub 会话 cookie（写操作另需 CSRF 头）或带对应 scope 的 service JWT；全局 `setErrorHandler` 将未分类错误映射为固定 ProblemDetails |
+| `src/http/intents-routes.ts` | 380 | 意图编排 10 个 handler：`POST /api/intents`（含 DAG 意图）、`POST /api/intents/recognize`（第四刀迁入的 `recognizeIntentRoute`）、`GET /api/intents/:id`、cancel、dag、`GET /api/active-intents`、`GET /api/cost`、replay、trace 与 A2A push 回调；`VALID_TASK_STATES` 常量随迁；2026-12-25 自 `server.ts` 外置 |
 | `src/http/escalations-routes.ts` | 226 | 升级队列 7 个 handler（列表/单条/approve/reject/approve-resume/approve-contract/resolve）与 `ESCALATION_STATUSES` / `ESCALATION_KINDS`；2026-12-25 自 `server.ts` 外置 |
 | `src/http/connectors-routes.ts` | 158 | 连接器面 6 个 handler（列表/单条/declare/connect/revoke/tools call，令牌始终脱敏）与 `CONNECTOR_STATUSES`；2026-12-25 自 `server.ts` 外置 |
 | `src/http/data-domain-routes.ts` | 280 | 数据域治理 8 个 handler（`/api/domains`、access 干跑、grants 签发/撤销、dataDomains disconnect / retarget-tenant、write-grants、execution-delegations）与共用 `dataDomainScopeOf(deps, id)`；2026-12-25 自 `server.ts` 外置 |
@@ -237,8 +237,16 @@ SQLite（src/core/persistence/*，node:sqlite）
 | `src/http/memory-routes.ts` | 400 | 记忆面 14 个 handler 函数：操作者面 events/facts/replay/recall/retract/forget-subject/retractions/integrity/snapshot/reconcile 与 MemoryPort v1 §7 服务面 recall/remember/forget/counts；2026-12-25 自 `server.ts` 外置 |
 | `src/http/diary-routes.ts` | 108 | 日记面 3 个 handler 函数（E8.3 读取/导出/生成，生成经 DataDomain.write 落盘）；2026-12-25 自 `server.ts` 外置 |
 | `src/http/skills-routes.ts` | 284 | 技能目录 9 个 + 师徒关系 5 个 handler 函数（E2.1–E2.5 注册/版本/安装/卸载/废弃/加固/组队与授徒/授课/考核/解散）及状态白名单常量；2026-12-25 自 `server.ts` 外置 |
+| `src/http/roster-routes.ts` | 93 | 名册面 3 个 handler：`GET /api/roster/public`、`GET /api/roster/keys` 与 service-scope 面的 `GET /api/roster`；工厂 `createRosterRoutes(deps, { now, maxAge, attestationTtl })` 在创建时绑定闭包；2026-12-25 自 `server.ts` 外置 |
+| `src/http/inbound-a2a-routes.ts` | 209 | 入站 A2A 面 2 个 handler：`GET` / `POST /.well-known/agent-card.json`（含迁入的 `untrustedCallerName`）；工厂 `createInboundA2aRoutes(deps, { now, maxAge, attestationTtl })`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/executor-routes.ts` | 72 | 执行 Agent 面 3 个 handler：`POST /api/executors`、`DELETE /api/executors/:name`、`POST /api/executors/:name/reinstate`；工厂 `createExecutorRoutes(deps)`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/mcp-routes.ts` | 108 | 两组 MCP 面 handler：`createDataDomainMcpRoutes(deps, { mcp, dataDomainStore, actorHeader })` 提供 `GET`/`POST /mcp` 发现与 RPC，`createRuntimeMcpRoutes(deps, { operatorToken, memoryServiceTokens })` 提供 `GET`/`POST /api/mcp`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/observability-routes.ts` | 199 | 可观测面 4 个工厂共 6 个 handler：`createTraceRoutes`（`GET /api/v1/traces`）、`createEvalRunRoutes`（`GET /api/v1/eval-runs`）、`createAuditRoutes`（`GET /api/audit/summary`、`GET /api/audit`）与 `createMetricsRoutes`（`GET /metrics`、`GET /api/metrics/history`）；2026-12-25 自 `server.ts` 外置 |
+| `src/http/page-routes.ts` | 152 | 页面面 5 个 handler：`GET /`、`/supervisor`、`/zeus-tokens.css`、`/board`、`/scheduled`；内含 `supervisorPageHtml`、`readWebAsset`、boardAuthScript、orgListScript；工厂 `createPageRoutes(deps)`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/auth-routes.ts` | 97 | Model Hub 登录面 4 个 handler：`GET /auth/model-hub/login`、`GET /auth/model-hub/callback`、`POST /auth/model-hub/logout`、`GET /api/auth/me`；内含 `originOf` / `callbackUrl`；工厂 `createAuthRoutes(deps, { hub })`；2026-12-25 自 `server.ts` 外置 |
+| `src/http/event-stream-routes.ts` | 112 | 事件流面 2 个 handler：`GET /api/intents/:id/events` 与 `GET /api/v1/chat/turns/:turnId/events`；经 `sse.ts` 的共享 `liveSseStreams` 计数与工厂 ctx 传入的 `attachGraceMs` 脱离 `server.ts` 闭包；2026-12-25 自 `server.ts` 外置 |
 | `src/http/route-support.ts` | 470 | 路由共用辅助：响应信封与错误分类/映射（`mapRuntimeError`、`mapDiaryError` 等）、请求形态解析（`parseDagSpec`、`parseDataDomainSource` 等）、cookie / bearer 工具；2026-12-25 自 `server.ts` 拆出，`server.ts` 原导出名不变 |
-| `src/http/sse.ts` | 120 | `streamIntentProgress` 与 `EventStreamSocket` / `StreamIntentProgressOptions`：意图进度 SSE 的 keepalive、attach grace 与幂等 teardown；2026-12-25 自 `server.ts` 拆出 |
+| `src/http/sse.ts` | 128 | `streamIntentProgress` 与 `EventStreamSocket` / `StreamIntentProgressOptions`：意图进度 SSE 的 keepalive、attach grace 与幂等 teardown；新增导出 `liveSseStreams`（`{ count: 0 }`）共享计数对象，供 `event-stream-routes.ts` 的两个 SSE handler 与 `server.ts` 共用并发上限；2026-12-25 自 `server.ts` 拆出 |
 | `src/http/serve.ts` | 1497 | `assembleHttp`：按配置装配 board、org、chat、apollo、定时任务及其 store；chat 注入 `runsRoot` 与 ACP MCP 配置 |
 | `src/state/boot.ts` | 1733 | 内核装配：决策后端、名册、连接器、记忆、监督 |
 | `src/core/persistence/schema.ts` | 1136 | 基线 DDL 与迁移 0001–0039；每个迁移在保存点内执行 up 与记录 |
