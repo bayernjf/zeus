@@ -1,6 +1,6 @@
 # Scheduled 6.13 连续失败升级迭代记录（2026-12-25）
 
-状态：已落码于 dev（本地 feat + docs 提交，未 push、未开 PR）
+状态：已随 PR #284 合入 main 并验证（2026-12-25，merge `935f574`，8787 PID 98817 → 39454）
 关联：`handoff.md` P4-47；设计稿 `docs/design-scheduled-triggers.md` §9.15；前置 6.10 见 `docs/iteration/2026-12-25-scheduled-run-notify.md`
 
 ## 1. 起点与选题
@@ -28,4 +28,12 @@
 
 ## 4. 提交
 
-- feat 与 docs 本地提交（未 push、未开 PR）。
+- `1989cf8 docs(handoff): record PR #283 merge and restart`（6.12 合并回填）
+- `63980d8 feat(scheduled): escalate consecutive run failures`
+- `1b9c23b docs: record 6.13 scheduled failure escalation`
+
+## 5. 合并与发布（2026-12-25）
+
+- **合并**：`dev → main` PR [#284](https://github.com/bayernjf/zeus/pull/284) 用 merge commit `935f574` 合入（2026-12-25T14:38:46Z）；PR CI run `51800425367`（push）与 `51800457379`（pull_request）均 success（18/18 pass）；main CI run [51801016696](https://github.com/bayernjf/zeus/actions/runs/51801016696) 9/9 success。
+- **备份与重启**：`~/000mycodes-backups/zeus/zeus-pre-6.13-merge-20261225.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 98817 → 39454）。
+- **重启后探测**：`/healthz` `/supervisor` `/board` `/scheduled` 均 200；`GET /api/v1/scheduled-prompts` 返回 `failureEscalationThreshold: 3`、1 条任务（`sp-mxnizbj5-0001`，无 `consecutiveFailures` 字段）；`/scheduled` HTML 含 `.badge.failing` CSS 与内联脚本新逻辑（`consecutiveFailures` ×3、`failureEscalationThreshold` ×6）；boot 日志 14:43:44 listening、无 error/warn。
