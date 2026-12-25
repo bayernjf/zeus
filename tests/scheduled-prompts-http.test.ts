@@ -649,3 +649,51 @@ describe('cancel queued event deliveries (6.5)', () => {
     expect(noPrompt.state.payload).toMatchObject({ code: 'SCHEDULED_PROMPT_NOT_FOUND' });
   });
 });
+
+describe('scheduled prompt list carries pending delivery counts (6.6)', () => {
+  function listPrompts(store: MemoryScheduledPromptStore) {
+    const { reply, state } = fakeReply();
+    listScheduledPromptsRoute(
+      { store, fire: vi.fn(), defaultOrganizationId: 'org:test' },
+      { query: {} } as never,
+      reply as never,
+    );
+    return state.payload as { prompts: Array<{ id: string; pendingDeliveries?: number }> };
+  }
+
+  it('adds pendingDeliveries per prompt so a row can show a badge', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    const queued = store.enqueueEventDelivery({
+      promptId: prompt.id,
+      event: { name: 'board.task.review', id: 'card:1:review', at, summary: '卡片 #1 进入待评审' },
+      notBefore: at,
+      nowIso: at,
+    }).delivery;
+    store.enqueueEventDelivery({
+      promptId: prompt.id,
+      event: { name: 'board.task.done', id: 'card:2:done', at, summary: '卡片 #2 完成' },
+      notBefore: at,
+      nowIso: at,
+    });
+    store.updateEventDelivery(queued.id, { status: 'running', incrementAttempts: true }, at);
+
+    const payload = listPrompts(store);
+    expect(payload.prompts.find(row => row.id === prompt.id)?.pendingDeliveries).toBe(2);
+  });
+
+  it('drops back to zero once nothing is queued or running', () => {
+    const { store, prompt } = seed();
+    const at = '2026-12-25T10:00:00.000Z';
+    const delivery = store.enqueueEventDelivery({
+      promptId: prompt.id,
+      event: { name: 'board.task.review', id: 'card:1:review', at, summary: '卡片 #1 进入待评审' },
+      notBefore: at,
+      nowIso: at,
+    }).delivery;
+    expect(listPrompts(store).prompts.find(row => row.id === prompt.id)?.pendingDeliveries).toBe(1);
+
+    store.updateEventDelivery(delivery.id, { status: 'done' }, at);
+    expect(listPrompts(store).prompts.find(row => row.id === prompt.id)?.pendingDeliveries).toBe(0);
+  });
+});

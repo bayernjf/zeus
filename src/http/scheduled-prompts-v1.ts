@@ -56,6 +56,12 @@ export interface ScheduledPromptDeps {
  */
 export interface ScheduledPromptView extends ScheduledPrompt {
   nextRunAt?: string | undefined;
+  /**
+   * 6.6: queued + running event deliveries for this prompt. Shipped on the list
+   * route only, so a row can show a pending badge and keep polling without
+   * opening the run history drawer.
+   */
+  pendingDeliveries?: number | undefined;
 }
 
 function view(prompt: ScheduledPrompt, now: Date = new Date()): ScheduledPromptView {
@@ -77,7 +83,10 @@ export function listScheduledPromptsRoute(
   const { organizationId } = (request.query ?? {}) as { organizationId?: string };
   const now = new Date();
   return reply.send({
-    prompts: deps.store.list(organizationId).map(prompt => view(prompt, now)),
+    prompts: deps.store.list(organizationId).map(prompt => ({
+      ...view(prompt, now),
+      pendingDeliveries: deps.store.countPendingEventDeliveries(prompt.id),
+    })),
     runtimes: deps.runtimes?.() ?? [],
     // The event catalog travels with the list so the console can offer the
     // events that actually exist instead of hard-coding names in the page.
