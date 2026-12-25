@@ -5,6 +5,11 @@
  * The runner owns no policy beyond "one fire per local window". The fire action
  * (spawn a runtime, read its answer) is injected, so this class stays testable
  * and the HTTP layer owns the runtime wiring.
+ *
+ * Sibling scheduler (6.14 boundary, docs/design-scheduled-triggers.md §9.16):
+ * `CronOrgScheduler` scans `org_goals` and creates org tasks that go through
+ * dispatch and the review gate. This runner drives `/scheduled` prompts that
+ * answer directly with no board card and no gate; the two share no store.
  */
 import {
   fireKey,

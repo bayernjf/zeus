@@ -218,3 +218,14 @@ describe('scheduled console cron controls (6.9)', () => {
     expect(PAGE).toContain("if (kind === 'schedule' && state.cron && !cronValue)");
   });
 });
+
+describe('scheduler boundary note (6.14)', () => {
+  it('the /scheduled lede says the goal scheduler is a separate, API-only system', () => {
+    expect(PAGE).toContain('goal scheduler');
+    expect(PAGE).toContain('API-only, no console; org tasks that go through dispatch and review gates');
+    expect(PAGE).toContain('两者互不相通');
+    // The page must not name the goal route itself: operator-surface-coverage
+    // reads any /api/v1/org/goals literal here as "the console drives it".
+    expect(PAGE).not.toContain('/api/v1/org/goals');
+  });
+});
