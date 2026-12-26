@@ -1,6 +1,6 @@
 # 6.20 监督台技能组队解析 UI 迭代记录（2026-12-26）
 
-状态：已完成开发与本地验证，PR 已开（dev → main），待合并授权
+状态：已随 PR [#291](https://github.com/bayernjf/zeus/pull/291) 合入 main 并发布到本机 8787（2026-12-26）
 关联：`handoff.md` P4-54；`docs/feature-inventory.md` v1.35 Web 监督台行；前序 6.19 监督台显式规格注册技能 UI
 
 ## 1. 起点
@@ -34,6 +34,12 @@
 
 ## 4. 提交与发布
 
-- 提交：`feat(supervisor): add skill team resolution form`（HTML + client + tests）、`docs: record 6.20 skill team UI`（文档）。
-- PR：待开（dev → main）。
-- 合并/重启/8787 探测/回填：待用户授权合并后按 6.19 流程补录。
+- 提交：`c373531 feat(supervisor): add skill team resolution form`（HTML+client+tests）、`ef6a20c docs: record 6.20 skill team resolution UI`（文档）。
+- PR：[#291](https://github.com/bayernjf/zeus/pull/291) `dev → main`，CI 18/18 pass，mergeStateStatus CLEAN。
+- 合并：merge commit `901cf9c7d233a00caacd88ed834e84f62a1555b8`（2026-12-26T09:51:07Z）。
+- main CI：run [51930688965](https://github.com/bayernjf/zeus/actions/runs/51930688965) 9/9 success。
+- 备份：`~/000mycodes-backups/zeus/zeus-pre-6.20-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）。
+- 重建 dist：Node v22.23.4 `npm run build` exit 0。
+- 重启：`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 96916 → 74802。
+- 8787 实测：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="skillTeamForm"`、`id="teamSkills"`、`id="btnResolveTeam"`、`id="teamResult"`、新提示语「收敛权限与组队解析」（2 处）与组队脚本调用，不再含「组队走 API」；带令牌 `GET /api/skills` 200（`{"skills":[]}`，活库注册中心当前 0 条）；带令牌 `POST /api/skills/team` 空数组 400 `body.skills must be a non-empty array of skill ids`；匿名 POST 401；带令牌 `POST /api/skills/team` `{"skills":["zzz-not-registered"]}` 200（只读解析：`slots[0].missing=true`、`complete=false`、`missingSkills=["zzz-not-registered"]`、`ambiguousSkills=[]`，不写库）。
+- 回填提交已 push 到 origin/dev；验证素材见 `materials/zh|en/6.20-skill-team-ui-verification.md`。
