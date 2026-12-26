@@ -88,9 +88,41 @@ function hasWholePath(text: string, needle: string, strictSlash = false): boolea
   }
 }
 
-function drivenIn(path: string): string[] {
+/** The HTTP verb written on the supervisor call site that carries `needle`
+ *  at offset `at` (`api('POST', '/api/...')` / `apiText('GET', ...)`), or null
+ *  when the call site is dynamic (delegated action, variable path). When a
+ *  method is supplied, an explicit verb that differs from it is not an
+ *  operator: the same path can be both read (GET) and written (POST, e.g.
+ *  /api/v1/meetings) and a GET call must not count as a web POST operator. */
+function webVerbAt(text: string, at: number): string | null {
+  const prefix = text.slice(Math.max(0, at - 200), at);
+  const m = /api(?:Text)?\(\s*['"]([A-Z]+)['"]\s*,\s*['"`][^'"`]*$/.exec(prefix);
+  return m ? m[1]! : null;
+}
+
+function drivenIn(path: string, method?: string): string[] {
   const needle = normalize(path);
-  const direct = NORMALIZED.filter(([, text]) => hasWholePath(text, needle)).map(([name]) => name);
+  const direct = NORMALIZED.filter(([name, text]) => {
+    if (!hasWholePath(text, needle)) return false;
+    if (name === 'web' && method) {
+      // Every web occurrence of the path must carry a matching verb (or be a
+      // dynamic call site) for the web face to count as this route's operator.
+      let from = 0;
+      let counted = false;
+      for (;;) {
+        const at = text.indexOf(needle, from);
+        if (at === -1) break;
+        const after = text[at + needle.length];
+        if (after === undefined || !/[a-zA-Z0-9_-]/.test(after)) {
+          const verb = webVerbAt(text, at);
+          if (verb === null || verb === method) counted = true;
+        }
+        from = at + 1;
+      }
+      return counted;
+    }
+    return true;
+  }).map(([name]) => name);
   if (direct.length) return direct;
   // Dynamic last segment: the call site ends with a variable (`+ kind`, `+ verb`)
   // and the concrete verbs arrive through data-act delegation. Driven only when
@@ -273,7 +305,7 @@ describe('operator surface coverage (every write route is drivable or explicitly
     for (const key of Object.keys(HTTP_ONLY)) {
       const route = writeRoutes.find(r => r.key === key);
       expect(route, `${key} is registered HTTP-only but no longer exists - remove the stale entry`).toBeTruthy();
-      const operators = drivenIn(route!.path);
+      const operators = drivenIn(route!.path, route!.method);
       expect(operators, `${key} now has a ${operators.join(',')} operator - move it out of the HTTP-only table`).toEqual([]);
     }
   });
@@ -284,7 +316,7 @@ describe('operator surface coverage (every write route is drivable or explicitly
       if (PROTOCOL_FACES.has(route.key)) continue;
       if (INBOUND_SERVICE_FACES.has(route.key)) continue;
       if (Object.hasOwn(HTTP_ONLY, route.key)) continue;
-      const operators = drivenIn(route.path);
+      const operators = drivenIn(route.path, route.method);
       if (operators.length === 0) {
         missing.push(`${route.key} - add a Web/TUI/script operator or register it in HTTP_ONLY with a PRD reference`);
       }
@@ -403,12 +435,6 @@ const READ_PROTOCOL_FACES = new Set([
  *  so the table cannot be used to bury one. If a future batch adds a read
  *  route nobody can drive, it belongs here the day it ships, not later. */
 const READ_API_ONLY: Record<string, string> = {
-  // design-meeting S4: the ops-console /app/meetings page is the reader of the
-  // meeting list and detail (it reads the local store today; this API face is
-  // mounted for the console's write path and for distant readers).
-  'GET /api/v1/meetings': 'tracked: PRD F1 / design-meeting S4 (ops-console meeting replay page)',
-  'GET /api/v1/meetings/:id': 'tracked: PRD F1 / design-meeting S4 (ops-console meeting replay page)',
-  'GET /api/v1/meetings/:id/markdown': 'tracked: PRD F1 / design-meeting S4 (ops-console meeting page downloads the minutes through its own endpoint)',
   // TracePort v1 §5 (D-5, W2-4): the cross-intent trace query face ships
   // API-only; the ops-console /app/traces BFF page (W2-5) is its reader.
   'GET /api/v1/traces': 'tracked: PRD F2 / D-5 (TracePort v1 section 5; ops-console reader lands with W2-5)',
@@ -475,6 +501,11 @@ describe('operator surface coverage - read routes', () => {
     expect(readIn('/api/memory/recall'), 'memory recall lost its reader').toContain('web');
     expect(readIn('/api/memory/retractions'), 'memory retractions lost their reader').toContain('web');
     expect(readIn('/api/memory/integrity'), 'memory integrity lost its reader').toContain('web');
+    // 6.22: the three meeting read routes are now read on the supervisor
+    // meetings view (list, detail, minutes download), so they left READ_API_ONLY.
+    expect(readIn('/api/v1/meetings'), 'meeting list lost its reader').toContain('web');
+    expect(readIn('/api/v1/meetings/:id'), 'meeting detail lost its reader').toContain('web');
+    expect(readIn('/api/v1/meetings/:id/markdown'), 'meeting minutes lost its reader').toContain('web');
   });
 
   it('keeps the read-only tables honest: entries exist and are really unread', () => {
