@@ -195,6 +195,14 @@ describe('board page M10e P2 polish', () => {
     expect(BOARD_PAGE_HTML).toContain('id="c-autorun-hint"');
   });
 
+  it('defaults an embedded phone board to the list view and turns table rows into cards', () => {
+    expect(BOARD_PAGE_HTML).toContain("else if (embedded && window.innerWidth <= 640) state.viewMode = 'table';");
+    expect(BOARD_PAGE_HTML).toContain('data-label="');
+    expect(BOARD_PAGE_HTML).toContain('.task-table thead { display: none; }');
+    expect(BOARD_PAGE_HTML).toContain('.task-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto;');
+    expect(BOARD_PAGE_HTML).toContain('"org new" "search toggle" "view saved" "filters filters"');
+  });
+
   it('supports host embedding by hiding board chrome while keeping the toolbar', () => {
     expect(BOARD_PAGE_HTML).toContain("var embedded = new URLSearchParams(location.search).get('embed') === '1';");
     expect(BOARD_PAGE_HTML).toContain("if (embedded) document.body.classList.add('embedded');");

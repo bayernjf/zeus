@@ -392,7 +392,7 @@ describe('mobile a11y verification follow-ups', () => {
     expect(SUPERVISOR).toContain('.command-close { width: 44px; height: 44px; flex: none; }');
     expect(SUPERVISOR).toContain('.command-item { min-height: 44px; }');
     expect(SUPERVISOR).toContain('.audit-filter select, .audit-filter input { font-size: 16px; }');
-    expect(BOARD).toContain('.task-table td { padding: 12px 10px; }');
+    expect(BOARD).toContain('.task-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; min-height: 44px; margin-bottom: 10px; padding: 12px;');
     expect(BOARD).toContain('.field label.check-field { min-height: 44px; align-items: center; }');
     expect(SCHEDULED).toContain('.day { min-width: 44px; min-height: 44px; padding: 7px 0; }');
     expect(SCHEDULED).toContain('.check { min-height: 44px; align-items: center; }');
