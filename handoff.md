@@ -95,7 +95,7 @@
 | P4-53 | 6.19 监督台显式规格注册技能 UI（POST /api/skills 表单） | done | p2 | self | 已随 PR [#290](https://github.com/bayernjf/zeus/pull/290) 合入 main（merge `8443119`，main CI `51921444426` 9/9），8787 重启 PID 90033→96916，备份 `zeus-pre-6.19-merge-20261226.sqlite/.env`；回填提交本地未 push（惯例） | 技能目录面板新增 `#skillRegisterForm`（`skId`/`skName`/`skVersion`/`skDomain`/`skDesc`/`skTags`/`skAliases`/`skPerms`/`skDeps`/`skInputs`/`skOutputs` + `#btnRegisterSkill`）：必填校验、逗号/换行切分可选数组、inputs/outputs 须 JSON 对象，成功后清空表单并 `loadCatalog()`；`catalog.skillsHint` 改为「本面板即可注册 / 装卸 / 弃用 / 收敛权限；组队走 API」；i18n zh/en 新增 21 个 `skill.*` 键；新 `tests/web-supervisor-skill-register.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 375 文件 / 4100 项 | 2026-12-26 |
 | P4-54 | 6.20 监督台技能组队解析 UI（POST /api/skills/team 表单 + 逐槽结果） | done | p2 | self | 已随 PR [#291](https://github.com/bayernjf/zeus/pull/291) 合入 main（merge `901cf9c`，main CI `51930688965` 9/9），8787 重启 PID 96916→74802，备份 `zeus-pre-6.20-merge-20261226.sqlite/.env`；回填提交已 push | `#skillTeamForm`（`#teamSkills` 文本域 + `#btnResolveTeam` + `#teamResult`）：`renderTeamResult()` 摘要 + 技能/提供方/状态三列表格（ok/warn/bad 徽标、`esc()`），`resolveSkillTeamFromForm()` 按 `[,\n]` 切分去空、空输入 toast、`POST /api/skills/team`、失败 toast、提交期禁用；zh/en 17 个 `team.*` 键；提示语改为「收敛权限与组队解析」；`operator-surface-coverage` 将 `POST /api/skills/team` 移出 HTTP_ONLY；新 `tests/web-supervisor-skill-team.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 376 文件 / 4104 项 | 2026-12-26 |
 | P4-55 | 6.21 监督台记忆擦除 UI（POST /api/memory/retract + forget-subject 表单） | done | p2 | self | 已随 PR [#292](https://github.com/bayernjf/zeus/pull/292) 合入 main（merge `89742808`，main CI `51932766156` 9/9），8787 重启 PID 74802→72561，备份 `zeus-pre-6.21-merge-20261226.sqlite/.env`；回填提交已 push | `#memoryEraseForm`（`#memEraseOp`/`#memEraseDomain`/`#memEraseFactIds`/`#memEraseSubject`/`#memEraseReason`/`#memEraseBy`）+ 两步确认 `#memEraseConfirm`（准备不发请求，确认才 POST）+ `#memEraseResult`，成功后 `loadMemory()`；zh/en 25 个 `mem.erase*` 键；`operator-surface-coverage` 将两条写路由移出 HTTP_ONLY；新 `tests/web-supervisor-memory-erase.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 377 文件 / 4108 项 | 2026-12-26 |
-| P4-56 | 6.22 监督台会议只读视图（GET /api/v1/meetings · /:id · /:id/markdown） | doing | p2 | self | 本地开发/测试/文档完成，PR 待开（dev → main）等合并授权；合并后按 6.21 流程合并、重启 8787、回填 | 会议视图 `#view-meetings`（`#btnMeetingsRefresh`/`#meetCount`/`#meetingsBody` + `#meetingDetailPanel`/`#meetingDetailBody`）；`loadMeetings`/`loadMeetingDetail`/`renderMeetingsList`/`renderMeetingDetail`/`downloadMeetingMinutes`，全部字段 `esc()`；zh/en 32 键；`READ_API_ONLY` 移出 3 条会议读路由；`drivenIn` 增方法感知让同路径 `POST /api/v1/meetings` 仍诚实留 `HTTP_ONLY`；chat-layout nav 12→13；新 `tests/web-supervisor-meetings.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 378 文件 / 4112 项 | 2026-12-26 |
+| P4-56 | 6.22 监督台会议只读视图（GET /api/v1/meetings · /:id · /:id/markdown） | done | p2 | self | 已随 PR [#293](https://github.com/bayernjf/zeus/pull/293) 合入 main（merge `d662efca`，main CI `51944808654` 9/9），8787 重启 PID 72561→25485，备份 `zeus-pre-6.22-merge-20261226.sqlite/.env`；回填提交已 push | 会议视图 `#view-meetings`（`#btnMeetingsRefresh`/`#meetCount`/`#meetingsBody` + `#meetingDetailPanel`/`#meetingDetailBody`）；`loadMeetings`/`loadMeetingDetail`/`renderMeetingsList`/`renderMeetingDetail`/`downloadMeetingMinutes`，全部字段 `esc()`；zh/en 32 键；`READ_API_ONLY` 移出 3 条会议读路由；`drivenIn` 增方法感知让同路径 `POST /api/v1/meetings` 仍诚实留 `HTTP_ONLY`；chat-layout nav 12→13；新 `tests/web-supervisor-meetings.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 378 文件 / 4112 项 | 2026-12-26 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -194,7 +194,7 @@
 
 
 
-## 2026-12-26 6.22 监督台会议只读视图（P4-56，PR 待开）
+## 2026-12-26 6.22 监督台会议只读视图（P4-56，已随 PR #293 合入 main 并验证）
 
 - **起点**：会议 API v1 的 3 条读路由（列表 / 详情 / 纪要 .md）一直只在 `READ_API_ONLY` 里（读者写的是 ops-console 回放页），监督台没有任何会议读数面。
 - **改了什么**：
@@ -206,8 +206,10 @@
   - 文档：`docs/iteration/2026-12-26-meetings-readonly-ui.md` 新增；feature-inventory v1.37；docs/README、README、pre-launch-checklist 基线同步 4112/378。
 - **没做**：不改服务端契约/路由（243 不变，11 公开 + 232 bearer）；开会/发言/推进/提案/裁决写路由仍 `HTTP_ONLY`，监督台不开写表单；无迁移、无新 env、不改监督台版本号 v1.23。
 - **验证**：全量 **378 文件 / 4112 项全绿**（+1 文件 / +4 项）；lint 0 errors / 1394 warnings；typecheck、build 通过；operator-surface-coverage 11/11、web-supervisor-i18n 40/40、web-supervisor-chat-layout 8/8、ui-ux-refresh 37/37、doc:anchors 0 漂移；隔离 serve 真机 19/19。
-- **提交**：`feat(supervisor): add meetings read-only view`、`docs: record 6.22 meetings read-only view`（待提交/推送）。
-- **状态**：PR 待开（dev → main），等用户授权合并后再补发布记录。
+- **提交**：`13289c65 feat(supervisor): add meetings read-only view`、`cc42cb49 docs: record 6.22 meetings read-only view`、`07b973fd docs: align Git rules with shared convention`（并发落库的共享 Git 规范对齐）、`1ed446f2 docs: use remote Git convention links`（三处 `../bayjf` 相对链接改 GitHub 链接，修复 CI 死链检查）。
+- **合并**：`dev → main` PR [#293](https://github.com/bayernjf/zeus/pull/293) 以 merge commit `d662efca`（2026-12-26T12:02:03Z；PR CI 18/18）合入；main CI run [51944808654](https://github.com/bayernjf/zeus/actions/runs/51944808654) 9/9 success。
+- **发布**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.22-merge-20261226.sqlite`（integrity ok）+ 同名前缀 `.env`（0600）；Node v22.23.4 `npm run build` exit 0；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 72561 → 25485。
+- **8787 探测**：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="view-meetings"`、`data-view="meetings"`、`id="meetingsBody"`、`id="meetingDetailBody"`、`id="btnMeetingExport"`，内联脚本含 3 处 `/api/v1/meetings` 接线与 `loadMeetings`/`downloadMeetingMinutes`；带令牌 `GET /api/v1/meetings` 200 `{"meetings":[]}`；带令牌未知会议详情 404、纪要 404；匿名 `GET /api/v1/meetings` 401、匿名 `POST /api/v1/meetings` 401（未写活库）。
 
 ## 2026-12-26 6.21 监督台记忆擦除 UI（P4-55，已随 PR #292 合入 main 并验证）
 
