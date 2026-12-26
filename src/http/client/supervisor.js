@@ -27,6 +27,7 @@
       "nav.audit": "审计",
       "nav.allFeatures": "全部功能",
       "nav.settings": "设置",
+      "nav.theme": "主题",
       "nav.language": "语言",
       "nav.account": "账号",
       "lang.zh": "中文",
@@ -56,6 +57,8 @@
       "chat.noRole": "Agent 员工",
       "chat.noTeam": "未分配团队",
       "chat.new": "新对话",
+      "chat.searchToggle": "搜索消息",
+      "chat.options": "会话设置",
       "chat.send": "发送",
       "chat.placeholder": "说点什么…（/ 调出技能）",
       "chat.runtime": "运行时",
@@ -246,8 +249,9 @@
       "app.apiOnly": "UI 仅消费现有 HTTP API",
       "conn.none": "未连接",
       "top.refresh": "刷新",
+      "top.more": "更多操作",
       "recog.title": "意图识别",
-      "recog.hint": "E2.6 仅识别不派发",
+      "recog.hint": "仅识别不派发",
       "recog.text": "操作者指令（自然语言）",
       "common.dataDomain": "数据域",
       "recog.run": "识别",
@@ -303,10 +307,10 @@
       "watch.interval": "间隔（秒）",
       "watch.fires": "触发预算",
       "watch.delegation": "execute 委托契约 ID（execute 模式必填）",
-      "watch.hint": "内核不持定时器：登记后由外部调度器周期 POST /api/watch-tick 驱动。",
+      "watch.hint": "内核不持定时器：登记后由外部调度器周期驱动，也可以在这里手动评估一次。",
       "watch.run": "登记触发器",
       "watch.list": "无人值守触发器",
-      "watch.tick": "立即评估一次（POST /api/watch-tick）",
+      "watch.tick": "立即评估一次",
       "org.title": "组织编制",
       "org.titleHint": "组织 · 团队 · 员工",
       "org.newEmployee": "＋ 新建员工",
@@ -505,7 +509,7 @@
       "intent.acct": "责任链",
       "intent.acctHint": "执行 Agent → 部门 lead → 裁决者",
       "intent.replay": "决策回放",
-      "intent.replayHint": "E1.6 离线重建",
+      "intent.replayHint": "离线重建",
       "conn.title": "连接配置",
       "conn.base": "API 地址",
       "conn.token": "内部令牌（ZEUS_INTERNAL_TOKEN）",
@@ -818,7 +822,7 @@
       "contract.revokedOk": "已撤销契约 {id}",
       "watch.unavailable": "watch 面不可用：{msg}",
       "watch.count": "共 {n} 条",
-      "watch.empty": "无 watch——没有无人在场的意图来源",
+      "watch.empty": "还没有无人值守触发器",
       "watch.disabled": "已停用",
       "watch.needFields": "请填写技能、主题与谓词字段",
       "watch.badNumbers": "间隔与触发预算都要 ≥1",
@@ -995,6 +999,7 @@
       "meet.roundValue": "第 {round}/{max} 轮",
       "meet.empty": "暂无会议",
       "meet.loadFailed": "加载会议失败：{msg}",
+      "meet.count": "{n} 场",
       "meet.detailTitle": "会议详情",
       "meet.detailFailed": "会议详情加载失败：{msg}",
       "meet.open": "查看",
@@ -1030,6 +1035,8 @@
       "eval.open": "查看",
       "eval.empty": "暂无评测运行",
       "eval.loadFailed": "加载评测运行失败：{msg}",
+      "eval.unconfigured": "评测存储未配置——还没有可读取的评测运行记录",
+      "eval.count": "{n} 次",
       "eval.detailTitle": "评测运行详情",
       "eval.familyTitle": "分类统计",
       "eval.colFamily": "分类",
@@ -1042,6 +1049,7 @@
       "eval.colSeverity": "级别",
       "eval.colDetail": "详情",
       "mem.needDataDomain": "没有已挂载的数据域——先连接一个数据域",
+      "mem.noDataDomain": "暂无数据域",
       "mem.moreRows": "仅显示最近 {n} 条（共 {total} 条）",
       "mem.summaryActive": "生效事实",
       "mem.disputed": "争议",
@@ -1107,6 +1115,7 @@
       "nav.audit": "Audit",
       "nav.allFeatures": "All features",
       "nav.settings": "Settings",
+      "nav.theme": "Theme",
       "nav.language": "Language",
       "nav.account": "Account",
       "lang.zh": "中文",
@@ -1136,6 +1145,8 @@
       "chat.noRole": "Agent employee",
       "chat.noTeam": "No team",
       "chat.new": "New conversation",
+      "chat.searchToggle": "Search messages",
+      "chat.options": "Conversation settings",
       "chat.send": "Send",
       "chat.placeholder": "Say something… (/ for skills)",
       "chat.runtime": "Runtime",
@@ -1336,6 +1347,7 @@
       "conn.testOk": "Connected: {msg}",
       "conn.cleared": "Connection settings cleared",
       "top.refresh": "Refresh",
+      "top.more": "More actions",
       "top.poll": "Poll: {state}",
       "theme.dark": "Dark",
       "theme.light": "Light",
@@ -1406,7 +1418,7 @@
       "common.revoke": "Revoke",
       "common.revokeFailed": "Revoke failed: {msg}",
       "recog.title": "Intent recognition",
-      "recog.hint": "E2.6 recognize only, no dispatch",
+      "recog.hint": "Recognize only; no dispatch",
       "recog.text": "Operator instruction (natural language)",
       "recog.textPh": "e.g. Review zeus PRs and suggest merges",
       "recog.run": "Recognize",
@@ -1581,13 +1593,13 @@
       "watch.fires": "Fire budget",
       "watch.delegation": "execute delegation contract ID (required in execute mode)",
       "watch.delegationPh": "delegation contract id",
-      "watch.hint": "The runtime holds no timers: after registration an external scheduler drives periodic POST /api/watch-tick.",
+      "watch.hint": "The runtime holds no timers: an external scheduler runs evaluations, or trigger one manually here.",
       "watch.run": "Register trigger",
       "watch.list": "Unattended triggers",
-      "watch.tick": "Evaluate once now (POST /api/watch-tick)",
+      "watch.tick": "Evaluate once now",
       "watch.unavailable": "Watch face unavailable: {msg}",
       "watch.count": "{n} total",
-      "watch.empty": "No watches — no unattended intent sources",
+      "watch.empty": "No unattended triggers yet",
       "watch.disabled": "Disabled",
       "watch.needFields": "Fill in skill, subject and predicate fields",
       "watch.badNumbers": "Interval and fire budget must both be ≥1",
@@ -1848,7 +1860,7 @@
       "intent.acct": "Accountability chain",
       "intent.acctHint": "Execution agent → department lead → adjudicator",
       "intent.replay": "Decision replay",
-      "intent.replayHint": "E1.6 offline rebuild",
+      "intent.replayHint": "Offline rebuild",
       "intent.notFound": "Not found",
       "intent.gone": "Intent does not exist or has expired",
       "intent.settled": "Settled",
@@ -2073,6 +2085,7 @@
       "meet.roundValue": "round {round}/{max}",
       "meet.empty": "No meetings yet",
       "meet.loadFailed": "Failed to load meetings: {msg}",
+      "meet.count": "{n} meetings",
       "meet.detailTitle": "Meeting detail",
       "meet.detailFailed": "Failed to load meeting detail: {msg}",
       "meet.open": "Open",
@@ -2108,6 +2121,8 @@
       "eval.open": "Open",
       "eval.empty": "No eval runs yet",
       "eval.loadFailed": "Failed to load eval runs: {msg}",
+      "eval.unconfigured": "Eval run storage is not configured — no eval runs to read yet",
+      "eval.count": "{n} runs",
       "eval.detailTitle": "Eval run detail",
       "eval.familyTitle": "By family",
       "eval.colFamily": "Family",
@@ -2120,6 +2135,7 @@
       "eval.colSeverity": "Severity",
       "eval.colDetail": "Detail",
       "mem.needDataDomain": "no dataDomain is connected - connect one first",
+      "mem.noDataDomain": "No data domain",
       "mem.moreRows": "showing the latest {n} of {total}",
       "mem.summaryActive": "active facts",
       "mem.disputed": "disputed",
@@ -2246,7 +2262,7 @@ function applyTheme(th) {
       bl.title = label;
       bl.setAttribute('aria-label', label);
     }
-    const bp = $('btnPoll'); if (bp) bp.textContent = t('top.poll', { state: state.poll ? t('common.on') : t('common.off') });
+    document.querySelectorAll('[data-poll-toggle]').forEach(btn => { btn.textContent = t('top.poll', { state: state.poll ? t('common.on') : t('common.off') }); });
   }
   function applyI18n() {
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.getAttribute('data-i18n')); });
@@ -2608,7 +2624,8 @@ function openSse(path, signal) {
     document.body.classList.toggle('chat-mode', target === 'chat');
     document.body.classList.toggle('scheduled-mode', target === 'scheduled');
     if (target !== 'chat') document.body.classList.remove('chat-thread-open');
-    closeFeatureMenu();
+    closeFeatureMenu(false);
+    closeTopbarMenu();
     for (const v of Object.keys(VIEWS)) {
       $('view-' + v).hidden = v !== state.view;
     }
@@ -2619,6 +2636,13 @@ function openSse(path, signal) {
       if (current) n.setAttribute('aria-current', 'page');
       else n.removeAttribute('aria-current');
     });
+    const moreBtn = document.querySelector('[data-open-features]');
+    if (moreBtn) {
+      const moreActive = !['chat', 'org', 'board', 'scheduled'].includes(state.view);
+      moreBtn.classList.toggle('active', moreActive);
+      if (moreActive) moreBtn.setAttribute('aria-current', 'page');
+      else moreBtn.removeAttribute('aria-current');
+    }
     $('viewTitle').textContent = state.view === 'intent' ? t('intent.viewTitle') : t('nav.' + state.view);
     if (state.view === 'scheduled') {
       // The scheduled console is a page the kernel serves itself; embed it on
@@ -2684,12 +2708,20 @@ function closeFeatureMenu(restoreFocus) {
     mask.hidden = true;
     const returnTo = featureReturnFocus;
     featureReturnFocus = null;
-    if (restoreFocus !== false && returnTo && returnTo.isConnected && returnTo.offsetParent !== null) returnTo.focus();
+    const target = document.querySelector('.rail-item.active');
+    const focusTo = (target && target.offsetParent !== null) ? target : returnTo;
+    if (restoreFocus !== false && focusTo && focusTo.isConnected && focusTo.offsetParent !== null) focusTo.focus();
   }
   document.querySelectorAll('[data-open-features]').forEach(button => button.addEventListener('click', openFeatureMenu));
   $('featureMenuClose').addEventListener('click', closeFeatureMenu);
   $('featureMenu').addEventListener('click', (/** @type {any} */ event) => { if (event.target === $('featureMenu')) closeFeatureMenu(); });
-  document.querySelectorAll('#featureMenu [data-view]').forEach(link => link.addEventListener('click', closeFeatureMenu));
+  document.querySelectorAll('#featureMenu [data-view]').forEach(link => link.addEventListener('click', function () { closeFeatureMenu(false); }));
+  document.querySelectorAll('[data-menu-action]').forEach(btn => btn.addEventListener('click', function () {
+    const action = btn.getAttribute('data-menu-action');
+    closeFeatureMenu(false);
+    if (action === 'theme') toggleTheme();
+    else if (action === 'lang') setLang(lang === 'en' ? 'zh-CN' : 'en');
+  }));
   document.addEventListener('keydown', event => {
     if ($('featureMenu').hidden) return;
     if (event.key === 'Escape') { closeFeatureMenu(); return; }
@@ -2703,6 +2735,26 @@ const items = [...$('featureMenu').querySelectorAll('a[href], button:not([disabl
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   });
+  function closeTopbarMenu() {
+    const menu = $('topbarMenu');
+    const btn = $('btnTopbarMore');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  const topbarMoreBtn = $('btnTopbarMore');
+  const topbarMenuEl = $('topbarMenu');
+  if (topbarMoreBtn && topbarMenuEl) {
+    topbarMoreBtn.addEventListener('click', function (/** @type {any} */ event) {
+      event.stopPropagation();
+      const next = topbarMenuEl.hidden;
+      topbarMenuEl.hidden = !next;
+      topbarMoreBtn.setAttribute('aria-expanded', String(next));
+    });
+    topbarMenuEl.addEventListener('click', function (/** @type {any} */ event) { event.stopPropagation(); });
+    document.addEventListener('click', function () { closeTopbarMenu(); });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeTopbarMenu(); });
+  }
+
   // ===== 全局命令菜单（Cmd/Ctrl+K）：键盘优先的页面跳转与高频操作入口 =====
   const commandNavItems = [
     ['chat', 'nav.chat'], ['org', 'nav.org'], ['board', 'nav.board'], ['scheduled', 'nav.scheduled'],
@@ -5280,6 +5332,7 @@ function populateMemoryDataDomain(d) {
     if (!sel) return;
     const dataDomains = (d && d.dataDomains) || [];
     const prev = sel.value;
+    if (!dataDomains.length) { sel.innerHTML = `<option value="">${esc(t('mem.noDataDomain'))}</option>`; return; }
     sel.innerHTML = dataDomains.map(/** @param {any} [r] */ r => `<option value="${esc(r.dataDomainId)}">${esc(r.dataDomainId)} (${esc(r.type)})</option>`).join('');
     if (prev && dataDomains.some(/** @param {any} [r] */ r => r.dataDomainId === prev)) sel.value = prev;
   }
@@ -5617,7 +5670,7 @@ function setConn(ok) {
     try {
       const data = await api('GET', '/api/v1/meetings');
       const rows = (data && Array.isArray(data.meetings)) ? data.meetings : [];
-      $('meetCount').textContent = String(rows.length);
+      $('meetCount').textContent = t('meet.count', { n: rows.length });
       renderMeetingsList(rows);
       if (currentMeetingId && !rows.some(/** @param {any} [m] */ m => m.id === currentMeetingId)) {
         currentMeetingId = '';
@@ -5796,7 +5849,7 @@ function setConn(ok) {
       const rows = (data && Array.isArray(data.runs)) ? data.runs : [];
       evalRunsById = {};
       for (const r of rows) evalRunsById[String(r.runId)] = r;
-      $('evalCount').textContent = String(rows.length);
+      $('evalCount').textContent = t('eval.count', { n: rows.length });
       renderEvalsList(rows);
       if (currentEvalId && !evalRunsById[currentEvalId]) {
         currentEvalId = '';
@@ -5807,7 +5860,7 @@ function setConn(ok) {
       }
     } catch (/** @type {any} */ e) {
       $('evalCount').textContent = '';
-      $('evalsBody').innerHTML = emptyRow(t('eval.loadFailed', { msg: e && e.message ? e.message : e }));
+      $('evalsBody').innerHTML = emptyRow(e && e.status === 404 ? t('eval.unconfigured') : t('eval.loadFailed', { msg: e && e.message ? e.message : e }));
     }
   }
 
@@ -6433,15 +6486,20 @@ const orgs = state.orgOrgs || [];
   });
 
   // ===== 刷新与轮询 =====
-  $('btnRefresh').addEventListener('click', function () {
+  function triggerRefresh() {
+    closeTopbarMenu();
     if (state.view === 'connect') return;
     refreshView();
-  });
-  $('btnPoll').addEventListener('click', function () {
+  }
+  function togglePoll() {
     state.poll = !state.poll;
-    $('btnPoll').textContent = t('top.poll', { state: state.poll ? t('common.on') : t('common.off') });
+    document.querySelectorAll('[data-poll-toggle]').forEach(btn => { btn.textContent = t('top.poll', { state: state.poll ? t('common.on') : t('common.off') }); });
     if (state.poll) startPoll(); else stopPoll();
-  });
+  }
+  $('btnRefresh').addEventListener('click', triggerRefresh);
+  $('btnPoll').addEventListener('click', togglePoll);
+  if ($('mRefresh')) $('mRefresh').addEventListener('click', triggerRefresh);
+  if ($('mPoll')) $('mPoll').addEventListener('click', function () { closeTopbarMenu(); togglePoll(); });
 
   // ===== 审计过滤控件 =====
   $('afApply').addEventListener('click', applyAuditFilter);
@@ -7315,6 +7373,12 @@ async function newConversationInWorkspace(target, close) {
     renderChatConversations();
     renderChatCompose();
     if (!state.chatConversationId) renderChatThread();
+    if (!state.chatEmployeeId) {
+      let lastEmployee = '';
+      try { lastEmployee = localStorage.getItem('zeus_chat_last_employee') || ''; } catch { /* private mode */ }
+      const last = lastEmployee ? state.chatEmployees.find(/** @param {any} [e] */ e => e.id === lastEmployee && e.chatEnabled !== false && e.runtimeAvailable) : null;
+      if (last) openChatEmployee(last.id);
+    }
   }
 
   /**
@@ -7331,7 +7395,12 @@ async function refreshChatConversations(selectId) {
   /**
    * @param {any} [open]
    */
-function setChatThreadOpen(open) { document.body.classList.toggle('chat-thread-open', !!open); }
+function setChatThreadOpen(open) {
+    const next = !!open;
+    document.body.classList.toggle('chat-thread-open', next);
+    if (!next) document.body.classList.remove('chat-search-open', 'chat-options-open');
+    else document.body.classList.remove('chat-options-open');
+  }
 
   /**
    * @param {any} [conversationId]
@@ -7358,6 +7427,7 @@ async function openChatEmployee(employeeId) {
     if (!employeeId) return;
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === employeeId);
     if (!emp) return;
+    try { localStorage.setItem('zeus_chat_last_employee', employeeId); } catch { /* private mode */ }
     stopChatStream();
     setChatThreadOpen(true);
     state.chatEmployeeId = employeeId;
@@ -8243,6 +8313,17 @@ async function retryChatTurn(turnId) {
     if (scopeBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', scopeBtn.dataset.permScope);
     else if (rejectBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'cancelled');
   });
+  if ($('chatSearchToggle')) $('chatSearchToggle').addEventListener('click', function () {
+    const open = !document.body.classList.contains('chat-search-open');
+    document.body.classList.remove('chat-options-open');
+    document.body.classList.toggle('chat-search-open', open);
+    if (open && $('chatSearchInput')) $('chatSearchInput').focus();
+  });
+  if ($('chatOptionsToggle')) $('chatOptionsToggle').addEventListener('click', function () {
+    const open = !document.body.classList.contains('chat-options-open');
+    document.body.classList.remove('chat-search-open');
+    document.body.classList.toggle('chat-options-open', open);
+  });
   if ($('chatWorkspaceChip')) $('chatWorkspaceChip').addEventListener('click', function () { openChatWorkspaceDialog(); });
   if ($('chatSearchForm')) $('chatSearchForm').addEventListener('submit', function (/** @type {any} */ ev) { ev.preventDefault(); runChatSearch(); });
   if ($('chatSearchClear')) $('chatSearchClear').addEventListener('click', function () { resetChatSearch(); });
@@ -8312,7 +8393,14 @@ function enhanceResponsiveTables(root) {
     observer.observe(main, { childList: true, subtree: true });
   }
 
+  function initMobileFolds() {
+    if (typeof window.matchMedia !== 'function') return;
+    if (!window.matchMedia('(max-width: 760px)').matches) return;
+    document.querySelectorAll('details.mobile-fold').forEach(details => { (/** @type {HTMLDetailsElement} */ (details)).open = false; });
+  }
+
   // ===== 初始化 =====
+  initMobileFolds();
   observeResponsiveTables();
   $('cBase').value = state.conn.base;
   $('cToken').value = state.conn.token;
