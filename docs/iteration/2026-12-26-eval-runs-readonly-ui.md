@@ -1,6 +1,6 @@
 # 6.23 监督台评测运行只读视图（GET /api/v1/eval-runs）迭代记录（2026-12-26）
 
-状态：开发、测试、文档完成，PR 待开（dev → main），等合并授权
+状态：已随 PR [#294](https://github.com/bayernjf/zeus/pull/294) 合入 main 并完成发布验证（2026-12-26）
 关联：`handoff.md` P4-57；`docs/feature-inventory.md` v1.38 Web 监督台行与指标与状态行；前序 6.22 监督台会议只读视图
 
 ## 1. 起点
@@ -38,6 +38,7 @@
 
 ## 4. 提交与发布
 
-- 提交：`feat(supervisor): add eval runs read-only view`（HTML + client + tests）、`docs: record 6.23 eval runs read-only view`（文档）。
-- PR：待开（dev → main）。
-- 合并/重启/8787 探测/回填：待用户授权合并后按 6.22 流程补录。
+- 提交：`3509cdc3 feat(supervisor): add eval runs read-only view`（HTML + client + tests）、`fe63297c docs: record 6.23 eval runs read-only view`（文档）。
+- 合并：`dev → main` PR [#294](https://github.com/bayernjf/zeus/pull/294) 以 merge commit `c077f6e7`（2026-12-26T12:25:31Z；PR CI 18/18、CLEAN）合入；main CI run [51947424478](https://github.com/bayernjf/zeus/actions/runs/51947424478) 9/9 success。
+- 发布：备份 `~/000mycodes-backups/zeus/zeus-pre-6.23-merge-20261226.sqlite`（integrity ok）+ 同名前缀 `.env`（0600）；Node v22.23.4 `npm run build` exit 0；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 25485 → 38720。
+- 8787 探测：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="view-evals"`、`data-view="evals"`、`id="evalsBody"`、`id="evalDetailBody"`、`id="btnEvalsRefresh"` 与 2 处 `/api/v1/eval-runs` 接线；带令牌 `GET /api/v1/eval-runs` 404（live 未配置 `ZEUS_EVAL_RUNS_FILE`，查询面未挂载，与预期一致）、匿名亦 404；带令牌 `GET /api/v1/meetings` 200、匿名 401。
