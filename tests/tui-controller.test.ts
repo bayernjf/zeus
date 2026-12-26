@@ -266,7 +266,7 @@ describe('TUI controller writes go through the API with a confirm gate', () => {
     const { io, deck, printed } = makeHarness([]);
     await deck.refresh();
     expect(io.question).not.toHaveBeenCalled();
-    expect(printed.join('')).toContain('Zeus Workbench');
+    expect(printed.join('')).toContain('Zeus');
   });
 
   it('approves escalation #1 only after y and re-renders', async () => {

@@ -10,7 +10,7 @@
  * copy step; the Web v1 will use JSON locale files per design-ui-foundations §6.
  */
 export const zhCN = {
-  'app.title': 'Zeus 工作台',
+  'app.title': 'Zeus',
   'app.quit': '按 q 退出 · r 立即刷新 · ↑实时轮询',
   'app.nodata': '暂无数据',
   'common.loading': '加载中…',
@@ -207,7 +207,7 @@ export const zhCN = {
   'audit.decision.delegation-contract-issued': '委托契约已签发',
   'audit.decision.delegation-contract-revoked': '委托契约已撤销',
   'audit.decision.delegation-child-issued': '已派生委托子票据',
-  'audit.decision.escalation-escalated': '升级项进入工作台',
+  'audit.decision.escalation-escalated': '升级项等待处理',
   'audit.decision.escalation-approved': '操作者批准升级项',
   'audit.decision.escalation-rejected': '操作者拒绝升级项',
   'audit.decision.delegation-limit-exceeded': '委托越限拒绝',
@@ -223,7 +223,7 @@ export const zhCN = {
 export type MessageKey = keyof typeof zhCN;
 
 export const en: Record<MessageKey, string> = {
-  'app.title': 'Zeus Workbench',
+  'app.title': 'Zeus',
   'app.quit': 'q quit · r refresh now · polling live',
   'app.nodata': 'no data',
   'common.loading': 'loading…',

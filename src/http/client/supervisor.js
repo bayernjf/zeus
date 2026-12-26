@@ -7,7 +7,7 @@
   /** @type {Record<string, any>} */
   const RES = {
     "zh-CN": {
-      "app.brand": "Zeus 工作台",
+      "app.brand": "Zeus",
       "nav.groupWork": "日常工作",
       "nav.groupAdmin": "管理配置",
       "nav.scheduled": "定时任务",
@@ -620,7 +620,7 @@
       "catalog.empty": "技能注册中心为空",
       "catalog.noSkillRegistry": "本进程未装配技能注册中心",
       "catalog.skillLoadFailed": "技能目录加载失败：{msg}",
-      "conn2.none": "尚未声明任何连接器（工作台可声明、握手并调用 MCP 工具）",
+      "conn2.none": "尚未声明任何连接器（这里可声明、握手并调用 MCP 工具）",
       "conn2.caps": "{tools} 工具 / {resources} 资源 / {prompts} 提示",
       "conn2.tokenSet": "已配",
       "conn2.tokenNone": "无",
@@ -632,7 +632,7 @@
       "connector.declare": "声明连接器",
       "connector.lifecycleHint": "声明 / 握手 / 调用",
       "connector.declareTitle": "声明一个 MCP 连接器",
-      "connector.declareBody": "工作台只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。",
+      "connector.declareBody": "这里只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。",
       "connector.id": "连接器 ID",
       "connector.name": "名称（可选）",
       "connector.endpoint": "HTTP 端点（或填 stdio 命令）",
@@ -1085,7 +1085,7 @@
       "mem.replayFacts": "{n} 条事实"
     },
     "en": {
-      "app.brand": "Zeus Workbench",
+      "app.brand": "Zeus",
       "app.tagline": "Chat · board · scheduled · monitor · adjudicate · org · audit",
       "app.apiOnly": "UI consumes existing HTTP APIs only",
       "nav.groupWork": "Work",
@@ -1809,7 +1809,7 @@
       "connector.declare": "Declare connector",
       "connector.lifecycleHint": "declare / handshake / call",
       "connector.declareTitle": "Declare an MCP connector",
-      "connector.declareBody": "The workbench only declares; the token travels with the declaration and is never echoed back. Once declared you can handshake and call tools.",
+      "connector.declareBody": "This page only declares; the token travels with the declaration and is never echoed back. Once declared you can handshake and call tools.",
       "connector.id": "Connector ID",
       "connector.name": "Name (optional)",
       "connector.endpoint": "HTTP endpoint (or fill the stdio command)",
