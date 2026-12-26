@@ -136,6 +136,8 @@
   .decl-form .btn { min-width: 160px; }
   .team-result { margin-top: 12px; }
   .team-result .team-summary { margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
+  .erase-confirm { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; background: var(--panel-2); }
+  .erase-confirm .hint { margin: 0 0 8px; color: var(--warn); }
 
   /* toast */
   .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
@@ -1220,6 +1222,30 @@
       <div class="panel" style="margin-bottom:14px">
         <h2><span data-i18n="mem.eventsTitle">事件</span> <span class="hint">GET /api/memory/events · <span data-i18n="mem.eventsHint">append-only 日志</span></span></h2>
         <div class="body" id="memEventsBody"></div>
+      </div>
+      <div class="panel" style="margin-bottom:14px">
+        <h2><span data-i18n="mem.eraseTitle">记忆擦除（不可逆）</span> <span class="hint">POST /api/memory/retract · POST /api/memory/forget-subject</span></h2>
+        <div class="decl-form" id="memoryEraseForm">
+          <p class="hint" data-i18n="mem.eraseBody">按数据域撤回指定事实（factIds）或按主体遗忘；原因与操作者必填。点击后进入二次确认，确认即写盘且不可撤销，完成后自动刷新本页记忆读数。</p>
+          <div class="grid2">
+            <label for="memEraseOp" data-i18n="mem.eraseOp">操作</label>
+            <select id="memEraseOp"><option value="retract" data-i18n="mem.eraseOpRetract">撤回事实（factIds）</option><option value="forget" data-i18n="mem.eraseOpForget">按主体遗忘（subject）</option></select>
+            <label for="memEraseDomain" data-i18n="mem.eraseDomain">数据域</label><input id="memEraseDomain" autocomplete="off" data-i18n-ph="mem.eraseDomainPh" placeholder="留空则取上方所选数据域">
+            <label for="memEraseFactIds" id="memEraseFactIdsLabel" data-i18n="mem.eraseFactIds">事实 ID（逗号或换行分隔）</label><textarea id="memEraseFactIds" rows="2" data-i18n-ph="mem.eraseFactIdsPh" placeholder="fact-…"></textarea>
+            <label for="memEraseSubject" id="memEraseSubjectLabel" data-i18n="mem.eraseSubject">主体（按主体遗忘时必填）</label><input id="memEraseSubject" autocomplete="off" hidden>
+            <label for="memEraseReason" data-i18n="mem.eraseReason">原因</label><input id="memEraseReason" autocomplete="off">
+            <label for="memEraseBy" data-i18n="mem.eraseBy">操作者</label><input id="memEraseBy" autocomplete="off" data-i18n-ph="mem.eraseByPh" placeholder="如 operator">
+          </div>
+          <button class="btn primary" id="btnMemoryErase" data-i18n="mem.eraseStart">准备擦除…</button>
+          <div id="memEraseConfirm" class="erase-confirm" hidden>
+            <p class="hint" id="memEraseSummary"></p>
+            <div class="row inline">
+              <button class="btn primary" id="btnMemoryEraseConfirm" data-i18n="mem.eraseConfirm">确认擦除</button>
+              <button class="btn" id="btnMemoryEraseCancel" data-i18n="mem.eraseCancel">取消</button>
+            </div>
+          </div>
+          <div id="memEraseResult" class="hint" style="margin-top:8px"></div>
+        </div>
       </div>
       <div class="grid">
         <div class="panel">

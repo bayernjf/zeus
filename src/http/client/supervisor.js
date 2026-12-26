@@ -956,6 +956,31 @@
       "mem.retractionsTitle": "遗忘台账",
       "mem.integrityTitle": "完整性",
       "mem.hint": "事件 → 事实 → 混合检索 → 遗忘权 → 完整性；事实只经整理产生，没有公开写入口",
+      "mem.eraseTitle": "记忆擦除（不可逆）",
+      "mem.eraseBody": "按数据域撤回指定事实（factIds）或按主体遗忘；原因与操作者必填。点击后进入二次确认，确认即写盘且不可撤销，完成后自动刷新本页记忆读数。",
+      "mem.eraseOp": "操作",
+      "mem.eraseOpRetract": "撤回事实（factIds）",
+      "mem.eraseOpForget": "按主体遗忘（subject）",
+      "mem.eraseDomain": "数据域",
+      "mem.eraseDomainPh": "留空则取上方所选数据域",
+      "mem.eraseFactIds": "事实 ID（逗号或换行分隔）",
+      "mem.eraseFactIdsPh": "fact-…",
+      "mem.eraseSubject": "主体（按主体遗忘时必填）",
+      "mem.eraseReason": "原因",
+      "mem.eraseBy": "操作者",
+      "mem.eraseByPh": "如 operator",
+      "mem.eraseStart": "准备擦除…",
+      "mem.eraseConfirm": "确认擦除",
+      "mem.eraseCancel": "取消",
+      "mem.eraseNeedDomain": "请先选择或填写数据域",
+      "mem.eraseNeedFacts": "请至少填入一个事实 ID",
+      "mem.eraseNeedSubject": "请填写要遗忘的主体",
+      "mem.eraseNeedContext": "请填写原因与操作者",
+      "mem.eraseConfirmRetract": "确认撤回数据域 {domain} 的 {n} 条事实？此操作不可逆。",
+      "mem.eraseConfirmForget": "确认在数据域 {domain} 中遗忘主体 {subject} 的全部事实？此操作不可逆。",
+      "mem.eraseDone": "擦除完成：{n} 条事实已撤回",
+      "mem.eraseResult": "本次返回 {n} 条撤回记录（0 表示事实 ID 未命中或已撤回）",
+      "mem.eraseFailed": "擦除失败：{msg}",
       "mem.needDataDomain": "没有已挂载的数据域——先连接一个数据域",
       "mem.moreRows": "仅显示最近 {n} 条（共 {total} 条）",
       "mem.summaryActive": "生效事实",
@@ -1949,6 +1974,31 @@
       "mem.retractionsTitle": "Retraction ledger",
       "mem.integrityTitle": "Integrity",
       "mem.hint": "events → facts → hybrid recall → right to be forgotten → integrity; facts are produced only by consolidation, there is no public write route",
+      "mem.eraseTitle": "Memory erasure (irreversible)",
+      "mem.eraseBody": "Retract specific facts in a dataDomain (factIds) or forget a subject (subject). Reason and operator are required. A second confirmation is required; confirming flushes to disk immediately and cannot be undone, then refreshes the memory view.",
+      "mem.eraseOp": "Operation",
+      "mem.eraseOpRetract": "Retract facts (factIds)",
+      "mem.eraseOpForget": "Forget subject (subject)",
+      "mem.eraseDomain": "DataDomain",
+      "mem.eraseDomainPh": "Empty uses the dataDomain selected above",
+      "mem.eraseFactIds": "Fact ids (comma- or newline-separated)",
+      "mem.eraseFactIdsPh": "fact-…",
+      "mem.eraseSubject": "Subject (required when forgetting)",
+      "mem.eraseReason": "Reason",
+      "mem.eraseBy": "Operator",
+      "mem.eraseByPh": "e.g. operator",
+      "mem.eraseStart": "Prepare erasure…",
+      "mem.eraseConfirm": "Confirm erasure",
+      "mem.eraseCancel": "Cancel",
+      "mem.eraseNeedDomain": "Select or enter a dataDomain first",
+      "mem.eraseNeedFacts": "Enter at least one fact id",
+      "mem.eraseNeedSubject": "Enter the subject to forget",
+      "mem.eraseNeedContext": "Enter both reason and operator",
+      "mem.eraseConfirmRetract": "Retract {n} fact(s) in dataDomain {domain}? This cannot be undone.",
+      "mem.eraseConfirmForget": "Forget all facts of subject {subject} in dataDomain {domain}? This cannot be undone.",
+      "mem.eraseDone": "Erasure complete: {n} fact(s) retracted",
+      "mem.eraseResult": "{n} retraction record(s) returned (0 means the fact ids missed or were already retracted)",
+      "mem.eraseFailed": "Erasure failed: {msg}",
       "mem.needDataDomain": "no dataDomain is connected - connect one first",
       "mem.moreRows": "showing the latest {n} of {total}",
       "mem.summaryActive": "active facts",
@@ -5359,6 +5409,78 @@ function setConn(ok) {
     badgeEl.classList.toggle('bad', !ok);
     $('connText').textContent = ok ? t('connect.ok') : t('connect.fail');
   }
+
+  // 6.21：记忆擦除（撤回事实 / 按主体遗忘）——两步确认，确认才 POST，成功后刷新本页记忆读数。
+  /** @type {any} */
+  let pendingMemoryErase = null;
+
+  function syncMemoryEraseFields() {
+    const forget = $('memEraseOp').value === 'forget';
+    $('memEraseFactIdsLabel').hidden = forget;
+    $('memEraseFactIds').hidden = forget;
+    $('memEraseSubjectLabel').hidden = !forget;
+    $('memEraseSubject').hidden = !forget;
+    $('memEraseConfirm').hidden = true;
+    $('memEraseResult').textContent = '';
+    pendingMemoryErase = null;
+    $('btnMemoryErase').disabled = false;
+  }
+
+  $('memEraseOp').addEventListener('change', syncMemoryEraseFields);
+
+  $('btnMemoryErase').addEventListener('click', function () {
+    const op = $('memEraseOp').value === 'forget' ? 'forget' : 'retract';
+    const dataDomainId = $('memEraseDomain').value.trim() || $('memDataDomain').value;
+    const reason = $('memEraseReason').value.trim();
+    const requestedBy = $('memEraseBy').value.trim();
+    const factIds = $('memEraseFactIds').value.split(/[,\n]/).map(/** @param {string} [x] */ x => (x || '').trim()).filter(Boolean);
+    const subject = $('memEraseSubject').value.trim();
+    if (!dataDomainId) { toast(t('mem.eraseNeedDomain'), 'bad'); return; }
+    if (op === 'retract' && !factIds.length) { toast(t('mem.eraseNeedFacts'), 'bad'); return; }
+    if (op === 'forget' && !subject) { toast(t('mem.eraseNeedSubject'), 'bad'); return; }
+    if (!reason || !requestedBy) { toast(t('mem.eraseNeedContext'), 'bad'); return; }
+    pendingMemoryErase = op === 'retract'
+      ? { op, path: '/api/memory/retract', body: { dataDomainId, factIds, reason, requestedBy } }
+      : { op, path: '/api/memory/forget-subject', body: { dataDomainId, subject, reason, requestedBy } };
+    $('memEraseSummary').textContent = op === 'retract'
+      ? t('mem.eraseConfirmRetract', { domain: dataDomainId, n: factIds.length })
+      : t('mem.eraseConfirmForget', { domain: dataDomainId, subject });
+    $('memEraseResult').textContent = '';
+    $('memEraseConfirm').hidden = false;
+    $('btnMemoryErase').disabled = true;
+  });
+
+  $('btnMemoryEraseCancel').addEventListener('click', function () {
+    pendingMemoryErase = null;
+    $('memEraseConfirm').hidden = true;
+    $('btnMemoryErase').disabled = false;
+  });
+
+  $('btnMemoryEraseConfirm').addEventListener('click', async function () {
+    if (!pendingMemoryErase) return;
+    const pending = pendingMemoryErase;
+    const btn = $('btnMemoryEraseConfirm');
+    btn.disabled = true;
+    try {
+      const r = await api('POST', pending.path, pending.body);
+      const n = (r && Array.isArray(r.retractions)) ? r.retractions.length : 0;
+      toast(t('mem.eraseDone', { n }), 'ok');
+      $('memEraseResult').textContent = t('mem.eraseResult', { n });
+      $('memEraseFactIds').value = '';
+      $('memEraseSubject').value = '';
+      pendingMemoryErase = null;
+      $('memEraseConfirm').hidden = true;
+      $('btnMemoryErase').disabled = false;
+      await loadMemory();
+    } catch (/** @type {any} */ e) {
+      toast(t('mem.eraseFailed', { msg: e.message }), 'bad');
+      pendingMemoryErase = null;
+      $('memEraseConfirm').hidden = true;
+      $('btnMemoryErase').disabled = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // ===== 写操作 =====
   /**
