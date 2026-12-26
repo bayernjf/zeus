@@ -103,4 +103,12 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain("$('chatEmployeeState')");
     expect(HTML).toContain("(running ? ' running' : (disabled ? ' offline' : ' online'))");
   });
+
+  it('keeps the mobile chat sidebar and message-search controls compact', () => {
+    expect(HTML).toContain('<div class="chat-sidebar-search">');
+    expect(HTML).not.toMatch(/<div class="chat-search">\s*<input id="chatSearch"/);
+    expect(HTML).toContain('.chat-sidebar-search { margin: 0 14px 10px; }');
+    expect(HTML).toContain('.main .chat-search-bar .btn { white-space: nowrap; flex: 0 0 auto; padding: 8px 10px; }');
+    expect(HTML).toContain('.chat-sidebar-search input { min-height: 44px; font-size: 16px; }');
+  });
 });

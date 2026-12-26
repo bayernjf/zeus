@@ -308,8 +308,8 @@
   .chat-sidebar-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
   .chat-sidebar-head .hint { margin-left: auto; }
   .chat-new-icon { width: 32px; height: 32px; padding: 0; border: 1px solid var(--control-border); border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
-  .chat-search { margin: 0 14px 10px; }
-  .chat-search input { width: 100%; padding: 7px 10px; font-size: 12.5px; }
+  .chat-sidebar-search { margin: 0 14px 10px; }
+  .chat-sidebar-search input { width: 100%; padding: 7px 10px; font-size: 12.5px; }
   .chat-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 14px; }
   .chat-section-title { display: flex; align-items: center; gap: 6px; padding: 10px 6px 7px; color: var(--text-3); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
   .chat-section-title .count { margin-left: auto; font-family: var(--mono); letter-spacing: 0; }
@@ -552,6 +552,13 @@
     .dlg .dlg-input { min-height: 44px; font-size: 16px; }
     .audit-filter select, .audit-filter input { font-size: 16px; }
   }
+  @media (max-width: 760px) {
+    /* Chat message search sits above a narrow phone viewport: keep its
+       controls single-line so two-character labels do not wrap vertically. */
+    .main .chat-search-bar .btn { white-space: nowrap; flex: 0 0 auto; padding: 8px 10px; }
+    .chat-search-bar { gap: 6px; }
+    .chat-sidebar-search input { min-height: 44px; font-size: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -768,7 +775,7 @@
             <span class="hint" id="chatEmployeeCount"></span>
             <button class="chat-new-icon" id="chatNew" type="button" data-i18n-title="chat.new" data-i18n-aria="chat.new" aria-label="新对话" title="新对话">＋</button>
           </div>
-          <div class="chat-search">
+          <div class="chat-sidebar-search">
             <input id="chatSearch" type="search" autocomplete="off" data-i18n-ph="chat.search" data-i18n-aria="chat.search" placeholder="搜索员工或会话…" aria-label="搜索员工或会话">
           </div>
           <div class="chat-sidebar-scroll">
