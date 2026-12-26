@@ -305,6 +305,25 @@ export interface ChatMessagePage {
   hasMore: boolean;
 }
 
+/**
+ * 6.17 in-conversation search: hits are newest-first (`created_at DESC, rowid DESC`),
+ * and `hasMore` means more matches exist beyond `limit` — never a silent truncation.
+ */
+export interface ChatMessageSearchResult {
+  hits: ChatMessage[];
+  hasMore: boolean;
+}
+
+/**
+ * ASCII-only lowercase, matching SQLite's built-in `lower()` byte for byte.
+ * Search folding must behave identically in the memory and SQLite stores, so
+ * non-ASCII letters stay case-sensitive on both sides instead of drifting apart
+ * (`'Ä'.toLowerCase()` folds in JS, SQLite's `lower()` leaves it alone).
+ */
+function asciiLower(text: string): string {
+  return text.replace(/[A-Z]/g, char => String.fromCharCode(char.charCodeAt(0) + 32));
+}
+
 export interface ChatStore {
   listConversations(filter?: { employeeId?: string | undefined }): Conversation[];
   getConversation(id: string): Conversation | undefined;
@@ -312,6 +331,11 @@ export interface ChatStore {
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
   listMessages(conversationId: string): ChatMessage[];
   listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null;
+  /**
+   * 6.17: substring search over the retained messages of one conversation.
+   * An empty query matches nothing (the route rejects it before calling).
+   */
+  searchMessages(conversationId: string, options: { query: string; limit: number }): ChatMessageSearchResult;
   getMessage(id: string): ChatMessage | undefined;
   appendMessage(input: AppendMessageInput): ChatMessage;
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
@@ -483,6 +507,15 @@ export class MemoryChatStore implements ChatStore {
     const start = Math.max(0, end - options.limit);
     const messages = ordered.slice(start, end);
     return { messages, nextBefore: start > 0 ? messages[0]?.id ?? null : null, hasMore: start > 0 };
+  }
+
+  searchMessages(conversationId: string, options: { query: string; limit: number }): ChatMessageSearchResult {
+    const needle = asciiLower(options.query);
+    if (needle === '') return { hits: [], hasMore: false };
+    const ordered = [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // Reverse after the stable ascending sort: newest first, ties newest-inserted first (SQLite rowid DESC).
+    const matched = ordered.filter(message => asciiLower(message.content).includes(needle)).reverse();
+    return { hits: matched.slice(0, options.limit), hasMore: matched.length > options.limit };
   }
 
   getMessage(id: string): ChatMessage | undefined {

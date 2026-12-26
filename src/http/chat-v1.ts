@@ -31,6 +31,12 @@ export const CHAT_MESSAGE_MAX_CHARS = 8000;
 /** 6.16: bounded message pages; legacy calls without query still get full history. */
 export const CHAT_MESSAGE_PAGE_DEFAULT = 50;
 export const CHAT_MESSAGE_PAGE_MAX = 100;
+/** 6.17: in-conversation search bounds (hits are newest-first). */
+export const CHAT_MESSAGE_SEARCH_DEFAULT = 20;
+export const CHAT_MESSAGE_SEARCH_MAX = 100;
+export const CHAT_MESSAGE_SEARCH_QUERY_MAX = 200;
+/** Characters of context returned around the first match; the full body never leaves the store. */
+const CHAT_SEARCH_SNIPPET_CHARS = 160;
 /** T0-M10a a5: renamed conversation titles are single-line and bounded. */
 export const CHAT_TITLE_MAX_CHARS = 120;
 
@@ -459,6 +465,62 @@ export function listChatMessagesRoute(
     return reply.code(400).send({ code: 'CHAT_MESSAGE_CURSOR_INVALID', message: 'before message does not exist' });
   }
   return reply.send({ messages: page.messages, nextBefore: page.nextBefore, hasMore: page.hasMore });
+}
+
+/** ASCII-only lowercase, matching the stores' folding (and SQLite's built-in `lower()`). */
+function asciiLowerText(text: string): string {
+  return text.replace(/[A-Z]/g, char => String.fromCharCode(char.charCodeAt(0) + 32));
+}
+
+/**
+ * 6.17: a bounded window around the first match plus the non-overlapping match
+ * count. Whitespace is collapsed for one-line display, so a query that spans a
+ * line break still matches server-side while the snippet shows it as a space.
+ */
+function chatSearchSnippet(content: string, query: string): { snippet: string; matchCount: number } {
+  const haystack = asciiLowerText(content);
+  const needle = asciiLowerText(query);
+  const first = needle === '' ? -1 : haystack.indexOf(needle);
+  if (first === -1) return { snippet: '', matchCount: 0 };
+  let matchCount = 0;
+  for (let at = first; at !== -1; at = haystack.indexOf(needle, at + needle.length)) matchCount += 1;
+  const start = Math.max(0, first - Math.floor(CHAT_SEARCH_SNIPPET_CHARS / 2));
+  const end = Math.min(content.length, start + CHAT_SEARCH_SNIPPET_CHARS);
+  const body = content.slice(start, end).replace(/\s+/g, ' ').trim();
+  return { snippet: `${start > 0 ? '…' : ''}${body}${end < content.length ? '…' : ''}`, matchCount };
+}
+
+/**
+ * 6.17: `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`.
+ * Results are newest-first and carry only a snippet, never the whole message
+ * body; `hasMore` reports matches beyond `limit` instead of truncating silently.
+ */
+export function searchChatMessagesRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  if (!deps.store.getConversation(id)) return notFound(reply, id);
+  const query = (request.query ?? {}) as Record<string, unknown>;
+  const text = typeof query.q === 'string' ? query.q.trim() : '';
+  const rawLimit = query.limit ?? String(CHAT_MESSAGE_SEARCH_DEFAULT);
+  const limit = typeof rawLimit === 'string' && /^[1-9]\d*$/.test(rawLimit) ? Number(rawLimit) : NaN;
+  if (text === '' || text.length > CHAT_MESSAGE_SEARCH_QUERY_MAX || !Number.isSafeInteger(limit) || limit > CHAT_MESSAGE_SEARCH_MAX) {
+    return reply.code(400).send({
+      code: 'CHAT_MESSAGE_SEARCH_INVALID',
+      message: `q must be a non-empty string of at most ${CHAT_MESSAGE_SEARCH_QUERY_MAX} characters; limit must be an integer between 1 and ${CHAT_MESSAGE_SEARCH_MAX}`,
+    });
+  }
+  const found = deps.store.searchMessages(id, { query: text, limit });
+  return reply.send({
+    query: text,
+    results: found.hits.map(message => {
+      const { snippet, matchCount } = chatSearchSnippet(message.content, text);
+      return { id: message.id, role: message.role, createdAt: message.createdAt, snippet, matchCount };
+    }),
+    hasMore: found.hasMore,
+  });
 }
 
 export function patchChatConversationRoute(

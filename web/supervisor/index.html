@@ -362,6 +362,17 @@
   .chat-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 24px; }
   .chat-earlier { display: flex; justify-content: center; }
   .chat-earlier:empty { display: none; }
+  .chat-search-bar { display: flex; align-items: center; gap: 8px; padding: 6px 22px; border-bottom: 1px solid var(--line-soft); background: var(--panel); }
+  .chat-search { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+  .chat-search input { flex: 1 1 auto; min-width: 0; padding: 4px 9px; font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--control-border); border-radius: var(--radius-sm, 6px); }
+  .chat-search-results { border-bottom: 1px solid var(--line); background: var(--panel); max-height: 220px; overflow-y: auto; padding: 6px 14px; }
+  .chat-search-results[hidden] { display: none; }
+  .chat-search-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0 6px; font-size: 12px; color: var(--text-3); }
+  .chat-search-hit { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: var(--radius-sm, 6px); background: none; color: var(--text); font: inherit; font-size: 12px; line-height: 1.5; cursor: pointer; }
+  .chat-search-hit:hover, .chat-search-hit:focus-visible { background: var(--panel-2); }
+  .chat-search-hit .meta { display: block; margin-top: 3px; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+  .chat-search-hit mark { background: var(--p-amber-400); color: var(--p-ink-900); border-radius: 3px; padding: 0 2px; }
+  .chat-msg.jump-target { outline: 2px solid var(--accent); outline-offset: 2px; }
   .chat-msg { max-width: 82%; padding: 9px 12px; border-radius: 9px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.6; }
   .chat-msg.user { align-self: flex-end; background: var(--panel-2); border: 1px solid var(--line); }
   .chat-msg.agent { align-self: flex-start; border: 1px solid var(--line); background: var(--panel); }
@@ -460,6 +471,8 @@
     #chatRuntimeSel { flex: 0 1 132px; min-width: 96px; }
     .chat-workspace-meta { display: none; }
     .chat-log { padding: 14px 12px; }
+    .chat-search-bar { padding: 6px 12px; }
+    .chat-search input { min-height: 44px; }
     .chat-msg { max-width: 92%; }
     .chat-compose { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
     .chat-compose-inner { padding-bottom: 0; }
@@ -781,6 +794,14 @@
               <select id="chatRuntimeSel"></select>
             </div>
           </header>
+          <div class="chat-search-bar">
+            <form class="chat-search" id="chatSearchForm" role="search">
+              <input type="search" id="chatSearchInput" data-i18n-ph="chat.searchPlaceholder" data-i18n-aria="chat.searchPlaceholder" aria-label="搜索本会话消息" placeholder="搜索本会话消息">
+              <button type="submit" class="btn small" data-i18n="chat.searchGo">搜索</button>
+              <button type="button" class="btn small" id="chatSearchClear" data-i18n="chat.searchClear" hidden>清除</button>
+            </form>
+          </div>
+          <div class="chat-search-results" id="chatSearchResults" hidden></div>
           <div class="chat-log" id="chatLog" role="log" aria-live="polite"></div>
           <div class="chat-compose">
             <div class="chat-compose-inner">
