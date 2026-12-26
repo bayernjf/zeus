@@ -145,10 +145,6 @@ const HTTP_ONLY: Record<string, string> = {
     'PRD F1 / design-meeting S4: the console convenes round 1 from operator-written drafts; a model-backed proposal source feeds the same route later',
   'POST /api/v1/meetings/:id/decision':
     'PRD F1 / design-meeting S4: the decision is the one action only a human can take; console posts it, CLI `decide` is the offline twin',
-  'POST /api/memory/retract':
-    'PRD E8.5 / v0.23: memory erasure face, documented as HTTP operator API (read + retract only, no fact write entry)',
-  'POST /api/memory/forget-subject':
-    'PRD E8.5 / v0.23: right-to-erasure face, documented as HTTP operator API (read + retract only, no fact write entry)',
   'POST /api/diary/generate':
     'PRD E8.3: diary generation over the bearer API; the daily CLI path assembles the runtime in-process',
   'POST /api/dataDomains/:id/disconnect':
@@ -249,6 +245,9 @@ describe('operator surface coverage (every write route is drivable or explicitly
     expect(drivenIn('/api/escalations/:id/approve-resume')).toContain('web'); // dynamic + verb
     expect(drivenIn('/api/connectors/:id/connect')).toContain('tui'); // m<n>
     expect(drivenIn('/api/connectors/:id/connect')).toContain('web');
+    // 6.21: both memory erasure writes are now driven from the memory view ...
+    expect(drivenIn('/api/memory/retract')).toContain('web');
+    expect(drivenIn('/api/memory/forget-subject')).toContain('web');
     // 6.20: POST /api/skills/team is now driven from the skills panel ...
     expect(drivenIn('/api/skills/team')).toContain('web');
     // ... but a static route under the same prefix whose last segment is not a
