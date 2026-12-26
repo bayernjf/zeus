@@ -112,6 +112,15 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('.chat-sidebar-search input { min-height: 44px; font-size: 16px; }');
   });
 
+  it('brands the expanded console as the Zeus workbench', () => {
+    expect(HTML).toContain('<title>Zeus 工作台</title>');
+    expect(HTML).toContain('"app.brand": "Zeus 工作台"');
+    expect(HTML).toContain('"app.brand": "Zeus Workbench"');
+    expect(HTML).toContain("document.title = t('app.brand');");
+    expect(HTML).not.toContain('Zeus 监督台');
+    expect(HTML).not.toContain('Zeus Supervisor');
+  });
+
   it('renders chat as the static default instead of waiting for route()', () => {
     expect(HTML).toContain('<body class="chat-mode">');
     expect(HTML).toContain('<section id="view-chat">');

@@ -7,7 +7,7 @@
   /** @type {Record<string, any>} */
   const RES = {
     "zh-CN": {
-      "app.brand": "Zeus 监督台",
+      "app.brand": "Zeus 工作台",
       "nav.groupWork": "日常工作",
       "nav.groupAdmin": "管理配置",
       "nav.scheduled": "定时任务",
@@ -242,7 +242,7 @@
       "team.col.skill": "技能",
       "team.col.providers": "提供方",
       "team.col.status": "状态",
-      "app.tagline": "监控 · 裁决 · 授权 · 组织 · 连接器驱动",
+      "app.tagline": "对话 · 看板 · 定时任务 · 监控 · 裁决 · 组织 · 审计",
       "app.apiOnly": "UI 仅消费现有 HTTP API",
       "conn.none": "未连接",
       "top.refresh": "刷新",
@@ -620,7 +620,7 @@
       "catalog.empty": "技能注册中心为空",
       "catalog.noSkillRegistry": "本进程未装配技能注册中心",
       "catalog.skillLoadFailed": "技能目录加载失败：{msg}",
-      "conn2.none": "尚未声明任何连接器（监督台可声明、握手并调用 MCP 工具）",
+      "conn2.none": "尚未声明任何连接器（工作台可声明、握手并调用 MCP 工具）",
       "conn2.caps": "{tools} 工具 / {resources} 资源 / {prompts} 提示",
       "conn2.tokenSet": "已配",
       "conn2.tokenNone": "无",
@@ -632,7 +632,7 @@
       "connector.declare": "声明连接器",
       "connector.lifecycleHint": "声明 / 握手 / 调用",
       "connector.declareTitle": "声明一个 MCP 连接器",
-      "connector.declareBody": "监督台只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。",
+      "connector.declareBody": "工作台只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。",
       "connector.id": "连接器 ID",
       "connector.name": "名称（可选）",
       "connector.endpoint": "HTTP 端点（或填 stdio 命令）",
@@ -1085,8 +1085,8 @@
       "mem.replayFacts": "{n} 条事实"
     },
     "en": {
-      "app.brand": "Zeus Supervisor",
-      "app.tagline": "Monitoring · adjudication · grants · org · connector drive",
+      "app.brand": "Zeus Workbench",
+      "app.tagline": "Chat · board · scheduled · monitor · adjudicate · org · audit",
       "app.apiOnly": "UI consumes existing HTTP APIs only",
       "nav.groupWork": "Work",
       "nav.groupAdmin": "Administration",
@@ -1809,7 +1809,7 @@
       "connector.declare": "Declare connector",
       "connector.lifecycleHint": "declare / handshake / call",
       "connector.declareTitle": "Declare an MCP connector",
-      "connector.declareBody": "The supervisor only declares; the token travels with the declaration and is never echoed back. Once declared you can handshake and call tools.",
+      "connector.declareBody": "The workbench only declares; the token travels with the declaration and is never echoed back. Once declared you can handshake and call tools.",
       "connector.id": "Connector ID",
       "connector.name": "Name (optional)",
       "connector.endpoint": "HTTP endpoint (or fill the stdio command)",
@@ -2255,6 +2255,7 @@ function applyTheme(th) {
     document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
     document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.getAttribute('data-i18n-html')); });
     document.documentElement.lang = lang;
+    document.title = t('app.brand');
     refreshChrome();
     postToFrames({ type: 'zeus-lang', lang: lang });
   }

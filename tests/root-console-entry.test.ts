@@ -42,6 +42,7 @@ describe('root console entry', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers.location).toBeUndefined();
     expect(res.headers['content-type']).toContain('text/html');
+    expect(res.body).toContain('<title>Zeus 工作台</title>');
     expect(res.body).toContain('<body class="chat-mode">');
     expect(res.body).toContain('<section id="view-chat">');
     expect(res.body).toContain('<section id="view-monitor" hidden>');
