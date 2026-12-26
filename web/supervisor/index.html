@@ -611,6 +611,7 @@
           <a class="nav-item" data-view="board" href="#/board" id="featureBoard"><span data-i18n="nav.board">Apollo</span></a>
           <a class="nav-item" data-view="scheduled" href="#/scheduled"><span data-i18n="nav.scheduled">定时任务</span></a>
           <a class="nav-item" data-view="meetings" href="#/meetings"><span data-i18n="nav.meetings">会议</span></a>
+          <a class="nav-item" data-view="evals" href="#/evals"><span data-i18n="nav.evals">评测</span></a>
         </section>
         <section class="feature-menu-group">
           <h3 data-i18n="nav.groupAdmin">管理配置</h3>
@@ -1176,6 +1177,22 @@
       <div class="panel" id="meetingDetailPanel" hidden>
         <h2><span data-i18n="meet.detailTitle">会议详情</span> <span class="hint" id="meetingDetailHint"></span></h2>
         <div class="body" id="meetingDetailBody"></div>
+      </div>
+    </section>
+
+    <!-- ===== 视图：评测运行（6.23 只读：离线 runner 写入的 eval-runs 存储） ===== -->
+    <section id="view-evals" hidden>
+      <div class="panel" style="margin-bottom:14px">
+        <h2><span data-i18n="eval.title">评测运行</span> <span class="hint" data-i18n="eval.hint">只读视图：读取离线评测 runner 写入的运行存储；未配置评测存储时查询面不会挂载</span></h2>
+        <div class="audit-filter">
+          <button class="btn small" id="btnEvalsRefresh" data-i18n="top.refresh">刷新</button>
+          <span class="af-count" id="evalCount"></span>
+        </div>
+        <div class="body" id="evalsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+      </div>
+      <div class="panel" id="evalDetailPanel" hidden>
+        <h2><span data-i18n="eval.detailTitle">评测运行详情</span> <span class="hint" id="evalDetailHint"></span></h2>
+        <div class="body" id="evalDetailBody"></div>
       </div>
     </section>
 

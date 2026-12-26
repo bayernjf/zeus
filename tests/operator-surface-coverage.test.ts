@@ -438,10 +438,6 @@ const READ_API_ONLY: Record<string, string> = {
   // TracePort v1 §5 (D-5, W2-4): the cross-intent trace query face ships
   // API-only; the ops-console /app/traces BFF page (W2-5) is its reader.
   'GET /api/v1/traces': 'tracked: PRD F2 / D-5 (TracePort v1 section 5; ops-console reader lands with W2-5)',
-  // design-evals W4-2 (FR5-2): the eval run query face is API-only by design —
-  // PRD F5's MVP boundary defers any eval UI ("CLI + JSON 报告够用"); the
-  // offline runner is the primary reader of its own reports.
-  'GET /api/v1/eval-runs': 'tracked: PRD F5 / FR5-2 (eval runs query face; eval UI is an explicit MVP non-goal)',
   // The hub callback is a browser redirect target, not a read: the hub's
   // browser lands here with a code and leaves with a cookie.
   'GET /auth/model-hub/callback':
@@ -506,6 +502,8 @@ describe('operator surface coverage - read routes', () => {
     expect(readIn('/api/v1/meetings'), 'meeting list lost its reader').toContain('web');
     expect(readIn('/api/v1/meetings/:id'), 'meeting detail lost its reader').toContain('web');
     expect(readIn('/api/v1/meetings/:id/markdown'), 'meeting minutes lost its reader').toContain('web');
+    // 6.23: the eval-runs query route now has a supervisor reader (evals view).
+    expect(readIn('/api/v1/eval-runs'), 'eval runs lost their reader').toContain('web');
   });
 
   it('keeps the read-only tables honest: entries exist and are really unread', () => {
