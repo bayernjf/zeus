@@ -1,6 +1,6 @@
 # 6.19 监督台显式规格注册技能 UI 迭代记录（2026-12-26）
 
-状态：本地实现、门禁与隔离真机验证完成（待提交、PR、合并与发布）
+状态：已随 PR [#290](https://github.com/bayernjf/zeus/pull/290) 合入 main 并发布到本机 8787（2026-12-26）
 关联：`handoff.md` P4-53；`docs/feature-inventory.md` v1.34 Web 监督台行；前序 6.15 员工技能目录选择器
 
 ## 1. 起点
@@ -34,4 +34,12 @@
 
 ## 4. 提交与发布
 
-- 待提交 PR 后回填。
+- 提交：`485b8b5 feat(supervisor): add explicit skill registration form`（HTML+client+tests）、`dc39e7f docs: record 6.19 skill registration UI`（文档）。
+- PR：[#290](https://github.com/bayernjf/zeus/pull/290) `dev → main`，CI 18/18 pass，mergeStateStatus CLEAN。
+- 合并：merge commit `8443119b4a59a9cee08dabf62e3324030d5e59ad`（2026-12-26T08:24:34Z）。
+- main CI：run [51921444426](https://github.com/bayernjf/zeus/actions/runs/51921444426) 9/9 success。
+- 备份：`~/000mycodes-backups/zeus/zeus-pre-6.19-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）。
+- 重建 dist：Node v22.23.4 `npm run build` exit 0。
+- 重启：`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 90033 → 96916。
+- 8787 实测：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="skillRegisterForm"`、`id="btnRegisterSkill"`、新提示语「本面板即可注册」；带令牌 `GET /api/skills` 200（当前 0 条）；带令牌 `POST /api/skills` 缺 id 400 `body.id is required`；匿名 POST 401；`GET /api/v1/org/skill-catalog` 200。
+- 回填提交本地未 push（按惯例随下次发布带走）；验证素材见 `materials/zh|en/6.19-skill-register-ui-verification.md`。

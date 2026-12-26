@@ -226,6 +226,22 @@
       "skill.registerBadJson": "{field} 必须是 JSON 对象",
       "skill.registered": "已注册 {id}@{version}",
       "skill.registerFailed": "注册技能失败：{msg}",
+      "team.title": "解析技能组队",
+      "team.body": "POST /api/skills/team：输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。",
+      "team.skills": "必需技能 id（逗号或换行分隔）",
+      "team.skillsPh": "如 code-review, docs",
+      "team.resolve": "解析组队",
+      "team.needSkills": "请至少填入一个技能 id",
+      "team.failed": "组队解析失败：{msg}",
+      "team.summaryComplete": "组队完整：{n} 个槽位均可自动分配",
+      "team.summaryIncomplete": "组队不完整：缺失：{missing}；有歧义：{ambiguous}",
+      "team.none": "无",
+      "team.slotOk": "可自动分配",
+      "team.slotAmbiguous": "有歧义（{n} 个提供方）",
+      "team.slotMissing": "缺失提供方",
+      "team.col.skill": "技能",
+      "team.col.providers": "提供方",
+      "team.col.status": "状态",
       "app.tagline": "监控 · 裁决 · 授权 · 组织 · 连接器驱动",
       "app.apiOnly": "UI 仅消费现有 HTTP API",
       "conn.none": "未连接",
@@ -473,7 +489,7 @@
       "mt.certifiedHint": "认证之后学习者才算该技能的提供者",
       "common.loading": "加载中…",
       "catalog.skillsTitle": "技能目录",
-      "catalog.skillsHint": "本面板即可注册 / 装卸 / 弃用 / 收敛权限；组队走 API",
+      "catalog.skillsHint": "本面板即可注册 / 装卸 / 弃用 / 收敛权限与组队解析",
       "catalog.allStatus": "全部状态",
       "catalog.connectorsTitle": "连接器（MCP）",
       "catalog.connectorsHint": "令牌只回显有无，不回显值",
@@ -1205,6 +1221,22 @@
       "skill.registerBadJson": "{field} must be a JSON object",
       "skill.registered": "Registered {id}@{version}",
       "skill.registerFailed": "Skill registration failed: {msg}",
+      "team.title": "Resolve skill team",
+      "team.body": "POST /api/skills/team: enter the required skill ids (comma- or newline-separated) to resolve providers per slot from active versions. A slot with exactly one provider can auto-assign; multiple providers need an explicit choice; missing ones are listed.",
+      "team.skills": "Required skill ids (comma- or newline-separated)",
+      "team.skillsPh": "e.g. code-review, docs",
+      "team.resolve": "Resolve team",
+      "team.needSkills": "Enter at least one skill id",
+      "team.failed": "Team resolution failed: {msg}",
+      "team.summaryComplete": "Team complete: {n} slots can auto-assign",
+      "team.summaryIncomplete": "Team incomplete: missing: {missing}; ambiguous: {ambiguous}",
+      "team.none": "none",
+      "team.slotOk": "Can auto-assign",
+      "team.slotAmbiguous": "Ambiguous ({n} providers)",
+      "team.slotMissing": "Missing provider",
+      "team.col.skill": "Skill",
+      "team.col.providers": "Providers",
+      "team.col.status": "Status",
       "conn.none": "Not connected",
       "conn.title": "Connection settings",
       "conn.base": "API base URL",
@@ -1670,7 +1702,7 @@
       "org.unspecified": "(unspecified)",
       "org.noRegistry": "This process has no org registry (orgRegistry) assembled; no org face",
       "catalog.skillsTitle": "Skill catalog",
-      "catalog.skillsHint": "Register, install, deprecate and harden happen in this panel; team resolution goes through the API",
+      "catalog.skillsHint": "Register, install, deprecate, harden and resolve teams happen in this panel",
       "catalog.allStatus": "All statuses",
       "catalog.connectorsTitle": "Connectors (MCP)",
       "catalog.connectorsHint": "Tokens shown as present/absent only, never values",
@@ -5765,6 +5797,44 @@ const orgs = state.orgOrgs || [];
     }
   }
   $('btnRegisterSkill').addEventListener('click', registerSkillFromForm);
+
+  // 6.20：技能组队解析（POST /api/skills/team）。歧义与缺失都显式呈现，不静默选边。
+  /** @param {any} r */
+  function renderTeamResult(r) {
+    const el = $('teamResult');
+    const slots = (r && Array.isArray(r.slots)) ? r.slots : [];
+    const missing = (r && Array.isArray(r.missingSkills)) ? r.missingSkills : [];
+    const ambiguous = (r && Array.isArray(r.ambiguousSkills)) ? r.ambiguousSkills : [];
+    const summary = r && r.complete
+      ? t('team.summaryComplete', { n: slots.length })
+      : t('team.summaryIncomplete', { missing: missing.join(', ') || t('team.none'), ambiguous: ambiguous.join(', ') || t('team.none') });
+    let rows = summary ? `<p class="team-summary">${esc(summary)}</p>` : '';
+    rows += '<table><tr><th>' + esc(t('team.col.skill')) + '</th><th>' + esc(t('team.col.providers')) + '</th><th>' + esc(t('team.col.status')) + '</th></tr>';
+    for (const slot of slots) {
+      const providers = (slot.providers || []).join(', ') || t('team.none');
+      const statusText = slot.missing ? t('team.slotMissing') : slot.ambiguous ? t('team.slotAmbiguous', { n: (slot.providers || []).length }) : t('team.slotOk');
+      const statusCls = slot.missing ? 'bad' : slot.ambiguous ? 'warn' : 'ok';
+      rows += `<tr><td class="mono">${esc(slot.skillId)}</td><td class="mono" style="font-size:11px">${esc(providers)}</td><td>${badge(statusText, statusCls)}</td></tr>`;
+    }
+    rows += '</table>';
+    el.innerHTML = rows;
+    el.hidden = false;
+  }
+  async function resolveSkillTeamFromForm() {
+    const skills = $('teamSkills').value.split(/[,\n]/).map(/** @param {string} [s] */ s => (s || '').trim()).filter(Boolean);
+    if (!skills.length) { toast(t('team.needSkills'), 'bad'); return; }
+    const btn = $('btnResolveTeam');
+    btn.disabled = true;
+    try {
+      const r = await api('POST', '/api/skills/team', { skills });
+      renderTeamResult(r);
+    } catch (/** @type {any} */ e) {
+      toast(t('team.failed', { msg: e.message }), 'bad');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $('btnResolveTeam').addEventListener('click', resolveSkillTeamFromForm);
 
   $('btnDeclareConnector').addEventListener('click', async function () {
     const id = $('cnId').value.trim();

@@ -134,6 +134,8 @@
   .decl-form .grid2 input, .decl-form .grid2 textarea { width: 100%; min-width: 0; box-sizing: border-box; }
   .decl-form .grid2 textarea { min-height: 64px; resize: vertical; }
   .decl-form .btn { min-width: 160px; }
+  .team-result { margin-top: 12px; }
+  .team-result .team-summary { margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
 
   /* toast */
   .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
@@ -1097,7 +1099,7 @@
     <!-- ===== 视图：目录（技能生命周期 + 连接器声明/握手/调用） ===== -->
     <section id="view-catalog" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="catalog.skillsTitle">技能目录</span> <span class="hint">GET /api/skills · <span data-i18n="catalog.skillsHint">本面板即可注册 / 装卸 / 弃用 / 收敛权限；组队走 API</span></span></h2>
+        <h2><span data-i18n="catalog.skillsTitle">技能目录</span> <span class="hint">GET /api/skills · <span data-i18n="catalog.skillsHint">本面板即可注册 / 装卸 / 弃用 / 收敛权限与组队解析</span></span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="catSkillStatus">
@@ -1127,6 +1129,15 @@
             <label for="skOutputs" data-i18n="skill.outputs">outputs（JSON 对象，可选）</label><textarea id="skOutputs" rows="2"></textarea>
           </div>
           <button class="btn primary" id="btnRegisterSkill" data-i18n="skill.register">注册技能</button>
+        </div>
+        <div class="decl-form" id="skillTeamForm">
+          <h3 data-i18n="team.title">解析技能组队</h3>
+          <p class="hint" data-i18n="team.body">POST /api/skills/team：输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。</p>
+          <div class="grid2">
+            <label for="teamSkills" data-i18n="team.skills">必需技能 id（逗号或换行分隔）</label><textarea id="teamSkills" rows="2" data-i18n-ph="team.skillsPh" placeholder="如 code-review, docs"></textarea>
+          </div>
+          <button class="btn primary" id="btnResolveTeam" data-i18n="team.resolve">解析组队</button>
+          <div id="teamResult" class="team-result" hidden></div>
         </div>
       </div>
       <div class="panel">
