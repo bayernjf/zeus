@@ -111,4 +111,10 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('.main .chat-search-bar .btn { white-space: nowrap; flex: 0 0 auto; padding: 8px 10px; }');
     expect(HTML).toContain('.chat-sidebar-search input { min-height: 44px; font-size: 16px; }');
   });
+
+  it('renders chat as the static default instead of waiting for route()', () => {
+    expect(HTML).toContain('<body class="chat-mode">');
+    expect(HTML).toContain('<section id="view-chat">');
+    expect(HTML).toContain('<section id="view-monitor" hidden>');
+  });
 });

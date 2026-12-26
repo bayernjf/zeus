@@ -561,7 +561,7 @@
   }
 </style>
 </head>
-<body>
+<body class="chat-mode">
 <div class="app">
   <nav class="side" aria-label="主导航">
     <div class="brand" title="Zeus">
@@ -666,7 +666,7 @@
     <section id="view-board" hidden>
       <iframe id="boardFrame" title="Apollo 看板" style="width:100%;height:calc(100vh - 130px);min-height:560px;border:0;display:block"></iframe>
     </section>
-    <section id="view-monitor">
+    <section id="view-monitor" hidden>
       <div class="panel" style="margin-bottom:14px">
         <h2><span data-i18n="recog.title">意图识别</span> <span class="hint">POST /api/intents/recognize · <span data-i18n="recog.hint">E2.6 仅识别不派发</span></span></h2>
         <div class="body">
@@ -767,7 +767,7 @@
 
 
     <!-- ===== 视图：对话（T0-M10a a5 布局 V1） ===== -->
-    <section id="view-chat" hidden>
+    <section id="view-chat">
       <div class="chat-workspace">
         <aside class="chat-sidebar">
           <div class="chat-sidebar-head">

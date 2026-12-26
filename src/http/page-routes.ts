@@ -1,5 +1,5 @@
 /**
- * HTML page handlers: the root redirect, the supervisor console, its token
+ * HTML page handlers: the root console entry, the supervisor console, its token
  * stylesheet, the board page and the scheduled-prompt console. Each page is a
  * build-time artefact under `web/` (or an inline page template) served from the
  * same origin as the API it drives; auth/org scripts are injected per request.
@@ -73,36 +73,33 @@ export function createPageRoutes(deps: HttpDeps) {
       '\\u003c',
     )};</script>`;
   };
-  return {
-    root: async (_request: FastifyRequest, reply: FastifyReply) => {
-      if (supervisorPageHtml() === undefined) {
-        return reply
-          .code(404)
-          .send({ message: 'Route GET:/ not found', error: 'Not Found', statusCode: 404 });
-      }
-      return reply.redirect('/supervisor', 302);
-    },
-    supervisor: async (_request: FastifyRequest, reply: FastifyReply) => {
-      const html = supervisorPageHtml();
-      if (html === undefined) {
-        return reply
-          .code(404)
-          .send({ message: 'web/supervisor/index.html not found', error: 'Not Found', statusCode: 404 });
-      }
-      // Served from the same origin as the API it drives, so the page needs
-      // no hand-typed address and no CORS whitelist. The operator token is
-      // injected the same way the board page's org list is: the process
-      // already holds it, and asking the operator to paste it into a second
-      // page is what kept this console half-connected.
-      const connScript = deps.internalToken
-        ? `<script>window.__ZEUS_SUPERVISOR_CONN__=${JSON.stringify({
-            token: deps.internalToken,
-          }).replace(/</g, '\\u003c')};</script>`
-        : '';
+  const renderSupervisorPage = (reply: FastifyReply) => {
+    const html = supervisorPageHtml();
+    if (html === undefined) {
       return reply
-        .type('text/html; charset=utf-8')
-        .send(html.replace('</head>', `${ZEUS_FAVICON_LINK}${connScript}</head>`));
-    },
+        .code(404)
+        .send({ message: 'web/supervisor/index.html not found', error: 'Not Found', statusCode: 404 });
+    }
+    // Served from the same origin as the API it drives, so the page needs
+    // no hand-typed address and no CORS whitelist. The operator token is
+    // injected the same way the board page's org list is: the process
+    // already holds it, and asking the operator to paste it into a second
+    // page is what kept this console half-connected.
+    const connScript = deps.internalToken
+      ? `<script>window.__ZEUS_SUPERVISOR_CONN__=${JSON.stringify({
+          token: deps.internalToken,
+        }).replace(/</g, '\\u003c')};</script>`
+      : '';
+    return reply
+      .type('text/html; charset=utf-8')
+      .send(html.replace('</head>', `${ZEUS_FAVICON_LINK}${connScript}</head>`));
+  };
+  return {
+    // Both addresses are the same console page. `/` is the primary entry so
+    // opening zeus lands on the chat view directly without a URL redirect;
+    // `/supervisor` stays as a compatible alias for existing bookmarks.
+    root: async (_request: FastifyRequest, reply: FastifyReply) => renderSupervisorPage(reply),
+    supervisor: async (_request: FastifyRequest, reply: FastifyReply) => renderSupervisorPage(reply),
     tokensCss: async (_request: FastifyRequest, reply: FastifyReply) => {
       const css = readWebAsset('zeus-tokens.css');
       if (css === undefined) {
