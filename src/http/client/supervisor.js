@@ -93,6 +93,15 @@
       "chat.loadFail": "加载对话失败：{msg}",
       "chat.loadEarlier": "加载更早消息",
       "chat.loadEarlierFail": "更早消息加载失败：{msg}",
+      "chat.searchPlaceholder": "搜索本会话消息",
+      "chat.searchGo": "搜索",
+      "chat.searchClear": "清除",
+      "chat.searching": "搜索中…",
+      "chat.searchEmpty": "没有匹配的消息",
+      "chat.searchCount": "命中 {n} 条",
+      "chat.searchMore": "仅显示最新 {n} 条命中",
+      "chat.searchFail": "搜索失败：{msg}",
+      "chat.searchJumpFail": "这条消息已不在保留的历史里",
       "chat.sendFail": "发送失败：{msg}",
       "chat.emptyInput": "说点什么再发送",
       "chat.chipRemove": "移除技能",
@@ -1038,6 +1047,15 @@
       "chat.loadFail": "Failed to load chat: {msg}",
       "chat.loadEarlier": "Load earlier messages",
       "chat.loadEarlierFail": "Failed to load earlier messages: {msg}",
+      "chat.searchPlaceholder": "Search this conversation",
+      "chat.searchGo": "Search",
+      "chat.searchClear": "Clear",
+      "chat.searching": "Searching…",
+      "chat.searchEmpty": "No matching messages",
+      "chat.searchCount": "{n} matches",
+      "chat.searchMore": "Showing the newest {n} matches",
+      "chat.searchFail": "Search failed: {msg}",
+      "chat.searchJumpFail": "That message is no longer in the retained history",
       "chat.sendFail": "Send failed: {msg}",
       "chat.emptyInput": "Type something before sending",
       "chat.chipRemove": "Remove skill",
@@ -2137,6 +2155,12 @@ const state = {
     chatMessageHasMore: false,
     chatMessageLoadingOlder: false,
     chatMessageLoadSeq: 0,
+    chatSearchQuery: '',
+    chatSearchResults: null,
+    chatSearchHasMore: false,
+    chatSearchLoading: false,
+    chatSearchSeq: 0,
+    chatSearchHighlightId: null,
     chatSendingByConversation: {},
     chatPendingSkills: [],
     chatSkills: [],
@@ -5987,6 +6011,7 @@ async function deleteChatConversation(conversationId) {
     state.chatConversation = null;
     state.chatWorkspaceInfo = null;
     state.chatMessages = [];
+    resetChatSearch();
     renderChatConversations();
     toast(t('chat.deleteDone'), 'ok');
     const next = state.chatConversations[0];
@@ -6075,7 +6100,8 @@ function renderChatFailureCard(m, agent) {
     const rawKind = agent.status === 'cancelled' ? 'cancelled' : (agent.failureKind || m.failureKind || 'unknown');
     const kind = CHAT_FAILURE_KINDS.includes(rawKind) ? rawKind : 'unknown';
     const detail = (m.content || '').trim();
-    return `<div class="chat-msg system chat-fail" data-fail-turn="${esc(m.turnId || '')}">`
+    const jump = (typeof state !== 'undefined' && state.chatSearchHighlightId && state.chatSearchHighlightId === m.id) ? ' jump-target' : '';
+    return `<div class="chat-msg system chat-fail${jump}" data-chat-msg-id="${esc(m.id)}" data-fail-turn="${esc(m.turnId || '')}">`
       + `<div class="chat-fail-text">${esc(t('chat.fail.' + kind))}</div>`
       + (detail ? `<details class="chat-fail-detail"><summary>${esc(t('chat.failDetail'))}</summary><div>${esc(detail)}</div></details>` : '')
       + `<div class="chat-fail-actions"><button type="button" class="btn small" data-retry-turn="${esc(m.turnId || '')}">${esc(t('chat.retry'))}</button></div>`
@@ -6102,7 +6128,8 @@ function renderChatMessage(m, failedAgent) {
       meta = `<span class="meta">${esc(m.failureKind)}</span>`;
     }
     const body = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
-    return `<div class="chat-msg ${cls}">${body}${meta}</div>`;
+    const jump = (typeof state !== 'undefined' && state.chatSearchHighlightId && state.chatSearchHighlightId === m.id) ? ' jump-target' : '';
+    return `<div class="chat-msg ${cls}${jump}" data-chat-msg-id="${esc(m.id)}">${body}${meta}</div>`;
   }
 
   /**
@@ -6445,6 +6472,7 @@ async function newConversationInWorkspace(target, close) {
       state.chatMessages = [];
       state.chatMessageNextBefore = null;
       state.chatMessageHasMore = false;
+      resetChatSearch();
       state.chatPendingSkills = [];
       state.chatConversations = [conv, ...(state.chatConversations || []).filter(/** @param {any} [c] */ c => c.id !== conv.id)];
       renderChatChips();
@@ -6532,6 +6560,7 @@ async function selectChatConversation(conversationId) {
     }
     stopChatStream();
     state.chatConversationId = conversationId;
+    resetChatSearch();
     state.chatPendingSkills = [];
     renderChatChips();
     renderChatConversations();
@@ -6555,6 +6584,7 @@ async function openChatEmployee(employeeId) {
     state.chatMessages = [];
     state.chatMessageNextBefore = null;
     state.chatMessageHasMore = false;
+    resetChatSearch();
     state.chatConversations = [];
     // 换员工后上一位员工的技能 chip 不再适用，按新白名单摘掉。
     pruneChatPendingSkills();
@@ -6642,6 +6672,140 @@ async function openChatEmployee(employeeId) {
     }
   }
 
+  // ===== 6.17: in-conversation message search =====
+  /**
+   * ASCII-only lowercase, matching the server's folding (SQLite's built-in lower()).
+   * @param {any} text
+   */
+  function asciiLowerChat(text) {
+    return String(text ?? '').replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+  }
+
+  /**
+   * Escapes every part first, then wraps matches in <mark> — no raw query ever reaches innerHTML.
+   * @param {any} text
+   * @param {any} needle
+   */
+  function highlightChatSnippet(text, needle) {
+    const source = String(text ?? '');
+    const q = String(needle ?? '');
+    if (!q) return esc(source);
+    const hay = asciiLowerChat(source);
+    const lower = asciiLowerChat(q);
+    let out = '';
+    let at = 0;
+    for (;;) {
+      const hit = hay.indexOf(lower, at);
+      if (hit === -1) { out += esc(source.slice(at)); break; }
+      out += esc(source.slice(at, hit)) + '<mark>' + esc(source.slice(hit, hit + q.length)) + '</mark>';
+      at = hit + q.length;
+    }
+    return out;
+  }
+
+  function resetChatSearch() {
+    state.chatSearchSeq += 1;
+    state.chatSearchQuery = '';
+    state.chatSearchResults = null;
+    state.chatSearchHasMore = false;
+    state.chatSearchLoading = false;
+    state.chatSearchHighlightId = null;
+    const input = $('chatSearchInput');
+    if (input) input.value = '';
+    const clear = $('chatSearchClear');
+    if (clear) clear.hidden = true;
+    renderChatSearch();
+  }
+
+  function renderChatSearch() {
+    const panel = $('chatSearchResults');
+    if (!panel) return;
+    const results = state.chatSearchResults;
+    if (!state.chatSearchQuery) { panel.hidden = true; panel.innerHTML = ''; return; }
+    if (state.chatSearchLoading && !results) {
+      panel.innerHTML = `<div class="chat-search-head"><span>${esc(t('chat.searching'))}</span></div>`;
+      panel.hidden = false;
+      return;
+    }
+    const hits = results || [];
+    const head = hits.length
+      ? (state.chatSearchHasMore ? t('chat.searchMore', { n: hits.length }) : t('chat.searchCount', { n: hits.length }))
+      : t('chat.searchEmpty');
+    const rows = hits.map(/** @param {any} [hit] */ hit =>
+      `<button type="button" class="chat-search-hit" data-chat-search-hit="${esc(hit.id)}">${highlightChatSnippet(hit.snippet, state.chatSearchQuery)}`
+      + `<span class="meta">${esc(hit.role)} · ${esc(fmtTime(hit.createdAt))}${hit.matchCount > 1 ? ' · ×' + esc(hit.matchCount) : ''}</span></button>`
+    ).join('');
+    panel.innerHTML = `<div class="chat-search-head"><span>${esc(head)}</span></div>` + rows;
+    panel.hidden = false;
+  }
+
+  async function runChatSearch() {
+    const id = state.chatConversationId;
+    if (!id) return;
+    const input = $('chatSearchInput');
+    const query = input ? String(input.value || '').trim() : '';
+    if (!query) { resetChatSearch(); return; }
+    const seq = ++state.chatSearchSeq;
+    state.chatSearchQuery = query;
+    state.chatSearchResults = null;
+    state.chatSearchHasMore = false;
+    state.chatSearchLoading = true;
+    state.chatSearchHighlightId = null;
+    const clear = $('chatSearchClear');
+    if (clear) clear.hidden = false;
+    renderChatSearch();
+    try {
+      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages/search?q=${encodeURIComponent(query)}&limit=20`);
+      if (seq !== state.chatSearchSeq || state.chatConversationId !== id) return;
+      state.chatSearchResults = (data && data.results) || [];
+      state.chatSearchHasMore = !!(data && data.hasMore);
+    } catch (/** @type {any} */ e) {
+      if (seq !== state.chatSearchSeq) return;
+      state.chatSearchQuery = '';
+      state.chatSearchResults = null;
+      toast(t('chat.searchFail', { msg: e.message }), 'bad');
+    } finally {
+      if (seq === state.chatSearchSeq) {
+        state.chatSearchLoading = false;
+        renderChatSearch();
+      }
+    }
+  }
+
+  /**
+   * Pages back through the cursor until the hit is loaded (bounded), then scrolls it into view.
+   * @param {any} messageId
+   */
+  async function jumpToChatMessage(messageId) {
+    const id = state.chatConversationId;
+    if (!id || !messageId) return;
+    const seq = ++state.chatMessageLoadSeq;
+    const log = $('chatLog');
+    let pages = 0;
+    while (!state.chatMessages.some(/** @param {any} [m] */ m => m.id === messageId) && state.chatMessageNextBefore && pages < 20) {
+      pages += 1;
+      const before = state.chatMessageNextBefore;
+      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&before=${encodeURIComponent(before)}`);
+      if (seq !== state.chatMessageLoadSeq || state.chatConversationId !== id) return;
+      const older = /** @type {any[]} */ ((data && data.messages) || []);
+      const merged = new Map(older.map(/** @param {any} [m] */ m => [m.id, m]));
+      for (const message of (/** @type {any[]} */ (state.chatMessages || []))) {
+        if (!merged.has(message.id)) merged.set(message.id, message);
+      }
+      state.chatMessages = Array.from(merged.values()).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      state.chatMessageNextBefore = (data && data.nextBefore) || null;
+      state.chatMessageHasMore = !!(data && data.hasMore);
+    }
+    const found = state.chatMessages.some(/** @param {any} [m] */ m => m.id === messageId);
+    state.chatSearchHighlightId = found ? messageId : null;
+    renderChatThread();
+    if (!found) { toast(t('chat.searchJumpFail'), 'bad'); return; }
+    const nodes = log ? Array.from(log.querySelectorAll('[data-chat-msg-id]')) : [];
+    for (const node of nodes) {
+      if (node.getAttribute('data-chat-msg-id') === messageId && node.scrollIntoView) { node.scrollIntoView({ block: 'center' }); break; }
+    }
+  }
+
   async function newChatConversation() {
     if (!state.chatEmployeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
     stopChatStream();
@@ -6656,6 +6820,7 @@ async function openChatEmployee(employeeId) {
       state.chatMessages = [];
       state.chatMessageNextBefore = null;
       state.chatMessageHasMore = false;
+      resetChatSearch();
       state.chatPendingSkills = [];
       setChatThreadOpen(true);
       renderChatChips();
@@ -7296,6 +7461,15 @@ async function retryChatTurn(turnId) {
     else if (rejectBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'cancelled');
   });
   if ($('chatWorkspaceChip')) $('chatWorkspaceChip').addEventListener('click', function () { openChatWorkspaceDialog(); });
+  if ($('chatSearchForm')) $('chatSearchForm').addEventListener('submit', function (/** @type {any} */ ev) { ev.preventDefault(); runChatSearch(); });
+  if ($('chatSearchClear')) $('chatSearchClear').addEventListener('click', function () { resetChatSearch(); });
+  if ($('chatSearchInput')) $('chatSearchInput').addEventListener('keydown', function (/** @type {any} */ ev) { if (ev.key === 'Escape') resetChatSearch(); });
+  if ($('chatSearchResults')) $('chatSearchResults').addEventListener('click', function (/** @type {any} */ ev) {
+    const target = ev.target && ev.target.closest ? ev.target : null;
+    if (!target || !target.closest) return;
+    const hit = target.closest('[data-chat-search-hit]');
+    if (hit) jumpToChatMessage(hit.getAttribute('data-chat-search-hit'));
+  });
 
   function startPoll() {
     if (state.timer) return;

@@ -19,6 +19,7 @@ import {
   type ChatEventStatus,
   type ChatMessage,
   type ChatMessagePage,
+  type ChatMessageSearchResult,
   type ChatRetentionOptions,
   type ChatRole,
   type ChatSessionGeneration,
@@ -288,6 +289,21 @@ export class SqliteChatStore implements ChatStore {
     const hasMore = pageRows.length > options.limit;
     const messages = pageRows.slice(0, options.limit).reverse().map(rowToMessage);
     return { messages, nextBefore: hasMore ? messages[0]?.id ?? null : null, hasMore };
+  }
+
+  searchMessages(conversationId: string, options: { query: string; limit: number }): ChatMessageSearchResult {
+    if (options.query === '') return { hits: [], hasMore: false };
+    // `instr` (not LIKE) keeps `%`/`_` in the query literal; SQLite's built-in
+    // `lower()` folds ASCII only, which is exactly what the memory store does.
+    const rows = this.db
+      .prepare(`
+        SELECT * FROM messages
+        WHERE conversation_id = ? AND instr(lower(content), lower(?)) > 0
+        ORDER BY created_at DESC, rowid DESC
+        LIMIT ?
+      `)
+      .all(conversationId, options.query, options.limit + 1) as Row[];
+    return { hits: rows.slice(0, options.limit).map(rowToMessage), hasMore: rows.length > options.limit };
   }
 
   appendMessage(input: AppendMessageInput): ChatMessage {

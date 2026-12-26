@@ -523,3 +523,35 @@ describe('SqliteChatStore', () => {
     expect(store.closeSessionGeneration(generation.id, 'fallback')?.closedReason).toBe('fallback');
   });
 });
+
+describe('SqliteChatStore message search (6.17)', () => {
+  it('matches the memory contract: ASCII folding, newest-first ties, limit + hasMore, conversation scope', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-26T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const messages = [
+      store.appendMessage({ conversationId: conversation.id, role: 'user', content: '部署 AUTH 失败' }),
+      store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '与 auth 无关' }),
+      store.appendMessage({ conversationId: conversation.id, role: 'user', content: '再看 Auth 日志' }),
+      store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '无关消息' }),
+    ];
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    store.appendMessage({ conversationId: other.id, role: 'user', content: 'auth 在别的会话' });
+
+    const all = store.searchMessages(conversation.id, { query: 'auth', limit: 10 });
+    expect(all.hits.map(m => m.id)).toEqual([messages[2]?.id, messages[1]?.id, messages[0]?.id]);
+    expect(all.hasMore).toBe(false);
+    const bounded = store.searchMessages(conversation.id, { query: 'AUTH', limit: 2 });
+    expect(bounded.hits.map(m => m.id)).toEqual([messages[2]?.id, messages[1]?.id]);
+    expect(bounded.hasMore).toBe(true);
+    expect(store.searchMessages(conversation.id, { query: '', limit: 10 })).toEqual({ hits: [], hasMore: false });
+    expect(store.searchMessages(conversation.id, { query: '缺失', limit: 10 }).hits).toEqual([]);
+    expect(store.searchMessages(conversation.id, { query: '%', limit: 10 }).hits).toEqual([]);
+    const umlaut = store.appendMessage({ conversationId: conversation.id, role: 'user', content: 'Ärger' });
+    expect(store.searchMessages(conversation.id, { query: 'ärger', limit: 10 }).hits).toEqual([]);
+    expect(store.searchMessages(conversation.id, { query: 'Ärger', limit: 10 }).hits.map(m => m.id)).toEqual([umlaut.id]);
+    expect(store.listMessages(conversation.id)).toHaveLength(5);
+    db.close();
+  });
+});

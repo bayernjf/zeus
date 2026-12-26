@@ -20,6 +20,7 @@ import {
   patchChatConversationRoute,
   postChatMessageRoute,
   retryChatTurnRoute,
+  searchChatMessagesRoute,
   switchChatWorkspaceRoute,
   type ChatDeps,
 } from './chat-v1.js';
@@ -1105,5 +1106,75 @@ describe('chat one-shot runs cleanup (T0-M10c)', () => {
     expect(existsSync(runDir)).toBe(false);
     expect(existsSync(runsRoot)).toBe(true);
     rmSync(runsRoot, { recursive: true, force: true });
+  });
+});
+
+describe('chat message search (6.17)', () => {
+  it('returns newest-first snippet hits with match counts, a bounded snippet and hasMore', () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const first = deps.store.appendMessage({ conversationId: conversation.id, role: 'user', content: '部署 auth 失败，auth 报错两次' });
+    const second = deps.store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '与 AUTH 无关' });
+    deps.store.appendMessage({ conversationId: conversation.id, role: 'user', content: '无关消息' });
+    const other = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    deps.store.appendMessage({ conversationId: other.id, role: 'user', content: 'auth 在别的会话' });
+
+    let out = reply();
+    searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { q: 'auth' } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect(out.r.body).toEqual({
+      query: 'auth',
+      results: [
+        { id: second.id, role: 'agent', createdAt: second.createdAt, snippet: '与 AUTH 无关', matchCount: 1 },
+        { id: first.id, role: 'user', createdAt: first.createdAt, snippet: '部署 auth 失败，auth 报错两次', matchCount: 2 },
+      ],
+      hasMore: false,
+    });
+
+    out = reply();
+    searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { q: ' auth ', limit: '1' } }), out.f);
+    expect(out.r.body).toMatchObject({ query: 'auth', hasMore: true });
+    expect((out.r.body as { results: unknown[] }).results).toHaveLength(1);
+
+    const long = deps.store.appendMessage({ conversationId: conversation.id, role: 'agent', content: `${'x'.repeat(300)}needle${'y'.repeat(300)}` });
+    out = reply();
+    searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { q: 'needle', limit: '1' } }), out.f);
+    const hit = (out.r.body as { results: { id: string; snippet: string; matchCount: number }[] }).results[0];
+    expect(hit?.id).toBe(long.id);
+    expect(hit?.matchCount).toBe(1);
+    expect(hit?.snippet.startsWith('…')).toBe(true);
+    expect(hit?.snippet.endsWith('…')).toBe(true);
+    expect(hit?.snippet).toContain('needle');
+    expect(hit?.snippet.length ?? 0).toBeLessThanOrEqual(162);
+  });
+
+  it('rejects a missing, blank, oversized or repeated query and invalid limits, and 404s an unknown conversation', () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    deps.store.appendMessage({ conversationId: conversation.id, role: 'user', content: 'auth' });
+
+    for (const query of [{}, { q: '' }, { q: '   ' }, { q: ['auth', 'x'] }, { q: 'a'.repeat(201) }]) {
+      const out = reply();
+      searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query }), out.f);
+      expect(out.r.statusCode).toBe(400);
+      expect((out.r.body as { code: string }).code).toBe('CHAT_MESSAGE_SEARCH_INVALID');
+    }
+    for (const limit of ['0', '-1', '1.5', '101', 'abc', '']) {
+      const out = reply();
+      searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { q: 'auth', limit } }), out.f);
+      expect(out.r.statusCode).toBe(400);
+      expect((out.r.body as { code: string }).code).toBe('CHAT_MESSAGE_SEARCH_INVALID');
+    }
+
+    const missing = reply();
+    searchChatMessagesRoute(deps, request({ params: { id: 'nope' }, query: { q: 'auth' } }), missing.f);
+    expect(missing.r.statusCode).toBe(404);
+    expect((missing.r.body as { code: string }).code).toBe('CONVERSATION_NOT_FOUND');
+
+    // 200 characters is the accepted maximum; it simply matches nothing here.
+    const ok = reply();
+    searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { q: 'a'.repeat(200) } }), ok.f);
+    expect(ok.r.statusCode).toBe(200);
+    expect(ok.r.body).toEqual({ query: 'a'.repeat(200), results: [], hasMore: false });
   });
 });

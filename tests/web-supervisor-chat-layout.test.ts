@@ -21,6 +21,27 @@ describe('supervisor chat pagination (6.16)', () => {
   });
 });
 
+describe('supervisor chat message search (6.17)', () => {
+  it('searches inside the open conversation, renders escaped highlights and jumps across pages', () => {
+    expect(HTML).toContain('id="chatSearchForm"');
+    expect(HTML).toContain('id="chatSearchInput"');
+    expect(HTML).toContain('id="chatSearchResults"');
+    expect(HTML).toContain('data-i18n-ph="chat.searchPlaceholder"');
+    expect(HTML).toContain('data-i18n="chat.searchGo"');
+    expect(HTML).toContain('"chat.searchPlaceholder": "搜索本会话消息"');
+    expect(HTML).toContain('"chat.searchPlaceholder": "Search this conversation"');
+    expect(HTML).toContain('/messages/search?q=${encodeURIComponent(query)}&limit=20');
+    expect(HTML).toContain('if (seq !== state.chatSearchSeq || state.chatConversationId !== id) return;');
+    expect(HTML).toContain('data-chat-search-hit="${esc(hit.id)}"');
+    expect(HTML).toContain('highlightChatSnippet(hit.snippet, state.chatSearchQuery)');
+    expect(HTML).toContain("+ '<mark>' + esc(source.slice(hit, hit + q.length)) + '</mark>'");
+    expect(HTML).toContain('data-chat-msg-id="${esc(m.id)}"');
+    expect(HTML).toContain("jump-target");
+    expect(HTML).toContain('node.scrollIntoView({ block: \'center\' })');
+    expect((HTML.match(/resetChatSearch\(\);/g) || []).length).toBeGreaterThanOrEqual(8);
+  });
+});
+
 describe('supervisor chat layout V1', () => {
   it('opens on chat and gives it the full workspace layout', () => {
     expect(HTML).toContain("let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'chat';");

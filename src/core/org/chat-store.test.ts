@@ -133,3 +133,33 @@ describe('MemoryChatStore retention', () => {
     });
   });
 });
+
+describe('MemoryChatStore message search (6.17)', () => {
+  it('matches ASCII case-insensitively, newest-first, bounded with hasMore and conversation-scoped', () => {
+    const store = new MemoryChatStore(() => new Date('2026-12-26T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const messages = [
+      store.appendMessage({ conversationId: conversation.id, role: 'user', content: '部署 AUTH 失败' }),
+      store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '与 auth 无关' }),
+      store.appendMessage({ conversationId: conversation.id, role: 'user', content: '再看 Auth 日志' }),
+      store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '无关消息' }),
+    ];
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    store.appendMessage({ conversationId: other.id, role: 'user', content: 'auth 在别的会话' });
+
+    // Tied timestamps (fixed clock) keep insertion order, so newest-first is the reversed match list.
+    expect(store.searchMessages(conversation.id, { query: 'auth', limit: 10 }))
+      .toEqual({ hits: [messages[2], messages[1], messages[0]], hasMore: false });
+    expect(store.searchMessages(conversation.id, { query: 'AUTH', limit: 2 }))
+      .toEqual({ hits: [messages[2], messages[1]], hasMore: true });
+    expect(store.searchMessages(conversation.id, { query: '', limit: 10 })).toEqual({ hits: [], hasMore: false });
+    expect(store.searchMessages(conversation.id, { query: '缺失', limit: 10 })).toEqual({ hits: [], hasMore: false });
+    // LIKE wildcards are literal, and non-ASCII letters stay case-sensitive (SQLite lower() is ASCII-only).
+    expect(store.searchMessages(conversation.id, { query: '%', limit: 10 }).hits).toEqual([]);
+    const umlaut = store.appendMessage({ conversationId: conversation.id, role: 'user', content: 'Ärger' });
+    expect(store.searchMessages(conversation.id, { query: 'ärger', limit: 10 }).hits).toEqual([]);
+    expect(store.searchMessages(conversation.id, { query: 'Ärger', limit: 10 }).hits).toEqual([umlaut]);
+    // The legacy full read is untouched.
+    expect(store.listMessages(conversation.id)).toHaveLength(5);
+  });
+});
