@@ -90,7 +90,7 @@
 | P4-48 | 6.14 两套定时边界澄清（`ScheduledPromptRunner` vs `CronOrgScheduler`） | done | p3 | self | 已随 PR #285 合入 main（merge `7019d11`，main CI run `51808265610` 9/9 全绿）；本机 8787 已重启（PID 39454→99144）验证 | 设计稿 §9.16 边界表（入口/存储/触发/触发后/结果面/幂等键/活库现状：`org_goals` 0 行、`scheduled_prompts` 1 行）；`/scheduled` 导语补 zh+en 边界说明（不写对方路由字面量，避免被 operator-surface-coverage 误判）；两调度器头注释互指 §9.16；handoff P4-01 历史段补后注（P4-03 已改成 prompt 不建卡）；`scheduled-trigger-console.test.ts` +1 边界用例；无新路由（240）、无迁移、无新 env | 2026-12-25 |
 | P4-49 | 6.15 员工技能目录读面 + 监督台员工表单技能选择器 | done | p2 | self | 已随 PR #286 合入 main（merge `6c1f9da`，main CI run `51821935545` 9/9 全绿）；本机 8787 已重启（PID 99144→11934）验证 | 新 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂；只回 id/name/description/version/tags/status，不吐 instructions/sourceDir）；`orgFormDialog` 新增 `type:'checks'` 复选组（自定义 value getter/setter、locked 选项、hint），员工表单技能由逗号文本换成目录勾选（活跃可选；已有目录外/已弃用 id 带后缀保留；目录为空退化文本框并提示）；`loadOrg` 并行拉目录；新 `tests/org-skill-catalog.test.ts` 3 例；路由普查 240→241（11 公开 + 230 bearer），组织 API v1 25→26；无迁移、无新 env | 2026-12-25 |
 | P4-50 | 6.16 聊天消息游标分页（store + HTTP + 监督台「加载更早」） | done | p2 | self | 已随 PR #287 合入 main（merge `0c55116`，main CI run `51912155920` 9/9 全绿）；本机 8787 已重启（PID 11934→98361）验证 | `ChatStore.listMessagesPage` + `GET /api/v1/chat/conversations/:id`/`/:id/messages` 支持 `limit`(1–100)/`before` 游标（不传保持旧全量语义），监督台 `?limit=50` + 「加载更早消息」按钮；+5 测；无新路由（241）/无迁移/无新 env | 2026-12-26 |
-| P4-51 | 6.17 会话内消息搜索（store + HTTP + 监督台） | planned | p2 | self | PR #288 已开、CI 18/18 绿（CLEAN）；**等 operator 授权合并 main**（合并前 dev 冻结，回填提交留本地不 push） | `ChatStore.searchMessages`（Memory + SQLite 同契约，SQLite 用 `instr(lower(content), lower(?))` 使 `%`/`_` 按字面匹配）；新 `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`（`zeus:chat:read`；q 1–200 字符、limit 1–100 默认 20；只回 snippet + matchCount，400 `CHAT_MESSAGE_SEARCH_INVALID` / 404 `CONVERSATION_NOT_FOUND`）；监督台搜索框 + 命中面板 + 点击回溯游标并高亮；+8 测；路由普查 241→242（11 公开 + 231 bearer），办公室对话 14→15；无迁移 / 无新 env | 2026-12-26 |
+| P4-51 | 6.17 会话内消息搜索（store + HTTP + 监督台） | done | p2 | self | 已随 PR #288 合入 main（merge `89cfcef`，main CI run `51916004906` 9/9 全绿）；本机 8787 已重启（PID 98361→70323）验证 | `ChatStore.searchMessages`（Memory + SQLite 同契约，SQLite 用 `instr(lower(content), lower(?))` 使 `%`/`_` 按字面匹配）；新 `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`（`zeus:chat:read`；q 1–200 字符、limit 1–100 默认 20；只回 snippet + matchCount，400 `CHAT_MESSAGE_SEARCH_INVALID` / 404 `CONVERSATION_NOT_FOUND`）；监督台搜索框 + 命中面板 + 点击回溯游标并高亮；+8 测；路由普查 241→242（11 公开 + 231 bearer），办公室对话 14→15；无迁移 / 无新 env | 2026-12-26 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -189,7 +189,7 @@
 
 
 
-## 2026-12-26 6.17 会话内消息搜索（P4-51，已落码与门禁完成，待开 PR / 合并 / 重启）
+## 2026-12-26 6.17 会话内消息搜索（P4-51，已随 PR #288 合入 main 并验证）
 
 - **起点**：6.16 的分页只解决首屏重量，会话内仍无法定位某句话；上一轮候选清单把 chat 搜索列为 6.17。
 - **改了什么**：
@@ -203,7 +203,9 @@
   - 文档：`docs/iteration/2026-12-26-chat-message-search.md` 新增；feature-inventory v1.32（路由 241→242、办公室对话 14→15）；docs/README、README、pre-launch-checklist 基线同步 4087/372；handoff 顺手把 P3-06 按既有决策（冻结，不删不迁；6.12 起默认不装配）销项为 done。
 - **没做**：Chat 导出仍留候选；无迁移、无新 env、无 export 变更。
 - **验证**：全量 372 文件 / 4087 项绿（+8）；lint 0 errors / 1394 warnings；`npm run typecheck`、`npm run build` 通过；真实 Fastify 路由 3 例绿；`doc-consistency` 与 `doc:anchors` 随本批文档复跑。
-- **提交 / 发布**：代码与文档分原子提交（`7d1638a feat(chat): search messages within a conversation`、`06db648 docs: record 6.17 chat message search`）并 push `dev`；`dev → main` PR [#288](https://github.com/bayernjf/zeus/pull/288) CI 18/18 全绿、mergeStateStatus CLEAN；按承诺停下等 operator 授权合并 main（合并、备份、重启与文档回填另记）。
+- **提交**：`7d1638a feat(chat): search messages within a conversation`、`06db648 docs: record 6.17 chat message search`。
+- **合并**：operator 授权后，`dev → main` PR [#288](https://github.com/bayernjf/zeus/pull/288) 用 merge commit `89cfcef` 合入（2026-12-26T07:32:28Z）；PR CI 18/18 pass；main CI run [51916004906](https://github.com/bayernjf/zeus/actions/runs/51916004906) 9/9 success。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.17-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 98361 → 70323）→ `/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/supervisor` HTML 含 `chatSearchInput` / `chatSearchResults` / `chat-search-hit` / `jump-target` 与 `messages/search`；带令牌实测搜索接口 200（响应 `{ query, results, hasMore }`）、已有会话空 `q` 与 `limit=101` 均 400 `CHAT_MESSAGE_SEARCH_INVALID`、非法会话 404、匿名搜索 401、6.16 分页 `?limit=1` 仍 200；启动日志 `listening`、无新 error/warn。
 
 ## 2026-12-26 6.16 聊天消息游标分页（P4-50，已随 PR #287 合入 main 并验证）
 
@@ -1809,7 +1811,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-26 | **6.17 会话内消息搜索（P4-51）**：`ChatStore.searchMessages`（Memory + SQLite 同契约，`instr(lower(...), lower(...))` 字面匹配）；新 `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`（`zeus:chat:read`，只回 snippet + matchCount，hasMore，400/404 错误码）；监督台会话内搜索框 + 命中面板 + 点击命中回溯游标并高亮；+8 测（store ×2、chat-v1 ×2、layout ×1、真实 Fastify 路由 ×3）；路由 241→242（11 公开 + 231 bearer），办公室对话 14→15；无迁移 / 无新 env |
+| 2026-12-26 | **6.17 会话内消息搜索（P4-51）**：`ChatStore.searchMessages`（Memory + SQLite 同契约，`instr(lower(...), lower(...))` 字面匹配）；新 `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`（`zeus:chat:read`，只回 snippet + matchCount，hasMore，400/404 错误码）；监督台会话内搜索框 + 命中面板 + 点击命中回溯游标并高亮；+8 测（store ×2、chat-v1 ×2、layout ×1、真实 Fastify 路由 ×3）；路由 241→242（11 公开 + 231 bearer），办公室对话 14→15；无迁移 / 无新 env；operator 授权后 PR #288 以 merge commit `89cfcef` 合入 main（PR CI 18/18、main CI `51916004906` 9/9），8787 重启 PID 98361→70323，备份 `zeus-pre-6.17-merge-20261226.sqlite/.env` |
 | 2026-12-26 | **6.16 聊天消息游标分页（P4-50）**：`ChatStore.listMessagesPage` + SQLite `(created_at, rowid)` 稳定倒序游标 + 内存同契约；`GET /api/v1/chat/conversations/:id` 与 `/:id/messages` 支持 `limit`(1–100)/`before`（不传保持旧全量语义，分页带 `nextBefore`/`hasMore`，非法 400）；监督台 `?limit=50` + 消息区顶部「加载更早消息」合并翻页；+5 测；无新路由 / 无迁移 / 无新 env；全量 371 文件 / 4079 项绿（活基线同步）；迭代记录 `docs/iteration/2026-12-26-chat-message-pagination.md`；PR #287 合并 `0c55116`（PR CI 18/18、main CI `51912155920` 9/9），8787 重启 PID 11934→98361 |
 | 2026-12-25 | **6.15 员工技能目录读面 + 监督台员工表单技能选择器（P4-49）**：新 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂；不吐 instructions）；监督台 `orgFormDialog` 新增 `checks` 复选组，员工表单技能从逗号文本换成目录勾选（目录外/已弃用 id 带后缀保留，目录为空退化文本框并提示）；`loadOrg` 并行拉目录；+3 测；路由普查 240→241（11 公开 + 230 bearer）、组织 API v1 25→26；全量 371 文件 / 4074 项绿（活基线 4074/371 同步）；迭代记录 `docs/iteration/2026-12-25-skill-catalog-picker.md`；PR #286 合并 `6c1f9da`（PR CI 18/18、main CI `51821935545` 9/9），8787 重启 PID 99144→11934 |
 | 2026-12-25 | **6.14 两套定时边界澄清（P4-48）**：设计稿 §9.16 对比 `ScheduledPromptRunner`（/scheduled，直接出答案不过门）vs `CronOrgScheduler`（`org_goals` 仅 API、建 org task 走派单与门禁；活库 0 行）；`/scheduled` 导语补边界说明（zh+en，不写路由字面量）；两调度器头注释互指；P4-01 历史段补后注；+1 边界用例；无新路由 / 无迁移 / 无 env；全量 370 文件 / 4071 项绿（活基线 4071/370 同步）；迭代记录 `docs/iteration/2026-12-25-scheduler-semantics.md`；PR #285 合并 `7019d11`（PR CI 18/18、main CI `51808265610` 9/9），8787 重启 PID 39454→99144 |
