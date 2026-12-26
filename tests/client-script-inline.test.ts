@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { ESLint } from 'eslint';
-import { readInlineClientScript } from '../src/http/client-script.js';
+import {
+  readInlineClientScript,
+  stripInlineClientScriptWrapper,
+} from '../src/http/client-script.js';
 import { SCHEDULED_PAGE_HTML } from '../src/http/scheduled-page.js';
 import { BOARD_PAGE_HTML } from '../src/http/board-page.js';
 import { readSupervisorHtml } from '../src/http/supervisor-page.js';
@@ -26,6 +30,21 @@ describe('inline client script embedding', () => {
     const supervisorHtml = readSupervisorHtml();
     expect(supervisorHtml.split('<script>')).toHaveLength(2);
     expect(supervisorHtml).toContain(supervisorScript);
+  });
+
+  it('strips the tsc module epilogue so built inline scripts stay classic scripts', () => {
+    expect(
+      stripInlineClientScriptWrapper('(function () {})();\nexport {};\n//# sourceMappingURL=supervisor.js.map'),
+    ).toBe('(function () {})();');
+    expect(stripInlineClientScriptWrapper('// @ts-check\n(function () {})();\n')).toBe(
+      '(function () {})();\n',
+    );
+    for (const name of ['scheduled', 'board', 'supervisor'] as const) {
+      const script = readInlineClientScript(name);
+      expect(() => new vm.Script(script)).not.toThrow();
+      expect(script).not.toMatch(/(^|\n)\s*export\s*\{/);
+      expect(script).not.toContain('sourceMappingURL=');
+    }
   });
 
   it('keeps the checked client module free of ts-nocheck and compiles from source', () => {

@@ -776,13 +776,13 @@ function renderTable(tasks) {
 var rows = sortedTableTasks(tasks).map(function (task) {
       var repo = repoOf(task);
       return '<tr tabindex="0" role="button" data-id="' + esc(task.id) + '">'
-        + '<td class="mono">' + esc(task.id) + '</td>'
-        + '<td>' + esc(colLabel(task.status)) + '</td>'
-        + '<td class="tt-title">' + esc(displayTitle(task.title)) + '</td>'
-        + '<td>' + esc(task.assignee ? shortAssignee(task.assignee) : '—') + '</td>'
-        + '<td>' + esc(runtimeOf(task) || '—') + '</td>'
-        + '<td class="tt-meta">' + esc(repo ? shortRepo(repo) : '—') + '</td>'
-        + '<td class="tt-meta">' + esc(fmtShort(task.updatedAt)) + '</td>'
+        + '<td class="mono" data-label="' + esc(T('ID', 'ID')) + '">' + esc(task.id) + '</td>'
+        + '<td data-label="' + esc(T('状态', 'Status')) + '">' + esc(colLabel(task.status)) + '</td>'
+        + '<td class="tt-title" data-label="' + esc(T('标题', 'Title')) + '">' + esc(displayTitle(task.title)) + '</td>'
+        + '<td data-label="' + esc(T('负责人', 'Assignee')) + '">' + esc(task.assignee ? shortAssignee(task.assignee) : '—') + '</td>'
+        + '<td data-label="' + esc(T('运行时', 'Runtime')) + '">' + esc(runtimeOf(task) || '—') + '</td>'
+        + '<td class="tt-meta" data-label="' + esc(T('仓库', 'Repository')) + '">' + esc(repo ? shortRepo(repo) : '—') + '</td>'
+        + '<td class="tt-meta" data-label="' + esc(T('更新', 'Updated')) + '">' + esc(fmtShort(task.updatedAt)) + '</td>'
         + '</tr>';
     }).join('');
     wrap.innerHTML = '<table class="task-table">' + tableHeadHtml() + '<tbody>' + rows + '</tbody></table>';
@@ -953,7 +953,10 @@ function applyViewMode(mode, silent) {
     try {
       var savedMode = localStorage.getItem('zeus_board_view');
       if (savedMode === 'table' || savedMode === 'board') state.viewMode = savedMode;
-    } catch (e) { /* private mode */ }
+      else if (embedded && window.innerWidth <= 640) state.viewMode = 'table';
+    } catch (e) {
+      if (embedded && window.innerWidth <= 640) state.viewMode = 'table';
+    }
     state.savedFilters = loadSavedFilters();
     loadSort();
     applyViewMode(state.viewMode, true);

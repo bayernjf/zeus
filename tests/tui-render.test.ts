@@ -101,7 +101,7 @@ const snapshot: DeckSnapshot = {
 describe('TUI pure render', () => {
   it('renders roster status labels, escalation kinds and metric counts', () => {
     const out = renderDeck({ snapshot, t, palette, updatedAt: '00:00:00' });
-    expect(out).toContain('Zeus 监督台');
+    expect(out).toContain('Zeus');
     expect(out).toContain('pr-helper');
     expect(out).toContain('deployment-health');
     expect(out).toContain('已吊销');

@@ -380,7 +380,7 @@ export const BOARD_PAGE_STYLE = `  * { box-sizing: border-box; }
   @media (max-width: 640px) {
     .board { grid-template-columns: repeat(6, minmax(240px, 82vw)); padding: 12px 12px 22px; scroll-padding-inline: 12px; }
     body.embedded .top { padding: 8px 10px; }
-    .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "org new" "search toggle" "filters filters" "view saved"; gap: 6px; width: 100%; }
+    .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "org new" "search toggle" "view saved" "filters filters"; gap: 6px; width: 100%; }
     body.embedded .tools { display: grid; width: 100%; }
     #org-select { grid-area: org; width: 100% !important; min-width: 0; }
     #new-btn { grid-area: new; min-height: 44px; white-space: nowrap; padding: 8px 12px; }
@@ -399,9 +399,17 @@ export const BOARD_PAGE_STYLE = `  * { box-sizing: border-box; }
     .assignee-option { min-height: 40px; }
     .modal { padding: 16px; }
     .detail-tabs { overflow-x: auto; }
-    .task-table-wrap { padding: 12px; }
-    .task-table td { padding: 12px 10px; }
-    .task-table tbody tr { min-height: 44px; }
+    .task-table-wrap { padding: 12px; overflow: visible; }
+    .task-table { min-width: 0; width: 100%; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+    .task-table thead { display: none; }
+    .task-table tbody, .task-table tr, .task-table td { display: block; }
+    .task-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; min-height: 44px; margin-bottom: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .task-table td { padding: 0; border: 0; white-space: normal !important; word-break: normal; overflow-wrap: anywhere; }
+    .task-table td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--sans); font-size: 12px; letter-spacing: .04em; color: var(--text-3); }
+    .task-table td.tt-title { grid-column: 1 / -1; order: -1; min-width: 0; font-size: 15px; font-weight: 650; line-height: 1.4; }
+    .task-table td.tt-title::before { display: none; }
+    .task-table td.empty-row { grid-column: 1 / -1; padding: 24px 12px; text-align: center; color: var(--text-3); }
+    .task-table td.empty-row::before { display: none; }
     .field label.check-field { min-height: 44px; align-items: center; }
     .field label.check-field input { margin-top: 0; width: 18px; height: 18px; }
   }

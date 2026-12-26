@@ -367,7 +367,7 @@ describe('supervisor copy describes the actions the page actually has', () => {
     const pageVersion = HTML.match(/side-foot">v(\d+\.\d+)/);
     expect(pageVersion, 'the page no longer prints its own version - the check would pass by finding nothing').not.toBeNull();
     const inventory = readFileSync('docs/feature-inventory.md', 'utf8');
-    const claimed = [...inventory.matchAll(/Web 监督台（方案 A v(\d+\.\d+)）/g)].map(m => m[1]!);
+    const claimed = [...inventory.matchAll(/Zeus Web 界面（方案 A v(\d+\.\d+)）/g)].map(m => m[1]!);
     expect(claimed.length, 'the inventory no longer states the page version in one place').toBe(1);
     expect(claimed[0], `page says v${pageVersion![1]}, inventory says v${claimed[0]}`).toBe(pageVersion![1]!);
   });

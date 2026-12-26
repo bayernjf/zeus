@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Zeus 监督台</title>
+<title>Zeus</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f1419'/%3E%3Cpath d='M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z' fill='none' stroke='%23e2a336' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='11.5' r='2' fill='%23e2a336'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/zeus-tokens.css">
 <style>
@@ -36,7 +36,7 @@
   .main { padding: 18px 22px 40px; max-width: 1480px; width: 100%; min-width: 0; }
   .chat-mode .main { padding: 0; max-width: none; }
   .chat-mode .topbar { display: none; }
-  .topbar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+  .topbar { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
   .topbar h1 { font-size: 17px; margin: 0; font-weight: 650; }
   .conn { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--text-2); padding: 3px 10px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
   .conn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
@@ -44,6 +44,8 @@
   .conn.bad .dot { background: var(--bad); }
   .topbar .spacer { flex: 1; }
   .topbar [hidden] { display: none; }
+  .topbar-actions { display: flex; align-items: center; gap: 10px; }
+  .topbar-more, .topbar-menu { display: none; }
   .host-sched-org { width: auto; max-width: 200px; }
   .host-sched-new { white-space: nowrap; }
   .btn { font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--control-border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
@@ -307,9 +309,12 @@
   .chat-sidebar-head { display: flex; align-items: center; gap: 8px; padding: 17px 16px 10px; }
   .chat-sidebar-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
   .chat-sidebar-head .hint { margin-left: auto; }
-  .chat-new-icon { width: 32px; height: 32px; padding: 0; border: 1px solid var(--control-border); border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
-  .chat-search { margin: 0 14px 10px; }
-  .chat-search input { width: 100%; padding: 7px 10px; font-size: 12.5px; }
+  .chat-new-icon { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; min-width: 32px; height: 32px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; }
+  .chat-new-label { white-space: nowrap; }
+  .chat-head-tools { display: none; }
+  .feature-menu-mobile-actions { display: none; }
+  .chat-sidebar-search { margin: 0 14px 10px; }
+  .chat-sidebar-search input { width: 100%; padding: 7px 10px; font-size: 12.5px; }
   .chat-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 14px; }
   .chat-section-title { display: flex; align-items: center; gap: 6px; padding: 10px 6px 7px; color: var(--text-3); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
   .chat-section-title .count { margin-left: auto; font-family: var(--mono); letter-spacing: 0; }
@@ -552,14 +557,111 @@
     .dlg .dlg-input { min-height: 44px; font-size: 16px; }
     .audit-filter select, .audit-filter input { font-size: 16px; }
   }
+  @media (max-width: 760px) {
+    /* Chat message search sits above a narrow phone viewport: keep its
+       controls single-line so two-character labels do not wrap vertically. */
+    .main .chat-search-bar .btn { white-space: nowrap; flex: 0 0 auto; padding: 8px 10px; }
+    .chat-search-bar { gap: 6px; }
+    .chat-sidebar-search input { min-height: 44px; font-size: 16px; }
+  }
+  .decl-form.advanced-panel { margin: 0; border: 0; border-top: 1px solid var(--line-soft); border-radius: 0; background: transparent; }
+  .decl-form.advanced-panel > summary { padding: 0; margin: 0 0 6px; font-size: 13px; }
+  .decl-form.advanced-panel > summary .hint { font-size: 12px; }
+
+  /* ===== Mobile polish: compact chrome, bottom sheet navigation, and readable forms ===== */
+  @media (max-width: 760px) {
+    .main { padding: 10px 12px calc(82px + env(safe-area-inset-bottom)); }
+    .topbar { min-height: 44px; margin-bottom: 12px; gap: 8px; flex-wrap: nowrap; }
+    .topbar h1 { font-size: 20px; font-weight: 700; letter-spacing: .01em; }
+    .topbar .conn { padding: 0; border: 0; background: transparent; width: 10px; height: 10px; flex: none; }
+    .topbar .conn #connText { display: none; }
+    .topbar .conn .dot { width: 8px; height: 8px; }
+    .topbar-actions { display: none; }
+    .topbar-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; flex: none; font-size: 20px; line-height: 1; border-radius: 12px; }
+    .topbar-menu { display: block; position: absolute; right: 0; top: calc(100% + 6px); z-index: 65; min-width: 184px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 12px 32px var(--shadow); }
+    .topbar-menu[hidden] { display: none; }
+    .topbar-menu-item { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 14px; }
+    .topbar-menu-item:hover, .topbar-menu-item:focus-visible { background: var(--panel-2); }
+    .scheduled-mode .topbar h1 { font-size: 18px; max-width: none; }
+    .scheduled-mode .host-sched-org { min-width: 0; max-width: none; }
+    .scheduled-mode .host-sched-new { padding: 6px 10px; }
+
+    .panel { border-color: var(--line-soft); border-radius: 12px; }
+    .panel h2 { padding: 12px 14px; font-size: 13px; letter-spacing: .02em; }
+    .panel h2 .hint, .advanced-panel > summary .hint { display: none; }
+    .panel .body { padding: 12px 14px; }
+    .advanced-panel > summary, .decl-form.advanced-panel > summary { min-height: 44px; display: flex; align-items: center; padding: 8px 14px; cursor: pointer; }
+    .decl-form.advanced-panel { padding: 0; }
+    .decl-form.advanced-panel > summary { margin: 0; }
+    .decl-form.advanced-panel[open] > summary { border-bottom: 1px solid var(--line-soft); }
+    .decl-form.advanced-panel > :not(summary) { padding-left: 14px; padding-right: 14px; }
+    .decl-form.advanced-panel > summary + * { margin-top: 10px; }
+    .decl-form.advanced-panel > .btn { margin: 0 14px 12px; width: calc(100% - 28px); }
+    .advanced-panel > .panel > .body { padding-top: 10px; }
+    .audit-filter .af-count { flex: 0 0 auto; margin-left: auto; }
+    .org-write-hint { display: none; }
+    .org-card-title .hint { display: none; }
+    #btnMeetingsRefresh, #btnEvalsRefresh, #btnMemoryRefresh { display: none; }
+    .main input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), .main select, .main textarea, .main .btn { border-radius: 10px; }
+
+    /* Bottom navigation: four primary destinations + More, with labels. */
+    .side { height: calc(62px + env(safe-area-inset-bottom)); padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); justify-content: space-around; overflow: visible; gap: 2px; }
+    .rail-item { flex: 1 1 0; width: auto; min-width: 0; max-width: 72px; height: 50px; flex-direction: column; gap: 2px; border-radius: 10px; }
+    .rail-item svg { width: 20px; height: 20px; }
+    .rail-item .rail-label { position: static; display: block; opacity: 1; transform: none; padding: 0; border: 0; background: none; box-shadow: none; font-size: 12px; line-height: 1.1; color: currentColor; }
+    .rail-item.active { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); color: var(--text); }
+    #btnTheme, #btnLang, #btnAccount, .rail-spacer, .rail-divider, .brand { display: none; }
+    .chat-mode .main { padding: 0; }
+    .chat-workspace { height: calc(100dvh - 62px - env(safe-area-inset-bottom)); }
+    body.chat-thread-open nav.side { display: none; }
+    body.chat-thread-open .chat-workspace { height: 100dvh; }
+    body.chat-thread-open .chat-compose { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+
+    /* Feature menu as a bottom sheet. */
+    .feature-menu-mask { padding: 0; align-items: flex-end; }
+    .feature-menu { width: 100%; max-width: none; max-height: 86dvh; border-radius: 16px 16px 0 0; border-bottom: 0; }
+    .feature-menu-head { padding: 12px 16px; }
+    .feature-menu-body { padding: 12px 16px 16px; gap: 12px; }
+    .feature-menu-group .nav-item { min-height: 48px; border-radius: 10px; padding: 10px 12px; }
+    .feature-menu-mobile-actions { display: flex; gap: 8px; padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line-soft); }
+    .feature-menu-mobile-actions .btn { flex: 1 1 0; min-height: 44px; }
+
+    /* Chat list + compact thread header. */
+    .chat-sidebar-head { padding: 14px 14px 10px; }
+    .chat-sidebar-head h2 { font-size: 20px; margin-right: auto; }
+    .chat-sidebar-head .hint { display: none; }
+    .chat-new-icon { width: auto; min-width: 44px; height: 40px; padding: 0 12px; gap: 4px; font-size: 13px; }
+    .chat-sidebar-search { margin: 0 12px 10px; }
+    .chat-history .empty { margin: 10px 4px; padding: 18px 12px; border: 1px dashed var(--line); border-radius: 12px; background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
+    .chat-head { padding: 8px 10px; gap: 6px; flex-wrap: nowrap; align-items: center; }
+    .chat-head-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+    .chat-head-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); }
+    .chat-head-icon svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .chat-identity { flex: 1 1 auto; min-width: 0; gap: 8px; }
+    .chat-avatar { width: 34px; height: 34px; }
+    .chat-head-actions { display: none; }
+    body.chat-options-open .chat-head { flex-wrap: wrap; }
+    body.chat-options-open .chat-head-actions { display: flex; flex-basis: 100%; width: 100%; flex-direction: column; align-items: stretch; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+    body.chat-options-open .chat-workspace-chip { width: 100%; max-width: none; min-height: 44px; justify-content: center; }
+    body.chat-options-open #chatRuntimeSel { width: 100%; min-width: 0; flex: none; }
+    body.chat-options-open .chat-config-link { display: block; text-align: center; padding: 4px; }
+    .chat-search-bar { display: none; padding: 6px 10px; }
+    body.chat-search-open .chat-search-bar { display: flex; }
+    .chat-back { width: 40px; height: 40px; border-radius: 12px; }
+    .chat-msg { max-width: 94%; }
+    .chat-log { padding: 14px 12px 18px; }
+    .chat-compose { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+    .chat-compose-status:empty { display: none; }
+  }
+
 </style>
 </head>
-<body>
+<body class="chat-mode">
 <div class="app">
   <nav class="side" aria-label="主导航">
     <div class="brand" title="Zeus">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="none" stroke="#232d3a"/><path d="M12 4l5 3.5v5c0 3.6-2.2 6.3-5 7.5-2.8-1.2-5-3.9-5-7.5v-5L12 4z" fill="none" stroke="#e2a336" stroke-width="1.6"/><circle cx="12" cy="11.5" r="2" fill="#e2a336"/></svg>
-      <span data-i18n="app.brand">Zeus 监督台</span>
+      <span data-i18n="app.brand">Zeus</span>
     </div>
     <a class="rail-item" data-view="chat" href="#/chat" data-i18n-title="nav.chat" data-i18n-aria="nav.chat" aria-label="对话">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.7 9.7 0 0 1-4-.9L3 21l1.8-4.6A8.2 8.2 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5Z"/></svg>
@@ -595,7 +697,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
       <span class="rail-label" data-i18n="nav.account">账号</span>
     </button>
-    <div class="side-foot">v1.23 · <span data-i18n="app.tagline">监控 · 裁决 · 授权 · 组织 · 连接器驱动</span></div>
+    <div class="side-foot">v1.23 · <span data-i18n="app.tagline">对话 · 看板 · 定时任务 · 监控 · 裁决 · 组织 · 审计</span></div>
   </nav>
 
   <div class="feature-menu-mask" id="featureMenu" hidden>
@@ -626,6 +728,10 @@
           <a class="nav-item" data-view="connect" href="#/connect"><span data-i18n="nav.connect">连接</span></a>
         </section>
       </div>
+      <div class="feature-menu-mobile-actions">
+        <button type="button" class="btn" data-menu-action="theme" data-i18n="nav.theme">主题</button>
+        <button type="button" class="btn" data-menu-action="lang" data-i18n="nav.language">语言</button>
+      </div>
     </div>
   </div>
 
@@ -648,8 +754,15 @@
       <span class="spacer"></span>
       <select id="hostScheduledOrg" class="host-sched-org" hidden data-i18n-aria="sched.org" aria-label="切换组织"></select>
       <button class="btn primary host-sched-new" id="hostScheduledNew" hidden data-i18n="sched.newTask">＋ 新建任务</button>
-      <button class="btn" id="btnRefresh" data-i18n="top.refresh">刷新</button>
-      <button class="btn" id="btnPoll">轮询：开</button>
+      <div class="topbar-actions">
+        <button class="btn" id="btnRefresh" data-i18n="top.refresh">刷新</button>
+        <button class="btn" id="btnPoll" data-poll-toggle>轮询：开</button>
+      </div>
+      <button class="btn topbar-more" id="btnTopbarMore" type="button" data-i18n-aria="top.more" data-i18n-title="top.more" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">⋯</button>
+      <div class="topbar-menu" id="topbarMenu" role="menu" hidden>
+        <button type="button" class="topbar-menu-item" id="mRefresh" role="menuitem" data-i18n="top.refresh">刷新</button>
+        <button type="button" class="topbar-menu-item" id="mPoll" role="menuitem" data-poll-toggle>轮询：开</button>
+      </div>
     </div>
 
     <!-- ===== 视图：监控 ===== -->
@@ -659,9 +772,9 @@
     <section id="view-board" hidden>
       <iframe id="boardFrame" title="Apollo 看板" style="width:100%;height:calc(100vh - 130px);min-height:560px;border:0;display:block"></iframe>
     </section>
-    <section id="view-monitor">
+    <section id="view-monitor" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="recog.title">意图识别</span> <span class="hint">POST /api/intents/recognize · <span data-i18n="recog.hint">E2.6 仅识别不派发</span></span></h2>
+        <h2><span data-i18n="recog.title">意图识别</span> <span class="hint">POST /api/intents/recognize · <span data-i18n="recog.hint">仅识别不派发</span></span></h2>
         <div class="body">
           <div class="form">
             <div class="row inline">
@@ -682,40 +795,42 @@
           </div>
         </div>
       </div>
-      <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="dispatch.title">派发意图</span> <span class="hint">POST /api/intents</span></h2>
-        <div class="body">
-          <div class="form">
-            <div class="row inline">
-              <div class="row">
-                <label for="dSkill" data-i18n="common.skill">技能</label>
-                <select id="dSkill"></select>
+      <details class="advanced-panel mobile-fold" open style="margin-bottom:14px">
+        <summary><span data-i18n="dispatch.title">派发意图</span><span class="hint">POST /api/intents</span></summary>
+        <div class="panel">
+          <div class="body">
+            <div class="form">
+              <div class="row inline">
+                <div class="row">
+                  <label for="dSkill" data-i18n="common.skill">技能</label>
+                  <select id="dSkill"></select>
+                </div>
+                <div class="row">
+                  <label for="dDataDomain" data-i18n="common.dataDomain">数据域</label>
+                  <select id="dDataDomain"><option value="personal">personal</option><option value="enterprise">enterprise</option></select>
+                </div>
+              </div>
+              <div class="row inline">
+                <div class="row">
+                  <label for="dExecutors" data-i18n="dispatch.executors">主体（逗号分隔，可选，缺省自动选靶）</label>
+                  <input id="dExecutors" autocomplete="off" data-i18n-ph="dispatch.executorsPh" placeholder="如 a1, a2">
+                </div>
+                <div class="row">
+                  <label for="dMode" data-i18n="common.mode">模式</label>
+                  <select id="dMode"><option value="plan" data-i18n="dispatch.modePlan">plan（默认）</option><option value="execute" data-i18n="dispatch.modeExecute">execute（需执行授权票据）</option></select>
+                </div>
               </div>
               <div class="row">
-                <label for="dDataDomain" data-i18n="common.dataDomain">数据域</label>
-                <select id="dDataDomain"><option value="personal">personal</option><option value="enterprise">enterprise</option></select>
+                <label for="dParams" data-i18n="dispatch.params">参数（JSON，可选）</label>
+                <textarea id="dParams" rows="3" autocomplete="off" placeholder='{"query": "…"}'></textarea>
               </div>
-            </div>
-            <div class="row inline">
-              <div class="row">
-                <label for="dExecutors" data-i18n="dispatch.executors">主体（逗号分隔，可选，缺省自动选靶）</label>
-                <input id="dExecutors" autocomplete="off" data-i18n-ph="dispatch.executorsPh" placeholder="如 a1, a2">
+              <div class="actions">
+                <button class="btn primary" id="btnDispatch" data-i18n="dispatch.run">派发</button>
               </div>
-              <div class="row">
-                <label for="dMode" data-i18n="common.mode">模式</label>
-                <select id="dMode"><option value="plan" data-i18n="dispatch.modePlan">plan（默认）</option><option value="execute" data-i18n="dispatch.modeExecute">execute（需执行授权票据）</option></select>
-              </div>
-            </div>
-            <div class="row">
-              <label for="dParams" data-i18n="dispatch.params">参数（JSON，可选）</label>
-              <textarea id="dParams" rows="3" autocomplete="off" placeholder='{"query": "…"}'></textarea>
-            </div>
-            <div class="actions">
-              <button class="btn primary" id="btnDispatch" data-i18n="dispatch.run">派发</button>
             </div>
           </div>
         </div>
-      </div>
+      </details>
       <div class="grid">
         <div class="panel">
           <h2><span data-i18n="state.title">内核状态</span> <span class="hint">/api/state</span></h2>
@@ -760,15 +875,14 @@
 
 
     <!-- ===== 视图：对话（T0-M10a a5 布局 V1） ===== -->
-    <section id="view-chat" hidden>
+    <section id="view-chat">
       <div class="chat-workspace">
         <aside class="chat-sidebar">
           <div class="chat-sidebar-head">
             <h2 data-i18n="chat.title">对话</h2>
-            <span class="hint" id="chatEmployeeCount"></span>
-            <button class="chat-new-icon" id="chatNew" type="button" data-i18n-title="chat.new" data-i18n-aria="chat.new" aria-label="新对话" title="新对话">＋</button>
+            <button class="chat-new-icon" id="chatNew" type="button" data-i18n-title="chat.new" data-i18n-aria="chat.new" aria-label="新对话" title="新对话"><span aria-hidden="true">＋</span><span class="chat-new-label" data-i18n="chat.new">新对话</span></button>
           </div>
-          <div class="chat-search">
+          <div class="chat-sidebar-search">
             <input id="chatSearch" type="search" autocomplete="off" data-i18n-ph="chat.search" data-i18n-aria="chat.search" placeholder="搜索员工或会话…" aria-label="搜索员工或会话">
           </div>
           <div class="chat-sidebar-scroll">
@@ -791,6 +905,10 @@
                 <div class="chat-name-line"><strong id="chatWho">—</strong><span class="chat-presence" id="chatEmployeeState" aria-hidden="true"></span></div>
                 <div class="chat-subline"><span id="chatEmployeeRole"></span><span class="sep">·</span><span id="chatEmployeeTeam"></span><span class="sep sep-runtime">·</span><span id="chatRuntime"></span><span id="chatFallback" class="hint"></span></div>
               </div>
+            </div>
+            <div class="chat-head-tools">
+              <button type="button" class="chat-head-icon" id="chatSearchToggle" data-i18n-aria="chat.searchToggle" aria-label="搜索消息" title="搜索消息"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
+              <button type="button" class="chat-head-icon" id="chatOptionsToggle" data-i18n-aria="chat.options" aria-label="会话设置" title="会话设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h4M12 12h8"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="10" cy="12" r="2"/></svg></button>
             </div>
             <div class="chat-head-actions">
               <button type="button" class="chat-workspace-chip" id="chatWorkspaceChip" title=""><span id="chatWorkspaceLabel">—</span></button>
@@ -848,8 +966,9 @@
     <!-- ===== 视图：授权 ===== -->
     <section id="view-grants" hidden>
       <div class="grid" style="grid-template-columns: 340px 1fr">
-        <div class="panel">
-          <h2><span data-i18n="grant.title">签发跨域授权</span> <span class="hint">POST /api/domains/grants</span></h2>
+        <details class="advanced-panel mobile-fold" open>
+          <summary><span data-i18n="grant.title">签发跨域授权</span><span class="hint">POST /api/domains/grants</span></summary>
+          <div class="panel">
           <div class="body">
             <div class="form" id="grantForm">
               <div class="row">
@@ -879,15 +998,17 @@
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </details>
         <div class="panel">
           <h2><span data-i18n="grant.active">生效授权</span> <span class="hint" id="grantCount"></span></h2>
           <div class="body" id="grantListBody"></div>
         </div>
       </div>
       <div class="grid" style="grid-template-columns: 340px 1fr; margin-top: 16px">
-        <div class="panel">
-          <h2><span data-i18n="contract.title">签发委托契约</span> <span class="hint">POST /api/delegation-contracts</span></h2>
+        <details class="advanced-panel mobile-fold" open>
+          <summary><span data-i18n="contract.title">签发委托契约</span><span class="hint">POST /api/delegation-contracts</span></summary>
+          <div class="panel">
           <div class="body">
             <div class="form" id="contractForm">
               <div class="row">
@@ -914,15 +1035,17 @@
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </details>
         <div class="panel">
           <h2><span data-i18n="contract.list">委托契约</span> <span class="hint" id="contractCount"></span></h2>
           <div class="body" id="contractListBody"></div>
         </div>
       </div>
       <div class="grid" style="grid-template-columns: 340px 1fr; margin-top: 16px">
-        <div class="panel">
-          <h2><span data-i18n="watch.title">登记无人值守触发器</span> <span class="hint">POST /api/watches</span></h2>
+        <details class="advanced-panel mobile-fold" open>
+          <summary><span data-i18n="watch.title">登记无人值守触发器</span><span class="hint">POST /api/watches</span></summary>
+          <div class="panel">
           <div class="body">
             <div class="form" id="watchForm">
               <div class="row">
@@ -967,18 +1090,19 @@
                 <label for="wDelegation" data-i18n="watch.delegation">execute 委托契约 ID（execute 模式必填）</label>
                 <input id="wDelegation" autocomplete="off" data-i18n-ph="watch.delegationPh" placeholder="delegation contract id">
               </div>
-              <div class="hint" style="margin-top:6px" data-i18n="watch.hint">内核不持定时器：登记后由外部调度器周期 POST /api/watch-tick 驱动。</div>
+              <div class="hint" style="margin-top:6px" data-i18n="watch.hint">内核不持定时器：登记后由外部调度器周期驱动，也可以在这里手动评估一次。</div>
               <div class="actions">
                 <button class="btn primary" id="btnWatch" data-i18n="watch.run">登记触发器</button>
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </details>
         <div class="panel">
           <h2><span data-i18n="watch.list">无人值守触发器</span> <span class="hint" id="watchCount"></span></h2>
           <div class="body" id="watchListBody"></div>
           <div class="actions" style="margin-top:10px">
-            <button class="btn" id="btnWatchTick" data-i18n="watch.tick">立即评估一次（POST /api/watch-tick）</button>
+            <button class="btn" id="btnWatchTick" data-i18n="watch.tick">立即评估一次</button>
           </div>
         </div>
       </div>
@@ -988,7 +1112,7 @@
     <section id="view-org" hidden>
       <div class="panel">
         <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span><span class="h2-actions" style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button><button class="btn small" data-act="org-new-employee" data-i18n="org.newEmployee">＋ 新建员工</button></span></h2>
-        <div class="body" style="padding-bottom:0"><p class="hint" style="margin:0 0 10px" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p></div>
+        <div class="body org-write-hint" style="padding-bottom:0"><p class="hint" style="margin:0 0 10px" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p></div>
         <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <details class="advanced-panel">
@@ -1116,8 +1240,8 @@
           </div>
           <div id="catalogSkillsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
         </div>
-        <div class="decl-form" id="skillRegisterForm">
-          <h3 data-i18n="skill.registerTitle">注册技能（显式规格）</h3>
+        <details class="decl-form advanced-panel mobile-fold" id="skillRegisterForm" open>
+          <summary><span data-i18n="skill.registerTitle">注册技能（显式规格）</span><span class="hint">POST /api/skills</span></summary>
           <p class="hint" data-i18n="skill.registerBody">POST /api/skills：id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。</p>
           <div class="grid2">
             <label for="skId" data-i18n="skill.id">技能 ID</label><input id="skId" autocomplete="off" data-i18n-ph="skill.idPh" placeholder="如 code-review">
@@ -1133,23 +1257,23 @@
             <label for="skOutputs" data-i18n="skill.outputs">outputs（JSON 对象，可选）</label><textarea id="skOutputs" rows="2"></textarea>
           </div>
           <button class="btn primary" id="btnRegisterSkill" data-i18n="skill.register">注册技能</button>
-        </div>
-        <div class="decl-form" id="skillTeamForm">
-          <h3 data-i18n="team.title">解析技能组队</h3>
+        </details>
+        <details class="decl-form advanced-panel mobile-fold" id="skillTeamForm" open>
+          <summary><span data-i18n="team.title">解析技能组队</span><span class="hint">POST /api/skills/team</span></summary>
           <p class="hint" data-i18n="team.body">POST /api/skills/team：输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。</p>
           <div class="grid2">
             <label for="teamSkills" data-i18n="team.skills">必需技能 id（逗号或换行分隔）</label><textarea id="teamSkills" rows="2" data-i18n-ph="team.skillsPh" placeholder="如 code-review, docs"></textarea>
           </div>
           <button class="btn primary" id="btnResolveTeam" data-i18n="team.resolve">解析组队</button>
           <div id="teamResult" class="team-result" hidden></div>
-        </div>
+        </details>
       </div>
       <div class="panel">
         <h2><span data-i18n="catalog.connectorsTitle">连接器（MCP）</span> <span class="hint"><span data-i18n="catalog.connectorsHint">令牌只回显有无，不回显值</span> · <span data-i18n="connector.lifecycleHint">声明 / 握手 / 调用</span></span></h2>
         <div class="body" id="catalogConnectorsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
-        <div class="decl-form">
-          <h3 data-i18n="connector.declareTitle">声明一个 MCP 连接器</h3>
-          <p class="hint" data-i18n="connector.declareBody">监督台只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。</p>
+        <details class="decl-form advanced-panel mobile-fold" id="connectorDeclareForm" open>
+          <summary><span data-i18n="connector.declareTitle">声明一个 MCP 连接器</span><span class="hint">POST /api/connectors</span></summary>
+          <p class="hint" data-i18n="connector.declareBody">这里只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。</p>
           <div class="grid2">
             <label for="cnId" data-i18n="connector.id">连接器 ID</label><input id="cnId" autocomplete="off">
             <label for="cnName" data-i18n="connector.name">名称（可选）</label><input id="cnName" autocomplete="off">
@@ -1160,7 +1284,7 @@
             <label for="cnToken" data-i18n="connector.token">令牌（可选）</label><input id="cnToken" autocomplete="off" type="password">
           </div>
           <button class="btn primary" id="btnDeclareConnector" data-i18n="connector.declare">声明连接器</button>
-        </div>
+        </details>
       </div>
     </section>
 
@@ -1232,8 +1356,9 @@
             <div id="memRecallBody"></div>
           </div>
         </div>
-        <div class="panel">
-          <h2><span data-i18n="mem.replayTitle">按 run 回放</span> <span class="hint">GET /api/memory/replay</span></h2>
+        <details class="advanced-panel mobile-fold" open style="margin-top:0">
+          <summary><span data-i18n="mem.replayTitle">按 run 回放</span><span class="hint">GET /api/memory/replay</span></summary>
+          <div class="panel">
           <div class="body">
             <div class="row inline">
               <div class="row" style="flex:1">
@@ -1247,7 +1372,8 @@
             </div>
             <div id="memReplayBody"></div>
           </div>
-        </div>
+          </div>
+        </details>
       </div>
       <div class="panel" style="margin-bottom:14px">
         <h2><span data-i18n="mem.factsTitle">事实</span> <span class="hint">GET /api/memory/facts · <span data-i18n="mem.factsHint">只经整理产生；含争议态</span></span></h2>
@@ -1257,8 +1383,9 @@
         <h2><span data-i18n="mem.eventsTitle">事件</span> <span class="hint">GET /api/memory/events · <span data-i18n="mem.eventsHint">append-only 日志</span></span></h2>
         <div class="body" id="memEventsBody"></div>
       </div>
-      <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="mem.eraseTitle">记忆擦除（不可逆）</span> <span class="hint">POST /api/memory/retract · POST /api/memory/forget-subject</span></h2>
+      <details class="advanced-panel mobile-fold" open style="margin:0 0 14px">
+        <summary><span data-i18n="mem.eraseTitle">记忆擦除（不可逆）</span><span class="hint">POST /api/memory/retract · POST /api/memory/forget-subject</span></summary>
+        <div class="panel">
         <div class="decl-form" id="memoryEraseForm">
           <p class="hint" data-i18n="mem.eraseBody">按数据域撤回指定事实（factIds）或按主体遗忘；原因与操作者必填。点击后进入二次确认，确认即写盘且不可撤销，完成后自动刷新本页记忆读数。</p>
           <div class="grid2">
@@ -1280,7 +1407,8 @@
           </div>
           <div id="memEraseResult" class="hint" style="margin-top:8px"></div>
         </div>
-      </div>
+        </div>
+      </details>
       <div class="grid">
         <div class="panel">
           <h2><span data-i18n="mem.retractionsTitle">遗忘台账</span> <span class="hint">GET /api/memory/retractions</span></h2>
@@ -1348,7 +1476,7 @@
         <div class="body" id="dagBody"></div>
       </div>
       <div class="panel" style="margin-top:14px" id="replayPanel" hidden>
-        <h2><span data-i18n="intent.replay">决策回放</span> <span class="hint">GET /api/intents/:id/replay?format=text · <span data-i18n="intent.replayHint">E1.6 离线重建</span></span></h2>
+        <h2><span data-i18n="intent.replay">决策回放</span> <span class="hint">GET /api/intents/:id/replay?format=text · <span data-i18n="intent.replayHint">离线重建</span></span></h2>
         <div class="body" id="replayBody"></div>
       </div>
       <div class="panel" style="margin-top:14px" id="tracePanel" hidden>

@@ -91,7 +91,7 @@ describe('supervisor chat layout V1', () => {
   it('closes the feature menu with Escape, outside click or route selection', () => {
     expect(HTML).toContain("if (event.key === 'Escape') { closeFeatureMenu(); return; }");
     expect(HTML).toContain("if (event.target === $('featureMenu')) closeFeatureMenu();");
-    expect(HTML).toContain("document.querySelectorAll('#featureMenu [data-view]').forEach(link => link.addEventListener('click', closeFeatureMenu));");
+    expect(HTML).toContain("document.querySelectorAll('#featureMenu [data-view]').forEach(link => link.addEventListener('click', function () { closeFeatureMenu(false); }));");
   });
 
   it('renders employee identity, role, team, runtime and live presence', () => {
@@ -102,5 +102,55 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain("const presence = running ? ' running' : (disabled ? ' offline' : ' online');");
     expect(HTML).toContain("$('chatEmployeeState')");
     expect(HTML).toContain("(running ? ' running' : (disabled ? ' offline' : ' online'))");
+  });
+
+  it('keeps the mobile chat sidebar and message-search controls compact', () => {
+    expect(HTML).toContain('<div class="chat-sidebar-search">');
+    expect(HTML).not.toMatch(/<div class="chat-search">\s*<input id="chatSearch"/);
+    expect(HTML).toContain('.chat-sidebar-search { margin: 0 14px 10px; }');
+    expect(HTML).toContain('.main .chat-search-bar .btn { white-space: nowrap; flex: 0 0 auto; padding: 8px 10px; }');
+    expect(HTML).toContain('.chat-sidebar-search input { min-height: 44px; font-size: 16px; }');
+  });
+
+  it('uses the product name Zeus as the only console brand', () => {
+    expect(HTML).toContain('<title>Zeus</title>');
+    expect(HTML).toContain('"app.brand": "Zeus"');
+    expect(HTML).toContain("document.title = t('app.brand');");
+    expect(HTML).not.toContain('Zeus 监督台');
+    expect(HTML).not.toContain('Zeus Supervisor');
+    expect(HTML).not.toContain('Zeus 工作台');
+    expect(HTML).not.toContain('Zeus Workbench');
+  });
+
+  it('collapses mobile chrome into icon triggers, labeled tabs and folded forms', () => {
+    expect(HTML).toContain('id="btnTopbarMore"');
+    expect(HTML).toContain('id="topbarMenu"');
+    expect(HTML).toContain('id="mRefresh"');
+    expect(HTML).toContain('id="mPoll"');
+    expect(HTML).toContain('data-poll-toggle');
+    expect(HTML).toContain('.panel h2 .hint, .advanced-panel > summary .hint { display: none; }');
+    expect(HTML).toContain('body.chat-thread-open nav.side { display: none; }');
+    expect(HTML).toContain('id="chatSearchToggle"');
+    expect(HTML).toContain('id="chatOptionsToggle"');
+    expect(HTML).toContain('id="chatSearchToggle" data-i18n-aria="chat.searchToggle"');
+    expect(HTML).toContain('details class="advanced-panel mobile-fold"');
+    expect(HTML).toContain('details class="decl-form advanced-panel mobile-fold" id="skillRegisterForm"');
+    expect(HTML).toContain('id="memoryEraseForm"');
+    expect(HTML).toContain('initMobileFolds()');
+    expect(HTML).toContain("localStorage.getItem('zeus_chat_last_employee')");
+    expect(HTML).toContain("document.querySelectorAll('[data-poll-toggle]')");
+  });
+
+  it('humanizes the unconfigured eval store and hides raw API failures', () => {
+    expect(HTML).toContain('"eval.unconfigured": "评测存储未配置——还没有可读取的评测运行记录"');
+    expect(HTML).toContain("e && e.status === 404 ? t('eval.unconfigured')");
+    expect(HTML).toContain('"meet.count": "{n} 场"');
+    expect(HTML).toContain('"eval.count": "{n} 次"');
+  });
+
+  it('renders chat as the static default instead of waiting for route()', () => {
+    expect(HTML).toContain('<body class="chat-mode">');
+    expect(HTML).toContain('<section id="view-chat">');
+    expect(HTML).toContain('<section id="view-monitor" hidden>');
   });
 });
