@@ -91,7 +91,7 @@
 | P4-49 | 6.15 员工技能目录读面 + 监督台员工表单技能选择器 | done | p2 | self | 已随 PR #286 合入 main（merge `6c1f9da`，main CI run `51821935545` 9/9 全绿）；本机 8787 已重启（PID 99144→11934）验证 | 新 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂；只回 id/name/description/version/tags/status，不吐 instructions/sourceDir）；`orgFormDialog` 新增 `type:'checks'` 复选组（自定义 value getter/setter、locked 选项、hint），员工表单技能由逗号文本换成目录勾选（活跃可选；已有目录外/已弃用 id 带后缀保留；目录为空退化文本框并提示）；`loadOrg` 并行拉目录；新 `tests/org-skill-catalog.test.ts` 3 例；路由普查 240→241（11 公开 + 230 bearer），组织 API v1 25→26；无迁移、无新 env | 2026-12-25 |
 | P4-50 | 6.16 聊天消息游标分页（store + HTTP + 监督台「加载更早」） | done | p2 | self | 已随 PR #287 合入 main（merge `0c55116`，main CI run `51912155920` 9/9 全绿）；本机 8787 已重启（PID 11934→98361）验证 | `ChatStore.listMessagesPage` + `GET /api/v1/chat/conversations/:id`/`/:id/messages` 支持 `limit`(1–100)/`before` 游标（不传保持旧全量语义），监督台 `?limit=50` + 「加载更早消息」按钮；+5 测；无新路由（241）/无迁移/无新 env | 2026-12-26 |
 | P4-51 | 6.17 会话内消息搜索（store + HTTP + 监督台） | done | p2 | self | 已随 PR #288 合入 main（merge `89cfcef`，main CI run `51916004906` 9/9 全绿）；本机 8787 已重启（PID 98361→70323）验证 | `ChatStore.searchMessages`（Memory + SQLite 同契约，SQLite 用 `instr(lower(content), lower(?))` 使 `%`/`_` 按字面匹配）；新 `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`（`zeus:chat:read`；q 1–200 字符、limit 1–100 默认 20；只回 snippet + matchCount，400 `CHAT_MESSAGE_SEARCH_INVALID` / 404 `CONVERSATION_NOT_FOUND`）；监督台搜索框 + 命中面板 + 点击回溯游标并高亮；+8 测；路由普查 241→242（11 公开 + 231 bearer），办公室对话 14→15；无迁移 / 无新 env | 2026-12-26 |
-| P4-52 | 6.18 会话导出（Markdown）：store 渲染纯函数 + HTTP 读面 + 监督台导出按钮 | in_progress | p2 | self | 待提交 PR（提交前 dev 冻结） | `src/core/org/chat-export.ts`（`exportChatFilename` / `exportChatMarkdown`）；`GET /api/v1/chat/conversations/:id/export`（`zeus:chat:read`，`text/markdown` + UTF-8 `content-disposition`，全量升序，400 `CHAT_EXPORT_FORMAT_INVALID` / 404 `CONVERSATION_NOT_FOUND`）；监督台 `#chatExport` 按钮走 `apiText(..., { withHeaders: true })`；+9 测；路由 242→243（11 公开 + 232 bearer），办公室对话 15→16；无迁移 / 无新 env | 2026-12-26 |
+| P4-52 | 6.18 会话导出（Markdown）：store 渲染纯函数 + HTTP 读面 + 监督台导出按钮 | done | p2 | self | 已随 PR [#289](https://github.com/bayernjf/zeus/pull/289) 合入 main（merge `01dcd60`，main CI `51918616738` 9/9），8787 重启 PID 70323→90033，备份 `zeus-pre-6.18-merge-20261226.sqlite/.env`；回填提交本地未 push（惯例） | `src/core/org/chat-export.ts`（`exportChatFilename` / `exportChatMarkdown`）；`GET /api/v1/chat/conversations/:id/export`（`zeus:chat:read`，`text/markdown` + UTF-8 `content-disposition`，全量升序，400 `CHAT_EXPORT_FORMAT_INVALID` / 404 `CONVERSATION_NOT_FOUND`）；监督台 `#chatExport` 按钮走 `apiText(..., { withHeaders: true })`；+9 测；路由 242→243（11 公开 + 232 bearer），办公室对话 15→16；无迁移 / 无新 env | 2026-12-26 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -190,7 +190,7 @@
 
 
 
-## 2026-12-26 6.18 会话导出（Markdown）（P4-52，已落码与门禁完成，待提交 / 合并 / 重启）
+## 2026-12-26 6.18 会话导出（Markdown）（P4-52，已随 PR #289 合入 main 并验证）
 
 - **起点**：6.16 分页与 6.17 搜索之后，会话内容仍只能在页面里看、没法带走；定时任务运行已有导出先例，chat 侧照同一模式补齐。
 - **改了什么**：
@@ -202,7 +202,11 @@
   - 文档：`docs/iteration/2026-12-26-chat-export.md` 新增；feature-inventory v1.33；docs/README、README、pre-launch-checklist 基线同步 4096/374。
 - **没做**：PDF/JSON/批量导出、导出搜索过滤；无迁移、无新 env。
 - **验证**：全量 **374 文件 / 4096 项全绿**（+9）；lint 0 errors / 1394 warnings；typecheck、build 通过；隔离 serve 真机 13/13（导出 200 + headers + 正文有序代码块原样 + 失败标签、缺省格式、400/404/401、6.16 分页 200、6.17 搜索 200、监督台壳含导出按钮）。
-- **提交 / 发布**：待提交后回填。
+- **提交**：`63e45fe feat(chat): export a conversation as markdown`、`af8a1eb docs: record 6.18 chat conversation export`（push dev 时一并带走此前 2 个本地回填提交）。
+- **合并**：operator 授权后 `dev → main` PR [#289](https://github.com/bayernjf/zeus/pull/289) 以 merge commit `01dcd60`（2026-12-26T07:58:04Z；PR CI 18/18）合入；main CI run [51918616738](https://github.com/bayernjf/zeus/actions/runs/51918616738) 9/9 success。
+- **发布**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.18-merge-20261226.sqlite`（integrity ok）+ 同名前缀 `.env`（0600）；Node v22.23.4 `npm run build` exit 0；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 70323 → 90033。
+- **8787 探测**：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；真实会话 `GET .../export?format=markdown` 200，`content-type: text/markdown; charset=utf-8` + UTF-8 `filename*=...md`，正文含 `# 真机验证：codebuddy 权限卡` 头部与元信息；非法 format 400 `CHAT_EXPORT_FORMAT_INVALID`；未知会话 404；匿名 401；6.16 分页 200、6.17 搜索 200；`/supervisor` HTML 含 `id="chatExport"`。
+- **教训**：`apiText` 扩展为可选 `withHeaders` 后，旧调用点 `.trim()` 因联合返回类型报 TS2339；用 JSDoc `@overload`（`withHeaders: true` → `{ text, headers }`，缺省 → `string`）收窄，同时不新增 `fetch(` 调用点。
 
 ## 2026-12-26 6.17 会话内消息搜索（P4-51，已随 PR #288 合入 main 并验证）
 
@@ -1826,7 +1830,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-26 | **6.18 会话导出（Markdown）**：新 `src/core/org/chat-export.ts` 纯渲染 + `GET /api/v1/chat/conversations/:id/export`（`zeus:chat:read`，`text/markdown` + UTF-8 `content-disposition`，全量升序，非法 format 400 / 未知会话 404）+ 监督台会话头部 `#chatExport` 按钮（走 `apiText withHeaders`）；+9 测；路由 242→243（11 公开 + 232 bearer），办公室对话 15→16；无迁移 / 无新 env；全量 374 文件 / 4096 项绿；迭代记录 `docs/iteration/2026-12-26-chat-export.md` |
+| 2026-12-26 | **6.18 会话导出（Markdown）**：新 `src/core/org/chat-export.ts` 纯渲染 + `GET /api/v1/chat/conversations/:id/export`（`zeus:chat:read`，`text/markdown` + UTF-8 `content-disposition`，全量升序，非法 format 400 / 未知会话 404）+ 监督台会话头部 `#chatExport` 按钮（走 `apiText withHeaders`）；+9 测；路由 242→243（11 公开 + 232 bearer），办公室对话 15→16；无迁移 / 无新 env；全量 374 文件 / 4096 项绿；迭代记录 `docs/iteration/2026-12-26-chat-export.md`；PR #289 以 merge commit `01dcd60` 合入 main（PR CI 18/18、main CI `51918616738` 9/9），8787 重启 PID 70323→90033，备份 `zeus-pre-6.18-merge-20261226.sqlite/.env` |
 | 2026-12-26 | **6.17 会话内消息搜索（P4-51）**：`ChatStore.searchMessages`（Memory + SQLite 同契约，`instr(lower(...), lower(...))` 字面匹配）；新 `GET /api/v1/chat/conversations/:id/messages/search?q=&limit=`（`zeus:chat:read`，只回 snippet + matchCount，hasMore，400/404 错误码）；监督台会话内搜索框 + 命中面板 + 点击命中回溯游标并高亮；+8 测（store ×2、chat-v1 ×2、layout ×1、真实 Fastify 路由 ×3）；路由 241→242（11 公开 + 231 bearer），办公室对话 14→15；无迁移 / 无新 env；operator 授权后 PR #288 以 merge commit `89cfcef` 合入 main（PR CI 18/18、main CI `51916004906` 9/9），8787 重启 PID 98361→70323，备份 `zeus-pre-6.17-merge-20261226.sqlite/.env` |
 | 2026-12-26 | **6.16 聊天消息游标分页（P4-50）**：`ChatStore.listMessagesPage` + SQLite `(created_at, rowid)` 稳定倒序游标 + 内存同契约；`GET /api/v1/chat/conversations/:id` 与 `/:id/messages` 支持 `limit`(1–100)/`before`（不传保持旧全量语义，分页带 `nextBefore`/`hasMore`，非法 400）；监督台 `?limit=50` + 消息区顶部「加载更早消息」合并翻页；+5 测；无新路由 / 无迁移 / 无新 env；全量 371 文件 / 4079 项绿（活基线同步）；迭代记录 `docs/iteration/2026-12-26-chat-message-pagination.md`；PR #287 合并 `0c55116`（PR CI 18/18、main CI `51912155920` 9/9），8787 重启 PID 11934→98361 |
 | 2026-12-25 | **6.15 员工技能目录读面 + 监督台员工表单技能选择器（P4-49）**：新 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂；不吐 instructions）；监督台 `orgFormDialog` 新增 `checks` 复选组，员工表单技能从逗号文本换成目录勾选（目录外/已弃用 id 带后缀保留，目录为空退化文本框并提示）；`loadOrg` 并行拉目录；+3 测；路由普查 240→241（11 公开 + 230 bearer）、组织 API v1 25→26；全量 371 文件 / 4074 项绿（活基线 4074/371 同步）；迭代记录 `docs/iteration/2026-12-25-skill-catalog-picker.md`；PR #286 合并 `6c1f9da`（PR CI 18/18、main CI `51821935545` 9/9），8787 重启 PID 99144→11934 |
