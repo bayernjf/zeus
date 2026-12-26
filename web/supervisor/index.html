@@ -1097,7 +1097,7 @@
     <!-- ===== 视图：目录（技能生命周期 + 连接器声明/握手/调用） ===== -->
     <section id="view-catalog" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="catalog.skillsTitle">技能目录</span> <span class="hint">GET /api/skills · <span data-i18n="catalog.skillsHint">本面板即可装卸 / 弃用 / 收敛权限；显式规格注册与组队走 API</span></span></h2>
+        <h2><span data-i18n="catalog.skillsTitle">技能目录</span> <span class="hint">GET /api/skills · <span data-i18n="catalog.skillsHint">本面板即可注册 / 装卸 / 弃用 / 收敛权限；组队走 API</span></span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="catSkillStatus">
@@ -1109,6 +1109,24 @@
             <span class="af-count" id="catSkillCount"></span>
           </div>
           <div id="catalogSkillsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+        </div>
+        <div class="decl-form" id="skillRegisterForm">
+          <h3 data-i18n="skill.registerTitle">注册技能（显式规格）</h3>
+          <p class="hint" data-i18n="skill.registerBody">POST /api/skills：id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。</p>
+          <div class="grid2">
+            <label for="skId" data-i18n="skill.id">技能 ID</label><input id="skId" autocomplete="off" data-i18n-ph="skill.idPh" placeholder="如 code-review">
+            <label for="skName" data-i18n="skill.name">名称</label><input id="skName" autocomplete="off">
+            <label for="skVersion" data-i18n="skill.version">版本（major.minor.patch）</label><input id="skVersion" autocomplete="off" data-i18n-ph="skill.versionPh" placeholder="1.0.0">
+            <label for="skDomain" data-i18n="skill.domain">域（可选）</label><input id="skDomain" autocomplete="off" data-i18n-ph="skill.domainPh" placeholder="如 code">
+            <label for="skDesc" data-i18n="skill.description">描述</label><textarea id="skDesc" rows="2"></textarea>
+            <label for="skTags" data-i18n="skill.tags">标签（逗号分隔，可选）</label><input id="skTags" autocomplete="off">
+            <label for="skAliases" data-i18n="skill.aliases">别名（逗号分隔，可选）</label><input id="skAliases" autocomplete="off">
+            <label for="skPerms" data-i18n="skill.permissions">权限（每行一条，可选）</label><textarea id="skPerms" rows="2"></textarea>
+            <label for="skDeps" data-i18n="skill.dependencies">依赖技能 id（逗号分隔，可选）</label><input id="skDeps" autocomplete="off">
+            <label for="skInputs" data-i18n="skill.inputs">inputs（JSON 对象，可选）</label><textarea id="skInputs" rows="2"></textarea>
+            <label for="skOutputs" data-i18n="skill.outputs">outputs（JSON 对象，可选）</label><textarea id="skOutputs" rows="2"></textarea>
+          </div>
+          <button class="btn primary" id="btnRegisterSkill" data-i18n="skill.register">注册技能</button>
         </div>
       </div>
       <div class="panel">
