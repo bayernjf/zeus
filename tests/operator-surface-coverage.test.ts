@@ -151,8 +151,6 @@ const HTTP_ONLY: Record<string, string> = {
     'PRD E8.5 / v0.23: right-to-erasure face, documented as HTTP operator API (read + retract only, no fact write entry)',
   'POST /api/diary/generate':
     'PRD E8.3: diary generation over the bearer API; the daily CLI path assembles the runtime in-process',
-  'POST /api/skills/team':
-    'PRD E2.4 / v0.23: skill-to-team resolution for integrations; ambiguous slots are returned for the caller to resolve',
   'POST /api/dataDomains/:id/disconnect':
     'PRD v0.41: low-frequency dataDomain boundary change, deliberately HTTP operator API; CLI/MCP exposure deferred with item #18',
   'POST /api/dataDomains/:id/retarget-tenant':
@@ -251,9 +249,11 @@ describe('operator surface coverage (every write route is drivable or explicitly
     expect(drivenIn('/api/escalations/:id/approve-resume')).toContain('web'); // dynamic + verb
     expect(drivenIn('/api/connectors/:id/connect')).toContain('tui'); // m<n>
     expect(drivenIn('/api/connectors/:id/connect')).toContain('web');
-    // A static route ending in `team` must not borrow the org-team controls:
-    // the dynamic-last-segment fallback only accepts the shape as a whole path.
-    expect(drivenIn('/api/skills/team')).not.toContain('web');
+    // 6.20: POST /api/skills/team is now driven from the skills panel ...
+    expect(drivenIn('/api/skills/team')).toContain('web');
+    // ... but a static route under the same prefix whose last segment is not a
+    // delegated action verb must not borrow it through the dynamic fallback.
+    expect(drivenIn('/api/skills/teamx')).toEqual([]);
   });
 
   it('registers protocol faces outside /api and present in the route table', () => {
