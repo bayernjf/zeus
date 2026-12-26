@@ -1,6 +1,6 @@
 # 对话 6.17 会话内消息搜索迭代记录（2026-12-26）
 
-状态：已落码与门禁完成，待开 `dev → main` PR（合并前需 operator 授权）
+状态：已落码、门禁通过、`dev → main` PR [#288](https://github.com/bayernjf/zeus/pull/288) CI 18/18 绿；**等 operator 授权合并 main**（合并前 `dev` 冻结）
 关联：`handoff.md` P4-51；`docs/feature-inventory.md` v1.32 办公室对话行；前序 6.16 [聊天消息游标分页](2026-12-26-chat-message-pagination.md)
 
 ## 1. 起点
@@ -40,4 +40,4 @@
 ## 4. 约定与后续
 
 - 提交拆原子：代码一个 commit、文档一个 commit，英文 Conventional Commits，subject ≤50 字符、必须有 body。
-- 发布走单航班：`dev` push → `dev → main` PR → CI 全绿后停下等 operator 授权合并 main；合并后用 merge commit、备份 SQLite 与 `.env`、Node v22.23.4 重建 dist、`launchctl kickstart -k` 重启 8787 并探测。
+- 发布走单航班：提交 `7d1638a` + `06db648` → push `dev` → 开 PR #288 → PR CI 18/18 绿 → 停下等 operator 授权合并 main；合并后用 merge commit、备份 SQLite 与 `.env`、Node v22.23.4 重建 dist、`launchctl kickstart -k` 重启 8787 并探测。
