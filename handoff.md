@@ -96,7 +96,7 @@
 | P4-54 | 6.20 监督台技能组队解析 UI（POST /api/skills/team 表单 + 逐槽结果） | done | p2 | self | 已随 PR [#291](https://github.com/bayernjf/zeus/pull/291) 合入 main（merge `901cf9c`，main CI `51930688965` 9/9），8787 重启 PID 96916→74802，备份 `zeus-pre-6.20-merge-20261226.sqlite/.env`；回填提交已 push | `#skillTeamForm`（`#teamSkills` 文本域 + `#btnResolveTeam` + `#teamResult`）：`renderTeamResult()` 摘要 + 技能/提供方/状态三列表格（ok/warn/bad 徽标、`esc()`），`resolveSkillTeamFromForm()` 按 `[,\n]` 切分去空、空输入 toast、`POST /api/skills/team`、失败 toast、提交期禁用；zh/en 17 个 `team.*` 键；提示语改为「收敛权限与组队解析」；`operator-surface-coverage` 将 `POST /api/skills/team` 移出 HTTP_ONLY；新 `tests/web-supervisor-skill-team.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 376 文件 / 4104 项 | 2026-12-26 |
 | P4-55 | 6.21 监督台记忆擦除 UI（POST /api/memory/retract + forget-subject 表单） | done | p2 | self | 已随 PR [#292](https://github.com/bayernjf/zeus/pull/292) 合入 main（merge `89742808`，main CI `51932766156` 9/9），8787 重启 PID 74802→72561，备份 `zeus-pre-6.21-merge-20261226.sqlite/.env`；回填提交已 push | `#memoryEraseForm`（`#memEraseOp`/`#memEraseDomain`/`#memEraseFactIds`/`#memEraseSubject`/`#memEraseReason`/`#memEraseBy`）+ 两步确认 `#memEraseConfirm`（准备不发请求，确认才 POST）+ `#memEraseResult`，成功后 `loadMemory()`；zh/en 25 个 `mem.erase*` 键；`operator-surface-coverage` 将两条写路由移出 HTTP_ONLY；新 `tests/web-supervisor-memory-erase.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 377 文件 / 4108 项 | 2026-12-26 |
 | P4-56 | 6.22 监督台会议只读视图（GET /api/v1/meetings · /:id · /:id/markdown） | done | p2 | self | 已随 PR [#293](https://github.com/bayernjf/zeus/pull/293) 合入 main（merge `d662efca`，main CI `51944808654` 9/9），8787 重启 PID 72561→25485，备份 `zeus-pre-6.22-merge-20261226.sqlite/.env`；回填提交已 push | 会议视图 `#view-meetings`（`#btnMeetingsRefresh`/`#meetCount`/`#meetingsBody` + `#meetingDetailPanel`/`#meetingDetailBody`）；`loadMeetings`/`loadMeetingDetail`/`renderMeetingsList`/`renderMeetingDetail`/`downloadMeetingMinutes`，全部字段 `esc()`；zh/en 32 键；`READ_API_ONLY` 移出 3 条会议读路由；`drivenIn` 增方法感知让同路径 `POST /api/v1/meetings` 仍诚实留 `HTTP_ONLY`；chat-layout nav 12→13；新 `tests/web-supervisor-meetings.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 378 文件 / 4112 项 | 2026-12-26 |
-| P4-57 | 6.23 监督台评测运行只读视图（GET /api/v1/eval-runs） | doing | p2 | self | 本地开发/测试/文档完成，PR 待开（dev → main）等合并授权；合并后按 6.22 流程合并、重启 8787、回填 | 评测视图 `#view-evals`（`#btnEvalsRefresh`/`#evalCount`/`#evalsBody` + `#evalDetailPanel`/`#evalDetailBody`）；`loadEvals`/`renderEvalsList`/`showEvalDetail`/`renderEvalDetail`，全部字段 `esc()`；zh/en 28 键；`READ_API_ONLY` 移出 `GET /api/v1/eval-runs`；chat-layout nav 13→14；新 `tests/web-supervisor-evals.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 379 文件 / 4116 项 | 2026-12-26 |
+| P4-57 | 6.23 监督台评测运行只读视图（GET /api/v1/eval-runs） | done | p2 | self | 已随 PR [#294](https://github.com/bayernjf/zeus/pull/294) 合入 main（merge `c077f6e7`，main CI `51947424478` 9/9），8787 重启 PID 25485→38720，备份 `zeus-pre-6.23-merge-20261226.sqlite/.env`；回填提交已 push | 评测视图 `#view-evals`（`#btnEvalsRefresh`/`#evalCount`/`#evalsBody` + `#evalDetailPanel`/`#evalDetailBody`）；`loadEvals`/`renderEvalsList`/`showEvalDetail`/`renderEvalDetail`，全部字段 `esc()`；zh/en 28 键；`READ_API_ONLY` 移出 `GET /api/v1/eval-runs`；chat-layout nav 13→14；新 `tests/web-supervisor-evals.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 379 文件 / 4116 项 | 2026-12-26 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -195,7 +195,7 @@
 
 
 
-## 2026-12-26 6.23 监督台评测运行只读视图（P4-57，PR 待开）
+## 2026-12-26 6.23 监督台评测运行只读视图（P4-57，已随 PR #294 合入 main 并验证）
 
 - **起点**：`GET /api/v1/eval-runs`（design-evals W4-2，离线 runner 写入的 eval-runs 存储只读查询）长期在 `READ_API_ONLY` 里，监督台没有评测运行读数面。
 - **改了什么**：
@@ -207,8 +207,10 @@
   - 文档：`docs/iteration/2026-12-26-eval-runs-readonly-ui.md` 新增；feature-inventory v1.38；docs/README、README、pre-launch-checklist 基线同步 4116/379。
 - **没做**：不改服务端契约/路由（243 不变，11 公开 + 232 bearer）；不新增筛选/写面；无迁移、无新 env、不改监督台版本号 v1.23；live 8787 未配置 `ZEUS_EVAL_RUNS_FILE` 时该查询面未挂载（视图如实显示加载失败/未挂载，不写活库）。
 - **验证**：全量 **379 文件 / 4116 项全绿**（+1 文件 / +4 项）；lint 0 errors / 1394 warnings；typecheck、build 通过；operator-surface-coverage 11/11、web-supervisor-i18n 40/40、web-supervisor-chat-layout 8/8、ui-ux-refresh 37/37；隔离 serve 真机 22/22。
-- **提交**：`feat(supervisor): add eval runs read-only view`、`docs: record 6.23 eval runs read-only view`（待提交/推送）。
-- **状态**：PR 待开（dev → main），等用户授权合并后再补发布记录。
+- **提交**：`3509cdc3 feat(supervisor): add eval runs read-only view`、`fe63297c docs: record 6.23 eval runs read-only view`。
+- **合并**：`dev → main` PR [#294](https://github.com/bayernjf/zeus/pull/294) 以 merge commit `c077f6e7`（2026-12-26T12:25:31Z；PR CI 18/18）合入；main CI run [51947424478](https://github.com/bayernjf/zeus/actions/runs/51947424478) 9/9 success。
+- **发布**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.23-merge-20261226.sqlite`（integrity ok）+ 同名前缀 `.env`（0600）；Node v22.23.4 `npm run build` exit 0；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 25485 → 38720。
+- **8787 探测**：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="view-evals"`、`data-view="evals"`、`id="evalsBody"`、`id="evalDetailBody"`、`id="btnEvalsRefresh"` 与 2 处 `/api/v1/eval-runs` 接线；带令牌 `GET /api/v1/eval-runs` 404（live 未配置 `ZEUS_EVAL_RUNS_FILE`，查询面未挂载，与预期一致）、匿名亦 404；带令牌 `GET /api/v1/meetings` 200、匿名 401。
 
 ## 2026-12-26 6.22 监督台会议只读视图（P4-56，已随 PR #293 合入 main 并验证）
 
