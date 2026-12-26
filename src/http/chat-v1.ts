@@ -28,6 +28,9 @@ import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import type { Employee, Team } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
+/** 6.16: bounded message pages; legacy calls without query still get full history. */
+export const CHAT_MESSAGE_PAGE_DEFAULT = 50;
+export const CHAT_MESSAGE_PAGE_MAX = 100;
 /** T0-M10a a5: renamed conversation titles are single-line and bounded. */
 export const CHAT_TITLE_MAX_CHARS = 120;
 
@@ -398,6 +401,19 @@ function workspaceViewOf(conversation: Conversation): ChatWorkspaceView {
   };
 }
 
+function chatMessagePageQuery(request: FastifyRequest): { paged: boolean; limit: number; before?: string | undefined } | null {
+  const query = (request.query ?? {}) as Record<string, unknown>;
+  if (query.limit === undefined && query.before === undefined) return { paged: false, limit: CHAT_MESSAGE_PAGE_DEFAULT };
+  const rawLimit = query.limit ?? String(CHAT_MESSAGE_PAGE_DEFAULT);
+  const limit = typeof rawLimit === 'string' && /^[1-9]\d*$/.test(rawLimit) ? Number(rawLimit) : NaN;
+  if (!Number.isSafeInteger(limit) || limit > CHAT_MESSAGE_PAGE_MAX || (query.before !== undefined && (typeof query.before !== 'string' || query.before.trim() === ''))) return null;
+  return { paged: true, limit, before: query.before as string | undefined };
+}
+
+function invalidChatPage(reply: FastifyReply): unknown {
+  return reply.code(400).send({ code: 'CHAT_MESSAGE_PAGE_INVALID', message: 'limit must be an integer between 1 and 100; before must be a non-empty message id' });
+}
+
 export function getChatConversationRoute(
   deps: ChatDeps,
   request: FastifyRequest,
@@ -406,17 +422,26 @@ export function getChatConversationRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
-  const messages = deps.store.listMessages(id);
+  const pageQuery = chatMessagePageQuery(request);
+  if (pageQuery === null) return invalidChatPage(reply);
+  const page = pageQuery.paged
+    ? deps.store.listMessagesPage(id, { limit: pageQuery.limit, before: pageQuery.before })
+    : { messages: deps.store.listMessages(id), nextBefore: null, hasMore: false };
+  if (page === null) {
+    return reply.code(400).send({ code: 'CHAT_MESSAGE_CURSOR_INVALID', message: 'before message does not exist in this conversation' });
+  }
+  const messages = page.messages;
+  const pageMeta = pageQuery.paged ? { nextBefore: page.nextBefore, hasMore: page.hasMore } : {};
   const workspace = workspaceViewOf(conversation);
   // M10c: repo-bound conversations report branch/dirty + same-repo active runs.
   // The async status lookup only runs for repo workspaces, so the private path
   // stays synchronous for unit tests.
   if (workspace.kind === 'repo' && deps.workspaceRepoStatus && conversation.workspaceDir) {
     return deps.workspaceRepoStatus(conversation.workspaceDir)
-      .then(repo => reply.send({ conversation, messages, workspace: { ...workspace, repo } }))
-      .catch(() => reply.send({ conversation, messages, workspace }));
+      .then(repo => reply.send({ conversation, messages, ...pageMeta, workspace: { ...workspace, repo } }))
+      .catch(() => reply.send({ conversation, messages, ...pageMeta, workspace }));
   }
-  return reply.send({ conversation, messages, workspace });
+  return reply.send({ conversation, messages, ...pageMeta, workspace });
 }
 
 export function listChatMessagesRoute(
@@ -426,7 +451,14 @@ export function listChatMessagesRoute(
 ): unknown {
   const id = (request.params as { id: string }).id;
   if (!deps.store.getConversation(id)) return notFound(reply, id);
-  return reply.send({ messages: deps.store.listMessages(id) });
+  const pageQuery = chatMessagePageQuery(request);
+  if (pageQuery === null) return invalidChatPage(reply);
+  if (!pageQuery.paged) return reply.send({ messages: deps.store.listMessages(id) });
+  const page = deps.store.listMessagesPage(id, { limit: pageQuery.limit, before: pageQuery.before });
+  if (page === null) {
+    return reply.code(400).send({ code: 'CHAT_MESSAGE_CURSOR_INVALID', message: 'before message does not exist' });
+  }
+  return reply.send({ messages: page.messages, nextBefore: page.nextBefore, hasMore: page.hasMore });
 }
 
 export function patchChatConversationRoute(

@@ -8,6 +8,19 @@ import { readSupervisorHtml } from '../src/http/supervisor-page.js';
  */
 const HTML = readSupervisorHtml();
 
+describe('supervisor chat pagination (6.16)', () => {
+  it('loads the latest bounded page, exposes older cursors and merges earlier pages', () => {
+    expect(HTML).toContain('?limit=50`');
+    expect(HTML).toContain('state.chatMessageNextBefore = (data && data.nextBefore) || null;');
+    expect(HTML).toContain('state.chatMessageHasMore = !!(data && data.hasMore);');
+    expect(HTML).toContain('before=${encodeURIComponent(before)}');
+    expect(HTML).toContain('const merged = new Map(older.map(m => [m.id, m]));');
+    expect(HTML).toContain('data-chat-earlier');
+    expect(HTML).toContain('"chat.loadEarlier": "加载更早消息"');
+    expect(HTML).toContain('"chat.loadEarlier": "Load earlier messages"');
+  });
+});
+
 describe('supervisor chat layout V1', () => {
   it('opens on chat and gives it the full workspace layout', () => {
     expect(HTML).toContain("let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'chat';");

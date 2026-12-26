@@ -18,6 +18,7 @@ import {
   type ChatEventKind,
   type ChatEventStatus,
   type ChatMessage,
+  type ChatMessagePage,
   type ChatRetentionOptions,
   type ChatRole,
   type ChatSessionGeneration,
@@ -265,6 +266,28 @@ export class SqliteChatStore implements ChatStore {
       .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(conversationId);
     return (rows as Row[]).map(rowToMessage);
+  }
+
+  listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null {
+    if (options.before !== undefined) {
+      const cursor = this.db.prepare('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?').get(options.before, conversationId);
+      if (!cursor) return null;
+    }
+    const pageRows = options.before === undefined
+      ? (this.db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
+        .all(conversationId, options.limit + 1) as Row[])
+      : (this.db.prepare(`
+          SELECT * FROM messages
+          WHERE conversation_id = ?
+            AND (created_at, rowid) < (
+              SELECT created_at, rowid FROM messages WHERE id = ? AND conversation_id = ?
+            )
+          ORDER BY created_at DESC, rowid DESC
+          LIMIT ?
+        `).all(conversationId, options.before, conversationId, options.limit + 1) as Row[]);
+    const hasMore = pageRows.length > options.limit;
+    const messages = pageRows.slice(0, options.limit).reverse().map(rowToMessage);
+    return { messages, nextBefore: hasMore ? messages[0]?.id ?? null : null, hasMore };
   }
 
   appendMessage(input: AppendMessageInput): ChatMessage {

@@ -2,6 +2,27 @@ import { describe, expect, it, vi } from 'vitest';
 import { openSqlite, migrate } from './index.js';
 import { SqliteChatStore } from './sqlite-chat-store.js';
 
+describe('SqliteChatStore message pagination', () => {
+  it('uses the same chronological cursor contract as memory, including tied timestamps', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-26T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const messages = Array.from({ length: 5 }, (_, i) => store.appendMessage({ conversationId: conversation.id, role: 'user', content: `m${i}` }));
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const otherMessage = store.appendMessage({ conversationId: other.id, role: 'user', content: 'other' });
+    const first = store.listMessagesPage(conversation.id, { limit: 2 });
+    expect(first?.messages.map(m => m.id)).toEqual(messages.slice(3).map(m => m.id));
+    const second = store.listMessagesPage(conversation.id, { limit: 2, before: first?.nextBefore ?? undefined });
+    expect(second?.messages.map(m => m.id)).toEqual(messages.slice(1, 3).map(m => m.id));
+    const last = store.listMessagesPage(conversation.id, { limit: 2, before: second?.nextBefore ?? undefined });
+    expect(last).toEqual({ messages: [messages[0]], nextBefore: null, hasMore: false });
+    expect(store.listMessages(conversation.id)).toEqual(messages);
+    expect(store.listMessagesPage(conversation.id, { limit: 2, before: otherMessage.id })).toBeNull();
+    db.close();
+  });
+});
+
 describe('SqliteChatStore', () => {
   it('creates conversations and messages through migration 0031', () => {
     const db = openSqlite(':memory:');

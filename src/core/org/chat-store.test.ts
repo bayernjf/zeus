@@ -1,6 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryChatStore } from './chat-store.js';
 
+describe('MemoryChatStore message pagination', () => {
+  it('pages newest-first cursors without skipping tied timestamps and keeps legacy full reads', () => {
+    const store = new MemoryChatStore(() => new Date('2026-12-26T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const messages = Array.from({ length: 5 }, (_, i) => store.appendMessage({ conversationId: conversation.id, role: 'user', content: `m${i}` }));
+    const other = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const otherMessage = store.appendMessage({ conversationId: other.id, role: 'user', content: 'other' });
+    const first = store.listMessagesPage(conversation.id, { limit: 2 });
+    expect(first?.messages.map(m => m.id)).toEqual(messages.slice(3).map(m => m.id));
+    expect(first).toMatchObject({ hasMore: true, nextBefore: messages[3]?.id });
+    const second = store.listMessagesPage(conversation.id, { limit: 2, before: first?.nextBefore ?? undefined });
+    expect(second?.messages.map(m => m.id)).toEqual(messages.slice(1, 3).map(m => m.id));
+    const last = store.listMessagesPage(conversation.id, { limit: 2, before: second?.nextBefore ?? undefined });
+    expect(last).toEqual({ messages: [messages[0]], nextBefore: null, hasMore: false });
+    expect(store.listMessages(conversation.id)).toEqual(messages);
+    expect(store.listMessagesPage(conversation.id, { limit: 2, before: otherMessage.id })).toBeNull();
+  });
+});
+
 describe('MemoryChatStore retention', () => {
   it('trims chat_events to the newest keepEvents per conversation', () => {
     let now = new Date('2026-12-18T08:00:00.000Z');

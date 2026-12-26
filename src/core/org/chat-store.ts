@@ -298,12 +298,20 @@ export interface UpdateChatEventPatch {
   answeredAt?: string | undefined;
 }
 
+/** Cursor page: messages stay chronological; nextBefore is the oldest id when older rows remain. */
+export interface ChatMessagePage {
+  messages: ChatMessage[];
+  nextBefore: string | null;
+  hasMore: boolean;
+}
+
 export interface ChatStore {
   listConversations(filter?: { employeeId?: string | undefined }): Conversation[];
   getConversation(id: string): Conversation | undefined;
   createConversation(input: CreateConversationInput): Conversation;
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
   listMessages(conversationId: string): ChatMessage[];
+  listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null;
   getMessage(id: string): ChatMessage | undefined;
   appendMessage(input: AppendMessageInput): ChatMessage;
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
@@ -465,6 +473,16 @@ export class MemoryChatStore implements ChatStore {
 
   listMessages(conversationId: string): ChatMessage[] {
     return [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null {
+    const ordered = [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const cursor = options.before === undefined ? -1 : ordered.findIndex(message => message.id === options.before);
+    if (options.before !== undefined && cursor === -1) return null;
+    const end = cursor === -1 ? ordered.length : cursor;
+    const start = Math.max(0, end - options.limit);
+    const messages = ordered.slice(start, end);
+    return { messages, nextBefore: start > 0 ? messages[0]?.id ?? null : null, hasMore: start > 0 };
   }
 
   getMessage(id: string): ChatMessage | undefined {
