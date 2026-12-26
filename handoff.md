@@ -89,7 +89,7 @@
 | P4-47 | 6.13 定时任务连续失败升级（`scheduled.failure-escalation` + /scheduled 徽标） | done | p2 | self | 已随 PR #284 合入 main（merge `935f574`，main CI run `51801016696` 9/9 全绿）；本机 8787 已重启（PID 98817→39454）验证 | 新 `src/core/org/scheduled-failure-escalation.ts`（阈值 3；newest-first 只数开头 `failed`、遇 `done`/`running` 停；只在 `streak.length === threshold` 时返回 payload；投递键 `scheduled:<firstFailedRunId>:failure-escalation`）；`ScheduledRunNotifier` 加 `listRuns`/`escalationThreshold`，失败结算后读历史、满阈值再推一条 `scheduled.failure-escalation`（fail-soft，不改变 per-run 的 `scheduled.run`）；`serve.ts` 装配 `listRuns: promptId => scheduledStore.listRuns(promptId)`；列表路由每 prompt 带 `consecutiveFailures`（0 缺省）+ 顶层 `failureEscalationThreshold`；`scheduled.js` 达阈值显示 `.badge.failing`「连续失败 N 次」/「Failed ×N」；无新路由（240）、无迁移、无新 env；新测试 12 + 通知器 +6 + HTTP +2 | 2026-12-25 |
 | P4-48 | 6.14 两套定时边界澄清（`ScheduledPromptRunner` vs `CronOrgScheduler`） | done | p3 | self | 已随 PR #285 合入 main（merge `7019d11`，main CI run `51808265610` 9/9 全绿）；本机 8787 已重启（PID 39454→99144）验证 | 设计稿 §9.16 边界表（入口/存储/触发/触发后/结果面/幂等键/活库现状：`org_goals` 0 行、`scheduled_prompts` 1 行）；`/scheduled` 导语补 zh+en 边界说明（不写对方路由字面量，避免被 operator-surface-coverage 误判）；两调度器头注释互指 §9.16；handoff P4-01 历史段补后注（P4-03 已改成 prompt 不建卡）；`scheduled-trigger-console.test.ts` +1 边界用例；无新路由（240）、无迁移、无新 env | 2026-12-25 |
 | P4-49 | 6.15 员工技能目录读面 + 监督台员工表单技能选择器 | done | p2 | self | 已随 PR #286 合入 main（merge `6c1f9da`，main CI run `51821935545` 9/9 全绿）；本机 8787 已重启（PID 99144→11934）验证 | 新 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂；只回 id/name/description/version/tags/status，不吐 instructions/sourceDir）；`orgFormDialog` 新增 `type:'checks'` 复选组（自定义 value getter/setter、locked 选项、hint），员工表单技能由逗号文本换成目录勾选（活跃可选；已有目录外/已弃用 id 带后缀保留；目录为空退化文本框并提示）；`loadOrg` 并行拉目录；新 `tests/org-skill-catalog.test.ts` 3 例；路由普查 240→241（11 公开 + 230 bearer），组织 API v1 25→26；无迁移、无新 env | 2026-12-25 |
-| P4-50 | 6.16 聊天消息游标分页（store + HTTP + 监督台「加载更早」） | done | p2 | self | 待创建 PR 并合入 main；合入后重启 8787 与回填 | `ChatStore.listMessagesPage` + `GET /api/v1/chat/conversations/:id`/`/:id/messages` 支持 `limit`(1–100)/`before` 游标（不传保持旧全量语义），监督台 `?limit=50` + 「加载更早消息」按钮；+5 测；无新路由（241）/无迁移/无新 env | 2026-12-26 |
+| P4-50 | 6.16 聊天消息游标分页（store + HTTP + 监督台「加载更早」） | done | p2 | self | 已随 PR #287 合入 main（merge `0c55116`，main CI run `51912155920` 9/9 全绿）；本机 8787 已重启（PID 11934→98361）验证 | `ChatStore.listMessagesPage` + `GET /api/v1/chat/conversations/:id`/`/:id/messages` 支持 `limit`(1–100)/`before` 游标（不传保持旧全量语义），监督台 `?limit=50` + 「加载更早消息」按钮；+5 测；无新路由（241）/无迁移/无新 env | 2026-12-26 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -188,7 +188,7 @@
 
 
 
-## 2026-12-26 6.16 聊天消息游标分页（P4-50，已落码待合并发布）
+## 2026-12-26 6.16 聊天消息游标分页（P4-50，已随 PR #287 合入 main 并验证）
 
 - **起点**：`ChatStore.listMessages(conversationId)` 只有全量读，监督台每次打开/切换会话都一次读回并全量重绘全部消息；非展示消费者（`chat-turn-service.ts` 历史上下文/幂等查找、`chat-stream.ts` 事件流）依赖完整历史，分页不能改它们的语义。
 - **改了什么**：
@@ -201,7 +201,9 @@
   - 文档：`docs/iteration/2026-12-26-chat-message-pagination.md` 新增；feature-inventory v1.31；docs/README、README、pre-launch-checklist 基线同步 4079/371。
 - **没做**：未改 `listMessages` 与执行上下文调用方；Chat 搜索/导出仍为 6.17 候选；无迁移、无新 env、无新路由。
 - **验证**：定向 4 文件 85 例绿；全量 371 文件 / 4079 项绿（+5）；lint 0 errors / 1394 warnings；build 通过；隔离 serve 真机 9/9（120 条同时间戳消息：旧全量 120、最新 50 + `nextBefore`、50/50/20 游标翻页无重无漏、`limit=101` 400、缺失游标 400、匿名 401、`/supervisor` 含按钮与 `?limit=50`）。
-- **合并与发布**：待 PR 创建后回填。
+- **提交**：`7798808 feat(chat): paginate conversation message reads`、`a6c0c75 docs: record 6.16 chat message pagination`。
+- **合并**：`dev → main` PR [#287](https://github.com/bayernjf/zeus/pull/287) 用 merge commit `0c55116` 合入（2026-12-26T06:55:57Z）；PR CI 18/18 pass；main CI run [51912155920](https://github.com/bayernjf/zeus/actions/runs/51912155920) 9/9 success。
+- **合并后重启**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.16-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 11934 → 98361）→ `/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/supervisor` HTML 含 `data-chat-earlier` 与 `?limit=50`；带令牌实测 `GET /api/v1/chat/conversations/:id?limit=1` 200 且返回 `messages`/`nextBefore`/`hasMore`/`conversation`/`workspace`，匿名请求 401；启动日志 `listening`、无新 error/warn。
 
 ## 2026-12-25 6.15 员工技能目录读面 + 监督台员工表单技能选择器（P4-49，已随 PR #286 合入 main 并验证）
 
@@ -1790,7 +1792,7 @@ State of Zeus as of 2026-10-17.
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-26 | **6.16 聊天消息游标分页（P4-50）**：`ChatStore.listMessagesPage` + SQLite `(created_at, rowid)` 稳定倒序游标 + 内存同契约；`GET /api/v1/chat/conversations/:id` 与 `/:id/messages` 支持 `limit`(1–100)/`before`（不传保持旧全量语义，分页带 `nextBefore`/`hasMore`，非法 400）；监督台 `?limit=50` + 消息区顶部「加载更早消息」合并翻页；+5 测；无新路由 / 无迁移 / 无新 env；全量 371 文件 / 4079 项绿（活基线同步）；迭代记录 `docs/iteration/2026-12-26-chat-message-pagination.md` |
+| 2026-12-26 | **6.16 聊天消息游标分页（P4-50）**：`ChatStore.listMessagesPage` + SQLite `(created_at, rowid)` 稳定倒序游标 + 内存同契约；`GET /api/v1/chat/conversations/:id` 与 `/:id/messages` 支持 `limit`(1–100)/`before`（不传保持旧全量语义，分页带 `nextBefore`/`hasMore`，非法 400）；监督台 `?limit=50` + 消息区顶部「加载更早消息」合并翻页；+5 测；无新路由 / 无迁移 / 无新 env；全量 371 文件 / 4079 项绿（活基线同步）；迭代记录 `docs/iteration/2026-12-26-chat-message-pagination.md`；PR #287 合并 `0c55116`（PR CI 18/18、main CI `51912155920` 9/9），8787 重启 PID 11934→98361 |
 | 2026-12-25 | **6.15 员工技能目录读面 + 监督台员工表单技能选择器（P4-49）**：新 `GET /api/v1/org/skill-catalog`（`zeus:org:read`，注入 `skillCatalogStore` 才挂；不吐 instructions）；监督台 `orgFormDialog` 新增 `checks` 复选组，员工表单技能从逗号文本换成目录勾选（目录外/已弃用 id 带后缀保留，目录为空退化文本框并提示）；`loadOrg` 并行拉目录；+3 测；路由普查 240→241（11 公开 + 230 bearer）、组织 API v1 25→26；全量 371 文件 / 4074 项绿（活基线 4074/371 同步）；迭代记录 `docs/iteration/2026-12-25-skill-catalog-picker.md`；PR #286 合并 `6c1f9da`（PR CI 18/18、main CI `51821935545` 9/9），8787 重启 PID 99144→11934 |
 | 2026-12-25 | **6.14 两套定时边界澄清（P4-48）**：设计稿 §9.16 对比 `ScheduledPromptRunner`（/scheduled，直接出答案不过门）vs `CronOrgScheduler`（`org_goals` 仅 API、建 org task 走派单与门禁；活库 0 行）；`/scheduled` 导语补边界说明（zh+en，不写路由字面量）；两调度器头注释互指；P4-01 历史段补后注；+1 边界用例；无新路由 / 无迁移 / 无 env；全量 370 文件 / 4071 项绿（活基线 4071/370 同步）；迭代记录 `docs/iteration/2026-12-25-scheduler-semantics.md`；PR #285 合并 `7019d11`（PR CI 18/18、main CI `51808265610` 9/9），8787 重启 PID 39454→99144 |
 | 2026-12-25 | **6.13 定时任务连续失败升级（P4-47）**：连续 3 次 run 失败在 `scheduled.run` 之外再推 `scheduled.failure-escalation`（每段 streak 一次、按首条失败 run id 幂等）；列表带 `consecutiveFailures` + `failureEscalationThreshold`，`/scheduled` 行达阈值显示「连续失败 N 次」徽标；无新路由 / 无迁移 / 无 env；新测试 12 + 通知器 +6 + HTTP +2；全量 370 文件 / 4070 项绿（活基线 4070/370 六处同步）；设计稿 §9.15（feature-inventory v1.28）、迭代记录 `docs/iteration/2026-12-25-scheduled-failure-escalation.md`；PR #284 合并 `935f574`（PR CI 18/18、main CI `51801016696` 9/9），8787 重启 PID 98817→39454 |

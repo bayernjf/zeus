@@ -1,6 +1,6 @@
 # 对话 6.16 聊天消息游标分页迭代记录（2026-12-26）
 
-状态：本地实现与隔离真机验证完成（待 PR 合并与发布；合并后回填 PR/CI/重启读数）
+状态：已随 PR #287 合入 main 并验证（2026-12-26，merge `0c55116`，8787 PID 11934 → 98361）
 关联：`handoff.md` P4-50；`docs/feature-inventory.md` v1.31 办公室对话行
 
 ## 1. 起点
@@ -27,6 +27,9 @@
 - 定向 4 文件 85 例通过；全量 `npm test` **371 文件 / 4079 项全绿**（+5 项）；`npm run lint` 0 errors / 1394 warnings；`npm run build` 通过。
 - 隔离 serve 真机（临时 SQLite，端口随机，120 条同时间戳消息）：9/9 —— `/healthz`、无参数读 120 条升序、`?limit=50` 返回最新 50 条 + `nextBefore`、`before` 翻页 50/50/20 无重无漏、`hasMore=false` 收尾、`limit=101` 400、缺失游标 400、匿名 401、`/supervisor` 含 `data-chat-earlier` 与 `?limit=50`。
 
-## 4. 提交与发布
+## 4. 提交与发布（2026-12-26）
 
-- 待 PR 合并后回填。
+- **提交**：`7798808 feat(chat): paginate conversation message reads`、`a6c0c75 docs: record 6.16 chat message pagination`。
+- **合并**：`dev → main` PR [#287](https://github.com/bayernjf/zeus/pull/287) 用 merge commit `0c55116` 合入（2026-12-26T06:55:57Z）；PR CI 18/18 pass；main CI run [51912155920](https://github.com/bayernjf/zeus/actions/runs/51912155920) 9/9 success。
+- **备份与重启**：`~/000mycodes-backups/zeus/zeus-pre-6.16-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）→ Node v22.23.4 重建 dist（exit 0）→ `launchctl kickstart -k`（PID 11934 → 98361）。
+- **重启后探测**：`/healthz` `/supervisor` `/board` `/scheduled` 均 200；`/supervisor` HTML 含 `data-chat-earlier` 与 `?limit=50`；带令牌 `GET /api/v1/chat/conversations/:id?limit=1` 200（含 `messages`/`nextBefore`/`hasMore`）、匿名 401。
