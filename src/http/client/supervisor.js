@@ -91,6 +91,8 @@
       "chat.thinkingFallback": "正在等 {name}（首选 {runtime}）回话…若被限流会自动改用 {fallback}",
       "chat.runtimeFallback": "{actual} · 备用切换自 {requested}",
       "chat.loadFail": "加载对话失败：{msg}",
+      "chat.loadEarlier": "加载更早消息",
+      "chat.loadEarlierFail": "更早消息加载失败：{msg}",
       "chat.sendFail": "发送失败：{msg}",
       "chat.emptyInput": "说点什么再发送",
       "chat.chipRemove": "移除技能",
@@ -1034,6 +1036,8 @@
       "chat.thinkingFallback": "Waiting for {name} (primary {runtime})… if rate-limited, {fallback} is tried once",
       "chat.runtimeFallback": "{actual} · fallback from {requested}",
       "chat.loadFail": "Failed to load chat: {msg}",
+      "chat.loadEarlier": "Load earlier messages",
+      "chat.loadEarlierFail": "Failed to load earlier messages: {msg}",
       "chat.sendFail": "Send failed: {msg}",
       "chat.emptyInput": "Type something before sending",
       "chat.chipRemove": "Remove skill",
@@ -2129,6 +2133,10 @@ const state = {
     // T0-M10c: workspace view for the open conversation (kind/dir/label + repo status).
     chatWorkspaceInfo: null,
     chatMessages: [],
+    chatMessageNextBefore: null,
+    chatMessageHasMore: false,
+    chatMessageLoadingOlder: false,
+    chatMessageLoadSeq: 0,
     chatSendingByConversation: {},
     chatPendingSkills: [],
     chatSkills: [],
@@ -6230,7 +6238,10 @@ const msgs = state.chatMessages || [];
       return;
     }
     const failures = chatFailureIndex(msgs);
-    log.innerHTML = msgs.map(m => renderChatMessage(m, failures.get(m.turnId || ''))).join('') + (stream ? renderChatStream(stream) : '');
+    const older = state.chatMessageHasMore && state.chatConversationId
+      ? `<div class="chat-earlier"><button type="button" class="btn small" data-chat-earlier${state.chatMessageLoadingOlder ? ' disabled' : ''}>${esc(t('chat.loadEarlier'))}</button></div>`
+      : '';
+    log.innerHTML = older + msgs.map(m => renderChatMessage(m, failures.get(m.turnId || ''))).join('') + (stream ? renderChatStream(stream) : '');
     log.scrollTop = log.scrollHeight;
     renderChatWorkspace();
   }
@@ -6432,6 +6443,8 @@ async function newConversationInWorkspace(target, close) {
       state.chatConversation = conv;
       state.chatWorkspaceInfo = null;
       state.chatMessages = [];
+      state.chatMessageNextBefore = null;
+      state.chatMessageHasMore = false;
       state.chatPendingSkills = [];
       state.chatConversations = [conv, ...(state.chatConversations || []).filter(/** @param {any} [c] */ c => c.id !== conv.id)];
       renderChatChips();
@@ -6540,6 +6553,8 @@ async function openChatEmployee(employeeId) {
     state.chatConversation = null;
     state.chatWorkspaceInfo = null;
     state.chatMessages = [];
+    state.chatMessageNextBefore = null;
+    state.chatMessageHasMore = false;
     state.chatConversations = [];
     // 换员工后上一位员工的技能 chip 不再适用，按新白名单摘掉。
     pruneChatPendingSkills();
@@ -6574,10 +6589,15 @@ async function openChatEmployee(employeeId) {
       renderChatCompose();
       return;
     }
-    const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`);
+    const seq = ++state.chatMessageLoadSeq;
+    const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}?limit=50`);
+    if (seq !== state.chatMessageLoadSeq || state.chatConversationId !== id) return;
     state.chatConversation = (data && data.conversation) || state.chatConversation;
     state.chatWorkspaceInfo = (data && data.workspace) || null;
     state.chatMessages = (data && data.messages) || [];
+    state.chatMessageLoadingOlder = false;
+    state.chatMessageNextBefore = (data && data.nextBefore) || null;
+    state.chatMessageHasMore = !!(data && data.hasMore);
     if (state.chatConversation) {
       const idx = state.chatConversations.findIndex(/** @param {any} [c] */ c => c.id === state.chatConversation.id);
       if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...state.chatConversation };
@@ -6586,6 +6606,40 @@ async function openChatEmployee(employeeId) {
     renderChatThread();
     renderChatWho();
     renderChatCompose();
+  }
+
+  async function loadEarlierChatMessages() {
+    const id = state.chatConversationId;
+    const before = state.chatMessageNextBefore;
+    if (!id || !before || state.chatMessageLoadingOlder) return;
+    const seq = ++state.chatMessageLoadSeq;
+    const log = $('chatLog');
+    const previousHeight = log ? log.scrollHeight : 0;
+    const previousTop = log ? log.scrollTop : 0;
+    state.chatMessageLoadingOlder = true;
+    renderChatThread();
+    if (log) log.scrollTop = previousTop;
+    try {
+      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&before=${encodeURIComponent(before)}`);
+      if (seq !== state.chatMessageLoadSeq || state.chatConversationId !== id || state.chatMessageNextBefore !== before) return;
+      const older = /** @type {any[]} */ ((data && data.messages) || []);
+      // Older rows go into the map first so stable sorting keeps tied timestamps in server order.
+      const merged = new Map(older.map(m => [m.id, m]));
+      for (const message of (/** @type {any[]} */ (state.chatMessages || []))) {
+        if (!merged.has(message.id)) merged.set(message.id, message);
+      }
+      state.chatMessages = Array.from(merged.values()).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      state.chatMessageNextBefore = (data && data.nextBefore) || null;
+      state.chatMessageHasMore = !!(data && data.hasMore);
+    } catch (/** @type {any} */ e) {
+      toast(t('chat.loadEarlierFail', { msg: e.message }), 'bad');
+    } finally {
+      if (seq === state.chatMessageLoadSeq && state.chatConversationId === id) {
+        state.chatMessageLoadingOlder = false;
+        renderChatThread();
+        if (log) log.scrollTop = log.scrollHeight - previousHeight + previousTop;
+      }
+    }
   }
 
   async function newChatConversation() {
@@ -6600,6 +6654,8 @@ async function openChatEmployee(employeeId) {
       state.chatWorkspaceInfo = null;
       state.chatConversations = [conv, ...(state.chatConversations || []).filter(/** @param {any} [c] */ c => c.id !== conv.id)];
       state.chatMessages = [];
+      state.chatMessageNextBefore = null;
+      state.chatMessageHasMore = false;
       state.chatPendingSkills = [];
       setChatThreadOpen(true);
       renderChatChips();
@@ -7218,6 +7274,8 @@ async function retryChatTurn(turnId) {
   $('chatLog').addEventListener('click', function (ev) {
     const target = ev.target && ev.target.closest ? ev.target : null;
     if (!target || !target.closest) return;
+    const earlierBtn = target.closest('[data-chat-earlier]');
+    if (earlierBtn) { loadEarlierChatMessages(); return; }
     const copyBtn = target.closest('[data-copy-code]');
     if (copyBtn) { copyChatCode(copyBtn); return; }
     const retryBtn = target.closest('[data-retry-turn]');

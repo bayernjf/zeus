@@ -192,6 +192,46 @@ describe('chat-v1 routes (T0-M9a)', () => {
   });
 })
 
+describe('chat message pagination (6.16)', () => {
+  it('supports limit/before on both read faces and preserves legacy full reads', async () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const messages = Array.from({ length: 3 }, (_, i) => deps.store.appendMessage({ conversationId: conversation.id, role: 'user', content: `m${i}` }));
+    let out = reply();
+    listChatMessagesRoute(deps, request({ params: { id: conversation.id } }), out.f);
+    expect(out.r.body).toEqual({ messages });
+    out = reply();
+    await getChatConversationRoute(deps, request({ params: { id: conversation.id } }), out.f);
+    expect(out.r.body).toMatchObject({ messages, conversation: { id: conversation.id } });
+    expect(out.r.body).not.toHaveProperty('hasMore');
+    out = reply();
+    listChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { limit: '2' } }), out.f);
+    expect(out.r.body).toMatchObject({ messages: messages.slice(1), nextBefore: messages[1]?.id, hasMore: true });
+    out = reply();
+    await getChatConversationRoute(deps, request({ params: { id: conversation.id }, query: { limit: '1', before: messages[1]?.id } }), out.f);
+    expect(out.r.body).toMatchObject({ messages: [messages[0]], nextBefore: null, hasMore: false });
+  });
+
+  it('rejects invalid limits and cursors without leaking whether another conversation owns an id', () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const other = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const foreign = deps.store.appendMessage({ conversationId: other.id, role: 'user', content: 'other' });
+    for (const limit of ['0', '-1', '1.5', '101', 'abc', '']) {
+      const out = reply();
+      listChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { limit } }), out.f);
+      expect(out.r.statusCode).toBe(400);
+      expect((out.r.body as { code: string }).code).toBe('CHAT_MESSAGE_PAGE_INVALID');
+    }
+    for (const before of ['', 'missing', foreign.id]) {
+      const out = reply();
+      listChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { before } }), out.f);
+      expect(out.r.statusCode).toBe(400);
+      expect((out.r.body as { code: string }).code).toBe(before === '' ? 'CHAT_MESSAGE_PAGE_INVALID' : 'CHAT_MESSAGE_CURSOR_INVALID');
+    }
+  });
+});
+
 describe('POST chat messages (M10a a4)', () => {
   function makeTurnService(overrides: { hasRunningTurn?: boolean } = {}) {
     const startTurn = vi.fn((input: { conversation: { id: string }; userText: string }) => ({
