@@ -102,6 +102,10 @@
       "chat.searchMore": "仅显示最新 {n} 条命中",
       "chat.searchFail": "搜索失败：{msg}",
       "chat.searchJumpFail": "这条消息已不在保留的历史里",
+      "chat.export": "导出",
+      "chat.exportTitle": "导出为 Markdown",
+      "chat.exportDone": "已下载 {name}",
+      "chat.exportFail": "导出失败：{msg}",
       "chat.sendFail": "发送失败：{msg}",
       "chat.emptyInput": "说点什么再发送",
       "chat.chipRemove": "移除技能",
@@ -1056,6 +1060,10 @@
       "chat.searchMore": "Showing the newest {n} matches",
       "chat.searchFail": "Search failed: {msg}",
       "chat.searchJumpFail": "That message is no longer in the retained history",
+      "chat.export": "Export",
+      "chat.exportTitle": "Export as Markdown",
+      "chat.exportDone": "Downloaded {name}",
+      "chat.exportFail": "Export failed: {msg}",
       "chat.sendFail": "Send failed: {msg}",
       "chat.emptyInput": "Type something before sending",
       "chat.chipRemove": "Remove skill",
@@ -2276,11 +2284,26 @@ async function api(method, path, body) {
 
   // 文本面（如决策回放 format=text 返回 text/plain）：同样鉴权，404/500 带 status 抛出。
   /**
+   * @overload
    * @param {string} method
    * @param {string} path
+   * @param {{ withHeaders: true }} options
+   * @return {Promise<{ text: string, headers: Headers }>}
+   */
+  /**
+   * @overload
+   * @param {string} method
+   * @param {string} path
+   * @param {{ withHeaders?: false }} [options]
    * @return {Promise<string>}
    */
-async function apiText(method, path) {
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {{ withHeaders?: boolean }} [options]
+   * @return {Promise<string | { text: string, headers: Headers }>}
+   */
+async function apiText(method, path, options) {
     const { base, token } = state.conn;
     const url = base.replace(/\/+$/, '') + path;
     /** @type {Record<string, string>} */
@@ -2297,11 +2320,12 @@ async function apiText(method, path) {
     const text = await res.text();
     if (!res.ok) {
       let detail = text || res.status;
-      try { const j = JSON.parse(text); if (j && j.detail) detail = j.detail; } catch { /* 非 JSON */ }
+      try { const j = JSON.parse(text); if (j && (j.detail || j.message)) detail = j.detail || j.message; } catch { /* 非 JSON */ }
       const err = /** @type {any} */ (new Error(`${res.status} ${detail}`));
       err.status = res.status;
       throw err;
     }
+    if (options && options.withHeaders) return { text, headers: res.headers };
     return text;
   }
 
@@ -6041,6 +6065,39 @@ async function deleteChatConversation(conversationId) {
     presence.title = running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : t('chat.offline'));
     presence.setAttribute('aria-label', presence.title);
     chatRuntimeOptions();
+    const exportBtn = $('chatExport');
+    if (exportBtn) exportBtn.disabled = !state.chatConversationId;
+  }
+
+  // 6.18: 会话导出（Markdown）。走 apiText 同一条鉴权 fetch，文件名从 content-disposition 取。
+  async function downloadChatExport() {
+    const id = state.chatConversationId;
+    if (!id) return;
+    try {
+      const result = /** @type {{ text: string, headers: Headers }} */ (await apiText(
+        'GET',
+        `/api/v1/chat/conversations/${encodeURIComponent(id)}/export?format=markdown`,
+        { withHeaders: true },
+      ));
+      let name = 'chat-export.md';
+      const disposition = result.headers.get('content-disposition') || '';
+      const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      if (star) {
+        try { name = decodeURIComponent(star[1] || ''); } catch (/** @type {any} */ e) { /* keep fallback */ }
+      }
+      const blob = new Blob([result.text], { type: 'text/markdown;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 4000);
+      toast(t('chat.exportDone', { name }), 'ok');
+    } catch (/** @type {any} */ e) {
+      toast(t('chat.exportFail', { msg: e && e.message ? e.message : e }), 'bad');
+    }
   }
 
   // 流式正文渲染：闭合代码块同 formatChatBody；未闭合的尾部代码块也用 pre 包裹，
@@ -7463,6 +7520,7 @@ async function retryChatTurn(turnId) {
   if ($('chatWorkspaceChip')) $('chatWorkspaceChip').addEventListener('click', function () { openChatWorkspaceDialog(); });
   if ($('chatSearchForm')) $('chatSearchForm').addEventListener('submit', function (/** @type {any} */ ev) { ev.preventDefault(); runChatSearch(); });
   if ($('chatSearchClear')) $('chatSearchClear').addEventListener('click', function () { resetChatSearch(); });
+  if ($('chatExport')) $('chatExport').addEventListener('click', downloadChatExport);
   if ($('chatSearchInput')) $('chatSearchInput').addEventListener('keydown', function (/** @type {any} */ ev) { if (ev.key === 'Escape') resetChatSearch(); });
   if ($('chatSearchResults')) $('chatSearchResults').addEventListener('click', function (/** @type {any} */ ev) {
     const target = ev.target && ev.target.closest ? ev.target : null;

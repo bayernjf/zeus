@@ -12,6 +12,7 @@ import {
   cancelChatTurnRoute,
   createChatConversationRoute,
   deleteChatConversationRoute,
+  exportChatConversationRoute,
   getChatConversationRoute,
   listChatConversationsRoute,
   listChatEmployeesRoute,
@@ -28,12 +29,17 @@ import {
 class FakeReply {
   statusCode = 200;
   body: unknown = undefined;
+  headers = new Map<string, string>();
   code(status: number): this {
     this.statusCode = status;
     return this;
   }
   send(body?: unknown): this {
     this.body = body;
+    return this;
+  }
+  header(name: string, value: string): this {
+    this.headers.set(name.toLowerCase(), value);
     return this;
   }
 }
@@ -1176,5 +1182,59 @@ describe('chat message search (6.17)', () => {
     searchChatMessagesRoute(deps, request({ params: { id: conversation.id }, query: { q: 'a'.repeat(200) } }), ok.f);
     expect(ok.r.statusCode).toBe(200);
     expect(ok.r.body).toEqual({ query: 'a'.repeat(200), results: [], hasMore: false });
+  });
+});
+
+describe('chat conversation export (6.18)', () => {
+  it('exports the full history as markdown with a UTF-8 download filename', () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao', title: '部署/复盘' });
+    deps.store.appendMessage({ conversationId: conversation.id, role: 'user', content: '第一问' });
+    deps.store.appendMessage({ conversationId: conversation.id, role: 'agent', content: '第二答', runtime: 'doubao', status: 'complete' });
+    deps.store.appendMessage({ conversationId: conversation.id, role: 'system', content: '第三行', failureKind: 'timeout' });
+
+    const out = reply();
+    exportChatConversationRoute(deps, request({ params: { id: conversation.id }, query: { format: 'markdown' } }), out.f);
+    expect(out.r.statusCode).toBe(200);
+    expect(out.r.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
+    const disposition = out.r.headers.get('content-disposition') ?? '';
+    expect(disposition.startsWith('attachment;')).toBe(true);
+    expect(disposition).toContain(`filename*=UTF-8''${encodeURIComponent('部署-复盘-')}`);
+    expect(disposition).toContain('.md');
+    const body = out.r.body as string;
+    expect(body).toContain('# 部署/复盘');
+    expect(body).toContain('- 员工：doubao（doubao）');
+    expect(body).toContain('- 运行时：doubao');
+    expect(body).toContain('## 用户');
+    expect(body).toContain('## 助手（doubao）');
+    expect(body).toContain('## 系统');
+    expect(body).toContain('第一问');
+    expect(body).toContain('第二答');
+    expect(body).toContain('> 失败类型 timeout（超时）');
+    expect(body.indexOf('第一问')).toBeLessThan(body.indexOf('第二答'));
+  });
+
+  it('defaults to markdown, accepts md, and rejects unknown formats or conversations', () => {
+    const deps = makeDeps();
+    const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+
+    for (const query of [{}, { format: 'md' }]) {
+      const out = reply();
+      exportChatConversationRoute(deps, request({ params: { id: conversation.id }, query }), out.f);
+      expect(out.r.statusCode).toBe(200);
+      expect(typeof out.r.body).toBe('string');
+    }
+
+    for (const query of [{ format: 'pdf' }, { format: '' }, { format: ['markdown', 'md'] }]) {
+      const bad = reply();
+      exportChatConversationRoute(deps, request({ params: { id: conversation.id }, query }), bad.f);
+      expect(bad.r.statusCode).toBe(400);
+      expect((bad.r.body as { code: string }).code).toBe('CHAT_EXPORT_FORMAT_INVALID');
+    }
+
+    const missing = reply();
+    exportChatConversationRoute(deps, request({ params: { id: 'nope' } }), missing.f);
+    expect(missing.r.statusCode).toBe(404);
+    expect((missing.r.body as { code: string }).code).toBe('CONVERSATION_NOT_FOUND');
   });
 });
