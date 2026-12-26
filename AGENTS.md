@@ -58,15 +58,6 @@ Zeus 项目的 AI 协作规范。写任何代码或文档前先读本节。
 - **不得为了去隐喻改错语义**：例如把 `越界`（目录边界）替换成 `越权`（权限边界）是错的。任何替换先进 [docs/terminology.md](docs/terminology.md) 的判定表核对档位。
 - 代码标识符、环境变量、HTTP 路径与协议字段（`executor` / `handshake` / `ZEUS_EXECUTOR_SEEDS` / `x-zeus-handshake` 等）是**接口的一部分**：不在措辞改造时顺手改名，要改单独批准（代价四档见 terminology）。
 
-## Commit 规范
-
-- 英文 `<type>(<scope>): <subject>`，如 `docs: add product portrait v0.1`
-- 原子提交：一次只做一件事；docs/config/test/feature 分组提交
-- 不 push（除非用户明确说）
-- 作者保持用户身份，不加 AI co-author
-
-git commit message 详细规范，看 [git-commit-message.md](./git-commit-message.md)
-
 ## 全局文档与 Git 规范
 
 - Git 分支、提交、PR：优先读本地 `../bayjf/docs/GIT-CONVENTION.md`；远程/CI 兜底读 [GitHub](https://github.com/bayernjf/bayjf/blob/dev/docs/GIT-CONVENTION.md)。
