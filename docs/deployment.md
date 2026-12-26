@@ -326,7 +326,7 @@ node dist/backup/cli.js backup \
 
 ## 8. watch 评估调度（调用方驱动，E3.11）
 
-watch 按自己的 `intervalSeconds` 判断是否到期，但**内核进程刻意不持定时器**——与 Backup 备份同一道边界（见 §7 与 design-self-host-loop §3.2）：到点"评估一次"必须由进程外的调度器调用 `POST /api/watch-tick`。仓库自带这个调度器 `scripts/run-watch-tick.mjs`（`npm run watch:tick`），它是 HTTP 面的薄客户端，不是第二条触发路径（Web 工作台的"立即评估一次"与 TUI `wt` 调的是同一个端点）。
+watch 按自己的 `intervalSeconds` 判断是否到期，但**内核进程刻意不持定时器**——与 Backup 备份同一道边界（见 §7 与 design-self-host-loop §3.2）：到点"评估一次"必须由进程外的调度器调用 `POST /api/watch-tick`。仓库自带这个调度器 `scripts/run-watch-tick.mjs`（`npm run watch:tick`），它是 HTTP 面的薄客户端，不是第二条触发路径（Zeus Web 界面的"立即评估一次"与 TUI `wt` 调的是同一个端点）。
 
 两种形态，都适合无人值守：
 
@@ -371,7 +371,7 @@ TimeoutStopSec=20
 WantedBy=multi-user.target
 ```
 
-注意：watch 注册/撤销仍由操作者经 Web 工作台或 HTTP 面完成，调度器只负责周期性评估，不持有任何注册能力。
+注意：watch 注册/撤销仍由操作者经 Zeus Web 界面或 HTTP 面完成，调度器只负责周期性评估，不持有任何注册能力。
 
 ## 9. macOS 本机 Tier 0 launchd（开发 / 自用）
 

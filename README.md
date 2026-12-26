@@ -42,7 +42,7 @@
 | --- | --- | --- |
 | **日常默认入口** | `npm run daily` | 一句话走完「指令 → 意图 → 派发 → 决策与依据 → 待裁决项」，并把这一页 markdown 写回你自己的目录 |
 | 终端监督台 | `npm run tui` | 监视、裁决、名册治理、意图识别、连接器驱动，复用既有 bearer HTTP 面 |
-| Web 工作台 | `web/supervisor/index.html` | 多视图工作台：对话 / 看板 / 定时任务 / 监控 / 名册 / 裁决 / 技能目录 / 审计 / 数据域与授权 / 组织 / 连接器 |
+| Zeus Web 界面 | `web/supervisor/index.html` | 多视图界面：对话 / 看板 / 定时任务 / 监控 / 名册 / 裁决 / 技能目录 / 审计 / 数据域与授权 / 组织 / 连接器 |
 | 操作者 HTTP API | `npm start` | 150 条路由（5 条公开、145 条 bearer）；三个使用者面与 curl 走同一组端点、进同一条审计日志 |
 | 协议面 | `/.well-known/agent-card.json`、`/mcp`、`/api/mcp` | 入站 A2A（外部 Agent 派单进来）、数据域 MCP（外部宿主读你的目录）与内核只读工具 MCP（G6：`memory.recall` 按绑定 namespace、`traces.query` 仅 operator token） |
 
@@ -102,7 +102,7 @@ npm start
 `ZEUS_INTERNAL_TOKEN` 不配则整个操作面不挂载；`NODE_ENV=production` 下没有签名密钥会拒绝启动（生成：`node scripts/gen-rsk-key.mjs rsk.pem`）。全部环境变量见 `.env.example`，逐项语义见 [docs/deployment.md](docs/deployment.md)。
 
 ```bash
-# Web 工作台：跨源消费需服务端配 Origin 白名单，默认关闭时行为不变
+# Web 界面：跨源消费需服务端配 Origin 白名单，默认关闭时行为不变
 ZEUS_CORS_ORIGINS=http://127.0.0.1:5173 node dist/http/serve.js   # 终端 1
 python -m http.server 5173 --directory web                        # 终端 2
 # 打开 http://127.0.0.1:5173/supervisor/index.html，在「连接」页填 API 地址与 bearer 令牌
@@ -184,7 +184,7 @@ npm run evals        # 离线质量回归：31 例 / 十族指标，--baseline �
 ### 3.1 分层
 
 ```
-使用者面    产品入口 daily · 终端工作台 TUI · Web 工作台 · 操作者 HTTP API
+使用者面    产品入口 daily · 终端 TUI · Zeus Web 界面 · 操作者 HTTP API
                  └──── 三面共用同一组 bearer 端点；写动作一律先确认，再进同一条审计日志 ────┘
 运行时核心  src/  纯 TypeScript 库（除 src/http/ 外零运行时依赖）
                  编排 · 规则聚合 · 治理闸门 · 数据域 · 记忆 · 组织 · 能力目录 · 审计 · 状态

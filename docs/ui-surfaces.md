@@ -11,9 +11,9 @@
 
 | 面 | 地址 | 托管方式 |
 | --- | --- | --- |
-| Web 工作台（主页面） | `GET /`（兼容别名 `GET /supervisor`） | 内核直接读 `web/supervisor/index.html` 返回（一次读入缓存，读不到返 404 不崩）；HTML 静态默认 `body.chat-mode` + `#view-chat`，打开即 chat UI；响应注入 `__ZEUS_SUPERVISOR_CONN__`，地址取 `location.origin`，打开即已连接，不用手填地址与令牌 |
+| Zeus Web 界面（主页面） | `GET /`（兼容别名 `GET /supervisor`） | 内核直接读 `web/supervisor/index.html` 返回（一次读入缓存，读不到返 404 不崩）；HTML 静态默认 `body.chat-mode` + `#view-chat`，打开即 chat UI；响应注入 `__ZEUS_SUPERVISOR_CONN__`，地址取 `location.origin`，打开即已连接，不用手填地址与令牌 |
 
-**入口**：`GET /` 直接返回工作台主页面（200，不重定向），`GET /supervisor` 返回同一页面作为兼容别名（页面缺失的部署保持 404，仍是一个纯 API 进程）。早年内核不服务界面，`/` 一直是 Fastify 的 `Route GET:/ not found`，打开地址看到的是一段 JSON 而不是 zeus。
+**入口**：`GET /` 直接返回 Zeus Web 主页面（200，不重定向），`GET /supervisor` 返回同一页面作为兼容别名（页面缺失的部署保持 404，仍是一个纯 API 进程）。早年内核不服务界面，`/` 一直是 Fastify 的 `Route GET:/ not found`，打开地址看到的是一段 JSON 而不是 zeus。
 
 侧栏菜单（`web/supervisor/index.html` 的 `nav.side`）：Apollo 看板 / **定时任务** / 监控 / 裁决 / 授权 / 组织 / 运行时 / 目录 / 记忆 / 名册 / 审计 / 连接。
 
