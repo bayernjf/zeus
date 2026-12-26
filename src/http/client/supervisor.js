@@ -948,6 +948,7 @@
       "col.updatedAt": "更新时间",
       "col.origin": "来源",
       "nav.memory": "记忆",
+      "nav.meetings": "会议",
       "mem.title": "组织记忆",
       "mem.eventsTitle": "事件",
       "mem.factsTitle": "事实",
@@ -981,6 +982,37 @@
       "mem.eraseDone": "擦除完成：{n} 条事实已撤回",
       "mem.eraseResult": "本次返回 {n} 条撤回记录（0 表示事实 ID 未命中或已撤回）",
       "mem.eraseFailed": "擦除失败：{msg}",
+      "meet.title": "会议",
+      "meet.hint": "只读视图：会议列表 / 详情 / 纪要下载；开会、发言、推进轮次、提案、表决仍走 bearer API 或 npm run meeting",
+      "meet.colTopic": "议题",
+      "meet.colStatus": "状态",
+      "meet.colRound": "轮次",
+      "meet.colUtterances": "发言",
+      "meet.colDecisions": "裁决",
+      "meet.colCreated": "创建时间",
+      "meet.colActions": "操作",
+      "meet.roundValue": "第 {round}/{max} 轮",
+      "meet.empty": "暂无会议",
+      "meet.loadFailed": "加载会议失败：{msg}",
+      "meet.detailTitle": "会议详情",
+      "meet.detailFailed": "会议详情加载失败：{msg}",
+      "meet.open": "查看",
+      "meet.utterancesTitle": "发言",
+      "meet.noUtterances": "尚无发言",
+      "meet.noDecisions": "尚无裁决",
+      "meet.decisionsTitle": "裁决",
+      "meet.speaker": "发言者",
+      "meet.stance": "立场",
+      "meet.round": "轮次",
+      "meet.content": "主张 / 证据",
+      "meet.rebuts": "反驳",
+      "meet.by": "裁决人",
+      "meet.chosen": "采纳",
+      "meet.rejected": "否决",
+      "meet.rationale": "理由",
+      "meet.export": "下载纪要 .md",
+      "meet.exportDone": "已下载 {name}",
+      "meet.exportFail": "下载纪要失败：{msg}",
       "mem.needDataDomain": "没有已挂载的数据域——先连接一个数据域",
       "mem.moreRows": "仅显示最近 {n} 条（共 {total} 条）",
       "mem.summaryActive": "生效事实",
@@ -1966,6 +1998,7 @@
       "col.updatedAt": "Updated at",
       "col.origin": "Origin",
       "nav.memory": "Memory",
+      "nav.meetings": "Meetings",
       "mem.title": "Org memory",
       "mem.eventsTitle": "Events",
       "mem.factsTitle": "Facts",
@@ -1999,6 +2032,37 @@
       "mem.eraseDone": "Erasure complete: {n} fact(s) retracted",
       "mem.eraseResult": "{n} retraction record(s) returned (0 means the fact ids missed or were already retracted)",
       "mem.eraseFailed": "Erasure failed: {msg}",
+      "meet.title": "Meetings",
+      "meet.hint": "Read-only view: meeting list / detail / minutes download; open, speak, advance, propose and decide still go through the bearer API or npm run meeting",
+      "meet.colTopic": "Topic",
+      "meet.colStatus": "Status",
+      "meet.colRound": "Round",
+      "meet.colUtterances": "Utterances",
+      "meet.colDecisions": "Decisions",
+      "meet.colCreated": "Created",
+      "meet.colActions": "Actions",
+      "meet.roundValue": "round {round}/{max}",
+      "meet.empty": "No meetings yet",
+      "meet.loadFailed": "Failed to load meetings: {msg}",
+      "meet.detailTitle": "Meeting detail",
+      "meet.detailFailed": "Failed to load meeting detail: {msg}",
+      "meet.open": "Open",
+      "meet.utterancesTitle": "Utterances",
+      "meet.noUtterances": "No utterances yet",
+      "meet.noDecisions": "No decisions yet",
+      "meet.decisionsTitle": "Decisions",
+      "meet.speaker": "Speaker",
+      "meet.stance": "Stance",
+      "meet.round": "Round",
+      "meet.content": "Claims / evidence",
+      "meet.rebuts": "Rebuts",
+      "meet.by": "By",
+      "meet.chosen": "Chosen",
+      "meet.rejected": "Rejected",
+      "meet.rationale": "Rationale",
+      "meet.export": "Download minutes .md",
+      "meet.exportDone": "Downloaded {name}",
+      "meet.exportFail": "Failed to download minutes: {msg}",
       "mem.needDataDomain": "no dataDomain is connected - connect one first",
       "mem.moreRows": "showing the latest {n} of {total}",
       "mem.summaryActive": "active facts",
@@ -2470,7 +2534,7 @@ function openSse(path, signal) {
   }
 
   /** @type {Record<string, any>} */
-  const VIEWS = { scheduled: 1, board: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, memory: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, board: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, meetings: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
     // 旧「名册」独立页已并入组织页的执行器接入分区，保留旧链接可达。
@@ -2586,7 +2650,7 @@ const items = [...$('featureMenu').querySelectorAll('a[href], button:not([disabl
   const commandNavItems = [
     ['chat', 'nav.chat'], ['org', 'nav.org'], ['board', 'nav.board'], ['scheduled', 'nav.scheduled'],
     ['monitor', 'nav.monitor'], ['oversight', 'nav.oversight'], ['grants', 'nav.grants'],
-    ['runtimes', 'nav.runtimes'], ['catalog', 'nav.catalog'], ['memory', 'nav.memory'],
+    ['runtimes', 'nav.runtimes'], ['catalog', 'nav.catalog'], ['meetings', 'nav.meetings'], ['memory', 'nav.memory'],
     ['audit', 'nav.audit'], ['connect', 'nav.connect']
   ];
   /**
@@ -5038,6 +5102,7 @@ function renderDataDomainSelect(d) {
       }
       else if (view === 'runtimes') await loadRuntimes();
       else if (view === 'catalog') await loadCatalog();
+      else if (view === 'meetings') await loadMeetings();
       else if (view === 'memory') await loadMemory();
       else if (view === 'chat') await loadChat();
       else if (view === 'board') postToFrame($('boardFrame'), { type: 'zeus-refresh' });
@@ -5063,6 +5128,8 @@ function renderDataDomainSelect(d) {
       } else if (view === 'catalog') {
         $('catalogSkillsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
         $('catalogConnectorsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
+      } else if (view === 'meetings') {
+        $('meetingsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'memory') {
         $('memSummary').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'chat') {
@@ -5481,6 +5548,181 @@ function setConn(ok) {
       btn.disabled = false;
     }
   });
+
+  // 6.22 会议只读视图：列表 → 详情（发言 / 主张 / 证据 / 裁决）→ 纪要 .md 下载；
+  // 开会、发言、推进轮次、提案、裁决这些写动作仍走 bearer API 或 CLI。
+  let currentMeetingId = '';
+
+  async function loadMeetings() {
+    try {
+      const data = await api('GET', '/api/v1/meetings');
+      const rows = (data && Array.isArray(data.meetings)) ? data.meetings : [];
+      $('meetCount').textContent = String(rows.length);
+      renderMeetingsList(rows);
+      if (currentMeetingId && !rows.some(/** @param {any} [m] */ m => m.id === currentMeetingId)) {
+        currentMeetingId = '';
+        $('meetingDetailPanel').hidden = true;
+        $('meetingDetailBody').innerHTML = '';
+      }
+    } catch (/** @type {any} */ e) {
+      $('meetCount').textContent = '';
+      $('meetingsBody').innerHTML = emptyRow(t('meet.loadFailed', { msg: e && e.message ? e.message : e }));
+    }
+  }
+
+  /** @param {any} [status] */
+  function meetingStatusClass(status) {
+    if (status === 'decided' || status === 'archived') return 'ok';
+    if (status === 'abandoned') return 'bad';
+    if (status === 'open') return 'warn';
+    return 'info';
+  }
+
+  /** @param {any} [stance] */
+  function meetingStanceClass(stance) {
+    if (stance === 'support') return 'ok';
+    if (stance === 'challenge') return 'bad';
+    if (stance === 'propose') return 'info';
+    return '';
+  }
+
+  /** @param {any[]} rows */
+  function renderMeetingsList(rows) {
+    const el = $('meetingsBody');
+    if (!rows.length) { el.innerHTML = emptyRow(t('meet.empty')); return; }
+    let html = '<table><colgroup><col style="width:30%"><col style="width:10%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:14%"><col style="width:9%"></colgroup><tr><th>'
+      + esc(t('meet.colTopic')) + '</th><th>' + esc(t('meet.colStatus')) + '</th><th>' + esc(t('meet.colRound')) + '</th><th>'
+      + esc(t('meet.colUtterances')) + '</th><th>' + esc(t('meet.colDecisions')) + '</th><th>' + esc(t('meet.colCreated')) + '</th><th>'
+      + esc(t('meet.colActions')) + '</th></tr>';
+    for (const m of rows) {
+      html += `<tr>
+        <td><strong>${esc(m.topic)}</strong><div class="mono" style="font-size:12px;color:var(--text-2)">${esc(m.id)}</div></td>
+        <td>${badge(m.status, meetingStatusClass(m.status))}</td>
+        <td class="num">${esc(String(m.round))}/${esc(String(m.maxRounds))}</td>
+        <td class="num">${Number(m.utterances) || 0}</td>
+        <td class="num">${Number(m.decisions) || 0}</td>
+        <td class="mono" style="font-size:12px">${fmtTime(m.createdAt)}</td>
+        <td><button class="btn small" data-meeting-open="${esc(m.id)}">${esc(t('meet.open'))}</button></td>
+      </tr>`;
+    }
+    el.innerHTML = html + '</table>';
+  }
+
+  $('meetingsBody').addEventListener('click', function (/** @type {any} */ ev) {
+    const node = ev.target instanceof Element ? ev.target.closest('[data-meeting-open]') : null;
+    if (!node) return;
+    const id = node.getAttribute('data-meeting-open') || '';
+    if (id) loadMeetingDetail(id);
+  });
+
+  $('btnMeetingsRefresh').addEventListener('click', loadMeetings);
+
+  /** @param {string} id */
+  async function loadMeetingDetail(id) {
+    currentMeetingId = id;
+    $('meetingDetailPanel').hidden = false;
+    $('meetingDetailHint').textContent = id;
+    const body = $('meetingDetailBody');
+    body.innerHTML = emptyRow(t('common.loading'));
+    try {
+      const m = await api('GET', '/api/v1/meetings/' + encodeURIComponent(id));
+      renderMeetingDetail(m);
+    } catch (/** @type {any} */ e) {
+      body.innerHTML = emptyRow(t('meet.detailFailed', { msg: e && e.message ? e.message : e }));
+    }
+  }
+
+  /** @param {any} [m] */
+  function renderMeetingDetail(m) {
+    const body = $('meetingDetailBody');
+    const utterances = Array.isArray(m.utterances) ? m.utterances : [];
+    const decisions = Array.isArray(m.decisions) ? m.decisions : [];
+    let html = `<div class="audit-filter" style="margin-bottom:10px">
+      <strong>${esc(m.topic)}</strong> ${badge(m.status, meetingStatusClass(m.status))}
+      <span class="af-count">${esc(m.id)} · ${esc(t('meet.roundValue', { round: m.round, max: m.maxRounds }))}</span>
+      <button class="btn small" id="btnMeetingExport">${esc(t('meet.export'))}</button>
+    </div>`;
+    html += `<h3>${esc(t('meet.utterancesTitle'))} (${utterances.length})</h3>`;
+    if (!utterances.length) {
+      html += emptyRow(t('meet.noUtterances'));
+    } else {
+      html += '<table><colgroup><col style="width:14%"><col style="width:7%"><col style="width:11%"><col style="width:56%"><col style="width:12%"></colgroup><tr><th>'
+        + esc(t('meet.speaker')) + '</th><th>' + esc(t('meet.round')) + '</th><th>' + esc(t('meet.stance')) + '</th><th>'
+        + esc(t('meet.content')) + '</th><th>' + esc(t('meet.colCreated')) + '</th></tr>';
+      for (const u of utterances) {
+        const claims = Array.isArray(u.claims) ? u.claims : [];
+        const claimHtml = claims.map(/** @param {any} [c] */ c => {
+          const ev = (Array.isArray(c.evidence) ? c.evidence : []).map(/** @param {any} [x] */ x => `${esc(x.kind)}:${esc(x.ref)}${x.note ? ' (' + esc(x.note) + ')' : ''}`).join('; ');
+          return `<div><span class="mono">${esc(c.id)}</span> ${esc(c.text)}${ev ? ` <span class="hint">${ev}</span>` : ''}</div>`;
+        }).join('');
+        const rebuts = Array.isArray(u.rebuts) ? u.rebuts : [];
+        const rebutHtml = rebuts.length ? `<div class="hint">${esc(t('meet.rebuts'))}: ${esc(rebuts.join(', '))}</div>` : '';
+        html += `<tr>
+          <td class="mono" style="font-size:12px">${esc(u.speakerId)}</td>
+          <td class="num">R${esc(String(u.round))}</td>
+          <td>${badge(u.stance, meetingStanceClass(u.stance))}</td>
+          <td>${claimHtml || '—'}${rebutHtml}</td>
+          <td class="mono" style="font-size:12px">${fmtTime(u.at)}</td>
+        </tr>`;
+      }
+      html += '</table>';
+    }
+    html += `<h3>${esc(t('meet.decisionsTitle'))} (${decisions.length})</h3>`;
+    if (!decisions.length) {
+      html += emptyRow(t('meet.noDecisions'));
+    } else {
+      html += '<table><colgroup><col style="width:9%"><col style="width:12%"><col style="width:14%"><col style="width:14%"><col style="width:39%"><col style="width:12%"></colgroup><tr><th>'
+        + 'ID</th><th>' + esc(t('meet.by')) + '</th><th>' + esc(t('meet.chosen')) + '</th><th>' + esc(t('meet.rejected')) + '</th><th>'
+        + esc(t('meet.rationale')) + '</th><th>' + esc(t('meet.colCreated')) + '</th></tr>';
+      for (const d of decisions) {
+        html += `<tr>
+          <td class="mono" style="font-size:12px">${esc(d.id)}</td>
+          <td class="mono" style="font-size:12px">${esc(d.by)}</td>
+          <td class="mono" style="font-size:12px">${esc((d.chosenClaimIds || []).join(', ') || '—')}</td>
+          <td class="mono" style="font-size:12px">${esc((d.rejectedClaimIds || []).join(', ') || '—')}</td>
+          <td>${esc(d.rationale || '—')}</td>
+          <td class="mono" style="font-size:12px">${fmtTime(d.at)}</td>
+        </tr>`;
+      }
+      html += '</table>';
+    }
+    body.innerHTML = html;
+    const exportBtn = $('btnMeetingExport');
+    if (exportBtn) exportBtn.addEventListener('click', function () { downloadMeetingMinutes(m.id); });
+  }
+
+  /** @param {string} id */
+  async function downloadMeetingMinutes(id) {
+    if (!id) return;
+    try {
+      const result = /** @type {{ text: string, headers: Headers }} */ (await apiText(
+        'GET',
+        '/api/v1/meetings/' + encodeURIComponent(id) + '/markdown',
+        { withHeaders: true },
+      ));
+      let name = id + '.md';
+      const disposition = result.headers.get('content-disposition') || '';
+      const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      const plain = /filename="([^"]+)"/i.exec(disposition);
+      if (star) {
+        try { name = decodeURIComponent(star[1] || ''); } catch (/** @type {any} */ e) { /* keep fallback */ }
+      } else if (plain && plain[1]) {
+        name = plain[1];
+      }
+      const blob = new Blob([result.text], { type: 'text/markdown;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 4000);
+      toast(t('meet.exportDone', { name }), 'ok');
+    } catch (/** @type {any} */ e) {
+      toast(t('meet.exportFail', { msg: e && e.message ? e.message : e }), 'bad');
+    }
+  }
 
   // ===== 写操作 =====
   /**
