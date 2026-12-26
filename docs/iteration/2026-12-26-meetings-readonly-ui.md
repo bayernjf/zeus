@@ -1,6 +1,6 @@
 # 6.22 监督台会议只读视图（列表 / 详情 / 纪要 .md）迭代记录（2026-12-26）
 
-状态：已完成开发与本地验证，PR 待开（dev → main），等合并授权
+状态：已随 PR #293 合入 main，8787 已重启验证（2026-12-26）
 关联：`handoff.md` P4-56；`docs/feature-inventory.md` v1.37 Web 监督台行与会议 API v1 行；前序 6.21 监督台记忆擦除 UI
 
 ## 1. 起点
@@ -39,6 +39,12 @@
 
 ## 4. 提交与发布
 
-- 提交：`feat(supervisor): add meetings read-only view`（HTML + client + tests）、`docs: record 6.22 meetings read-only view`（文档）。
-- PR：待开（dev → main）。
-- 合并/重启/8787 探测/回填：待用户授权合并后按 6.21 流程补录。
+- 提交：`13289c65 feat(supervisor): add meetings read-only view`（HTML + client + tests）、`cc42cb49 docs: record 6.22 meetings read-only view`（文档）、`07b973fd docs: align Git rules with shared convention`（并发的共享 Git 规范对齐）、`1ed446f2 docs: use remote Git convention links`（三处 `../bayjf` 相对链接改 GitHub 链接，修复 CI 死链检查）。
+- PR：[#293](https://github.com/bayernjf/zeus/pull/293) `dev → main`，CI 18/18 pass，mergeStateStatus CLEAN。
+- 合并：merge commit `d662efca`（2026-12-26T12:02:03Z）。
+- main CI：run [51944808654](https://github.com/bayernjf/zeus/actions/runs/51944808654) 9/9 success。
+- 备份：`~/000mycodes-backups/zeus/zeus-pre-6.22-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）。
+- 重建 dist：Node v22.23.4 `npm run build` exit 0。
+- 重启：`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 72561 → 25485。
+- 8787 实测：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="view-meetings"`、`data-view="meetings"`、`id="meetingsBody"`、`id="meetingDetailBody"`、`id="btnMeetingExport"`，内联脚本含 3 处 `/api/v1/meetings` 接线与 `loadMeetings`/`downloadMeetingMinutes`；带令牌 `GET /api/v1/meetings` 200 `{"meetings":[]}`；带令牌未知会议详情 404、纪要 404；匿名 `GET /api/v1/meetings` 401、匿名 `POST /api/v1/meetings` 401（未写活库）。
+- 回填提交已 push 到 origin/dev；验证素材见 `materials/zh|en/6.22-meetings-readonly-ui-verification.md`。

@@ -949,6 +949,7 @@
       "col.origin": "来源",
       "nav.memory": "记忆",
       "nav.meetings": "会议",
+      "nav.evals": "评测",
       "mem.title": "组织记忆",
       "mem.eventsTitle": "事件",
       "mem.factsTitle": "事实",
@@ -1013,6 +1014,33 @@
       "meet.export": "下载纪要 .md",
       "meet.exportDone": "已下载 {name}",
       "meet.exportFail": "下载纪要失败：{msg}",
+      "eval.title": "评测运行",
+      "eval.hint": "只读视图：读取离线评测 runner 写入的运行存储；未配置评测存储时查询面不会挂载",
+      "eval.colRanAt": "运行时间",
+      "eval.colSuite": "套件",
+      "eval.colModel": "模型",
+      "eval.colJudge": "判定模型",
+      "eval.colRevision": "修订",
+      "eval.colCases": "用例",
+      "eval.colPassed": "通过",
+      "eval.colFailed": "失败",
+      "eval.colBlocked": "阻断",
+      "eval.colWarned": "告警",
+      "eval.colActions": "操作",
+      "eval.open": "查看",
+      "eval.empty": "暂无评测运行",
+      "eval.loadFailed": "加载评测运行失败：{msg}",
+      "eval.detailTitle": "评测运行详情",
+      "eval.familyTitle": "分类统计",
+      "eval.colFamily": "分类",
+      "eval.colTotal": "总数",
+      "eval.noFamilies": "暂无分类统计",
+      "eval.failuresTitle": "失败检查",
+      "eval.noFailures": "无失败检查",
+      "eval.colCase": "用例",
+      "eval.colCheck": "检查",
+      "eval.colSeverity": "级别",
+      "eval.colDetail": "详情",
       "mem.needDataDomain": "没有已挂载的数据域——先连接一个数据域",
       "mem.moreRows": "仅显示最近 {n} 条（共 {total} 条）",
       "mem.summaryActive": "生效事实",
@@ -1999,6 +2027,7 @@
       "col.origin": "Origin",
       "nav.memory": "Memory",
       "nav.meetings": "Meetings",
+      "nav.evals": "Evals",
       "mem.title": "Org memory",
       "mem.eventsTitle": "Events",
       "mem.factsTitle": "Facts",
@@ -2063,6 +2092,33 @@
       "meet.export": "Download minutes .md",
       "meet.exportDone": "Downloaded {name}",
       "meet.exportFail": "Failed to download minutes: {msg}",
+      "eval.title": "Eval runs",
+      "eval.hint": "Read-only view over runs written by the offline eval runner; the query face is not mounted when no eval store is configured",
+      "eval.colRanAt": "Ran at",
+      "eval.colSuite": "Suite",
+      "eval.colModel": "Model",
+      "eval.colJudge": "Judge",
+      "eval.colRevision": "Revision",
+      "eval.colCases": "Cases",
+      "eval.colPassed": "Passed",
+      "eval.colFailed": "Failed",
+      "eval.colBlocked": "Blocked",
+      "eval.colWarned": "Warned",
+      "eval.colActions": "Actions",
+      "eval.open": "Open",
+      "eval.empty": "No eval runs yet",
+      "eval.loadFailed": "Failed to load eval runs: {msg}",
+      "eval.detailTitle": "Eval run detail",
+      "eval.familyTitle": "By family",
+      "eval.colFamily": "Family",
+      "eval.colTotal": "Total",
+      "eval.noFamilies": "No family stats",
+      "eval.failuresTitle": "Failed checks",
+      "eval.noFailures": "No failed checks",
+      "eval.colCase": "Case",
+      "eval.colCheck": "Check",
+      "eval.colSeverity": "Severity",
+      "eval.colDetail": "Detail",
       "mem.needDataDomain": "no dataDomain is connected - connect one first",
       "mem.moreRows": "showing the latest {n} of {total}",
       "mem.summaryActive": "active facts",
@@ -2534,7 +2590,7 @@ function openSse(path, signal) {
   }
 
   /** @type {Record<string, any>} */
-  const VIEWS = { scheduled: 1, board: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, meetings: 1, memory: 1, audit: 1, connect: 1 };
+  const VIEWS = { scheduled: 1, board: 1, chat: 1, monitor: 1, oversight: 1, grants: 1, org: 1, runtimes: 1, catalog: 1, meetings: 1, evals: 1, memory: 1, audit: 1, connect: 1 };
   function route() {
     const h = location.hash.replace(/^#\//, '');
     // 旧「名册」独立页已并入组织页的执行器接入分区，保留旧链接可达。
@@ -2650,7 +2706,7 @@ const items = [...$('featureMenu').querySelectorAll('a[href], button:not([disabl
   const commandNavItems = [
     ['chat', 'nav.chat'], ['org', 'nav.org'], ['board', 'nav.board'], ['scheduled', 'nav.scheduled'],
     ['monitor', 'nav.monitor'], ['oversight', 'nav.oversight'], ['grants', 'nav.grants'],
-    ['runtimes', 'nav.runtimes'], ['catalog', 'nav.catalog'], ['meetings', 'nav.meetings'], ['memory', 'nav.memory'],
+    ['runtimes', 'nav.runtimes'], ['catalog', 'nav.catalog'], ['meetings', 'nav.meetings'], ['evals', 'nav.evals'], ['memory', 'nav.memory'],
     ['audit', 'nav.audit'], ['connect', 'nav.connect']
   ];
   /**
@@ -5103,6 +5159,7 @@ function renderDataDomainSelect(d) {
       else if (view === 'runtimes') await loadRuntimes();
       else if (view === 'catalog') await loadCatalog();
       else if (view === 'meetings') await loadMeetings();
+      else if (view === 'evals') await loadEvals();
       else if (view === 'memory') await loadMemory();
       else if (view === 'chat') await loadChat();
       else if (view === 'board') postToFrame($('boardFrame'), { type: 'zeus-refresh' });
@@ -5130,6 +5187,8 @@ function renderDataDomainSelect(d) {
         $('catalogConnectorsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'meetings') {
         $('meetingsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
+      } else if (view === 'evals') {
+        $('evalsBody').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'memory') {
         $('memSummary').innerHTML = emptyRow(t('connect.failed', { msg: e.message }));
       } else if (view === 'chat') {
@@ -5722,6 +5781,147 @@ function setConn(ok) {
     } catch (/** @type {any} */ e) {
       toast(t('meet.exportFail', { msg: e && e.message ? e.message : e }), 'bad');
     }
+  }
+
+  // 6.23 评测运行只读视图：读离线 runner 写入的 eval-runs 存储（GET /api/v1/eval-runs），
+  // 列表 → 详情（分类统计 / 失败检查）；无筛选、无写动作，全部字段 esc()。
+  /** @type {Record<string, any>} */
+  let evalRunsById = {};
+  let currentEvalId = '';
+
+  async function loadEvals() {
+    try {
+      const data = await api('GET', '/api/v1/eval-runs');
+      const rows = (data && Array.isArray(data.runs)) ? data.runs : [];
+      evalRunsById = {};
+      for (const r of rows) evalRunsById[String(r.runId)] = r;
+      $('evalCount').textContent = String(rows.length);
+      renderEvalsList(rows);
+      if (currentEvalId && !evalRunsById[currentEvalId]) {
+        currentEvalId = '';
+        $('evalDetailPanel').hidden = true;
+        $('evalDetailBody').innerHTML = '';
+      } else if (currentEvalId) {
+        renderEvalDetail(evalRunsById[currentEvalId]);
+      }
+    } catch (/** @type {any} */ e) {
+      $('evalCount').textContent = '';
+      $('evalsBody').innerHTML = emptyRow(t('eval.loadFailed', { msg: e && e.message ? e.message : e }));
+    }
+  }
+
+  /** @param {any[]} rows */
+  function renderEvalsList(rows) {
+    const el = $('evalsBody');
+    if (!rows.length) { el.innerHTML = emptyRow(t('eval.empty')); return; }
+    let html = '<table><colgroup><col style="width:15%"><col style="width:11%"><col style="width:15%"><col style="width:11%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:13%"></colgroup><tr><th>'
+      + esc(t('eval.colRanAt')) + '</th><th>' + esc(t('eval.colSuite')) + '</th><th>' + esc(t('eval.colModel')) + '</th><th>'
+      + esc(t('eval.colJudge')) + '</th><th>' + esc(t('eval.colCases')) + '</th><th>' + esc(t('eval.colPassed')) + '</th><th>'
+      + esc(t('eval.colFailed')) + '</th><th>' + esc(t('eval.colBlocked')) + '</th><th>' + esc(t('eval.colWarned')) + '</th><th>'
+      + esc(t('eval.colActions')) + '</th></tr>';
+    for (const r of rows) {
+      const report = (r && r.report && typeof r.report === 'object') ? r.report : {};
+      const runId = String(r.runId || '');
+      html += `<tr>
+        <td class="mono" style="font-size:12px">${fmtTime(r.ranAt)}</td>
+        <td><strong>${esc(r.suite)}</strong><div class="mono" style="font-size:12px;color:var(--text-2)">${esc(runId)}</div></td>
+        <td class="mono" style="font-size:12px">${esc(r.model)}</td>
+        <td class="mono" style="font-size:12px">${esc(r.judgeModel || '—')}</td>
+        <td class="num">${esc(String(Number(report.caseCount) || 0))}</td>
+        <td class="num">${esc(String(Number(report.passed) || 0))}</td>
+        <td class="num">${esc(String(Number(report.failed) || 0))}</td>
+        <td class="num">${esc(String(Number(report.blocked) || 0))}</td>
+        <td class="num">${esc(String(Number(report.warned) || 0))}</td>
+        <td><button class="btn small" data-eval-open="${esc(runId)}">${esc(t('eval.open'))}</button></td>
+      </tr>`;
+    }
+    el.innerHTML = html + '</table>';
+  }
+
+  $('evalsBody').addEventListener('click', function (/** @type {any} */ ev) {
+    const node = ev.target instanceof Element ? ev.target.closest('[data-eval-open]') : null;
+    if (!node) return;
+    const id = node.getAttribute('data-eval-open') || '';
+    if (id && evalRunsById[id]) showEvalDetail(id);
+  });
+
+  $('btnEvalsRefresh').addEventListener('click', loadEvals);
+
+  /** @param {string} id */
+  function showEvalDetail(id) {
+    currentEvalId = id;
+    $('evalDetailPanel').hidden = false;
+    $('evalDetailHint').textContent = id;
+    renderEvalDetail(evalRunsById[id]);
+  }
+
+  /** @param {any} [r] */
+  function renderEvalDetail(r) {
+    const body = $('evalDetailBody');
+    if (!r) { body.innerHTML = emptyRow(t('eval.empty')); return; }
+    const report = (r.report && typeof r.report === 'object') ? r.report : {};
+    const byFamily = (report.byFamily && typeof report.byFamily === 'object') ? report.byFamily : {};
+    const families = Object.keys(byFamily);
+    const cases = Array.isArray(r.cases) ? r.cases : [];
+    const failures = [];
+    for (const c of cases) {
+      const checks = (c && Array.isArray(c.checks)) ? c.checks : [];
+      for (const k of checks) {
+        if (k && k.passed === false) failures.push({ caseId: c.caseId || '', check: k });
+      }
+    }
+    let html = `<div class="audit-filter" style="margin-bottom:10px">
+      <span class="af-count">${esc(t('eval.colSuite'))}: <strong>${esc(r.suite || '—')}</strong></span>
+      <span class="af-count">${esc(t('eval.colModel'))}: ${esc(r.model || '—')}</span>
+      <span class="af-count">${esc(t('eval.colJudge'))}: ${esc(r.judgeModel || '—')}</span>
+      <span class="af-count">${esc(t('eval.colRevision'))}: ${esc(r.revision || '—')}</span>
+      <span class="af-count">${esc(t('eval.colRanAt'))}: ${fmtTime(r.ranAt)}</span>
+    </div>`;
+    html += `<div class="audit-filter" style="margin-bottom:10px">
+      <span class="af-count">${esc(t('eval.colCases'))}: <strong>${esc(String(Number(report.caseCount) || 0))}</strong></span>
+      <span class="af-count">${esc(t('eval.colPassed'))}: ${esc(String(Number(report.passed) || 0))}</span>
+      <span class="af-count">${esc(t('eval.colFailed'))}: ${esc(String(Number(report.failed) || 0))}</span>
+      <span class="af-count">${esc(t('eval.colBlocked'))}: ${esc(String(Number(report.blocked) || 0))}</span>
+      <span class="af-count">${esc(t('eval.colWarned'))}: ${esc(String(Number(report.warned) || 0))}</span>
+    </div>`;
+    html += `<h3>${esc(t('eval.familyTitle'))} (${families.length})</h3>`;
+    if (!families.length) {
+      html += emptyRow(t('eval.noFamilies'));
+    } else {
+      html += '<table><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup><tr><th>'
+        + esc(t('eval.colFamily')) + '</th><th>' + esc(t('eval.colTotal')) + '</th><th>' + esc(t('eval.colPassed')) + '</th><th>'
+        + esc(t('eval.colBlocked')) + '</th></tr>';
+      for (const f of families) {
+        const row = byFamily[f] || {};
+        html += `<tr>
+          <td class="mono" style="font-size:12px">${esc(f)}</td>
+          <td class="num">${esc(String(Number(row.total) || 0))}</td>
+          <td class="num">${esc(String(Number(row.passed) || 0))}</td>
+          <td class="num">${esc(String(Number(row.blocked) || 0))}</td>
+        </tr>`;
+      }
+      html += '</table>';
+    }
+    html += `<h3>${esc(t('eval.failuresTitle'))} (${failures.length})</h3>`;
+    if (!failures.length) {
+      html += emptyRow(t('eval.noFailures'));
+    } else {
+      html += '<table><colgroup><col style="width:20%"><col style="width:22%"><col style="width:12%"><col style="width:10%"><col style="width:36%"></colgroup><tr><th>'
+        + esc(t('eval.colCase')) + '</th><th>' + esc(t('eval.colCheck')) + '</th><th>' + esc(t('eval.colFamily')) + '</th><th>'
+        + esc(t('eval.colSeverity')) + '</th><th>' + esc(t('eval.colDetail')) + '</th></tr>';
+      for (const f of failures) {
+        const k = f.check || {};
+        html += `<tr>
+          <td class="mono" style="font-size:12px">${esc(f.caseId)}</td>
+          <td>${esc(k.name)}</td>
+          <td class="mono" style="font-size:12px">${esc(k.family)}</td>
+          <td>${badge(k.severity, k.severity === 'block' ? 'bad' : 'warn')}</td>
+          <td>${esc(k.detail || '—')}</td>
+        </tr>`;
+      }
+      html += '</table>';
+    }
+    body.innerHTML = html;
   }
 
   // ===== 写操作 =====

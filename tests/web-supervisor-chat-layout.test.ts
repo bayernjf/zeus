@@ -71,10 +71,10 @@ describe('supervisor chat layout V1', () => {
     const start = HTML.indexOf('<div class="feature-menu-mask"');
     const end = HTML.indexOf('</main>', start);
     const menu = HTML.slice(start, end);
-    const routes = ['board', 'chat', 'scheduled', 'meetings', 'monitor', 'oversight', 'grants', 'org', 'runtimes', 'catalog', 'memory', 'audit', 'connect'];
+    const routes = ['board', 'chat', 'scheduled', 'meetings', 'evals', 'monitor', 'oversight', 'grants', 'org', 'runtimes', 'catalog', 'memory', 'audit', 'connect'];
     for (const route of routes) expect(menu).toContain(`data-view="${route}" href="#/${route}"`);
     expect(menu).toContain('id="featureBoard"');
-    expect((menu.match(/class="nav-item"/g) || []).length).toBe(13);
+    expect((menu.match(/class="nav-item"/g) || []).length).toBe(14);
   });
 
   it('embeds Apollo board inside the supervisor instead of opening a new tab', () => {
