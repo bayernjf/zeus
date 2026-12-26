@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-26
+> 最近同步：2026-12-27
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -97,6 +97,7 @@
 | P4-55 | 6.21 监督台记忆擦除 UI（POST /api/memory/retract + forget-subject 表单） | done | p2 | self | 已随 PR [#292](https://github.com/bayernjf/zeus/pull/292) 合入 main（merge `89742808`，main CI `51932766156` 9/9），8787 重启 PID 74802→72561，备份 `zeus-pre-6.21-merge-20261226.sqlite/.env`；回填提交已 push | `#memoryEraseForm`（`#memEraseOp`/`#memEraseDomain`/`#memEraseFactIds`/`#memEraseSubject`/`#memEraseReason`/`#memEraseBy`）+ 两步确认 `#memEraseConfirm`（准备不发请求，确认才 POST）+ `#memEraseResult`，成功后 `loadMemory()`；zh/en 25 个 `mem.erase*` 键；`operator-surface-coverage` 将两条写路由移出 HTTP_ONLY；新 `tests/web-supervisor-memory-erase.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 377 文件 / 4108 项 | 2026-12-26 |
 | P4-56 | 6.22 监督台会议只读视图（GET /api/v1/meetings · /:id · /:id/markdown） | done | p2 | self | 已随 PR [#293](https://github.com/bayernjf/zeus/pull/293) 合入 main（merge `d662efca`，main CI `51944808654` 9/9），8787 重启 PID 72561→25485，备份 `zeus-pre-6.22-merge-20261226.sqlite/.env`；回填提交已 push | 会议视图 `#view-meetings`（`#btnMeetingsRefresh`/`#meetCount`/`#meetingsBody` + `#meetingDetailPanel`/`#meetingDetailBody`）；`loadMeetings`/`loadMeetingDetail`/`renderMeetingsList`/`renderMeetingDetail`/`downloadMeetingMinutes`，全部字段 `esc()`；zh/en 32 键；`READ_API_ONLY` 移出 3 条会议读路由；`drivenIn` 增方法感知让同路径 `POST /api/v1/meetings` 仍诚实留 `HTTP_ONLY`；chat-layout nav 12→13；新 `tests/web-supervisor-meetings.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 378 文件 / 4112 项 | 2026-12-26 |
 | P4-57 | 6.23 监督台评测运行只读视图（GET /api/v1/eval-runs） | done | p2 | self | 已随 PR [#294](https://github.com/bayernjf/zeus/pull/294) 合入 main（merge `c077f6e7`，main CI `51947424478` 9/9），8787 重启 PID 25485→38720，备份 `zeus-pre-6.23-merge-20261226.sqlite/.env`；回填提交已 push | 评测视图 `#view-evals`（`#btnEvalsRefresh`/`#evalCount`/`#evalsBody` + `#evalDetailPanel`/`#evalDetailBody`）；`loadEvals`/`renderEvalsList`/`showEvalDetail`/`renderEvalDetail`，全部字段 `esc()`；zh/en 28 键；`READ_API_ONLY` 移出 `GET /api/v1/eval-runs`；chat-layout nav 13→14；新 `tests/web-supervisor-evals.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 379 文件 / 4116 项 | 2026-12-26 |
+| P4-58 | 监督台手机端适配修复（生产内联脚本 `export {}` 导致整页失活 + 移动对话布局） | done | p1 | self | 待真机 iPhone 复验 | **根因**：生产 `dist/http/client/*.js` 由 tsc 编译后带 `export {};` / `sourceMappingURL`，被内联进 classic `<script>` 后触发 `SyntaxError: Unexpected token 'export'`，整页 JS 不执行，只剩默认「监控/未连接」静态页；`readInlineClientScript()` 新增 `stripInlineClientScriptWrapper()` 清理 tsc 尾缀，3 个内联脚本均以 `vm.Script` 解析验证。**手机布局**：侧栏搜索包装类由 `.chat-search` 改为 `.chat-sidebar-search`（原名与聊天消息搜索 form 冲突，`flex: 1 1 auto` 把侧栏搜索框撑到 367px 高），聊天头部「搜索/导出」按钮加 `white-space: nowrap` 防竖排换行，侧栏搜索输入框 44px/16px。**验证**：Playwright 390×844 打开 `/supervisor` 默认 `view-chat`、聊天列表/线程/功能菜单正常、14 个视图 `docSW=390` 无横向溢出、0 pageerror；全量 `npm test` **379 文件 / 4118 项**、typecheck/lint 0 error、build 过；8787 重启后 Tailscale HTTPS 下发页无 `export {}`；提交 `c84d5d91`（http）/ `14c86954`（supervisor） | 2026-12-27 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
