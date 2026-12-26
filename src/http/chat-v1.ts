@@ -25,6 +25,8 @@ import {
   workspaceLabelFor,
 } from '../core/org/chat-workspace.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
+import { exportChatFilename, exportChatMarkdown } from '../core/org/chat-export.js';
+import { contentDisposition } from '../core/org/scheduled-run-export.js';
 import type { Employee, Team } from '../core/org/roster.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
@@ -521,6 +523,36 @@ export function searchChatMessagesRoute(
     }),
     hasMore: found.hasMore,
   });
+}
+
+/**
+ * 6.18: one conversation as a downloadable markdown file.
+ *
+ * The whole retained history is exported in chronological order through
+ * `listMessages` (the same full read the turn service relies on), so the file
+ * never silently stops at the first page. `format` is optional and only
+ * `markdown` is accepted today; the file shape lives in `chat-export` so tests
+ * can pin it without the HTTP layer.
+ */
+export function exportChatConversationRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  const conversation = deps.store.getConversation(id);
+  if (!conversation) return notFound(reply, id);
+  const query = (request.query ?? {}) as Record<string, unknown>;
+  const format = query.format === undefined ? 'markdown' : query.format;
+  if (format !== 'markdown' && format !== 'md') {
+    return reply.code(400).send({ code: 'CHAT_EXPORT_FORMAT_INVALID', message: 'format must be markdown' });
+  }
+  const employee = deps.employees().find(candidate => candidate.id === conversation.employeeId);
+  const messages = deps.store.listMessages(id);
+  const filename = exportChatFilename(conversation, { employeeName: employee?.name });
+  reply.header('content-type', 'text/markdown; charset=utf-8');
+  reply.header('content-disposition', contentDisposition(filename, 'chat-export.md'));
+  return reply.send(exportChatMarkdown(conversation, messages, { employeeName: employee?.name }));
 }
 
 export function patchChatConversationRoute(

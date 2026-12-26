@@ -42,6 +42,23 @@ describe('supervisor chat message search (6.17)', () => {
   });
 });
 
+describe('supervisor chat export (6.18)', () => {
+  it('offers a markdown export button that downloads with the conversation filename', () => {
+    expect(HTML).toContain('id="chatExport"');
+    expect(HTML).toContain('data-i18n="chat.export"');
+    expect(HTML).toContain('data-i18n-title="chat.exportTitle"');
+    expect(HTML).toContain('"chat.export": "导出"');
+    expect(HTML).toContain('"chat.export": "Export"');
+    expect(HTML).toContain('"chat.exportTitle": "导出为 Markdown"');
+    expect(HTML).toContain('"chat.exportFail": "导出失败：{msg}"');
+    expect(HTML).toContain('exportBtn.disabled = !state.chatConversationId;');
+    expect(HTML).toContain('/api/v1/chat/conversations/${encodeURIComponent(id)}/export?format=markdown');
+    expect(HTML).toContain('{ withHeaders: true }');
+    expect(HTML).toContain("filename\\*=UTF-8''([^;]+)");
+    expect(HTML).toContain("if ($('chatExport')) $('chatExport').addEventListener('click', downloadChatExport);");
+  });
+});
+
 describe('supervisor chat layout V1', () => {
   it('opens on chat and gives it the full workspace layout', () => {
     expect(HTML).toContain("let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'chat';");
