@@ -94,7 +94,7 @@
 | P4-52 | 6.18 会话导出（Markdown）：store 渲染纯函数 + HTTP 读面 + 监督台导出按钮 | done | p2 | self | 已随 PR [#289](https://github.com/bayernjf/zeus/pull/289) 合入 main（merge `01dcd60`，main CI `51918616738` 9/9），8787 重启 PID 70323→90033，备份 `zeus-pre-6.18-merge-20261226.sqlite/.env`；回填提交本地未 push（惯例） | `src/core/org/chat-export.ts`（`exportChatFilename` / `exportChatMarkdown`）；`GET /api/v1/chat/conversations/:id/export`（`zeus:chat:read`，`text/markdown` + UTF-8 `content-disposition`，全量升序，400 `CHAT_EXPORT_FORMAT_INVALID` / 404 `CONVERSATION_NOT_FOUND`）；监督台 `#chatExport` 按钮走 `apiText(..., { withHeaders: true })`；+9 测；路由 242→243（11 公开 + 232 bearer），办公室对话 15→16；无迁移 / 无新 env | 2026-12-26 |
 | P4-53 | 6.19 监督台显式规格注册技能 UI（POST /api/skills 表单） | done | p2 | self | 已随 PR [#290](https://github.com/bayernjf/zeus/pull/290) 合入 main（merge `8443119`，main CI `51921444426` 9/9），8787 重启 PID 90033→96916，备份 `zeus-pre-6.19-merge-20261226.sqlite/.env`；回填提交本地未 push（惯例） | 技能目录面板新增 `#skillRegisterForm`（`skId`/`skName`/`skVersion`/`skDomain`/`skDesc`/`skTags`/`skAliases`/`skPerms`/`skDeps`/`skInputs`/`skOutputs` + `#btnRegisterSkill`）：必填校验、逗号/换行切分可选数组、inputs/outputs 须 JSON 对象，成功后清空表单并 `loadCatalog()`；`catalog.skillsHint` 改为「本面板即可注册 / 装卸 / 弃用 / 收敛权限；组队走 API」；i18n zh/en 新增 21 个 `skill.*` 键；新 `tests/web-supervisor-skill-register.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 375 文件 / 4100 项 | 2026-12-26 |
 | P4-54 | 6.20 监督台技能组队解析 UI（POST /api/skills/team 表单 + 逐槽结果） | done | p2 | self | 已随 PR [#291](https://github.com/bayernjf/zeus/pull/291) 合入 main（merge `901cf9c`，main CI `51930688965` 9/9），8787 重启 PID 96916→74802，备份 `zeus-pre-6.20-merge-20261226.sqlite/.env`；回填提交已 push | `#skillTeamForm`（`#teamSkills` 文本域 + `#btnResolveTeam` + `#teamResult`）：`renderTeamResult()` 摘要 + 技能/提供方/状态三列表格（ok/warn/bad 徽标、`esc()`），`resolveSkillTeamFromForm()` 按 `[,\n]` 切分去空、空输入 toast、`POST /api/skills/team`、失败 toast、提交期禁用；zh/en 17 个 `team.*` 键；提示语改为「收敛权限与组队解析」；`operator-surface-coverage` 将 `POST /api/skills/team` 移出 HTTP_ONLY；新 `tests/web-supervisor-skill-team.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 376 文件 / 4104 项 | 2026-12-26 |
-| P4-55 | 6.21 监督台记忆擦除 UI（POST /api/memory/retract + forget-subject 表单） | doing | p2 | self | 本地开发/测试/文档完成，PR 待开（dev → main）等合并授权；合并后按 6.20 流程合并、重启 8787、回填 | `#memoryEraseForm`（`#memEraseOp`/`#memEraseDomain`/`#memEraseFactIds`/`#memEraseSubject`/`#memEraseReason`/`#memEraseBy`）+ 两步确认 `#memEraseConfirm`（准备不发请求，确认才 POST）+ `#memEraseResult`，成功后 `loadMemory()`；zh/en 25 个 `mem.erase*` 键；`operator-surface-coverage` 将两条写路由移出 HTTP_ONLY；新 `tests/web-supervisor-memory-erase.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 377 文件 / 4108 项 | 2026-12-26 |
+| P4-55 | 6.21 监督台记忆擦除 UI（POST /api/memory/retract + forget-subject 表单） | done | p2 | self | 已随 PR [#292](https://github.com/bayernjf/zeus/pull/292) 合入 main（merge `89742808`，main CI `51932766156` 9/9），8787 重启 PID 74802→72561，备份 `zeus-pre-6.21-merge-20261226.sqlite/.env`；回填提交已 push | `#memoryEraseForm`（`#memEraseOp`/`#memEraseDomain`/`#memEraseFactIds`/`#memEraseSubject`/`#memEraseReason`/`#memEraseBy`）+ 两步确认 `#memEraseConfirm`（准备不发请求，确认才 POST）+ `#memEraseResult`，成功后 `loadMemory()`；zh/en 25 个 `mem.erase*` 键；`operator-surface-coverage` 将两条写路由移出 HTTP_ONLY；新 `tests/web-supervisor-memory-erase.test.ts` 4 例；无新路由（243 不变）/ 无迁移 / 无新 env；全量 377 文件 / 4108 项 | 2026-12-26 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
@@ -193,7 +193,7 @@
 
 
 
-## 2026-12-26 6.21 监督台记忆擦除 UI（P4-55，PR 待开）
+## 2026-12-26 6.21 监督台记忆擦除 UI（P4-55，已随 PR #292 合入 main 并验证）
 
 - **起点**：记忆面板有七块读数，但 `POST /api/memory/retract` 与 `POST /api/memory/forget-subject` 一直只在 HTTP_ONLY 表里，操作者不能在面板里撤回事实或按主体遗忘。
 - **改了什么**：
@@ -204,8 +204,10 @@
   - 文档：`docs/iteration/2026-12-26-memory-erase-ui.md` 新增；feature-inventory v1.36；docs/README、README、pre-launch-checklist 基线同步 4108/377。
 - **没做**：不改服务端契约/路由（243 不变，11 公开 + 232 bearer）；无迁移、无新 env、不改监督台版本号 v1.23。
 - **验证**：全量 **377 文件 / 4108 项全绿**（+1 文件 / +4 项）；lint 0 errors / 1394 warnings；typecheck、build 通过；doc-consistency 18/18、operator-surface-coverage 11/11、web-supervisor-i18n 40/40、ui-ux-refresh、doc:anchors 0 漂移；隔离 serve 真机 10/10。
-- **提交**：`feat(supervisor): add memory erasure form`、`docs: record 6.21 memory erasure UI`（待提交/推送）。
-- **状态**：PR 待开（dev → main），等用户授权合并后再补发布记录。
+- **提交**：`2f5f492e feat(supervisor): add memory erasure form`、`dc11c4a2 docs: record 6.21 memory erasure UI`。
+- **合并**：`dev → main` PR [#292](https://github.com/bayernjf/zeus/pull/292) 以 merge commit `89742808`（2026-12-26T10:10:21Z；PR CI 18/18）合入；main CI run [51932766156](https://github.com/bayernjf/zeus/actions/runs/51932766156) 9/9 success。
+- **发布**：备份 `~/000mycodes-backups/zeus/zeus-pre-6.21-merge-20261226.sqlite`（integrity ok）+ 同名前缀 `.env`（0600）；Node v22.23.4 `npm run build` exit 0；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 74802 → 72561。
+- **8787 探测**：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="memoryEraseForm"`、`id="btnMemoryErase"`、`id="memEraseConfirm"`、`id="btnMemoryEraseConfirm"` 与两条路由接线（`/api/memory/retract`、`/api/memory/forget-subject`），dist 客户端脚本含 `btnMemoryErase`/`forget-subject`；带令牌 `GET /api/memory/retractions` 200；带令牌 `POST /api/memory/retract` 空 body 400（未写活库）；匿名 POST 401。
 
 ## 2026-12-26 6.20 监督台技能组队解析 UI（P4-54，已随 PR #291 合入 main 并验证）
 

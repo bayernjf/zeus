@@ -1,6 +1,6 @@
 # 6.21 监督台记忆擦除 UI（撤回事实 / 按主体遗忘）迭代记录（2026-12-26）
 
-状态：已完成开发与本地验证，PR 待开（dev → main），等合并授权
+状态：已随 PR #292 合入 main 并完成本机发布验证（2026-12-26）
 关联：`handoff.md` P4-55；`docs/feature-inventory.md` v1.36 Web 监督台行；前序 6.20 监督台技能组队解析 UI
 
 ## 1. 起点
@@ -34,6 +34,12 @@
 
 ## 4. 提交与发布
 
-- 提交：`feat(supervisor): add memory erasure form`（HTML + client + tests）、`docs: record 6.21 memory erasure UI`（文档）。
-- PR：待开（dev → main）。
-- 合并/重启/8787 探测/回填：待用户授权合并后按 6.20 流程补录。
+- 提交：`2f5f492e feat(supervisor): add memory erasure form`（HTML+client+tests）、`dc11c4a2 docs: record 6.21 memory erasure UI`（文档）。
+- PR：[#292](https://github.com/bayernjf/zeus/pull/292) `dev → main`，CI 18/18 pass，mergeStateStatus CLEAN。
+- 合并：merge commit `897428081e35de53743ca279e02a6f83f1e3983a`（2026-12-26T10:10:21Z）。
+- main CI：run [51932766156](https://github.com/bayernjf/zeus/actions/runs/51932766156) 9/9 success。
+- 备份：`~/000mycodes-backups/zeus/zeus-pre-6.21-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）。
+- 重建 dist：Node v22.23.4 `npm run build` exit 0。
+- 重启：`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 74802 → 72561。
+- 8787 实测：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；`/supervisor` HTML 含 `id="memoryEraseForm"`、`id="btnMemoryErase"`、`id="memEraseConfirm"`、`id="btnMemoryEraseConfirm"` 与两条路由接线（`path: '/api/memory/retract'`、`path: '/api/memory/forget-subject'`），dist 客户端脚本含 `btnMemoryErase`/`forget-subject`；带令牌 `GET /api/memory/retractions` 200；带令牌 `POST /api/memory/retract` 空 body 400（不写活库）；匿名 POST 401。
+- 回填提交已 push 到 origin/dev；验证素材见 `materials/zh|en/6.21-memory-erase-ui-verification.md`。
