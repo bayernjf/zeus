@@ -205,6 +205,27 @@
       "skill.deprecatedDone": "已弃用 {id}",
       "skill.hardened": "已收敛 {id} 权限",
       "skill.actionFailed": "{action}失败：{msg}",
+      "skill.registerTitle": "注册技能（显式规格）",
+      "skill.registerBody": "POST /api/skills：id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。",
+      "skill.register": "注册技能",
+      "skill.id": "技能 ID",
+      "skill.idPh": "如 code-review",
+      "skill.name": "名称",
+      "skill.version": "版本（major.minor.patch）",
+      "skill.versionPh": "1.0.0",
+      "skill.domain": "域（可选）",
+      "skill.domainPh": "如 code",
+      "skill.description": "描述",
+      "skill.tags": "标签（逗号分隔，可选）",
+      "skill.aliases": "别名（逗号分隔，可选）",
+      "skill.permissions": "权限（每行一条，可选）",
+      "skill.dependencies": "依赖技能 id（逗号分隔，可选）",
+      "skill.inputs": "inputs（JSON 对象，可选）",
+      "skill.outputs": "outputs（JSON 对象，可选）",
+      "skill.registerRequired": "请填写技能 ID、名称、版本和描述",
+      "skill.registerBadJson": "{field} 必须是 JSON 对象",
+      "skill.registered": "已注册 {id}@{version}",
+      "skill.registerFailed": "注册技能失败：{msg}",
       "app.tagline": "监控 · 裁决 · 授权 · 组织 · 连接器驱动",
       "app.apiOnly": "UI 仅消费现有 HTTP API",
       "conn.none": "未连接",
@@ -452,7 +473,7 @@
       "mt.certifiedHint": "认证之后学习者才算该技能的提供者",
       "common.loading": "加载中…",
       "catalog.skillsTitle": "技能目录",
-      "catalog.skillsHint": "本面板即可装卸 / 弃用 / 收敛权限；显式规格注册与组队走 API",
+      "catalog.skillsHint": "本面板即可注册 / 装卸 / 弃用 / 收敛权限；组队走 API",
       "catalog.allStatus": "全部状态",
       "catalog.connectorsTitle": "连接器（MCP）",
       "catalog.connectorsHint": "令牌只回显有无，不回显值",
@@ -1163,6 +1184,27 @@
       "skill.deprecatedDone": "Deprecated {id}",
       "skill.hardened": "Hardened {id}",
       "skill.actionFailed": "{action} failed: {msg}",
+      "skill.registerTitle": "Register skill (explicit spec)",
+      "skill.registerBody": "POST /api/skills: id, name, version (major.minor.patch) and description are required; tags / aliases / dependencies are comma-separated; permissions go one per line (e.g. data-domain:read); inputs / outputs are JSON objects. The same id@version cannot be registered twice, and dependencies must be registered first.",
+      "skill.register": "Register skill",
+      "skill.id": "Skill ID",
+      "skill.idPh": "e.g. code-review",
+      "skill.name": "Name",
+      "skill.version": "Version (major.minor.patch)",
+      "skill.versionPh": "1.0.0",
+      "skill.domain": "Domain (optional)",
+      "skill.domainPh": "e.g. code",
+      "skill.description": "Description",
+      "skill.tags": "Tags (comma-separated, optional)",
+      "skill.aliases": "Aliases (comma-separated, optional)",
+      "skill.permissions": "Permissions (one per line, optional)",
+      "skill.dependencies": "Dependency skill ids (comma-separated, optional)",
+      "skill.inputs": "inputs (JSON object, optional)",
+      "skill.outputs": "outputs (JSON object, optional)",
+      "skill.registerRequired": "Fill in skill ID, name, version and description",
+      "skill.registerBadJson": "{field} must be a JSON object",
+      "skill.registered": "Registered {id}@{version}",
+      "skill.registerFailed": "Skill registration failed: {msg}",
       "conn.none": "Not connected",
       "conn.title": "Connection settings",
       "conn.base": "API base URL",
@@ -1628,7 +1670,7 @@
       "org.unspecified": "(unspecified)",
       "org.noRegistry": "This process has no org registry (orgRegistry) assembled; no org face",
       "catalog.skillsTitle": "Skill catalog",
-      "catalog.skillsHint": "Install, deprecate and harden happen in this panel; explicit spec registration and team resolution go through the API",
+      "catalog.skillsHint": "Register, install, deprecate and harden happen in this panel; team resolution goes through the API",
       "catalog.allStatus": "All statuses",
       "catalog.connectorsTitle": "Connectors (MCP)",
       "catalog.connectorsHint": "Tokens shown as present/absent only, never values",
@@ -5675,6 +5717,55 @@ const orgs = state.orgOrgs || [];
   });
 
   // ===== 连接器声明（catalog 连接器面，与 HTTP 面同一份 POST /api/connectors） =====
+  // 6.19：显式规格注册技能（POST /api/skills）。id/name/version/description 必填，
+  // 其余字段为空时不提交，inputs/outputs 需为 JSON 对象，校验失败由服务端 400 报出。
+  async function registerSkillFromForm() {
+    const id = $('skId').value.trim();
+    const name = $('skName').value.trim();
+    const version = $('skVersion').value.trim();
+    const description = $('skDesc').value.trim();
+    if (!id || !name || !version || !description) { toast(t('skill.registerRequired'), 'bad'); return; }
+    /** @type {Record<string, any>} */
+    const body = { id, name, version, description };
+    const domain = $('skDomain').value.trim();
+    if (domain) body.domain = domain;
+    /** @param {string} raw */
+    const split = raw => raw.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
+    const tags = split($('skTags').value);
+    if (tags.length) body.tags = tags;
+    const aliases = split($('skAliases').value);
+    if (aliases.length) body.aliases = aliases;
+    const permissions = split($('skPerms').value);
+    if (permissions.length) body.permissions = permissions;
+    const dependencies = split($('skDeps').value);
+    if (dependencies.length) body.dependencies = dependencies;
+    /** @param {string} field @param {string} elId @returns {boolean} */
+    const parseSchemaField = (field, elId) => {
+      const raw = $(elId).value.trim();
+      if (!raw) return true;
+      let parsed;
+      try { parsed = JSON.parse(raw); } catch { toast(t('skill.registerBadJson', { field }), 'bad'); return false; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { toast(t('skill.registerBadJson', { field }), 'bad'); return false; }
+      body[field] = parsed;
+      return true;
+    };
+    if (!parseSchemaField('inputs', 'skInputs')) return;
+    if (!parseSchemaField('outputs', 'skOutputs')) return;
+    const btn = $('btnRegisterSkill');
+    btn.disabled = true;
+    try {
+      await api('POST', '/api/skills', body);
+      toast(t('skill.registered', { id, version }), 'ok');
+      for (const elId of ['skId', 'skName', 'skVersion', 'skDomain', 'skDesc', 'skTags', 'skAliases', 'skPerms', 'skDeps', 'skInputs', 'skOutputs']) $(elId).value = '';
+      await loadCatalog();
+    } catch (/** @type {any} */ e) {
+      toast(t('skill.registerFailed', { msg: e.message }), 'bad');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $('btnRegisterSkill').addEventListener('click', registerSkillFromForm);
+
   $('btnDeclareConnector').addEventListener('click', async function () {
     const id = $('cnId').value.trim();
     const name = $('cnName').value.trim() || id;

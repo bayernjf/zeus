@@ -1,6 +1,6 @@
 # 对话 6.18 会话导出（Markdown）迭代记录（2026-12-26）
 
-状态：本地实现、门禁与隔离真机验证完成（待提交、PR、合并与发布）
+状态：已随 PR [#289](https://github.com/bayernjf/zeus/pull/289) 合入 main 并发布到本机 8787（2026-12-26）
 关联：`handoff.md` P4-52；`docs/feature-inventory.md` v1.33 办公室对话行；前序 6.16 分页 / 6.17 搜索
 
 ## 1. 起点
@@ -26,4 +26,12 @@
 
 ## 4. 提交与发布
 
-- 待提交 PR 后回填。
+- 提交：pr 分支 `dev` 上 `63e45fe feat(chat): export a conversation as markdown`（代码+tests）、`af8a1eb docs: record 6.18 chat conversation export`（文档）；push dev 时一并带走此前 2 个本地回填提交（`3057c98`、`30d1d81`）。
+- PR：[#289](https://github.com/bayernjf/zeus/pull/289) `dev → main`，CI 18/18 pass，mergeStateStatus CLEAN。
+- 合并：merge commit `01dcd60a01aa5deb32cde2293e16631e7e9442b6`（2026-12-26T07:58:04Z）。
+- main CI：run [51918616738](https://github.com/bayernjf/zeus/actions/runs/51918616738) 9/9 success。
+- 备份：`~/000mycodes-backups/zeus/zeus-pre-6.18-merge-20261226.sqlite`（`PRAGMA integrity_check` = ok）+ 同名前缀 `.env`（0600）。
+- 重建 dist：Node v22.23.4 `npm run build` exit 0（含 JSDoc `@overload` 修复 `apiText` 联合返回类型导致的 `supervisor.js(3649,24) TS2339`）。
+- 重启：`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 70323 → 90033，启动日志 `listening`。
+- 8787 实测：`/healthz` `/supervisor` `/board` `/scheduled` 全 200；真实会话 `GET /api/v1/chat/conversations/cv_05b7215e-51fa-4043-b26f-4206813ef2aa/export?format=markdown` 200（569 字节，`text/markdown; charset=utf-8`，UTF-8 `filename*` 中文名）；`?format=pdf` 400 `CHAT_EXPORT_FORMAT_INVALID`；未知会话 404；匿名 401；6.16 分页 200；6.17 搜索 200；`/supervisor` HTML 含 `id="chatExport"`。
+- 回填提交本地未 push（按惯例随下次发布带走）；验证素材见 `materials/zh|en/6.18-chat-export-verification.md`。
