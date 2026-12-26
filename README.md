@@ -283,4 +283,4 @@ npm run evals        # 离线质量回归：31 例 / 十族指标，--baseline �
 
 ## 5. 协作约定
 
-见 [AGENTS.md](AGENTS.md)（文档分层、设计约束、写作语言、提交规范）与 [GIT-CONVENTION](../bayjf/docs/GIT-CONVENTION.md)。一句话：**handoff = 状态 + 待办 + 索引，docs = 方案 + 设计 + 明细**；实施进度统一记在 `handoff.md`，设计文档只写设计、不重复记进度。
+见 [AGENTS.md](AGENTS.md)（文档分层、设计约束、写作语言、提交规范）与 [GIT-CONVENTION](https://github.com/bayernjf/bayjf/blob/dev/docs/GIT-CONVENTION.md)（本地优先 `../bayjf/docs/GIT-CONVENTION.md`）。一句话：**handoff = 状态 + 待办 + 索引，docs = 方案 + 设计 + 明细**；实施进度统一记在 `handoff.md`，设计文档只写设计、不重复记进度。

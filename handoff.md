@@ -1891,7 +1891,7 @@ State of Zeus as of 2026-10-17.
 * [docs/design-memory-self-evolution-integration.md](docs/design-memory-self-evolution-integration.md) — 记忆与自进化需求的**结合方案草案**（2026-10-14，设计待裁定、未开工）：外部能力 ↔ 本项目部件逐项映射（记忆九项能力已有七项半，缺的是"从执行结果长出经验"与"写回决策"两环）· 两个本项目独有落点（同题可比数据 → 可靠度可量化并已接入选靶与事实合并；**写回面 = 选靶/恢复/召回/终止四个纯函数参数**，不是模型自改提示词，故可审计可回滚）· 四项真缺口与触发条件（复盘原语挂数据主权裁定、写回面挂 deferred #40、producer 只产 claim、检索规模化挂 #10）· 三条硬口径（托管记忆服务与外部模型出域不可抄；自进化落点可抄）· S1–S4 阶段路径 + 四条待裁定事项 + 明确不做的三件
 * [docs/decision-memory-writeback.md](docs/decision-memory-writeback.md) — 记忆写回与复盘的**待裁定清单**（2026-10-14，D1–D4 逐项可勾：外部模型能否参与复盘 S1 / 写回默认强度 / 经验卡是否进用户目录 / 是否立新 deferred；裁定后定 S1 复盘原语契约，代码仍挂 #40 真实样本触发）
 * [AGENTS.md](AGENTS.md) — AI 协作规范与文档分层约定
-* [GIT-CONVENTION](../bayjf/docs/GIT-CONVENTION.md) — 全仓 Git 与 commit 规范（远程兜底 [GitHub](https://github.com/bayernjf/bayjf/blob/dev/docs/GIT-CONVENTION.md)）
+* [GIT-CONVENTION](https://github.com/bayernjf/bayjf/blob/dev/docs/GIT-CONVENTION.md) — 全仓 Git 与 commit 规范（本地优先 `../bayjf/docs/GIT-CONVENTION.md`）
 
 ## Recent changes
 
