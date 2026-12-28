@@ -3517,20 +3517,41 @@ function renderOrg(data) {
      */
 const orgs = data.organizations || [];
     if (!orgs.length) { el.innerHTML = emptyRow(t('org.noDepartments')); return; }
-    const employeeTable = /** @param {any} [members] */ members => {
-      const headCells = ['col.staff', 'col.name', 'col.type', 'col.runtime', 'col.skill', 'col.status']
+    /**
+     * @param {any[]} members
+     */
+const employeeTable = members => {
+      const headCells = ['col.name', 'col.type', 'col.runtime', 'col.skill', 'col.status', 'col.actions']
         .map(key => `<th scope="col">${esc(t(key))}</th>`).join('');
-      let rows = '<div class="org-scroll" style="overflow-x:auto"><table class="org-table" style="min-width:680px"><colgroup><col style="width:72px"><col style="width:132px"><col style="width:136px"><col style="width:108px"><col><col style="width:142px"></colgroup><thead><tr>' + headCells + '</tr></thead><tbody>';
-      if (!members.length) rows += `<tr><td colspan="6" style="color:var(--text-3)">${esc(t('org.emptyTeam'))}</td></tr>`;
+      let rows = '<div class="org-table-wrap"><table class="org-table"><colgroup>'
+        + '<col style="width:22%"><col style="width:15%"><col style="width:12%"><col style="width:22%"><col style="width:10%"><col style="width:19%">'
+        + '</colgroup><thead><tr>' + headCells + '</tr></thead><tbody>';
+      if (!members.length) {
+        rows += `<tr class="org-empty-row"><td colspan="6">${esc(t('org.emptyTeam'))}</td></tr>`;
+      }
       for (const e of members) {
         const p = e.profile || {};
         const typeLabel = tl('org.type.' + e.type, e.type);
         const authRole = e.authority && e.authority.org;
-        const auth = authRole ? ' · ' + tl('org.role.' + authRole, authRole) : '';
+        const authLabel = authRole ? tl('org.role.' + authRole, authRole) : '';
         const statusLabel = tl('org.status.' + (e.status || ''), e.status || '—');
         const statusCls = e.status === 'active' ? 'ok' : (e.status ? 'warn' : '');
-        const skillsText = (p.skills || []).join(', ');
-        rows += `<tr><td class="mono cell-staff" data-label="${esc(t('col.staff'))}">${esc(e.staffId)}</td><td class="cell-name" data-label="${esc(t('col.name'))}">${esc(e.name)}</td><td class="cell-type" data-label="${esc(t('col.type'))}" style="white-space:nowrap">${esc(typeLabel)}${esc(auth)}</td><td class="mono cell-runtime" data-label="${esc(t('col.runtime'))}">${esc(p.runtimeId || '—')}</td><td class="cell-skill${skillsText ? '' : ' is-empty'}" data-label="${esc(t('col.skill'))}" style="font-size:12px">${esc(skillsText || '—')}</td><td class="cell-status" data-label="${esc(t('col.status'))}" style="white-space:nowrap">${badge(statusLabel, statusCls)} <button class="btn small org-profile-btn" style="margin-left:6px" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button> <button class="btn small" data-act="org-edit-employee" data-id="${esc(e.id)}">${esc(t('org.editEmployee'))}</button></td></tr>`;
+        const skills = Array.isArray(p.skills)
+          ? p.skills.filter(Boolean)
+          : String(p.skills || '').split(',').map(/** @param {string} s */ s => s.trim()).filter(Boolean);
+        const skillsHtml = skills.length
+          ? `<span class="org-skill-list">${skills.map(/** @param {string} s */ s => `<span class="org-skill-chip">${esc(s)}</span>`).join('')}</span>`
+          : '—';
+        rows += `<tr class="org-employee-row">`
+          + `<td class="cell-person" data-label="${esc(t('col.name'))}"><div class="org-person"><span class="org-person-name">${esc(e.name)}</span><span class="org-person-sub mono">${esc(e.staffId)}</span></div></td>`
+          + `<td class="cell-type" data-label="${esc(t('col.type'))}"><span class="org-cell-main">${esc(typeLabel)}</span>${authLabel ? `<span class="org-cell-sub">${esc(authLabel)}</span>` : ''}</td>`
+          + `<td class="mono cell-runtime" data-label="${esc(t('col.runtime'))}">${p.runtimeId ? esc(p.runtimeId) : '—'}</td>`
+          + `<td class="cell-skill${skills.length ? '' : ' is-empty'}" data-label="${esc(t('col.skill'))}">${skillsHtml}</td>`
+          + `<td class="cell-status" data-label="${esc(t('col.status'))}">${badge(statusLabel, statusCls)}</td>`
+          + `<td class="cell-actions" data-label="${esc(t('col.actions'))}"><div class="org-row-actions">`
+          + `<button class="btn small org-profile-btn" data-read="employee-profile" data-id="${esc(e.id)}">${esc(t('org.profile'))}</button>`
+          + `<button class="btn small" data-act="org-edit-employee" data-id="${esc(e.id)}">${esc(t('org.editEmployee'))}</button>`
+          + `</div></td></tr>`;
       }
       return rows + '</tbody></table></div>';
     };
@@ -3541,20 +3562,36 @@ const orgs = data.organizations || [];
        */
 const teams = (data.teams || []).filter(/** @param {any} [x] */ x => x.organizationId === o.id);
       const emps = (data.employees || []).filter(/** @param {any} [x] */ x => x.organizationId === o.id);
-      html += `<div class="panel" style="margin-bottom:14px;box-shadow:none;border:1px solid var(--line)">
-        <h3 class="org-card-title" style="border:none;padding:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${esc(o.name)} <span class="hint mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span>${o.code ? ` <span class="hint mono">${esc(t('org.codeLabel', { code: o.code }))}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="org-new-team" data-org="${esc(o.id)}">${esc(t('org.newTeam'))}</button><button class="btn small" data-act="org-new-employee" data-org="${esc(o.id)}">${esc(t('org.newEmployeeHere'))}</button></span></h3>
-        <div class="body"><div style="font-size:12px;color:var(--text-3);margin-bottom:8px">${esc(t('org.headcountLine', { n: emps.length }))}</div>`;
-      if (!teams.length) html += `<div class="empty" style="padding:10px 0;font-size:12px">${esc(t('org.noTeams'))}</div>`;
+      let sections = '';
       for (const team of teams) {
-        html += `<div style="display:flex;align-items:center;gap:8px;margin:10px 0 4px"><span style="font-size:12.5px;color:var(--text-2)" title="${esc(t('org.teamIdLabel'))}: ${esc(team.id)}">${esc(team.name)}</span><button class="btn small" data-act="org-edit-team" data-id="${esc(team.id)}" data-org="${esc(o.id)}">${esc(t('org.editTeam'))}</button></div>`;
-        html += employeeTable(emps.filter(/** @param {any} [e] */ e => e.teamId === team.id));
+        const members = emps.filter(/** @param {any} [e] */ e => e.teamId === team.id);
+        sections += `<section class="org-team">`
+          + `<header class="org-team-head"><h4 class="org-team-title" title="${esc(t('org.teamIdLabel'))}: ${esc(team.id)}">${esc(team.name)}</h4>`
+          + `<button class="btn small org-team-edit" data-act="org-edit-team" data-id="${esc(team.id)}" data-org="${esc(o.id)}">${esc(t('org.editTeam'))}</button></header>`
+          + employeeTable(members)
+          + `</section>`;
       }
       const unassigned = emps.filter(/** @param {any} [e] */ e => !teams.some(team => team.id === e.teamId));
       if (unassigned.length) {
-        html += `<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 4px">${esc(t('org.noTeam'))}</div>`;
-        html += employeeTable(unassigned);
+        sections += `<section class="org-team org-team-unassigned">`
+          + `<header class="org-team-head"><h4 class="org-team-title">${esc(t('org.noTeam'))}</h4></header>`
+          + employeeTable(unassigned)
+          + `</section>`;
       }
-      html += '</div></div>';
+      const noTeams = !sections ? `<div class="org-inline-empty">${esc(t('org.noTeams'))}</div>` : '';
+      html += `<article class="org-card" data-org-id="${esc(o.id)}">`
+        + `<header class="org-card-head">`
+        + `<div class="org-card-id"><div class="org-card-name-row">`
+        + `<h3 class="org-card-title">${esc(o.name)}</h3>`
+        + `<span class="org-meta-pill mono" title="${esc(t('org.idLabel'))}">${esc(o.id)}</span>`
+        + `${o.code ? `<span class="org-meta-pill mono">${esc(t('org.codeLabel', { code: o.code }))}</span>` : ''}`
+        + `</div><div class="org-card-stats">${esc(t('org.headcountLine', { n: emps.length }))}</div></div>`
+        + `<div class="org-card-actions">`
+        + `<button class="btn small" data-act="org-new-team" data-org="${esc(o.id)}">${esc(t('org.newTeam'))}</button>`
+        + `<button class="btn small" data-act="org-new-employee" data-org="${esc(o.id)}">${esc(t('org.newEmployeeHere'))}</button>`
+        + `</div></header>`
+        + `<div class="org-card-body">${sections}${noTeams}</div>`
+        + `</article>`;
     }
     el.innerHTML = html;
     restoreEmployeeProfile();
@@ -6039,7 +6076,33 @@ function employeeProfileDetail(row, id) {
     const emp = (state.orgEmployees || []).find(/** @param {any} [e] */ e => e.id === id);
     const detail = document.createElement('tr');
     detail.className = 'emp-row';
-    detail.innerHTML = '<td colspan="6"><pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:11.5px;line-height:1.55">' + esc(JSON.stringify(emp || {}, null, 2)) + '</pre></td>';
+    const e = emp || {};
+    const p = e.profile || {};
+    const team = (state.orgTeams || []).find(/** @param {any} [tm] */ tm => tm.id === e.teamId);
+    const report = (state.orgEmployees || []).find(/** @param {any} [x] */ x => x.id === e.reportTo);
+    const auth = e.authority || {};
+    /**
+     * @type {Array<{ label: string, value: string, mono?: boolean, wide?: boolean }>}
+     */
+const items = [
+      { label: t('org.empName'), value: e.name || '—' },
+      { label: t('col.staff'), value: e.staffId || '—', mono: true },
+      { label: t('org.empType'), value: e.type ? tl('org.type.' + e.type, e.type) : '—' },
+      { label: t('org.empStatus'), value: tl('org.status.' + (e.status || ''), e.status || '—') },
+      { label: t('org.empTeam'), value: team ? team.name : t('org.noTeam') },
+      { label: t('org.empReportTo'), value: report ? orgEmployeeLabel(report) : t('org.empReportNone') },
+      { label: t('org.empOrgAuthority'), value: auth.org ? tl('org.role.' + auth.org, auth.org) : t('org.empAuthNone') },
+      { label: t('org.empTeamAuthority'), value: auth.team ? tl('org.role.' + auth.team, auth.team) : t('org.empAuthNone') },
+    ];
+    if (p.role) items.push({ label: t('org.empRole'), value: p.role });
+    if (p.runtimeId) items.push({ label: t('org.empRuntime'), value: p.runtimeId, mono: true });
+    if (p.concurrency != null) items.push({ label: t('org.empConcurrency'), value: String(p.concurrency) });
+    if (Array.isArray(p.skills) && p.skills.length) items.push({ label: t('org.empSkills'), value: p.skills.join(', '), mono: true, wide: true });
+    if (p.contact && p.contact.email) items.push({ label: t('org.empEmail'), value: p.contact.email });
+    if (p.bio) items.push({ label: t('org.empBio'), value: p.bio, wide: true });
+    detail.innerHTML = '<td colspan="6"><div class="emp-profile">'
+      + items.map(item => `<div class="emp-profile-item${item.wide ? ' is-wide' : ''}"><span class="emp-profile-label">${esc(item.label)}</span><span class="emp-profile-value${item.mono ? ' mono' : ''}">${esc(item.value)}</span></div>`).join('')
+      + '</div></td>';
     row.parentNode.insertBefore(detail, row.nextSibling);
   }
 

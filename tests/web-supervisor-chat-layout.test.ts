@@ -162,3 +162,52 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('.chat-send { min-height: 44px; right: 8px; bottom: 8px; }');
   });
 });
+
+describe('supervisor org page redesign', () => {
+  it('uses a header toolbar, org cards, team sections and semantic employee tables', () => {
+    expect(HTML).toContain('class="org-page"');
+    expect(HTML).toContain('class="org-page-head"');
+    expect(HTML).toContain('class="org-page-actions"');
+    expect(HTML).toContain('class="org-card"');
+    expect(HTML).toContain('class="org-card-head"');
+    expect(HTML).toContain('class="org-card-actions"');
+    expect(HTML).toContain('class="org-team"');
+    expect(HTML).toContain('class="org-inline-empty"');
+    expect(HTML).toContain('class="org-table-wrap"');
+    expect(HTML).toContain('class="org-row-actions"');
+    expect(HTML).toContain('class="org-skill-chip"');
+    expect(HTML).toContain('class="org-person-sub mono"');
+  });
+
+  it('only shows the empty-org hint when there are neither teams nor unassigned employees', () => {
+    expect(HTML).toContain('const unassigned = emps.filter(');
+    expect(HTML).toContain("const noTeams = !sections ? `<div class=\"org-inline-empty\">${esc(t('org.noTeams'))}</div>` : '';");
+    expect(HTML).not.toContain("if (!teams.length) html += `<div class=\"empty\"");
+  });
+
+  it('renders org cards and two-column touch targets on phones without horizontal scroll', () => {
+    expect(HTML).toContain('#view-org .org-page-actions { display: grid; grid-template-columns: 1fr 1fr;');
+    expect(HTML).toContain('#view-org .org-card-actions { display: grid; grid-template-columns: 1fr 1fr;');
+    expect(HTML).toContain('#view-org .org-row-actions { display: grid; grid-template-columns: 1fr 1fr;');
+    expect(HTML).toContain('#view-org .org-table { display: block; width: 100%; min-width: 0;');
+    expect(HTML).toContain('"person status" "type runtime" "skill skill" "actions actions"');
+    expect(HTML).not.toContain('#orgBody .org-table tr { display: grid;');
+  });
+
+  it('keeps employee profile and edit actions reachable inside the actions column', () => {
+    expect(HTML).toContain('data-read="employee-profile"');
+    expect(HTML).toContain('data-act="org-edit-employee"');
+    expect(HTML).toContain('data-act="org-edit-team"');
+    expect(HTML).toContain('class="org-table-wrap"');
+    expect(HTML).toContain('colspan="6"');
+  });
+
+  it('renders the employee profile as a readable grid and keeps dialogs above the mobile nav', () => {
+    expect(HTML).toContain('class="emp-profile"');
+    expect(HTML).toContain('class="emp-profile-item');
+    expect(HTML).toContain('.emp-profile { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(HTML).not.toContain('JSON.stringify(emp || {}, null, 2)');
+    expect(HTML).toContain('.dlg-mask { z-index: 80;');
+    expect(HTML).toContain('.dlg.org-dlg { width: calc(100vw - 24px);');
+  });
+});
