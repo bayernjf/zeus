@@ -30,6 +30,21 @@
       "nav.theme": "主题",
       "nav.language": "语言",
       "nav.account": "账号",
+      "page.sub.chat": "选择员工开始对话，支持技能、运行时与历史会话",
+      "page.sub.board": "Apollo 任务看板与评审流转",
+      "page.sub.scheduled": "定时任务与触发器管理",
+      "page.sub.monitor": "意图识别、内核状态与运行指标",
+      "page.sub.oversight": "需要人工处理的裁决队列",
+      "page.sub.grants": "跨域授权、委托契约与无人值守触发器",
+      "page.sub.org": "团队结构与员工编制",
+      "page.sub.runtimes": "本机 Agent CLI 探测与角色绑定",
+      "page.sub.catalog": "技能注册、组队解析与 MCP 连接器",
+      "page.sub.meetings": "会议列表、发言纪要与决策记录",
+      "page.sub.evals": "离线评测运行与失败检查",
+      "page.sub.memory": "组织记忆事件、事实与遗忘台账",
+      "page.sub.audit": "扇出与决策审计时间线",
+      "page.sub.connect": "API 地址与内部令牌配置",
+      "page.sub.intent": "单次意图的决策、分支与实时事件",
       "lang.zh": "中文",
       "lang.en": "EN",
       "common.close": "关闭",
@@ -167,6 +182,7 @@
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的 Agent 员工",
       "rt.createTitle": "新建 Agent 员工（绑定该运行时）",
+      "rt.createHint": "type=agent · profile.runtimeId=所选 CLI",
       "rt.org": "所属组织",
       "rt.team": "所属团队",
       "rt.name": "名称",
@@ -209,7 +225,7 @@
       "skill.hardened": "已收敛 {id} 权限",
       "skill.actionFailed": "{action}失败：{msg}",
       "skill.registerTitle": "注册技能（显式规格）",
-      "skill.registerBody": "POST /api/skills：id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。",
+      "skill.registerBody": "id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。",
       "skill.register": "注册技能",
       "skill.id": "技能 ID",
       "skill.idPh": "如 code-review",
@@ -230,7 +246,7 @@
       "skill.registered": "已注册 {id}@{version}",
       "skill.registerFailed": "注册技能失败：{msg}",
       "team.title": "解析技能组队",
-      "team.body": "POST /api/skills/team：输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。",
+      "team.body": "输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。",
       "team.skills": "必需技能 id（逗号或换行分隔）",
       "team.skillsPh": "如 code-review, docs",
       "team.resolve": "解析组队",
@@ -560,11 +576,11 @@
       "trend.peakInflight": "峰值在途",
       "trend.samples": "采样",
       "hist.title": "持久指标史",
-      "hist.hint": "/api/metrics/history · 内核侧随状态保存采点，跨重启可读",
+      "hist.hint": "内核侧随状态保存采点，跨重启可读",
       "hist.waiting": "等待读取…",
       "hist.unconfigured": "该进程未配置 ZEUS_METRICS_HISTORY_FILE——端点不挂载，历史读不到",
       "cost.title": "成本闸门",
-      "cost.hint": "/api/cost · 窗口累计、上限与拒绝计数（只出聚合）",
+      "cost.hint": "窗口累计、上限与拒绝计数（只出聚合）",
       "cost.waiting": "等待读取…",
       "cost.unavailable": "本轮没有取到成本读数",
       "cost.unmounted": "该进程未装配编排器——成本端点不挂载",
@@ -899,11 +915,12 @@
       "col.firedBudget": "已触发/预算",
       "col.lastFiredState": "上次触发 / 状态",
       "access.title": "访问判定探针",
-      "access.hint": "GET /api/domains/access · 干跑，不触域内容",
+      "access.hint": "干跑，不触域内容",
       "access.run": "判定",
       "access.subjectPh": "主体（executor 名 / 身份）",
       "access.tenantPh": "租户（可选）",
       "access.needDataDomain": "没有已挂载的数据域——先连接一个数据域",
+      "access.noDataDomain": "暂无数据域",
       "access.needSubject": "必须给出主体（执行 Agent 名或身份）",
       "access.allowed": "允许 · {via}",
       "access.denied": "拒绝 · {reason}",
@@ -1118,6 +1135,21 @@
       "nav.theme": "Theme",
       "nav.language": "Language",
       "nav.account": "Account",
+      "page.sub.chat": "Pick an employee to chat with skills, runtimes and history",
+      "page.sub.board": "Apollo task board and review flow",
+      "page.sub.scheduled": "Scheduled tasks and trigger management",
+      "page.sub.monitor": "Intent recognition, kernel status and runtime metrics",
+      "page.sub.oversight": "Queue of decisions that need a human",
+      "page.sub.grants": "Cross-domain grants, delegation contracts and watches",
+      "page.sub.org": "Teams, employees, and roles",
+      "page.sub.runtimes": "Local agent CLI discovery and role binding",
+      "page.sub.catalog": "Skill registry, team resolution and MCP connectors",
+      "page.sub.meetings": "Meetings, minutes and decision records",
+      "page.sub.evals": "Offline eval runs and failure checks",
+      "page.sub.memory": "Memory events, facts and erasure ledger",
+      "page.sub.audit": "Fan-out and decision audit timeline",
+      "page.sub.connect": "API address and internal token",
+      "page.sub.intent": "Decision, branches and live events for one intent",
       "lang.zh": "中文",
       "lang.en": "EN",
       "common.close": "Close",
@@ -1255,6 +1287,7 @@
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; click to view Agent employees bound to that CLI",
       "rt.createTitle": "New Agent employee (bound to this runtime)",
+      "rt.createHint": "type=agent · profile.runtimeId=selected CLI",
       "rt.org": "Organization",
       "rt.team": "Team",
       "rt.name": "Name",
@@ -1297,7 +1330,7 @@
       "skill.hardened": "Hardened {id}",
       "skill.actionFailed": "{action} failed: {msg}",
       "skill.registerTitle": "Register skill (explicit spec)",
-      "skill.registerBody": "POST /api/skills: id, name, version (major.minor.patch) and description are required; tags / aliases / dependencies are comma-separated; permissions go one per line (e.g. data-domain:read); inputs / outputs are JSON objects. The same id@version cannot be registered twice, and dependencies must be registered first.",
+      "skill.registerBody": "id, name, version (major.minor.patch) and description are required; tags / aliases / dependencies are comma-separated; permissions go one per line (e.g. data-domain:read); inputs / outputs are JSON objects. The same id@version cannot be registered twice, and dependencies must be registered first.",
       "skill.register": "Register skill",
       "skill.id": "Skill ID",
       "skill.idPh": "e.g. code-review",
@@ -1318,7 +1351,7 @@
       "skill.registered": "Registered {id}@{version}",
       "skill.registerFailed": "Skill registration failed: {msg}",
       "team.title": "Resolve skill team",
-      "team.body": "POST /api/skills/team: enter the required skill ids (comma- or newline-separated) to resolve providers per slot from active versions. A slot with exactly one provider can auto-assign; multiple providers need an explicit choice; missing ones are listed.",
+      "team.body": "Enter the required skill ids (comma- or newline-separated) to resolve providers per slot from active versions. A slot with exactly one provider can auto-assign; multiple providers need an explicit choice; missing ones are listed.",
       "team.skills": "Required skill ids (comma- or newline-separated)",
       "team.skillsPh": "e.g. code-review, docs",
       "team.resolve": "Resolve team",
@@ -1373,11 +1406,11 @@
       "trend.peakInflight": "Peak in-flight",
       "trend.samples": "Samples",
       "hist.title": "Durable metrics history",
-      "hist.hint": "/api/metrics/history · runtime-side sample on state save, survives restarts",
+      "hist.hint": "runtime-side sample on state save, survives restarts",
       "hist.waiting": "Waiting for the read…",
       "hist.unconfigured": "This process has no ZEUS_METRICS_HISTORY_FILE - the endpoint is not mounted, so there is no history to read",
       "cost.title": "Cost gate",
-      "cost.hint": "/api/cost · window spend, caps and refusal counts (aggregates only)",
+      "cost.hint": "window spend, caps and refusal counts (aggregates only)",
       "cost.waiting": "Waiting for the read…",
       "cost.unavailable": "No cost reading was returned for this refresh",
       "cost.unmounted": "This process has no orchestrator - the cost endpoint is not mounted",
@@ -1985,11 +2018,12 @@
       "col.firedBudget": "Fired/budget",
       "col.lastFiredState": "Last fired / status",
       "access.title": "Access verdict probe",
-      "access.hint": "GET /api/domains/access · dry run, dataDomain content untouched",
+      "access.hint": "dry run, dataDomain content untouched",
       "access.run": "Probe",
       "access.subjectPh": "subject (executor name / identity)",
       "access.tenantPh": "tenant (optional)",
       "access.needDataDomain": "no dataDomain is connected - connect one first",
+      "access.noDataDomain": "No data domain",
       "access.needSubject": "a subject (execution agent name or identity) is required",
       "access.allowed": "allowed · {via}",
       "access.denied": "denied · {reason}",
@@ -2644,7 +2678,10 @@ function openSse(path, signal) {
       if (moreActive) moreBtn.setAttribute('aria-current', 'page');
       else moreBtn.removeAttribute('aria-current');
     }
+    const pageKey = state.view === 'intent' ? 'intent' : state.view;
     $('viewTitle').textContent = state.view === 'intent' ? t('intent.viewTitle') : t('nav.' + state.view);
+    const subtitle = $('viewSubtitle');
+    if (subtitle) subtitle.textContent = t('page.sub.' + pageKey);
     if (state.view === 'scheduled') {
       // The scheduled console is a page the kernel serves itself; embed it on
       // first visit and keep the frame alive afterwards so paused/edited state
@@ -4921,7 +4958,9 @@ function renderDomains(d) {
     const apDataDomain = $('apDataDomain');
     if (apDataDomain) {
       const prev = apDataDomain.value;
-      apDataDomain.innerHTML = dataDomains.map(/** @param {any} [r] */ r => `<option value="${esc(r.dataDomainId)}">${esc(r.dataDomainId)} (${esc(r.type)})</option>`).join('');
+      apDataDomain.innerHTML = dataDomains.length
+        ? dataDomains.map(/** @param {any} [r] */ r => `<option value="${esc(r.dataDomainId)}">${esc(r.dataDomainId)} (${esc(r.type)})</option>`).join('')
+        : `<option value="">${esc(t('access.noDataDomain'))}</option>`;
       if (prev && dataDomains.some(/** @param {any} [r] */ r => r.dataDomainId === prev)) apDataDomain.value = prev;
     }
     let html = '';

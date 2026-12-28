@@ -36,8 +36,13 @@
   .main { padding: 18px 22px 40px; max-width: 1480px; width: 100%; min-width: 0; }
   .chat-mode .main { padding: 0; max-width: none; }
   .chat-mode .topbar { display: none; }
+  /* Author display rules (e.g. .panel { display: flex }) must not defeat the HTML hidden attribute. */
+  [hidden] { display: none !important; }
   .topbar { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
-  .topbar h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .page-heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
+  .topbar h1 { font-size: 20px; margin: 0; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
+  .page-subtitle { margin: 0; font-size: 13px; color: var(--text-3); line-height: 1.4; }
+  .page-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .conn { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--text-2); padding: 3px 10px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
   .conn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
   .conn.ok .dot { background: var(--ok); }
@@ -59,28 +64,31 @@
   .grid { display: grid; gap: 14px; }
   .grid > * { min-width: 0; }
   .grid.metrics { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .panel h2 { margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; letter-spacing: .05em; }
-  .panel h2 .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .panel h2 { margin: 0; padding: 12px 16px; font-size: 14px; font-weight: 650; color: var(--text); border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; letter-spacing: 0; line-height: 1.4; }
+  .panel-desc { min-width: 0; flex: 0 1 auto; font-family: var(--sans); font-size: 12px; font-weight: 400; color: var(--text-3); letter-spacing: 0; line-height: 1.45; overflow-wrap: anywhere; }
+  .panel h2 .panel-desc, .advanced-panel > summary .panel-desc { margin-left: 4px; }
+  .panel h2 .hint, .advanced-panel > summary .hint, .panel h2.hist-head .hint { margin-left: auto; display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--panel-2); color: var(--text-3); font-family: var(--mono); font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
+  .panel-count, .panel-meta { margin-left: auto; flex: none; font: 400 12px/1.45 var(--sans); color: var(--text-3); letter-spacing: 0; white-space: nowrap; }
+  .panel-meta { font-family: var(--mono); max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
   .panel h2 .h2-action { margin-left: 0; flex: none; text-decoration: none; }
-  .org-card-title { margin: 0; font-size: 12px; font-weight: 650; color: var(--text-2); letter-spacing: .05em; }
-  .advanced-panel { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
-  .advanced-panel > summary { cursor: pointer; padding: 10px 14px; font-size: 12px; font-weight: 650; color: var(--text-2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; list-style: none; }
+  .advanced-panel { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+  .advanced-panel > summary { cursor: pointer; padding: 12px 16px; font-size: 14px; font-weight: 650; color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; list-style: none; line-height: 1.4; }
   .advanced-panel > summary::-webkit-details-marker { display: none; }
   .advanced-panel > summary::before { content: "▸"; color: var(--text-3); font-size: 12px; }
   .advanced-panel[open] > summary::before { content: "▾"; }
-  .advanced-panel > summary .hint { margin-left: auto; font-weight: 400; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
   .advanced-panel > .panel { margin-top: 0 !important; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
   .org-profile-btn { min-height: 32px; }
-  .panel .body { padding: 12px 14px; }
+  .panel .body { padding: 14px 16px; flex: 1 1 auto; min-width: 0; }
+  .panel > .audit-filter { padding: 12px 16px 0; margin-bottom: 0; }
+  .panel > .actions { padding: 0 16px 14px; margin-top: 0 !important; }
+  .panel > .body:has(> .empty:only-child) { display: flex; flex-direction: column; justify-content: center; }
+  /* No dataDomain yet: hide the four memory faces instead of leaving empty card shells. */
+  #view-memory .panel:has(> .body:empty) { display: none; }
 
   /* ===== 组织编制：页面标题 + 组织卡片 + 分组表格 ===== */
   .org-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .org-page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .org-page-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
-  .org-page-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--text); }
-  .org-page-sub { margin: 0; font-size: 12px; color: var(--text-3); }
-  .org-page-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+  .org-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
   .org-page-actions .btn, .org-card-actions .btn { min-height: 32px; padding: 5px 10px; }
   .org-write-hint { margin: 0; font-size: 12px; color: var(--text-3); line-height: 1.55; }
   .org-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -177,12 +185,15 @@
   .form .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
   .form .row.inline { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .form .row.inline > .row { min-width: 0; }
+  .form .row.inline.recognize-row { grid-template-columns: minmax(0, 1fr) 180px auto; align-items: end; }
+  .form .row.inline.recognize-row > .row:has(.btn) > label { display: none; }
   .form label { font-size: 12px; color: var(--text-2); }
   .form input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),
   .form select, .form textarea { width: 100%; min-width: 0; box-sizing: border-box; font-size: 13px; padding: 6px 10px; }
   .form .actions { display: flex; gap: 8px; margin-top: 2px; }
   .body > .row.inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
   .body > .row.inline > .row { display: grid; gap: 4px; min-width: 0; flex: 1 1 160px; }
+  .body > .row.inline > .row:has(.btn) { flex: 0 0 auto; }
   .body > .row.inline > .row label { font-size: 12px; color: var(--text-2); }
   .body > .row.inline input, .body > .row.inline select { width: 100%; min-width: 0; }
   .body > .row.inline.memory-recall-form { display: grid; grid-template-columns: minmax(0, 1fr) 96px 112px auto; align-items: end; gap: 10px; }
@@ -190,9 +201,10 @@
   .body > .row.inline.memory-recall-form input { width: 100%; min-width: 0; box-sizing: border-box; }
   .body > .row.inline.memory-recall-form > .row:has(.btn) > label { display: none; }
   .body > .row.inline.memory-recall-form .btn { min-width: 88px; }
-  .decl-form { padding: 12px 14px; border-top: 1px solid var(--line-soft); }
+  .decl-form { padding: 12px 16px; border-top: 1px solid var(--line-soft); }
   .decl-form h3 { margin: 0 0 4px; font-size: 13px; font-weight: 650; }
-  .decl-form .hint { margin: 0 0 10px; color: var(--text-2); font-size: 12px; }
+  .form-note { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  .decl-form .form-note { margin: 0 0 10px; }
   .decl-form .grid2 { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 0 0 12px; max-width: 960px; }
   .decl-form .grid2 label { font-size: 12px; color: var(--text-2); }
   .decl-form .grid2 input, .decl-form .grid2 textarea { width: 100%; min-width: 0; box-sizing: border-box; }
@@ -201,7 +213,7 @@
   .team-result { margin-top: 12px; }
   .team-result .team-summary { margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
   .erase-confirm { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; background: var(--panel-2); }
-  .erase-confirm .hint { margin: 0 0 8px; color: var(--warn); }
+  .erase-confirm .form-note { margin: 0 0 8px; color: var(--warn); }
 
   /* toast */
   .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
@@ -209,8 +221,11 @@
   .toast.ok { border-left-color: var(--ok); } .toast.bad { border-left-color: var(--bad); }
   .toast .t { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
 
-  /* 空态 */
-  .empty { padding: 18px 14px; color: var(--text-3); font-size: 13px; text-align: center; }
+  /* 空态：统一的虚线容器 + 居中图标，面板内空态垂直居中且最小高度一致 */
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 116px; padding: 22px 16px; color: var(--text-3); font-size: 13px; line-height: 1.55; text-align: center; border: 1px dashed var(--line); border-radius: 10px; background: color-mix(in srgb, var(--panel-2) 45%, transparent); overflow-wrap: anywhere; }
+  .empty::before { content: ""; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-strong); background: linear-gradient(var(--text-3), var(--text-3)) center / 8px 2px no-repeat, var(--panel-2); opacity: .75; flex: none; }
+  td .empty { min-height: 0; padding: 12px 8px; border: 0; border-radius: 0; background: transparent; flex-direction: row; gap: 0; }
+  td .empty::before { display: none; }
 
   /* 审计过滤条 */
   .audit-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -228,10 +243,9 @@
   .trend-legend .lg.peak { color: var(--text-3); }
 
   /* 持久指标史（内核侧采样，跨重启；与上面的前端采样分开） */
-  .hist-head { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 0; padding: 10px 14px 0; border-top: 1px solid var(--line-soft); font-size: 12px; font-weight: 650; color: var(--text-2); letter-spacing: .05em; }
-  .hist-head .hint { margin-left: auto; font-weight: 400; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
-  .hist-meta { padding: 8px 14px 0; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
-  .hist-note { padding: 12px 14px; font-size: 12px; color: var(--text-3); }
+  .panel h2.hist-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 12px 16px 0; border-top: 1px solid var(--line-soft); border-bottom: 0; font-size: 13px; font-weight: 600; color: var(--text-2); letter-spacing: 0; line-height: 1.4; }
+  .hist-meta { padding: 8px 16px 0; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+  .hist-note { padding: 12px 16px; font-size: 12px; color: var(--text-3); }
   .hist-note.warn { color: var(--warn); }
   .hist-trend { font-weight: 600; }
   .hist-trend.up { color: var(--ok); }
@@ -328,6 +342,7 @@
     .scheduled-mode .host-sched-new { flex: none; min-height: 44px; padding: 6px 9px; }
     .timeline li { grid-template-columns: 118px 18px 1fr; }
     .form .row.inline { grid-template-columns: 1fr; }
+    .form .row.inline.recognize-row { grid-template-columns: 1fr; align-items: stretch; }
     .form .row.inline > .row:has(.btn) > label { display: none; }
     .btn, .btn.small, .cm-gate, .nav-item { min-height: 44px; }
     .btn.small, .cm-gate { padding: 8px 12px; }
@@ -559,6 +574,7 @@
     .main .grid[style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
     .panel h2 { flex-wrap: wrap; align-items: flex-start; line-height: 1.45; overflow-wrap: anywhere; }
     .panel h2 .hint { margin-left: 0; flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+    .panel h2 .panel-desc { margin-left: 0; flex: 1 1 100%; }
     .panel .body { padding: 10px 12px; }
     .main input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), .main select, .main textarea { min-height: 44px; max-width: 100%; box-sizing: border-box; }
     .main .btn, .main .btn.small { min-height: 44px; white-space: normal; line-height: 1.4; }
@@ -572,6 +588,7 @@
     .decl-form .btn { width: 100%; }
     .body > .row.inline > .row { flex: 1 1 100%; }
     .body > .row.inline > .row:last-child { flex: 0 0 100%; }
+    .body > .row.inline > .row:has(.btn) { flex: 0 0 100%; }
     .body > .row.inline > .row:has(.btn) > label { display: none; }
     .body > .row.inline .btn { width: 100%; }
     .body > .row.inline.memory-recall-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -610,15 +627,23 @@
     .chat-search-bar { gap: 6px; }
     .chat-sidebar-search input { min-height: 44px; font-size: 16px; }
   }
-  .decl-form.advanced-panel { margin: 0; border: 0; border-top: 1px solid var(--line-soft); border-radius: 0; background: transparent; }
-  .decl-form.advanced-panel > summary { padding: 0; margin: 0 0 6px; font-size: 13px; }
+  .decl-form.advanced-panel { margin: 0; border: 0; border-top: 1px solid var(--line-soft); border-radius: 0; background: transparent; padding: 0; }
+  .decl-form.advanced-panel > summary { padding: 12px 16px; margin: 0; font-size: 14px; }
+  .decl-form.advanced-panel[open] > summary { border-bottom: 1px solid var(--line-soft); }
   .decl-form.advanced-panel > summary .hint { font-size: 12px; }
+  .decl-form.advanced-panel > :not(summary):not(.btn) { padding-left: 16px; padding-right: 16px; }
+  .decl-form.advanced-panel > .form-note { padding-top: 12px; margin: 0 0 10px; }
+  .decl-form.advanced-panel > .form-note + .grid2 { margin-top: 0; }
+  .decl-form.advanced-panel > .grid2 { margin-top: 12px; max-width: 992px; }
+  .decl-form.advanced-panel > .btn { margin: 0 16px 14px; }
 
   /* ===== Mobile polish: compact chrome, bottom sheet navigation, and readable forms ===== */
   @media (max-width: 760px) {
     .main { padding: 10px 12px calc(82px + env(safe-area-inset-bottom)); }
     .topbar { min-height: 44px; margin-bottom: 12px; gap: 8px; flex-wrap: nowrap; }
-    .topbar h1 { font-size: 20px; font-weight: 700; letter-spacing: .01em; }
+    .page-heading { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
+    .page-subtitle { display: none; }
+    .topbar h1 { font-size: 20px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; }
     .topbar .conn { padding: 0; border: 0; background: transparent; width: 10px; height: 10px; flex: none; }
     .topbar .conn #connText { display: none; }
     .topbar .conn .dot { width: 8px; height: 8px; }
@@ -633,15 +658,26 @@
     .scheduled-mode .host-sched-new { padding: 6px 10px; }
 
     .panel { border-color: var(--line-soft); border-radius: 12px; }
-    .panel h2 { padding: 12px 14px; font-size: 13px; letter-spacing: .02em; }
+    .panel h2 { padding: 12px 14px; font-size: 14px; letter-spacing: 0; }
     .panel h2 .hint, .advanced-panel > summary .hint { display: none; }
+    .panel h2.hist-head .hint { display: none; }
+    .panel h2 .panel-desc, .advanced-panel > summary .panel-desc { display: none; }
+    .panel h2.hist-head { padding: 12px 14px 0; }
+    .hist-meta { padding: 8px 14px 0; }
+    .hist-note { padding: 12px 14px; }
+    .panel-count, .panel-meta { flex: none; max-width: 55%; }
     .panel .body { padding: 12px 14px; }
+    .panel > .audit-filter { padding: 12px 14px 0; }
+    .panel > .actions { padding: 0 14px 12px; }
+    .empty { min-height: 96px; padding: 18px 12px; border-radius: 12px; }
     .advanced-panel > summary, .decl-form.advanced-panel > summary { min-height: 44px; display: flex; align-items: center; padding: 8px 14px; cursor: pointer; }
     .decl-form.advanced-panel { padding: 0; }
     .decl-form.advanced-panel > summary { margin: 0; }
     .decl-form.advanced-panel[open] > summary { border-bottom: 1px solid var(--line-soft); }
-    .decl-form.advanced-panel > :not(summary) { padding-left: 14px; padding-right: 14px; }
+    .decl-form.advanced-panel > :not(summary):not(.btn) { padding-left: 14px; padding-right: 14px; }
     .decl-form.advanced-panel > summary + * { margin-top: 10px; }
+    .decl-form.advanced-panel > .form-note { padding-top: 12px; margin-bottom: 10px; }
+    .decl-form.advanced-panel > .form-note + .grid2 { margin-top: 0; }
     .decl-form.advanced-panel > .btn { margin: 0 14px 12px; width: calc(100% - 28px); }
     .advanced-panel > .panel > .body { padding-top: 10px; }
     .audit-filter .af-count { flex: 0 0 auto; margin-left: auto; }
@@ -707,8 +743,7 @@
   /* ===== Org page on phones: page toolbar + org cards + employee cards ===== */
   @media (max-width: 760px) {
     #view-org .org-page { gap: 12px; }
-    #view-org .org-page-heading { display: none; }
-    #view-org .org-page-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    #view-org .org-page-actions { display: grid; grid-template-columns: 1fr 1fr; justify-content: stretch; gap: 8px; width: 100%; }
     #view-org .org-page-actions .btn { width: 100%; min-height: 44px; }
     #view-org .org-write-hint { display: none; }
     #view-org .org-body { gap: 12px; }
@@ -853,7 +888,10 @@
 
   <main class="main">
     <div class="topbar">
-      <h1 id="viewTitle">监控</h1>
+      <div class="page-heading">
+        <h1 id="viewTitle">监控</h1>
+        <p class="page-subtitle" id="viewSubtitle"></p>
+      </div>
       <span class="conn" id="connBadge"><span class="dot"></span><span id="connText">未连接</span></span>
       <span class="spacer"></span>
       <select id="hostScheduledOrg" class="host-sched-org" hidden data-i18n-aria="sched.org" aria-label="切换组织"></select>
@@ -878,10 +916,10 @@
     </section>
     <section id="view-monitor" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="recog.title">意图识别</span> <span class="hint">POST /api/intents/recognize · <span data-i18n="recog.hint">仅识别不派发</span></span></h2>
+        <h2><span data-i18n="recog.title">意图识别</span> <span class="panel-desc" data-i18n="recog.hint">仅识别不派发</span> <span class="hint">POST /api/intents/recognize</span></h2>
         <div class="body">
           <div class="form">
-            <div class="row inline">
+            <div class="row inline recognize-row">
               <div class="row" style="flex:1">
                 <label for="rText" data-i18n="recog.text">操作者指令（自然语言）</label>
                 <input id="rText" autocomplete="off" data-i18n-ph="recog.textPh" placeholder="如：帮我审一下 zeus 的 PR 并给合并建议">
@@ -937,27 +975,27 @@
       </details>
       <div class="grid">
         <div class="panel">
-          <h2><span data-i18n="state.title">内核状态</span> <span class="hint">/api/state</span></h2>
+          <h2><span data-i18n="state.title">内核状态</span> <span class="hint">GET /api/state</span></h2>
           <div class="body" id="stateBody"></div>
         </div>
         <div class="panel">
-          <h2><span data-i18n="metrics.title">并发指标</span> <span class="hint">/api/metrics</span></h2>
+          <h2><span data-i18n="metrics.title">并发指标</span> <span class="hint">GET /api/metrics</span></h2>
           <div class="body" id="metricsBody"></div>
         </div>
       </div>
       <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="trend.title">并发趋势</span> <span class="hint" data-i18n="trend.hint">前端 3s 采样 · 最近 40 个采样点</span></h2>
+        <h2><span data-i18n="trend.title">并发趋势</span> <span class="panel-desc" data-i18n="trend.hint">前端 3s 采样 · 最近 40 个采样点</span></h2>
         <div class="body" id="trendBody"><div class="empty" data-i18n="trend.waiting">等待采样…</div></div>
-        <h2 class="hist-head"><span data-i18n="hist.title">持久指标史</span> <span class="hint" data-i18n="hist.hint">/api/metrics/history · 内核侧采样，跨重启</span></h2>
+        <h2 class="hist-head"><span data-i18n="hist.title">持久指标史</span> <span class="panel-desc" data-i18n="hist.hint">内核侧随状态保存采点，跨重启可读</span> <span class="hint">GET /api/metrics/history</span></h2>
         <div class="body" id="histBody"><div class="empty" data-i18n="hist.waiting">等待读取…</div></div>
-        <h2 class="hist-head"><span data-i18n="cost.title">成本闸门</span> <span class="hint" data-i18n="cost.hint">/api/cost · 窗口累计、上限与拒绝计数</span></h2>
+        <h2 class="hist-head"><span data-i18n="cost.title">成本闸门</span> <span class="panel-desc" data-i18n="cost.hint">窗口累计、上限与拒绝计数（只出聚合）</span> <span class="hint">GET /api/cost</span></h2>
         <div class="body" id="costBody"><div class="empty" data-i18n="cost.waiting">等待读取…</div></div>
       </div>
       <div class="grid" style="margin-top:14px">
         <div class="panel">
-          <h2><span data-i18n="domains.title">数据域与跨域授权</span> <span class="hint">/api/domains</span></h2>
+          <h2><span data-i18n="domains.title">数据域与跨域授权</span> <span class="hint">GET /api/domains</span></h2>
           <div class="body" id="domainsBody"></div>
-          <h2 class="hist-head"><span data-i18n="access.title">访问判定探针</span> <span class="hint" data-i18n="access.hint">GET /api/domains/access · 干跑，不触域内容</span></h2>
+          <h2 class="hist-head"><span data-i18n="access.title">访问判定探针</span> <span class="panel-desc" data-i18n="access.hint">干跑，不触域内容</span> <span class="hint">GET /api/domains/access</span></h2>
           <div class="body">
             <div class="audit-filter">
               <select id="apDataDomain"></select>
@@ -972,7 +1010,7 @@
         </div>
       </div>
       <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="recent.title">最近意图</span> <span class="hint" data-i18n="recent.hint">本浏览器记录</span></h2>
+        <h2><span data-i18n="recent.title">最近意图</span> <span class="panel-desc" data-i18n="recent.hint">本浏览器记录</span></h2>
         <div class="body" id="recentBody"></div>
       </div>
     </section>
@@ -1051,7 +1089,7 @@
     <!-- ===== 视图：裁决 ===== -->
     <section id="view-oversight" hidden>
       <div class="panel">
-        <h2><span data-i18n="esc.title">待裁决队列</span> <span class="hint" id="escCount"></span></h2>
+        <h2><span data-i18n="esc.title">待裁决队列</span> <span class="panel-count" id="escCount"></span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="escKindFilter">
@@ -1105,7 +1143,7 @@
           </div>
         </details>
         <div class="panel">
-          <h2><span data-i18n="grant.active">生效授权</span> <span class="hint" id="grantCount"></span></h2>
+          <h2><span data-i18n="grant.active">生效授权</span> <span class="panel-count" id="grantCount"></span></h2>
           <div class="body" id="grantListBody"></div>
         </div>
       </div>
@@ -1133,7 +1171,7 @@
                 <label for="cBy" data-i18n="common.grantedBy">签发者</label>
                 <input id="cBy" autocomplete="off" placeholder="operator">
               </div>
-              <div class="hint" style="margin-top:6px" data-i18n="contract.hint">能力固定 execute，窗口 24 小时；越界自动停用并升级人工。撤销即刻阻断派生。</div>
+              <div class="form-note" data-i18n="contract.hint">能力固定 execute，窗口 24 小时；越界自动停用并升级人工。撤销即刻阻断派生。</div>
               <div class="actions">
                 <button class="btn primary" id="btnContract" data-i18n="contract.run">签发契约</button>
               </div>
@@ -1142,7 +1180,7 @@
           </div>
         </details>
         <div class="panel">
-          <h2><span data-i18n="contract.list">委托契约</span> <span class="hint" id="contractCount"></span></h2>
+          <h2><span data-i18n="contract.list">委托契约</span> <span class="panel-count" id="contractCount"></span></h2>
           <div class="body" id="contractListBody"></div>
         </div>
       </div>
@@ -1194,7 +1232,7 @@
                 <label for="wDelegation" data-i18n="watch.delegation">execute 委托契约 ID（execute 模式必填）</label>
                 <input id="wDelegation" autocomplete="off" data-i18n-ph="watch.delegationPh" placeholder="delegation contract id">
               </div>
-              <div class="hint" style="margin-top:6px" data-i18n="watch.hint">内核不持定时器：登记后由外部调度器周期驱动，也可以在这里手动评估一次。</div>
+              <div class="form-note" data-i18n="watch.hint">内核不持定时器：登记后由外部调度器周期驱动，也可以在这里手动评估一次。</div>
               <div class="actions">
                 <button class="btn primary" id="btnWatch" data-i18n="watch.run">登记触发器</button>
               </div>
@@ -1203,7 +1241,7 @@
           </div>
         </details>
         <div class="panel">
-          <h2><span data-i18n="watch.list">无人值守触发器</span> <span class="hint" id="watchCount"></span></h2>
+          <h2><span data-i18n="watch.list">无人值守触发器</span> <span class="panel-count" id="watchCount"></span></h2>
           <div class="body" id="watchListBody"></div>
           <div class="actions" style="margin-top:10px">
             <button class="btn" id="btnWatchTick" data-i18n="watch.tick">立即评估一次</button>
@@ -1215,27 +1253,21 @@
     <!-- ===== 视图：组织（team / employee，操作者写面；P3-09 迁 v1，P4-28 补写面） ===== -->
     <section id="view-org" hidden>
       <div class="org-page">
-        <div class="org-page-head">
-          <div class="org-page-heading">
-            <h2 class="org-page-title" data-i18n="org.title">组织编制</h2>
-            <p class="org-page-sub" data-i18n="org.titleHint">组织 · 团队 · 员工</p>
-          </div>
-          <div class="org-page-actions">
-            <button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button>
-            <button class="btn small primary" data-act="org-new-employee" data-i18n="org.newEmployee">＋ 新建员工</button>
-          </div>
+        <div class="org-page-actions">
+          <button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button>
+          <button class="btn small primary" data-act="org-new-employee" data-i18n="org.newEmployee">＋ 新建员工</button>
         </div>
         <p class="hint org-write-hint" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p>
         <div class="org-body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <details class="advanced-panel">
-        <summary><span data-i18n="org.advancedTitle">高级：执行器接入与带教台账</span><span class="hint" data-i18n="org.advancedHint">A2A Roster · 注册执行 Agent · 带教</span></summary>
+        <summary><span data-i18n="org.advancedTitle">高级：执行器接入与带教台账</span><span class="panel-desc" data-i18n="org.advancedHint">A2A Roster · 注册执行 Agent · 带教</span></summary>
       <div class="panel">
-        <h2><span data-i18n="org.executorsTitle">执行器接入（A2A Roster）</span> <span class="hint"><span data-i18n="org.executorsHint">这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。</span></span></h2>
+        <h2><span data-i18n="org.executorsTitle">执行器接入（A2A Roster）</span> <span class="panel-desc" data-i18n="org.executorsHint">这里是可派发的执行进程与吊销状态；员工/岗位编制在上方面板维护，二者不是同一层模型。</span></h2>
         <div class="body" id="rosterBody"></div>
       </div>
       <div class="panel">
-        <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="hint">POST /api/executors · <span data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span></span></h2>
+        <h2><span data-i18n="roster.regTitle">注册执行 Agent</span> <span class="panel-desc" data-i18n="roster.regHint">拉取卡片 + handshake 校验通过才入册</span> <span class="hint">POST /api/executors</span></h2>
         <div class="body">
           <div class="row">
             <label for="vrCardUrl" data-i18n="roster.regCardUrl">Agent Card URL（必填）</label>
@@ -1256,7 +1288,7 @@
       </div>
 
       <div class="panel">
-        <h2><span data-i18n="mt.title">带教台账</span> <span class="hint">GET/POST /api/mentorships · <span data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span></span></h2>
+        <h2><span data-i18n="mt.title">带教台账</span> <span class="panel-desc" data-i18n="mt.hint">认证才写进技能目录的 provider 列表（原上岗四闸已退役）</span> <span class="hint">GET/POST /api/mentorships</span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="mtStatus">
@@ -1298,7 +1330,7 @@
     <!-- ===== 视图：运行时（本机 Agent Harness 发现 + 角色） ===== -->
     <section id="view-runtimes" hidden>
       <div class="panel">
-        <h2><span data-i18n="rt.title">Agent 运行时</span> <span class="hint">GET /api/v1/apollo/runtimes · <span data-i18n="rt.hint">探测本机 PATH；点击查看该 CLI 下的角色</span></span></h2>
+        <h2><span data-i18n="rt.title">Agent 运行时</span> <span class="panel-desc" data-i18n="rt.hint">探测本机 PATH；点击查看该 CLI 下的角色</span> <span class="hint">GET /api/v1/apollo/runtimes</span></h2>
         <div class="body" id="runtimesBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" style="margin-top:14px" id="rtProfilesPanel" hidden>
@@ -1306,7 +1338,7 @@
         <div class="body" id="rtProfilesBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" style="margin-top:14px" id="rtCreatePanel" hidden>
-        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="hint">POST /api/v1/org/employees · type=agent · profile.runtimeId=所选 CLI</span></h2>
+        <h2><span data-i18n="rt.createTitle">基于该 CLI 新建角色</span> <span class="panel-desc" data-i18n="rt.createHint">type=agent · profile.runtimeId=所选 CLI</span> <span class="hint">POST /api/v1/org/employees</span></h2>
         <div class="body">
           <div class="form">
             <div class="row">
@@ -1340,7 +1372,7 @@
     <!-- ===== 视图：目录（技能生命周期 + 连接器声明/握手/调用） ===== -->
     <section id="view-catalog" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="catalog.skillsTitle">技能目录</span> <span class="hint">GET /api/skills · <span data-i18n="catalog.skillsHint">本面板即可注册 / 装卸 / 弃用 / 收敛权限与组队解析</span></span></h2>
+        <h2><span data-i18n="catalog.skillsTitle">技能目录</span> <span class="panel-desc" data-i18n="catalog.skillsHint">本面板即可注册 / 装卸 / 弃用 / 收敛权限与组队解析</span> <span class="hint">GET /api/skills</span></h2>
         <div class="body">
           <div class="audit-filter">
             <select id="catSkillStatus">
@@ -1355,7 +1387,7 @@
         </div>
         <details class="decl-form advanced-panel mobile-fold" id="skillRegisterForm" open>
           <summary><span data-i18n="skill.registerTitle">注册技能（显式规格）</span><span class="hint">POST /api/skills</span></summary>
-          <p class="hint" data-i18n="skill.registerBody">POST /api/skills：id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。</p>
+          <p class="form-note" data-i18n="skill.registerBody">id、name、version（major.minor.patch）、description 必填；tags / aliases / dependencies 用逗号分隔；permissions 每行一条（如 data-domain:read）；inputs / outputs 填 JSON 对象。同 id 同版本不可重复注册，依赖须先注册。</p>
           <div class="grid2">
             <label for="skId" data-i18n="skill.id">技能 ID</label><input id="skId" autocomplete="off" data-i18n-ph="skill.idPh" placeholder="如 code-review">
             <label for="skName" data-i18n="skill.name">名称</label><input id="skName" autocomplete="off">
@@ -1373,7 +1405,7 @@
         </details>
         <details class="decl-form advanced-panel mobile-fold" id="skillTeamForm" open>
           <summary><span data-i18n="team.title">解析技能组队</span><span class="hint">POST /api/skills/team</span></summary>
-          <p class="hint" data-i18n="team.body">POST /api/skills/team：输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。</p>
+          <p class="form-note" data-i18n="team.body">输入一组必需技能 id（逗号或换行分隔），按 active 版本声明的提供方逐槽解析。只有一个提供方的槽位可自动分配，多个提供方需人工明确，缺失会列出。</p>
           <div class="grid2">
             <label for="teamSkills" data-i18n="team.skills">必需技能 id（逗号或换行分隔）</label><textarea id="teamSkills" rows="2" data-i18n-ph="team.skillsPh" placeholder="如 code-review, docs"></textarea>
           </div>
@@ -1382,11 +1414,11 @@
         </details>
       </div>
       <div class="panel">
-        <h2><span data-i18n="catalog.connectorsTitle">连接器（MCP）</span> <span class="hint"><span data-i18n="catalog.connectorsHint">令牌只回显有无，不回显值</span> · <span data-i18n="connector.lifecycleHint">声明 / 握手 / 调用</span></span></h2>
+        <h2><span data-i18n="catalog.connectorsTitle">连接器（MCP）</span> <span class="panel-desc"><span data-i18n="catalog.connectorsHint">令牌只回显有无，不回显值</span> · <span data-i18n="connector.lifecycleHint">声明 / 握手 / 调用</span></span></h2>
         <div class="body" id="catalogConnectorsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
         <details class="decl-form advanced-panel mobile-fold" id="connectorDeclareForm" open>
           <summary><span data-i18n="connector.declareTitle">声明一个 MCP 连接器</span><span class="hint">POST /api/connectors</span></summary>
-          <p class="hint" data-i18n="connector.declareBody">这里只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。</p>
+          <p class="form-note" data-i18n="connector.declareBody">这里只负责声明；令牌随声明提交，永不回显。已声明后可握手、调用工具。</p>
           <div class="grid2">
             <label for="cnId" data-i18n="connector.id">连接器 ID</label><input id="cnId" autocomplete="off">
             <label for="cnName" data-i18n="connector.name">名称（可选）</label><input id="cnName" autocomplete="off">
@@ -1404,7 +1436,7 @@
     <!-- ===== 视图：会议（6.22 只读：列表 + 详情 + 纪要 .md 下载；开会/发言/裁决仍走 bearer API 或 CLI） ===== -->
     <section id="view-meetings" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="meet.title">会议</span> <span class="hint" data-i18n="meet.hint">只读视图：会议列表 / 详情 / 纪要下载；开会、发言、推进轮次、提案、表决仍走 bearer API 或 npm run meeting</span></h2>
+        <h2><span data-i18n="meet.title">会议</span> <span class="panel-desc" data-i18n="meet.hint">只读视图：会议列表 / 详情 / 纪要下载；开会、发言、推进轮次、提案、表决仍走 bearer API 或 npm run meeting</span></h2>
         <div class="audit-filter">
           <button class="btn small" id="btnMeetingsRefresh" data-i18n="top.refresh">刷新</button>
           <span class="af-count" id="meetCount"></span>
@@ -1412,7 +1444,7 @@
         <div class="body" id="meetingsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" id="meetingDetailPanel" hidden>
-        <h2><span data-i18n="meet.detailTitle">会议详情</span> <span class="hint" id="meetingDetailHint"></span></h2>
+        <h2><span data-i18n="meet.detailTitle">会议详情</span> <span class="panel-meta" id="meetingDetailHint"></span></h2>
         <div class="body" id="meetingDetailBody"></div>
       </div>
     </section>
@@ -1420,7 +1452,7 @@
     <!-- ===== 视图：评测运行（6.23 只读：离线 runner 写入的 eval-runs 存储） ===== -->
     <section id="view-evals" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="eval.title">评测运行</span> <span class="hint" data-i18n="eval.hint">只读视图：读取离线评测 runner 写入的运行存储；未配置评测存储时查询面不会挂载</span></h2>
+        <h2><span data-i18n="eval.title">评测运行</span> <span class="panel-desc" data-i18n="eval.hint">只读视图：读取离线评测 runner 写入的运行存储；未配置评测存储时查询面不会挂载</span></h2>
         <div class="audit-filter">
           <button class="btn small" id="btnEvalsRefresh" data-i18n="top.refresh">刷新</button>
           <span class="af-count" id="evalCount"></span>
@@ -1428,7 +1460,7 @@
         <div class="body" id="evalsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <div class="panel" id="evalDetailPanel" hidden>
-        <h2><span data-i18n="eval.detailTitle">评测运行详情</span> <span class="hint" id="evalDetailHint"></span></h2>
+        <h2><span data-i18n="eval.detailTitle">评测运行详情</span> <span class="panel-meta" id="evalDetailHint"></span></h2>
         <div class="body" id="evalDetailBody"></div>
       </div>
     </section>
@@ -1436,7 +1468,7 @@
     <!-- ===== 视图：记忆（E8.5 操作者读数面：只读 + 检索，事实无公开写入口） ===== -->
     <section id="view-memory" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="mem.title">组织记忆</span> <span class="hint" data-i18n="mem.hint">事件 → 事实 → 混合检索 → 遗忘权 → 完整性；事实只经整理产生，没有公开写入口</span></h2>
+        <h2><span data-i18n="mem.title">组织记忆</span> <span class="panel-desc" data-i18n="mem.hint">事件 → 事实 → 混合检索 → 遗忘权 → 完整性；事实只经整理产生，没有公开写入口</span></h2>
         <div class="audit-filter">
           <select id="memDataDomain"></select>
           <button class="btn small" id="btnMemoryRefresh" data-i18n="top.refresh">刷新</button>
@@ -1489,18 +1521,18 @@
         </details>
       </div>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="mem.factsTitle">事实</span> <span class="hint">GET /api/memory/facts · <span data-i18n="mem.factsHint">只经整理产生；含争议态</span></span></h2>
+        <h2><span data-i18n="mem.factsTitle">事实</span> <span class="panel-desc" data-i18n="mem.factsHint">只经整理产生；含争议态</span> <span class="hint">GET /api/memory/facts</span></h2>
         <div class="body" id="memFactsBody"></div>
       </div>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="mem.eventsTitle">事件</span> <span class="hint">GET /api/memory/events · <span data-i18n="mem.eventsHint">append-only 日志</span></span></h2>
+        <h2><span data-i18n="mem.eventsTitle">事件</span> <span class="panel-desc" data-i18n="mem.eventsHint">append-only 日志</span> <span class="hint">GET /api/memory/events</span></h2>
         <div class="body" id="memEventsBody"></div>
       </div>
       <details class="advanced-panel mobile-fold" open style="margin:0 0 14px">
         <summary><span data-i18n="mem.eraseTitle">记忆擦除（不可逆）</span><span class="hint">POST /api/memory/retract · POST /api/memory/forget-subject</span></summary>
         <div class="panel">
         <div class="decl-form" id="memoryEraseForm">
-          <p class="hint" data-i18n="mem.eraseBody">按数据域撤回指定事实（factIds）或按主体遗忘；原因与操作者必填。点击后进入二次确认，确认即写盘且不可撤销，完成后自动刷新本页记忆读数。</p>
+          <p class="form-note" data-i18n="mem.eraseBody">按数据域撤回指定事实（factIds）或按主体遗忘；原因与操作者必填。点击后进入二次确认，确认即写盘且不可撤销，完成后自动刷新本页记忆读数。</p>
           <div class="grid2">
             <label for="memEraseOp" data-i18n="mem.eraseOp">操作</label>
             <select id="memEraseOp"><option value="retract" data-i18n="mem.eraseOpRetract">撤回事实（factIds）</option><option value="forget" data-i18n="mem.eraseOpForget">按主体遗忘（subject）</option></select>
@@ -1512,13 +1544,13 @@
           </div>
           <button class="btn primary" id="btnMemoryErase" data-i18n="mem.eraseStart">准备擦除…</button>
           <div id="memEraseConfirm" class="erase-confirm" hidden>
-            <p class="hint" id="memEraseSummary"></p>
+            <p class="form-note" id="memEraseSummary"></p>
             <div class="row inline">
               <button class="btn primary" id="btnMemoryEraseConfirm" data-i18n="mem.eraseConfirm">确认擦除</button>
               <button class="btn" id="btnMemoryEraseCancel" data-i18n="mem.eraseCancel">取消</button>
             </div>
           </div>
-          <div id="memEraseResult" class="hint" style="margin-top:8px"></div>
+          <div id="memEraseResult" class="form-note" style="margin-top:8px"></div>
         </div>
         </div>
       </details>
@@ -1537,7 +1569,7 @@
     <!-- ===== 视图：审计（方案 B 独立视图） ===== -->
     <section id="view-audit" hidden>
       <div class="panel">
-          <h2><span data-i18n="audit.title">扇出 / 决策时间线</span> <span class="hint">/api/audit · <span data-i18n="audit.hint">服务端过滤 decision/executor · 关键字前端过滤</span></span></h2>
+          <h2><span data-i18n="audit.title">扇出 / 决策时间线</span> <span class="panel-desc" data-i18n="audit.hint">服务端过滤 decision/executor · 关键字前端过滤</span> <span class="hint">GET /api/audit</span></h2>
           <div class="body">
             <div class="audit-filter">
               <select id="afDecision"><option value="" data-i18n="audit.allDecisions">全部决策</option></select>
@@ -1553,7 +1585,7 @@
 
     <!-- ===== 视图：意图详情（作战室） ===== -->
     <section id="view-intent" hidden>
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div class="page-toolbar intent-toolbar">
         <button class="btn" id="btnBackIntent" data-i18n="intent.back">← 返回监控</button>
         <span class="st info" id="intentStatusBadge">—</span>
         <span class="mono" style="color:var(--text-2);font-size:12px" id="intentIdLabel"></span>
@@ -1566,17 +1598,17 @@
           <div class="body"><div class="kv" id="intentMeta"></div></div>
         </div>
         <div class="panel">
-          <h2><span data-i18n="intent.decision">决策</span> <span class="hint" data-i18n="intent.decisionHint">聚合 / 冲突 / 仲裁</span></h2>
+          <h2><span data-i18n="intent.decision">决策</span> <span class="panel-desc" data-i18n="intent.decisionHint">聚合 / 冲突 / 仲裁</span></h2>
           <div class="body" id="intentDecision"></div>
         </div>
       </div>
       <div class="panel" style="margin-top:14px">
-        <h2><span data-i18n="stream.title">思考态</span> <span class="hint" data-i18n="stream.hint">分支内增量预览，非结论</span> <span class="hint">S15 · SSE</span></h2>
+        <h2><span data-i18n="stream.title">思考态</span> <span class="panel-desc" data-i18n="stream.hint">分支内增量预览，非结论</span> <span class="hint">SSE</span></h2>
         <div class="body" id="intentStream"></div>
       </div>
       <div class="grid" style="margin-top:14px">
         <div class="panel">
-          <h2><span data-i18n="intent.branches">分支</span> <span class="hint">fan-out</span></h2>
+          <h2><span data-i18n="intent.branches">分支</span> <span class="panel-desc">fan-out</span></h2>
           <div class="body" id="intentBranches"></div>
         </div>
         <div class="panel">
@@ -1585,15 +1617,15 @@
         </div>
       </div>
       <div class="panel" style="margin-top:14px" id="dagPanel" hidden>
-        <h2><span data-i18n="intent.dag">DAG 编排</span> <span class="hint">GET /api/intents/:id/dag · <span data-i18n="intent.dagHint">S3 分层 / 关键路径</span></span></h2>
+        <h2><span data-i18n="intent.dag">DAG 编排</span> <span class="panel-desc" data-i18n="intent.dagHint">S3 分层 / 关键路径</span> <span class="hint">GET /api/intents/:id/dag</span></h2>
         <div class="body" id="dagBody"></div>
       </div>
       <div class="panel" style="margin-top:14px" id="replayPanel" hidden>
-        <h2><span data-i18n="intent.replay">决策回放</span> <span class="hint">GET /api/intents/:id/replay?format=text · <span data-i18n="intent.replayHint">离线重建</span></span></h2>
+        <h2><span data-i18n="intent.replay">决策回放</span> <span class="panel-desc" data-i18n="intent.replayHint">离线重建</span> <span class="hint">GET /api/intents/:id/replay?format=text</span></h2>
         <div class="body" id="replayBody"></div>
       </div>
       <div class="panel" style="margin-top:14px" id="tracePanel" hidden>
-        <h2><span data-i18n="intent.trace">Trace 树</span> <span class="hint">GET /api/intents/:id/trace · <span data-i18n="intent.traceHint">S6 只读投影 · 审计日志 + 进度事件</span></span></h2>
+        <h2><span data-i18n="intent.trace">Trace 树</span> <span class="panel-desc" data-i18n="intent.traceHint">S6 只读投影 · 审计日志 + 进度事件</span> <span class="hint">GET /api/intents/:id/trace</span></h2>
         <div class="body" id="traceBody"></div>
       </div>
     </section>
@@ -1601,7 +1633,7 @@
     <!-- ===== 视图：连接 ===== -->
     <section id="view-connect" hidden>
       <div class="panel" style="max-width:560px">
-        <h2><span data-i18n="conn.title">连接配置</span> <span class="hint">localStorage</span></h2>
+        <h2><span data-i18n="conn.title">连接配置</span> <span class="panel-meta">localStorage</span></h2>
         <div class="body">
           <div class="form">
             <div class="row">
