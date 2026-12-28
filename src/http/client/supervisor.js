@@ -3087,7 +3087,7 @@ async function loadDag(id) {
       `<span class="dag-node ${nodeClass(state)}" title="${esc(nodeId)}">${esc(nodeId)}<i>${esc(state || '—')}</i></span>`;
     let html = '';
     if (dag.criticalPath && dag.criticalPath.length) {
-      html += `<div style="margin-bottom:8px;font-size:12px">${badge(t('org.keyPath'), 'warn')} <span class="mono" style="font-size:11.5px">${dag.criticalPath.map(esc).join(' → ')}</span></div>`;
+      html += `<div style="margin-bottom:8px;font-size:12px">${badge(t('org.keyPath'), 'warn')} <span class="mono" style="font-size:12px">${dag.criticalPath.map(esc).join(' → ')}</span></div>`;
     }
     html += '<div style="display:flex;flex-direction:column;gap:8px">';
     dag.layers.forEach(/** @param {any} [layer] @param {any} [i] */ (layer, i) => {
@@ -3715,7 +3715,7 @@ const teams = rtTeams.filter(tm => tm.organizationId === orgId);
   function renderRuntimes() {
     const el = $('runtimesBody');
     if (!rtRuntimes.length) { el.innerHTML = emptyRow(t('rt.empty')); return; }
-    let rows = '<table><colgroup><col style="width:18%"><col style="width:14%"><col style="width:20%"><col style="width:10%"><col style="width:38%"></colgroup><tr><th>' + esc(t('rt.col.name')) + '</th><th>' + esc(t('rt.col.version')) + '</th><th>' + esc(t('rt.col.status')) + '</th><th>' + esc(t('rt.col.roles')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
+    let rows = '<table><colgroup><col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:8%"><col style="width:38%"></colgroup><tr><th>' + esc(t('rt.col.name')) + '</th><th>' + esc(t('rt.col.version')) + '</th><th>' + esc(t('rt.col.status')) + '</th><th>' + esc(t('rt.col.roles')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
     for (const r of rtRuntimes) {
       const n = rolesOfRuntime(r.id).length;
       const status = r.detected
@@ -3724,7 +3724,7 @@ const teams = rtTeams.filter(tm => tm.organizationId === orgId);
       const version = r.version ? '<span class="mono">' + esc(r.version) + '</span>' : '—';
       /** @type {any} */
       const sel = rtSelected === r.id ? ' class="branch-ok"' : '';
-      rows += '<tr' + sel + '><td class="mono">' + esc(r.id) + '<div style="font-size:11px;color:var(--text-3)">' + esc(r.name) + '</div></td><td>' + version + '</td><td>' + status + '</td><td class="mono">' + n + '</td><td><button class="btn small" data-act="rt-select" data-id="' + esc(r.id) + '">' + esc(t('rt.viewRoles')) + '</button></td></tr>';
+      rows += '<tr' + sel + '><td class="mono">' + esc(r.id) + '<div class="rt-name-sub">' + esc(r.name) + '</div></td><td class="rt-version">' + version + '</td><td class="rt-status-cell">' + status + '</td><td class="mono">' + n + '</td><td><button class="btn small" data-act="rt-select" data-id="' + esc(r.id) + '">' + esc(t('rt.viewRoles')) + '</button></td></tr>';
     }
     rows += '</table>';
     el.innerHTML = rows;
@@ -3839,7 +3839,7 @@ function renderMentorships(data) {
           + '<button class="btn small primary" data-act="mt-assess" data-id="' + esc(m.id) + '">' + esc(t('mt.assess')) + '</button> '
           + '<button class="btn small danger" data-act="mt-dismiss" data-id="' + esc(m.id) + '">' + esc(t('mt.dismiss')) + '</button>'
         : m.status === 'certified'
-          ? '<span style="font-size:11.5px;color:var(--text-3)">' + esc(t('mt.certifiedHint')) + '</span>'
+          ? '<span style="font-size:12px;color:var(--text-3)">' + esc(t('mt.certifiedHint')) + '</span>'
           : '';
       html += '<tr><td class="mono">' + esc(m.skillId) + (m.version ? '@' + esc(m.version) : '') + '</td>'
         + '<td class="mono">' + esc(m.mentorId) + ' → ' + esc(m.learnerId) + '</td>'
@@ -3903,8 +3903,8 @@ const all = skills || [];
         <td class="mono">${esc(s.version)}</td>
         <td>${esc(s.domain || '—')}</td>
         <td>${badge(s.status, stCls)}</td>
-        <td class="mono" style="font-size:11px">${esc((s.providedBy || []).join(', ') || '—')}</td>
-        <td style="font-size:11px">${esc((s.permissions || []).join(', ') || '—')}</td>
+        <td class="mono" style="font-size:12px">${esc((s.providedBy || []).join(', ') || '—')}</td>
+        <td style="font-size:12px">${esc((s.permissions || []).join(', ') || '—')}</td>
         <td>${skillActions(s)}<button class="btn small" data-read="skill-versions" data-id="${esc(s.id)}" style="margin-left:4px">${esc(t('skill.versions'))}</button></td>
       </tr>`;
     }
@@ -3950,8 +3950,8 @@ function renderConnectors(list) {
       rows += `<tr>
         <td class="mono">${esc(c.name)}<div class="hint" style="font-family:inherit">${esc(c.id)}</div></td>
         <td>${badge(c.status, stCls)}</td>
-        <td class="mono" style="font-size:11px;word-break:break-all">${esc(transport)}</td>
-        <td style="font-size:11px">${esc(caps)}</td>
+        <td class="mono" style="font-size:12px;word-break:break-all">${esc(transport)}</td>
+        <td style="font-size:12px">${esc(caps)}</td>
         <td>${c.hasToken ? badge(t('conn2.tokenSet'), 'ok') : badge(t('conn2.tokenNone'), 'warn')}</td>
         <td style="white-space:nowrap">${actions.join(' ')}</td>
       </tr>`;
@@ -3997,7 +3997,7 @@ async function loadReplay(id) {
     }
     if (!text || !text.trim()) { panel.hidden = true; return; }
     panel.hidden = false;
-    body.innerHTML = '<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:11.5px;line-height:1.55;color:var(--text-1)">' + esc(text) + '</pre>';
+    body.innerHTML = '<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12px;line-height:1.55;color:var(--text-1)">' + esc(text) + '</pre>';
   }
 
   // ===== Trace 树（作战室，S6 只读投影；未知意图/留存出窗 404 静默隐藏） =====
@@ -4024,14 +4024,14 @@ async function loadTrace(id) {
     const spanRow = /** @param {any} [s] */ s => {
       const evts = (s.events || []).map(/** @param {any} [ev] */ ev => `<span class="st" title="${esc(ev.detail || '')}">${esc(ev.kind)} · ${fmtTime(ev.at)}</span>`).join(' ');
       return `<tr>
-        <td class="mono" style="font-size:11.5px">${esc(s.spanId)}${s.spanId === tree.root.spanId ? ' ' + badge(t('trace.root'), 'ok') : ''}</td>
+        <td class="mono" style="font-size:12px">${esc(s.spanId)}${s.spanId === tree.root.spanId ? ' ' + badge(t('trace.root'), 'ok') : ''}</td>
         <td>${badge(s.kind, kindCls[s.kind] || '')}</td>
         <td class="mono">${esc(s.executor || '—')}</td>
         <td class="mono">${esc(s.skill || '—')}</td>
         <td class="mono">${esc(s.dataDomain || '—')}</td>
-        <td class="mono" style="font-size:11px">${fmtTime(s.startedAt)} → ${s.endedAt ? fmtTime(s.endedAt) : t('trace.open')}</td>
+        <td class="mono" style="font-size:12px">${fmtTime(s.startedAt)} → ${s.endedAt ? fmtTime(s.endedAt) : t('trace.open')}</td>
         <td>${s.outcome ? badge(s.outcome, statusClass(s.outcome)) : '—'}</td>
-        <td style="font-size:11px">${evts || '<span style="color:var(--text-3)">' + esc(t('trace.noEvents')) + '</span>'}</td>
+        <td style="font-size:12px">${evts || '<span style="color:var(--text-3)">' + esc(t('trace.noEvents')) + '</span>'}</td>
       </tr>`;
     };
     let html = '<div style="font-size:12px;color:var(--text-2);margin-bottom:6px"><span class="mono">' + esc(tree.traceId) + '</span> · ' + esc(t('trace.spanCount', { n: spans.length })) + '</div>';
@@ -4067,10 +4067,10 @@ function rememberIntent(id, skill, status) {
     for (const r of state.recent) {
       const cls = /fail/.test(r.status) ? 'bad' : /complet/.test(r.status) ? 'ok' : /needs-operator/.test(r.status) ? 'warn' : '';
       rows += `<tr>
-        <td class="mono" style="font-size:11.5px">${esc(r.id)}</td>
+        <td class="mono" style="font-size:12px">${esc(r.id)}</td>
         <td>${esc(r.skill)}</td>
         <td>${badge(r.status, cls)}</td>
-        <td class="mono" style="font-size:11.5px">${fmtTime(r.at)}</td>
+        <td class="mono" style="font-size:12px">${fmtTime(r.at)}</td>
         <td><a href="#/intent/${encodeURIComponent(r.id)}">${esc(t('common.open'))}</a></td>
       </tr>`;
     }
@@ -4152,7 +4152,7 @@ function renderIntent(r) {
       dec += '<div style="margin-top:10px;font-size:12px;color:var(--warn)">' + esc(t('dec.conflicts', { n: cs.length })) + '</div>';
       for (const c of cs) {
         const parties = (c.stances || []).map(/** @param {any} [s] */ s => `${esc(s.stance)}(${esc((s.executors || []).join('+') || '?')})`).join(' vs ');
-        dec += `<div style="font-size:12px;color:var(--text-2);margin-top:4px">${esc(c.kind || 'split')} · ${parties || '—'}${c.summary ? ' · ' + esc(c.summary) : ''}<div style="font-size:11.5px;color:var(--text-3)">${esc(c.reason || '')}</div></div>`;
+        dec += `<div style="font-size:12px;color:var(--text-2);margin-top:4px">${esc(c.kind || 'split')} · ${parties || '—'}${c.summary ? ' · ' + esc(c.summary) : ''}<div style="font-size:12px;color:var(--text-3)">${esc(c.reason || '')}</div></div>`;
       }
     }
     if (r.operatorResolution) {
@@ -4184,7 +4184,7 @@ function renderIntent(r) {
           <td class="mono">${esc(b.executor)}</td>
           <td>${esc(taskStateLabel(stateName))}</td>
           <td>${b.ok ? badge('ok', 'ok') : badge('✗', 'bad')}</td>
-          <td class="mono" style="font-size:11px">${esc(b.taskId || '—')}</td>
+          <td class="mono" style="font-size:12px">${esc(b.taskId || '—')}</td>
           <td>${b.timedOut ? badge(t('task.timed_out'), 'warn') : '—'}</td>
           <td style="font-size:12px">${esc(b.reason || '—')}</td>
         </tr>`;
@@ -4928,7 +4928,7 @@ function renderDomains(d) {
     if (dataDomains.length) {
       html += '<table><colgroup><col style="width:22%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:46%"></colgroup><tr><th>' + esc(t('col.domainId')) + '</th><th>' + esc(t('col.type')) + '</th><th>' + esc(t('col.readonly')) + '</th><th>' + esc(t('col.entries')) + '</th><th>' + esc(t('col.summary')) + '</th></tr>';
       for (const r of dataDomains) {
-        html += `<tr><td class="mono">${esc(r.dataDomainId)}</td><td>${esc(r.type)}</td><td>${r.readOnly ? t('domains.yes') : t('domains.no')}</td><td class="num">${r.itemCount ?? 0}</td><td class="mono" style="font-size:11px">${esc(r.contentDigest || '—')}</td></tr>`;
+        html += `<tr><td class="mono">${esc(r.dataDomainId)}</td><td>${esc(r.type)}</td><td>${r.readOnly ? t('domains.yes') : t('domains.no')}</td><td class="num">${r.itemCount ?? 0}</td><td class="mono" style="font-size:12px">${esc(r.contentDigest || '—')}</td></tr>`;
       }
       html += '</table>';
     } else {
@@ -4966,14 +4966,14 @@ function renderEscalations(list) {
     for (const e of shown) {
       const st = badge(escStatusLabel(e.status), e.status === 'pending' ? 'warn' : e.status === 'approved' ? 'ok' : 'bad');
       html += `<tr>
-        <td class="mono" style="font-size:11.5px">${esc(e.id)}</td>
+        <td class="mono" style="font-size:12px">${esc(e.id)}</td>
         <td>${esc(escKindLabel(e.kind))}</td>
         <td class="mono">${esc(e.executor)}</td>
         <td>${esc(e.skill)}</td>
         <td>
           <div style="font-size:12px">${esc(e.reason || '—')}</div>
-          ${(e.options && e.options.length) ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">${esc(t('esc.optionsLine'))}${esc(e.options.join(' / '))}</div>` : ''}
-          ${(e.stances && e.stances.length) ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">${esc(t('esc.stancesLine'))}${esc(e.stances.map(/** @param {any} [s] */ s => s.executor + ':' + s.stance).join(' / '))}</div>` : ''}
+          ${(e.options && e.options.length) ? `<div style="font-size:12px;color:var(--text-3);margin-top:2px">${esc(t('esc.optionsLine'))}${esc(e.options.join(' / '))}</div>` : ''}
+          ${(e.stances && e.stances.length) ? `<div style="font-size:12px;color:var(--text-3);margin-top:2px">${esc(t('esc.stancesLine'))}${esc(e.stances.map(/** @param {any} [s] */ s => s.executor + ':' + s.stance).join(' / '))}</div>` : ''}
         </td>
         <td>${st}</td>
         <td>${escActionButtons(e)}</td>
@@ -4993,7 +4993,7 @@ function escActionButtons(e) {
       /** @type {any} */
       const sel = opts.length
         ? `<select id="stance-${esc(e.id)}" style="width:100%;margin-bottom:4px">${opts.map(/** @param {any} [o] */ o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`
-        : '<span style="color:var(--text-3);font-size:11px">' + esc(t('esc.noStances')) + '</span>';
+        : '<span style="color:var(--text-3);font-size:12px">' + esc(t('esc.noStances')) + '</span>';
       return `<div style="display:flex;flex-direction:column;gap:4px">${noteInput}${sel}
         <button class="btn small" data-act="resolve" data-id="${esc(e.id)}">${esc(t('esc.resolveStance'))}</button></div>`;
     }
@@ -5003,7 +5003,7 @@ function escActionButtons(e) {
           <button class="btn small primary" data-act="approve-contract" data-id="${esc(e.id)}">${esc(t('esc.approveContractBtn'))}</button>
           <button class="btn small danger" data-act="reject" data-id="${esc(e.id)}">${esc(t('esc.reject'))}</button>
         </div>
-        <div style="font-size:11px;color:var(--text-3)">${esc(t('esc.approveContractHint'))}</div></div>`;
+        <div style="font-size:12px;color:var(--text-3)">${esc(t('esc.approveContractHint'))}</div></div>`;
     }
     return `<div style="display:flex;flex-direction:column;gap:4px">${noteInput}
       <div style="display:flex;gap:4px">
@@ -5026,11 +5026,11 @@ function renderGrantList(d) {
     let html = '<table><colgroup><col style="width:20%"><col style="width:8%"><col style="width:26%"><col style="width:12%"><col style="width:18%"><col style="width:16%"></colgroup><tr><th>' + esc(t('col.grantId')) + '</th><th>' + esc(t('col.level')) + '</th><th>' + esc(t('col.domain')) + '</th><th>' + esc(t('col.subject')) + '</th><th>' + esc(t('col.granterTime')) + '</th><th>' + esc(t('col.actions')) + '</th></tr>';
     for (const g of grants) {
       html += `<tr>
-        <td class="mono" style="font-size:11.5px">${esc(g.grantId)}</td>
+        <td class="mono" style="font-size:12px">${esc(g.grantId)}</td>
         <td>${esc(g.access)}</td>
-        <td class="mono" style="font-size:11.5px">${esc(g.dataDomainId)}</td>
+        <td class="mono" style="font-size:12px">${esc(g.dataDomainId)}</td>
         <td class="mono">${esc(g.subject)}</td>
-        <td class="mono" style="font-size:11.5px">${esc(g.grantedBy)} · ${fmtTime(g.grantedAt)}</td>
+        <td class="mono" style="font-size:12px">${esc(g.grantedBy)} · ${fmtTime(g.grantedAt)}</td>
         <td><button class="btn small danger" data-act="revoke" data-id="${esc(g.grantId)}" data-subject="${esc(g.subject)}">${esc(t('roster.revoke'))}</button></td>
       </tr>`;
     }
@@ -5065,10 +5065,10 @@ function renderContractList(d) {
         ? '<span style="color:var(--text-3);font-size:12px">—</span>'
         : '<button class="btn small danger" data-act="revoke-contract" data-id="' + esc(c.id) + '">' + esc(t('common.revoke')) + '</button>';
       html += '<tr>' +
-        '<td class="mono" style="font-size:11.5px" title="' + esc(c.id) + '">' + esc((c.id || '').slice(0, 13)) + '…</td>' +
+        '<td class="mono" style="font-size:12px" title="' + esc(c.id) + '">' + esc((c.id || '').slice(0, 13)) + '…</td>' +
         '<td class="mono">' + esc(c.skill) + '</td>' +
         '<td class="mono">' + ((c.used && c.used.childTickets) || 0) + '/' + esc(c.limits && c.limits.maxChildTickets) + ' · ' + ((c.used && c.used.inFlight) || 0) + '/' + esc(c.limits && c.limits.maxConcurrent) + '</td>' +
-        '<td class="mono" style="font-size:11.5px">' + esc((c.limits && c.limits.windowEndsAt || '').replace('T', ' ').slice(0, 16)) + ' · ' + status + '</td>' +
+        '<td class="mono" style="font-size:12px">' + esc((c.limits && c.limits.windowEndsAt || '').replace('T', ' ').slice(0, 16)) + ' · ' + status + '</td>' +
         '<td class="mono">' + esc((c.capabilities || []).join(',')) + '</td>' +
         '<td>' + action + '</td>' +
         '</tr>';
@@ -5128,12 +5128,12 @@ function renderWatchList(d) {
         ? '<button class="btn small danger" data-act="revoke-watch" data-id="' + esc(w.id) + '">' + esc(t('common.revoke')) + '</button>'
         : '<span style="color:var(--text-3);font-size:12px">—</span>';
       html += '<tr>' +
-        '<td class="mono" style="font-size:11.5px" title="' + esc(w.id) + '">' + esc((w.id || '').slice(0, 13)) + '…</td>' +
+        '<td class="mono" style="font-size:12px" title="' + esc(w.id) + '">' + esc((w.id || '').slice(0, 13)) + '…</td>' +
         '<td class="mono">' + esc(w.intent && w.intent.skill || '') + '</td>' +
         '<td class="mono">' + esc(w.intent && w.intent.mode || '') + '</td>' +
-        '<td class="mono" style="font-size:11.5px">' + pred + '</td>' +
+        '<td class="mono" style="font-size:12px">' + pred + '</td>' +
         '<td class="mono">' + ((w.used && w.used.fires) || 0) + '/' + esc(w.budget && w.budget.fires) + '</td>' +
-        '<td class="mono" style="font-size:11.5px">' + esc(last) + ' · ' + status + '</td>' +
+        '<td class="mono" style="font-size:12px">' + esc(last) + ' · ' + status + '</td>' +
         '<td>' + action + '</td>' +
         '</tr>';
     }
@@ -5423,15 +5423,15 @@ const all = (facts && facts.facts) || [];
     let html = '<table><colgroup><col style="width:14%"><col style="width:12%"><col style="width:14%"><col style="width:9%"><col style="width:8%"><col style="width:6%"><col style="width:6%"><col style="width:13%"><col style="width:18%"></colgroup><tr><th>' + esc(t('col.subject')) + '</th><th>' + esc(t('col.predicate')) + '</th><th>' + esc(t('col.object')) + '</th><th>' + esc(t('col.status')) + '</th><th>' + esc(t('col.confidence')) + '</th><th>' + esc(t('col.version')) + '</th><th>' + esc(t('col.origin')) + '</th><th>' + esc(t('col.updatedAt')) + '</th><th>' + esc(t('mem.provenance')) + '</th></tr>';
     for (const f of shown) {
       html += `<tr>
-        <td class="mono" style="font-size:11.5px">${esc(f.subject)}</td>
-        <td class="mono" style="font-size:11.5px">${esc(f.predicate)}</td>
-        <td class="mono" style="font-size:11.5px">${esc(typeof f.object === 'string' ? f.object : JSON.stringify(f.object))}</td>
+        <td class="mono" style="font-size:12px">${esc(f.subject)}</td>
+        <td class="mono" style="font-size:12px">${esc(f.predicate)}</td>
+        <td class="mono" style="font-size:12px">${esc(typeof f.object === 'string' ? f.object : JSON.stringify(f.object))}</td>
         <td>${badge(f.status, stCls(f.status))}</td>
         <td class="num">${Math.round((f.confidence || 0) * 100)}%</td>
         <td class="mono">${esc(f.version)}</td>
-        <td style="font-size:11px">${esc(f.origin ? tl('mem.origin.' + f.origin, f.origin) : '—')}</td>
-        <td class="mono" style="font-size:11px">${fmtTime(f.updatedAt)}</td>
-        <td class="mono" style="font-size:11px" title="${esc((f.provenance || []).join(', '))}">${(f.provenance || []).length} ${esc(t('mem.refsUnit'))}</td>
+        <td style="font-size:12px">${esc(f.origin ? tl('mem.origin.' + f.origin, f.origin) : '—')}</td>
+        <td class="mono" style="font-size:12px">${fmtTime(f.updatedAt)}</td>
+        <td class="mono" style="font-size:12px" title="${esc((f.provenance || []).join(', '))}">${(f.provenance || []).length} ${esc(t('mem.refsUnit'))}</td>
       </tr>`;
     }
     el.innerHTML = html + '</table>' + memRowNote(shown.length, all.length);
@@ -5454,13 +5454,13 @@ const all = (events && events.events) || [];
         ? `${esc(String(e.content.subject ?? ''))} ${esc(String(e.content.predicate ?? ''))} ${esc(String(e.content.object ?? ''))}`
         : esc(JSON.stringify(e.content));
       html += `<tr>
-        <td class="mono" style="font-size:11px">${fmtTime(e.occurredAt)}</td>
+        <td class="mono" style="font-size:12px">${fmtTime(e.occurredAt)}</td>
         <td>${badge(e.kind, e.kind === 'claim' ? 'info' : '')}</td>
-        <td class="mono" style="font-size:11.5px">${esc((e.source && e.source.agentId) || '—')}</td>
-        <td class="mono" style="font-size:11px">${esc(e.runId)}</td>
-        <td class="mono" style="font-size:11px">${content}</td>
+        <td class="mono" style="font-size:12px">${esc((e.source && e.source.agentId) || '—')}</td>
+        <td class="mono" style="font-size:12px">${esc(e.runId)}</td>
+        <td class="mono" style="font-size:12px">${content}</td>
         <td class="num">${Math.round((e.confidence || 0) * 100)}%</td>
-        <td class="mono" style="font-size:11px" title="${esc((e.refs || []).join(', '))}">${(e.refs || []).length}</td>
+        <td class="mono" style="font-size:12px" title="${esc((e.refs || []).join(', '))}">${(e.refs || []).length}</td>
       </tr>`;
     }
     el.innerHTML = html + '</table>' + memRowNote(shown.length, all.length);
@@ -5476,12 +5476,12 @@ function renderMemoryRetractions(retractions) {
     let html = '<table><colgroup><col style="width:22%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:14%"><col style="width:16%"></colgroup><tr><th>' + esc(t('col.subject')) + '</th><th>' + esc(t('mem.factId')) + '</th><th>' + esc(t('col.reason')) + '</th><th>' + esc(t('mem.requestedBy')) + '</th><th>' + esc(t('col.time')) + '</th><th>' + esc(t('col.domain')) + '</th></tr>';
     for (const r of list) {
       html += `<tr>
-        <td class="mono" style="font-size:11.5px">${esc(r.subject)}</td>
-        <td class="mono" style="font-size:11px">${esc(r.factId)}</td>
-        <td style="font-size:11.5px">${esc(r.reason || '—')}</td>
-        <td class="mono" style="font-size:11.5px">${esc(r.requestedBy)}</td>
-        <td class="mono" style="font-size:11px">${fmtTime(r.at)}</td>
-        <td class="mono" style="font-size:11px">${esc(r.dataDomainId)}</td>
+        <td class="mono" style="font-size:12px">${esc(r.subject)}</td>
+        <td class="mono" style="font-size:12px">${esc(r.factId)}</td>
+        <td style="font-size:12px">${esc(r.reason || '—')}</td>
+        <td class="mono" style="font-size:12px">${esc(r.requestedBy)}</td>
+        <td class="mono" style="font-size:12px">${fmtTime(r.at)}</td>
+        <td class="mono" style="font-size:12px">${esc(r.dataDomainId)}</td>
       </tr>`;
     }
     el.innerHTML = html + '</table>';
@@ -5498,7 +5498,7 @@ function renderMemoryIntegrity(integrity) {
     if (!integrity.ok) {
       html += '<table><colgroup><col style="width:26%"><col style="width:22%"><col style="width:22%"><col style="width:30%"></colgroup><tr><th>' + esc(t('mem.violation')) + '</th><th>' + esc(t('mem.factId')) + '</th><th>' + esc(t('col.domain')) + '</th><th>' + esc(t('mem.detail')) + '</th></tr>';
       for (const v of violations) {
-        html += `<tr><td class="mono" style="font-size:11.5px">${esc(v.code)}</td><td class="mono" style="font-size:11px">${esc(v.factId || '—')}</td><td class="mono" style="font-size:11px">${esc(v.dataDomainId || '—')}</td><td style="font-size:11.5px">${esc(v.detail)}</td></tr>`;
+        html += `<tr><td class="mono" style="font-size:12px">${esc(v.code)}</td><td class="mono" style="font-size:12px">${esc(v.factId || '—')}</td><td class="mono" style="font-size:12px">${esc(v.dataDomainId || '—')}</td><td style="font-size:12px">${esc(v.detail)}</td></tr>`;
       }
       html += '</table>';
     }
@@ -5567,11 +5567,11 @@ function renderMemoryIntegrity(integrity) {
           <td class="num mono">${(h.lexical || 0).toFixed(3)}</td>
           <td class="num mono">${(h.semantic || 0).toFixed(3)}</td>
           <td>${badge(f.status || '—', f.status === 'active' ? 'ok' : 'warn')}</td>
-          <td class="mono" style="font-size:11.5px">${esc(f.subject)}</td>
-          <td class="mono" style="font-size:11.5px">${esc(f.predicate)}</td>
-          <td class="mono" style="font-size:11.5px">${esc(typeof f.object === 'string' ? f.object : JSON.stringify(f.object))}</td>
+          <td class="mono" style="font-size:12px">${esc(f.subject)}</td>
+          <td class="mono" style="font-size:12px">${esc(f.predicate)}</td>
+          <td class="mono" style="font-size:12px">${esc(typeof f.object === 'string' ? f.object : JSON.stringify(f.object))}</td>
           <td class="num">${Math.round((f.confidence || 0) * 100)}%</td>
-          <td class="mono" style="font-size:11px">${fmtTime(f.updatedAt)}</td>
+          <td class="mono" style="font-size:12px">${fmtTime(f.updatedAt)}</td>
         </tr>`;
       }
       body.innerHTML = html + '</table>';
@@ -5598,12 +5598,12 @@ function renderMemoryIntegrity(integrity) {
         html += '<table><colgroup><col style="width:16%"><col style="width:14%"><col style="width:18%"><col style="width:10%"><col style="width:8%"><col style="width:34%"></colgroup><tr><th>' + esc(t('col.subject')) + '</th><th>' + esc(t('col.predicate')) + '</th><th>' + esc(t('col.object')) + '</th><th>' + esc(t('col.status')) + '</th><th>' + esc(t('col.confidence')) + '</th><th>' + esc(t('mem.provenance')) + '</th></tr>';
         for (const f of facts) {
           html += `<tr>
-            <td class="mono" style="font-size:11.5px">${esc(f.subject)}</td>
-            <td class="mono" style="font-size:11.5px">${esc(f.predicate)}</td>
-            <td class="mono" style="font-size:11.5px">${esc(typeof f.object === 'string' ? f.object : JSON.stringify(f.object))}</td>
+            <td class="mono" style="font-size:12px">${esc(f.subject)}</td>
+            <td class="mono" style="font-size:12px">${esc(f.predicate)}</td>
+            <td class="mono" style="font-size:12px">${esc(typeof f.object === 'string' ? f.object : JSON.stringify(f.object))}</td>
             <td>${badge(f.status, f.status === 'active' ? 'ok' : 'warn')}</td>
             <td class="num">${Math.round((f.confidence || 0) * 100)}%</td>
-            <td class="mono" style="font-size:11px" title="${esc((f.provenance || []).join(', '))}">${(f.provenance || []).length} ${esc(t('mem.refsUnit'))}</td>
+            <td class="mono" style="font-size:12px" title="${esc((f.provenance || []).join(', '))}">${(f.provenance || []).length} ${esc(t('mem.refsUnit'))}</td>
           </tr>`;
         }
         html += '</table>';
@@ -6057,9 +6057,9 @@ async function toggleSkillVersions(btn) {
         <td class="mono">${esc(v.version)}</td>
         <td>${badge(v.status || '—', v.status === 'active' ? 'ok' : v.status === 'deprecated' ? 'warn' : '')}</td>
         <td>${esc(v.domain || '—')}</td>
-        <td class="mono" style="font-size:11px">${esc((v.providedBy || []).join(', ') || '—')}</td>
-        <td style="font-size:11px">${esc((v.permissions || []).join(', ') || '—')}</td>
-        <td class="mono" style="font-size:11px">${v.registeredAt ? fmtTime(v.registeredAt) : '—'}</td>
+        <td class="mono" style="font-size:12px">${esc((v.providedBy || []).join(', ') || '—')}</td>
+        <td style="font-size:12px">${esc((v.permissions || []).join(', ') || '—')}</td>
+        <td class="mono" style="font-size:12px">${v.registeredAt ? fmtTime(v.registeredAt) : '—'}</td>
       </tr>`;
       detail.innerHTML = '<td colspan="7"><div style="font-size:12px;color:var(--text-2);margin-bottom:4px">' + esc(t('skill.versionsTitle', { id })) + '</div>'
         + '<table><colgroup><col style="width:10%"><col style="width:12%"><col style="width:12%"><col style="width:24%"><col style="width:22%"><col style="width:20%"></colgroup><tr><th>' + esc(t('col.version')) + '</th><th>' + esc(t('col.status')) + '</th><th>' + esc(t('col.domain')) + '</th><th>' + esc(t('col.provider')) + '</th><th>' + esc(t('col.perms')) + '</th><th>' + esc(t('col.registered')) + '</th></tr>' + versions.map(vrow).join('') + '</table></td>';
@@ -6496,7 +6496,7 @@ const orgs = state.orgOrgs || [];
       const providers = (slot.providers || []).join(', ') || t('team.none');
       const statusText = slot.missing ? t('team.slotMissing') : slot.ambiguous ? t('team.slotAmbiguous', { n: (slot.providers || []).length }) : t('team.slotOk');
       const statusCls = slot.missing ? 'bad' : slot.ambiguous ? 'warn' : 'ok';
-      rows += `<tr><td class="mono">${esc(slot.skillId)}</td><td class="mono" style="font-size:11px">${esc(providers)}</td><td>${badge(statusText, statusCls)}</td></tr>`;
+      rows += `<tr><td class="mono">${esc(slot.skillId)}</td><td class="mono" style="font-size:12px">${esc(providers)}</td><td>${badge(statusText, statusCls)}</td></tr>`;
     }
     rows += '</table>';
     el.innerHTML = rows;
