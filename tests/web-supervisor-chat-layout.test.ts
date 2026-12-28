@@ -130,6 +130,8 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('data-poll-toggle');
     expect(HTML).toContain('.panel h2 .hint, .advanced-panel > summary .hint { display: none; }');
     expect(HTML).toContain('body.chat-thread-open nav.side { display: none; }');
+    expect(HTML).toContain(".rail-item .rail-label { position: static; display: block; opacity: 1; transform: none;");
+    expect(HTML).toContain('.rail-item:hover .rail-label, .rail-item:focus-visible .rail-label { opacity: 1; transform: none; }');
     expect(HTML).toContain('id="chatSearchToggle"');
     expect(HTML).toContain('id="chatOptionsToggle"');
     expect(HTML).toContain('id="chatSearchToggle" data-i18n-aria="chat.searchToggle"');
