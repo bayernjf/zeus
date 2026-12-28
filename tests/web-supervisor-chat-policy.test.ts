@@ -14,19 +14,23 @@ function loadChatPolicy(): {
   chatFallbackFor: (primary: string, fallback: string) => string;
   chatConversationSending: (pending: Record<string, unknown>, id: string) => boolean;
   chatTurnIsCurrent: (state: Record<string, unknown>, employeeId: string, conversationId: string) => boolean;
+  chatStreamStatusText: (stream: unknown, nowMs?: number) => string;
 } {
   const begin = HTML.indexOf('// CHAT-POLICY-BEGIN');
   const end = HTML.indexOf('// CHAT-POLICY-END');
   expect(begin).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(begin);
-  const sandbox: Record<string, unknown> = {};
+  const sandbox: Record<string, unknown> = {
+    t: (key: string, params: Record<string, unknown>) => `${key}:${JSON.stringify(params)}`,
+  };
   vm.createContext(sandbox);
   vm.runInContext(
     `${HTML.slice(begin, end)}
 this.chatEffectiveRuntime = chatEffectiveRuntime;
 this.chatFallbackFor = chatFallbackFor;
 this.chatConversationSending = chatConversationSending;
-this.chatTurnIsCurrent = chatTurnIsCurrent;`,
+this.chatTurnIsCurrent = chatTurnIsCurrent;
+this.chatStreamStatusText = chatStreamStatusText;`,
     sandbox,
   );
   return sandbox as never;
@@ -58,6 +62,16 @@ describe('supervisor chat runtime policy', () => {
     expect(policy.chatTurnIsCurrent(state, 'emp_1', 'cv_b')).toBe(false);
     expect(policy.chatTurnIsCurrent(state, 'emp_2', 'cv_a')).toBe(false);
   });
+
+  it('formats a running stream elapsed label from its start timestamp', () => {
+    expect(policy.chatStreamStatusText({ status: 'running', runtime: 'doubao', startedAt: 1000 }, 3100))
+      .toBe('chat.streaming:{"runtime":"doubao","s":2}');
+    expect(policy.chatStreamStatusText({ status: 'running', runtime: 'doubao', startedAt: 1000 }, 900))
+      .toBe('chat.streaming:{"runtime":"doubao","s":0}');
+    expect(policy.chatStreamStatusText({ status: 'failed', runtime: 'doubao', startedAt: 1000 }, 9000))
+      .toBe('failed');
+    expect(policy.chatStreamStatusText(null)).toBe('');
+  });
 });
 
 describe('supervisor chat send wiring', () => {
@@ -88,5 +102,69 @@ describe('supervisor chat send wiring', () => {
   it('renders actual and requested runtime after fallback', () => {
     expect(HTML).toContain("t('chat.runtimeFallback'");
     expect(HTML).toContain("t('chat.thinkingFallback'");
+  });
+
+  it('starts a 1s elapsed ticker for each stream and clears it when the stream stops', () => {
+    const subscribeStart = HTML.indexOf('async function subscribeChatTurn(');
+    const subscribeEnd = HTML.indexOf('async function answerChatPermission(');
+    const subscribe = HTML.slice(subscribeStart, subscribeEnd);
+    expect(subscribeStart).toBeGreaterThan(-1);
+    expect(subscribe).toContain('state.chatStream = stream;');
+    expect(subscribe).toContain('state.chatStreamTimer = setInterval(updateChatStreamElapsed, 1000);');
+
+    const updateStart = HTML.indexOf('function updateChatStreamElapsed()');
+    const updateEnd = HTML.indexOf('function clearChatSending(', updateStart);
+    const updater = HTML.slice(updateStart, updateEnd);
+    expect(updater).toContain('clearInterval(state.chatStreamTimer);');
+    expect(updater).toContain("log.querySelectorAll('[data-chat-elapsed]')");
+    expect(HTML).toContain('<span class="chat-stream-waiting" data-chat-elapsed>');
+    expect(HTML).toContain('<span class="meta" data-chat-elapsed>');
+  });
+
+  it('updates elapsed labels in place without re-rendering the thread', () => {
+    const policyBegin = HTML.indexOf('// CHAT-POLICY-BEGIN');
+    const policyEnd = HTML.indexOf('// CHAT-POLICY-END');
+    const updateBegin = HTML.indexOf('function updateChatStreamElapsed()');
+    const updateEnd = HTML.indexOf('function clearChatSending(', updateBegin);
+    expect(updateBegin).toBeGreaterThan(-1);
+    expect(updateEnd).toBeGreaterThan(updateBegin);
+    const labels = [{ textContent: '正在输出（doubao）· 0s' }, { textContent: '正在输出（doubao）· 0s' }];
+    const cleared: number[] = [];
+    const sandbox: Record<string, unknown> = {
+      state: {
+        chatStream: { status: 'running', runtime: 'doubao', startedAt: 1000, conversationId: 'cv_a' },
+        chatStreamTimer: 7,
+        chatStreamAbort: null,
+      },
+      $: (id: string) => (id === 'chatLog'
+        ? { querySelectorAll: (sel: string) => (sel === '[data-chat-elapsed]' ? labels : []) }
+        : null),
+      t: (key: string, params: Record<string, unknown>) => `${key}:${JSON.stringify(params)}`,
+      clearChatSending: () => {},
+      clearInterval: (id: number) => cleared.push(id),
+      Date: class { static now() { return 3100; } },
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+      `${HTML.slice(policyBegin, policyEnd)}
+${HTML.slice(updateBegin, updateEnd)}
+this.updateChatStreamElapsed = updateChatStreamElapsed;
+this.stopChatStream = stopChatStream;`,
+      sandbox,
+    );
+    const call = sandbox as unknown as {
+      state: { chatStreamTimer: number | null; chatStream: unknown };
+      updateChatStreamElapsed: () => void;
+      stopChatStream: () => void;
+    };
+    call.updateChatStreamElapsed();
+    expect(labels.map(l => l.textContent)).toEqual([
+      'chat.streaming:{"runtime":"doubao","s":2}',
+      'chat.streaming:{"runtime":"doubao","s":2}',
+    ]);
+    call.stopChatStream();
+    expect(cleared).toEqual([7]);
+    expect(call.state.chatStreamTimer).toBeNull();
+    expect(call.state.chatStream).toBeNull();
   });
 });
