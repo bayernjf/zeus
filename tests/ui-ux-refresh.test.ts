@@ -14,6 +14,7 @@ import { readSupervisorHtml } from '../src/http/supervisor-page.js';
  *  - dialogs expose dialog semantics and keep keyboard focus inside.
  */
 const SUPERVISOR = readSupervisorHtml();
+const SUPERVISOR_CLIENT = readFileSync('src/http/client/supervisor.js', 'utf8');
 const TOKENS = readFileSync('web/zeus-tokens.css', 'utf8');
 const BOARD = BOARD_PAGE_HTML;
 const SCHEDULED = SCHEDULED_PAGE_HTML;
@@ -235,6 +236,51 @@ describe('core workspace polish pass', () => {
     expect(SUPERVISOR).toContain('tl(\'org.type.\' + e.type, e.type)');
     expect(SUPERVISOR).toContain('tl(\'org.status.\' + (e.status || \'\'), e.status || \'—\')');
     expect(SUPERVISOR).toContain('class="btn small org-profile-btn"');
+  });
+});
+
+describe('admin form and runtime layout guards', () => {
+  it('prevents desktop grant/contract forms from overflowing their grid columns', () => {
+    expect(SUPERVISOR).toContain('.grid > * { min-width: 0; }');
+    expect(SUPERVISOR).toContain('.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }');
+    expect(SUPERVISOR).toContain('.form .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }');
+    expect(SUPERVISOR).toContain('.form .row.inline { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }');
+    expect(SUPERVISOR).toContain('.form input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),');
+    expect(SUPERVISOR).toContain('width: 100%; min-width: 0; box-sizing: border-box;');
+  });
+
+  it('aligns memory recall fields consistently on desktop and stacks them on phones', () => {
+    expect(SUPERVISOR).toContain('class="row inline memory-recall-form"');
+    expect(SUPERVISOR).toContain('.body > .row.inline.memory-recall-form { display: grid; grid-template-columns: minmax(0, 1fr) 96px 112px auto;');
+    expect(SUPERVISOR).toContain('.body > .row.inline.memory-recall-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }');
+    expect(SUPERVISOR).not.toContain('id="memLimit" type="number" min="1" value="10" style="width:72px"');
+    expect(SUPERVISOR).not.toContain('id="memAlpha" type="number" min="0" max="1" step="0.1" value="0.5" style="width:72px"');
+  });
+
+  it('removes the blank mobile label above the recognize button', () => {
+    expect(SUPERVISOR).toContain('.form .row.inline > .row:has(.btn) > label { display: none; }');
+  });
+
+  it('keeps runtime metadata readable and badges compact inside mobile cards', () => {
+    expect(SUPERVISOR).toContain('.rt-name-sub { margin-top: 2px; font-family: var(--sans); font-size: 12px; color: var(--text-3); }');
+    expect(SUPERVISOR).toContain('.rt-version { white-space: nowrap; word-break: normal; }');
+    expect(SUPERVISOR).toContain('.main table.responsive-table td > .st { align-self: flex-start; }');
+    expect(SUPERVISOR).toContain('.main table.responsive-table td.rt-status-cell { flex-direction: row; flex-wrap: wrap;');
+    expect(SUPERVISOR).toContain('class="rt-name-sub"');
+    expect(SUPERVISOR).toContain('class="rt-version"');
+    expect(SUPERVISOR).toContain('class="rt-status-cell"');
+    expect(SUPERVISOR).not.toContain('font-size:11px');
+    expect(SUPERVISOR_CLIENT).not.toMatch(/font-size: ?1[01](?:\.[0-9]+)?px/);
+  });
+
+  it('lays out the mobile feature menu in two columns so all destinations fit', () => {
+    expect(SUPERVISOR).toContain('.feature-menu-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }');
+    expect(SUPERVISOR).toContain('.feature-menu-group h3 { grid-column: 1 / -1; margin: 0; padding: 0 4px; }');
+  });
+
+  it('hides the inactive memory erase subject field and its label by default', () => {
+    expect(SUPERVISOR).toContain('<label for="memEraseSubject" id="memEraseSubjectLabel" data-i18n="mem.eraseSubject" hidden>');
+    expect(SUPERVISOR).toContain('<input id="memEraseSubject" autocomplete="off" hidden>');
   });
 });
 
