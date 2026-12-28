@@ -232,7 +232,9 @@ describe('core workspace polish pass', () => {
   it('folds legacy org panels into advanced details and humanizes org labels', () => {
     expect(SUPERVISOR).toContain('<details class="advanced-panel">');
     expect(SUPERVISOR).toContain('data-i18n="org.newEmployee"');
-    expect(SUPERVISOR).toContain('data-i18n="org.titleHint"');
+    expect(SUPERVISOR).toContain('data-i18n="org.executorsHint"');
+    expect(SUPERVISOR).toContain('"page.sub.org": "团队结构与员工编制"');
+    expect(SUPERVISOR_CLIENT).toContain('if (subtitle) subtitle.textContent = t(\'page.sub.\' + pageKey);');
     expect(SUPERVISOR).toContain('tl(\'org.type.\' + e.type, e.type)');
     expect(SUPERVISOR).toContain('tl(\'org.status.\' + (e.status || \'\'), e.status || \'—\')');
     expect(SUPERVISOR).toContain('class="btn small org-profile-btn"');
@@ -259,6 +261,37 @@ describe('admin form and runtime layout guards', () => {
 
   it('removes the blank mobile label above the recognize button', () => {
     expect(SUPERVISOR).toContain('.form .row.inline > .row:has(.btn) > label { display: none; }');
+  });
+
+  it('keeps the recognize row inline and the replay action compact on desktop', () => {
+    expect(SUPERVISOR).toContain('<div class="row inline recognize-row">');
+    expect(SUPERVISOR).toContain('.form .row.inline.recognize-row { grid-template-columns: minmax(0, 1fr) 180px auto; align-items: end; }');
+    expect(SUPERVISOR).toContain('.form .row.inline.recognize-row { grid-template-columns: 1fr; align-items: stretch; }');
+    expect(SUPERVISOR).toContain('.body > .row.inline > .row:has(.btn) { flex: 0 0 auto; }');
+    expect(SUPERVISOR).toContain('.body > .row.inline > .row:has(.btn) { flex: 0 0 100%; }');
+  });
+
+  it('keeps the unified panel header, API chip and empty state rules', () => {
+    expect(SUPERVISOR).toContain('[hidden] { display: none !important; }');
+    expect(SUPERVISOR).toContain('id="viewSubtitle"');
+    expect(SUPERVISOR).toContain('.panel h2 { margin: 0; padding: 12px 16px; font-size: 14px; font-weight: 650;');
+    expect(SUPERVISOR).toContain('flex-wrap: wrap; gap: 4px 8px;');
+    expect(SUPERVISOR).toContain('max-width: 100%; padding: 2px 8px;');
+    expect(SUPERVISOR).toContain('white-space: normal; overflow-wrap: anywhere;');
+    expect(SUPERVISOR).toContain('.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 116px;');
+    expect(SUPERVISOR).toContain('.empty::before { content: ""; width: 28px; height: 28px;');
+    expect(SUPERVISOR).toContain('#view-memory .panel:has(> .body:empty) { display: none; }');
+    expect(SUPERVISOR).toContain('"access.noDataDomain": "暂无数据域"');
+    expect(SUPERVISOR_CLIENT).toContain('access.noDataDomain');
+  });
+
+  it('keeps mobile headers, hidden API hints and history padding consistent', () => {
+    expect(SUPERVISOR).toContain('.page-heading { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }');
+    expect(SUPERVISOR).toContain('.panel h2 .hint, .advanced-panel > summary .hint { display: none; }');
+    expect(SUPERVISOR).toContain('.panel h2.hist-head .hint { display: none; }');
+    expect(SUPERVISOR).toContain('.panel h2.hist-head { padding: 12px 14px 0; }');
+    expect(SUPERVISOR).toContain('.hist-meta { padding: 8px 14px 0; }');
+    expect(SUPERVISOR).toContain('.hist-note { padding: 12px 14px; }');
   });
 
   it('keeps runtime metadata readable and badges compact inside mobile cards', () => {
