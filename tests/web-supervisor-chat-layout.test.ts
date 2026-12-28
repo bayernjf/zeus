@@ -153,4 +153,10 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('<section id="view-chat">');
     expect(HTML).toContain('<section id="view-monitor" hidden>');
   });
+
+  it('centers the send button inside the textarea without inline-block baseline gap', () => {
+    expect(HTML).toContain('.chat-input-wrap textarea { display: block; width: 100%; min-height: 54px;');
+    expect(HTML).toContain('.chat-send { position: absolute; right: 10px; bottom: 9px;');
+    expect(HTML).toContain('.chat-send { min-height: 44px; right: 8px; bottom: 8px; }');
+  });
 });
