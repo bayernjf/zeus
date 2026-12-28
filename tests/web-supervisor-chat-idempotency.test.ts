@@ -29,6 +29,7 @@ interface SendSandbox {
     chatPendingSkills: { id: string }[];
     chatSendingByConversation: Record<string, string>;
     chatDraftRequest: { content: string; id: string } | null;
+    chatMessages: { id: string; role?: string; content?: string }[];
   };
   sendChat: () => Promise<void>;
   chatClientRequestId: (content: string) => string;
@@ -42,6 +43,7 @@ function loadSend(options: {
   const calls: { method: string; path: string; body: Record<string, unknown> }[] = [];
   const toasts: [string, string][] = [];
   const subscribed: unknown[][] = [];
+  const messagesAtSubscribe: string[][] = [];
   const input = { value: options.value ?? '帮我建一张卡' };
   let uuidCounter = 0;
   const sandbox = {
@@ -51,6 +53,7 @@ function loadSend(options: {
       chatPendingSkills: [] as { id: string }[],
       chatSendingByConversation: {} as Record<string, string>,
       chatDraftRequest: null as { content: string; id: string } | null,
+      chatMessages: [] as { id: string; role?: string; content?: string }[],
     },
     window: options.crypto === false ? {} : { crypto: { randomUUID: () => `uuid-${++uuidCounter}` } },
     $: () => input,
@@ -72,12 +75,15 @@ function loadSend(options: {
       sandbox.state.chatSendingByConversation = next;
     },
     chatTurnIsCurrent: () => true,
-    subscribeChatTurn: (...args: unknown[]) => subscribed.push(args),
+    subscribeChatTurn: (...args: unknown[]) => {
+      messagesAtSubscribe.push((sandbox.state.chatMessages || []).map((m: { id: string }) => m.id));
+      subscribed.push(args);
+    },
     refreshChatConversations: async () => {},
   } as unknown as SendSandbox & { state: SendSandbox['state'] };
   vm.createContext(sandbox as unknown as object);
   vm.runInContext(`${sendBlock()}\n this.sendChat = sendChat; this.chatClientRequestId = chatClientRequestId;`, sandbox as unknown as object);
-  return { sandbox, calls, toasts, subscribed, input };
+  return { sandbox, calls, toasts, subscribed, messagesAtSubscribe, input };
 }
 
 describe('supervisor chat send idempotency (M10b b3)', () => {
@@ -94,6 +100,44 @@ describe('supervisor chat send idempotency (M10b b3)', () => {
     expect(subscribed).toEqual([['turn_1', 'c1', 'doubao', { id: 'turn_1', status: 'running' }]]);
     // The key belongs to this draft only: the next message must not reuse it.
     expect(sandbox.state.chatDraftRequest).toBeNull();
+  });
+
+  it('echoes the accepted user message into the thread before subscribing to the reply stream', async () => {
+    const accepted = {
+      id: 'msg_user_1',
+      role: 'user',
+      content: '帮我建一张卡',
+      turnId: 'turn_1',
+      createdAt: '2026-12-28T00:00:00.000Z',
+    };
+    const { sandbox, messagesAtSubscribe, subscribed } = loadSend({
+      api: () => Promise.resolve({ turn: { id: 'turn_1', status: 'running' }, userMessage: accepted }),
+    });
+    await sandbox.sendChat();
+
+    expect(subscribed).toHaveLength(1);
+    expect(sandbox.state.chatMessages).toEqual([accepted]);
+    expect(messagesAtSubscribe).toEqual([['msg_user_1']]);
+  });
+
+  it('does not duplicate the user message when an idempotent replay returns it again', async () => {
+    const accepted = {
+      id: 'msg_user_1',
+      role: 'user',
+      content: '帮我建一张卡',
+      turnId: 'turn_1',
+      createdAt: '2026-12-28T00:00:00.000Z',
+    };
+    const { sandbox, calls, input } = loadSend({
+      api: () => Promise.resolve({ turn: { id: 'turn_1', status: 'running' }, userMessage: accepted, duplicate: true }),
+    });
+    await sandbox.sendChat();
+    sandbox.state.chatSendingByConversation = {};
+    input.value = '帮我建一张卡';
+    await sandbox.sendChat();
+
+    expect(calls).toHaveLength(2);
+    expect(sandbox.state.chatMessages).toEqual([accepted]);
   });
 
   it('reuses the same key when the same draft is re-sent after a failed post', async () => {
