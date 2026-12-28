@@ -2440,6 +2440,7 @@ const state = {
     // M10a a5: the live turn being streamed into the chat log, or null.
     chatStream: null,
     chatStreamAbort: null,
+    chatStreamTimer: null,
   };
 
   function loadConn() {
@@ -6577,6 +6578,19 @@ function chatTurnIsCurrent(currentState, employeeId, conversationId) {
     return currentState.chatEmployeeId === employeeId
       && currentState.chatConversationId === conversationId;
   }
+
+  /**
+   * @param {any} [stream]
+   * @param {number} [nowMs]
+   */
+function chatStreamStatusText(stream, nowMs) {
+    if (!stream) return '';
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
+    const elapsed = Math.max(0, Math.round((now - (stream.startedAt || now)) / 1000));
+    return stream.status === 'running'
+      ? t('chat.streaming', { runtime: stream.runtime || '', s: elapsed })
+      : String(stream.status || '');
+  }
   // CHAT-POLICY-END
 
   function chatRuntimeOptions() {
@@ -7011,15 +7025,12 @@ function renderChatStream(stream) {
           + `</div></div>`;
       }).join(''));
     }
-    const elapsed = Math.max(0, Math.round((Date.now() - (stream.startedAt || Date.now())) / 1000));
-    const statusText = stream.status === 'running'
-      ? t('chat.streaming', { runtime: stream.runtime || '', s: elapsed })
-      : String(stream.status || '');
+    const statusText = chatStreamStatusText(stream);
     const body = stream.text
       ? formatChatStreamBody(stream.text)
-      : `<span class="chat-stream-waiting">${esc(statusText)}</span>`;
+      : `<span class="chat-stream-waiting" data-chat-elapsed>${esc(statusText)}</span>`;
     // 有正文时在底部展示运行时/耗时 meta；无正文时 waiting 已承载同一状态，不再重复。
-    const meta = stream.text ? `<span class="meta">${esc(statusText)}</span>` : '';
+    const meta = stream.text ? `<span class="meta" data-chat-elapsed>${esc(statusText)}</span>` : '';
     return `<div class="chat-msg agent streaming">${parts.join('')}<div class="chat-stream-body">${body}</div>${meta}</div>`;
   }
 
@@ -7701,7 +7712,21 @@ async function openChatEmployee(employeeId) {
     }
   }
 
+  function updateChatStreamElapsed() {
+    const stream = state.chatStream;
+    const log = $('chatLog');
+    if (!stream || !log || stream.status !== 'running') return;
+    const text = chatStreamStatusText(stream);
+    for (const el of log.querySelectorAll('[data-chat-elapsed]')) {
+      el.textContent = text;
+    }
+  }
+
   function stopChatStream() {
+    if (state.chatStreamTimer) {
+      clearInterval(state.chatStreamTimer);
+      state.chatStreamTimer = null;
+    }
     // 终止旧流时同步释放该会话的发送态，避免切换走又切回后被残留锁卡住输入。
     if (state.chatStream && state.chatStream.conversationId) {
       clearChatSending(state.chatStream.conversationId);
@@ -7788,6 +7813,7 @@ async function subscribeChatTurn(turnId, conversationId, employeeId, turn) {
       startedAt: Date.now(),
     };
     state.chatStream = stream;
+    state.chatStreamTimer = setInterval(updateChatStreamElapsed, 1000);
     const ac = new AbortController();
     state.chatStreamAbort = ac;
     const path = '/api/v1/chat/turns/' + encodeURIComponent(turnId) + '/events';
