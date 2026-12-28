@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-27
+> 最近同步：2026-12-28
 > blocker 分层：scope: prod 仅 Z-06（外部 OAuth 依赖，等外部放行）；其余条目 scope: local。
 
 <!-- tier0:todos v1 -->
@@ -101,6 +101,7 @@
 | P4-59 | 打开 Zeus 默认直达 chat 主页面（`GET /` 直接返回监督台，`/supervisor` 为同页兼容别名） | done | p1 | self | 待真机 iPhone 复验 | `page-routes.ts` 的 `root` 与 `supervisor` 共用 `renderSupervisorPage()`：`GET /` 直接返回 200 HTML，不再 302 到 `/supervisor`，`/supervisor` 保留同页兼容别名；`web/supervisor/index.html` 静态默认改为 `<body class="chat-mode">`、`#view-chat` 可见、`#view-monitor hidden`，无 JS 时也不会先闪监控页。**验证**：本机与 Tailscale HTTPS 的 `GET /` 均 `HTTP 200` 无 `Location`；Playwright 手机 390×844 / 桌面 1280×800 打开 `/` 地址保持 `/`、`body=chat-mode`、可见视图仅 `view-chat`、0 pageerror，禁用 JS 仍为 `chat-mode / view-chat`；新增 `tests/root-console-entry.test.ts` 2 例 + 布局静态默认断言；全量 `npm test` **380 文件 / 4121 项**、typecheck/build/lint 0 error | 2026-12-27 |
 | P4-60 | Zeus 品牌收敛：Web 与 TUI 标题统一为纯产品名「Zeus」 | done | p2 | self | - | 按 owner 明确口径「就是 Zeus，不要加其他的」，Web 页面标题、`app.brand` 与 TUI 标题统一为 `Zeus`（中英文相同），不附加「工作台 / Workbench」；副标题保留扩展口径「对话 · 看板 · 定时任务 · 监控 · 裁决 · 组织 · 审计」；`applyI18n()` 同步 `document.title`；连接器提示改为「这里 / This page」；`/`、`/supervisor`、代码文件名与 localStorage key 保持兼容。当前文档用中性名「Zeus Web 界面」，历史记录不改。**验证**：全量 `npm test` **380 文件 / 4122 项**、typecheck/build/lint 0 error；8787 重启后本机与 Tailscale `/` 标题均为 `Zeus` | 2026-12-27 |
 | P4-61 | 手机端 UI 全面优化（导航、顶栏、聊天、看板、表单折叠与空状态） | done | p1 | self | - | **全局**：非聊天页顶栏改为「标题 + 状态点 + ⋯ 菜单」，刷新/轮询收进菜单，重复的卡片内刷新按钮在手机隐藏；隐藏面板标题里的 API/技术 hint 并去掉 E2.6/E1.6 内部编号；底部导航改为「对话 / 组织 / Apollo / 定时任务 / 全部功能」带文字标签，非主视图高亮「全部功能」，「全部功能」改为底部弹层并加入主题/语言入口；菜单关闭焦点回到当前激活导航项；面板/输入圆角与间距统一。**聊天**：线程头部由 115px 收到 61px（消息区 504→696px），搜索与工作区/运行时/导出收进两个图标触发器，线程内隐藏底部导航，首页「＋ 新对话」带文字并去掉重复员工计数，记住上次员工自动进入会话，空历史加引导卡片。**看板**：手机 embedded `<640px` 默认表格（列表）视图，表格行转卡片并带字段标签，工具栏 4 行压到 3 行。**表单**：监控派发、授权 3 个签发表单、目录 3 个声明表单、记忆回放/擦除改为手机默认折叠、桌面保持展开。**空状态**：评测 404 改为「评测存储未配置」；会议/评测计数带单位；记忆无数据域显示占位选项；组织页隐藏技术权限提示。**验证**：360/390/430 三宽度 13 视图 0 横向溢出、0 pageerror；桌面 1280 无回归；全量 `npm test` **380 文件 / 4125 项**、typecheck/build/lint 0 error；8787 与 Tailscale 重启后 200 | 2026-12-27 |
+| P4-62 | 聊天发送后本人消息要等回复结束才显示 | done | p1 | self | - | **根因**：`POST /api/v1/chat/conversations/:id/messages` 已返回 202 + `userMessage`，前端只订阅 SSE 并用旧 `state.chatMessages` 渲染，忽略 `res.userMessage`，直到 SSE 终态 `finish(true)` 重载线程才把用户消息带回来。**修法**：收到 202 后先把 `res.userMessage` 按 id 去重合入 `state.chatMessages`，再 `subscribeChatTurn` 渲染流式占位（`src/http/client/supervisor.js`）；幂等重放同 id 不重复追加。**验证**：新增 2 条 VM 回归测试（旧实现下 2 条均红，修复后绿）；Playwright 390×844 在 SSE 保持未返回时实测 `duringStream.userMessages=['你好，测试消息']`、`streamingAgent=true`、输入框已清空，终结后仍只有 1 条用户消息，0 pageerror；全量 `npm test` **380 文件 / 4127 项**、typecheck/lint（0 error，1394 warning 基线）/build 过；提交 `605f902d`；已重建并重启 8787 | 2026-12-28 |
 <!-- /tier0:todos -->
 
 > 2026-12-03 blocker 分层：`Z-06` = `prod`（读 Agent 安全复核，挡对外/上生产；本地核心闭环不依赖）。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。

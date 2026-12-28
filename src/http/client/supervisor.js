@@ -7989,6 +7989,14 @@ function chatConcurrencyLimitMessage(e) {
       autosizeChatInput();
       state.chatPendingSkills = [];
       renderChatChips();
+      // 202 已经落库用户消息：先合入当前线程，别等 SSE 终态重载才显示。
+      const userMessage = res && res.userMessage;
+      if (userMessage && userMessage.id) {
+        const messages = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+        if (!messages.some(/** @param {any} [m] */ m => m.id === userMessage.id)) {
+          state.chatMessages = [...messages, userMessage];
+        }
+      }
       subscribeChatTurn(turn.id, conversationId, employeeId, turn);
     }
     if (state.chatEmployeeId === employeeId) {
