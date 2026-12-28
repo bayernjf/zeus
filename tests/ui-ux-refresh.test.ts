@@ -148,9 +148,13 @@ describe('embedded pages follow the supervisor language and avoid native confirm
     expect(SUPERVISOR).toContain('</tr></thead><tbody>');
     expect(SUPERVISOR).toContain('scope="col"');
     expect(SUPERVISOR).toContain('cell-skill');
-    expect(SUPERVISOR).toContain('data-label="${esc(t(\'col.staff\'))}"');
-    expect(SUPERVISOR).toContain('#orgBody .org-table td::before');
-    expect(SUPERVISOR).toContain('#orgBody .org-table tr { display: grid;');
+    expect(SUPERVISOR).toContain('org-person-sub');
+    expect(SUPERVISOR).toContain("data-label=\"${esc(t('col.type'))}\"");
+    expect(SUPERVISOR).toContain("data-label=\"${esc(t('col.runtime'))}\"");
+    expect(SUPERVISOR).toContain("data-label=\"${esc(t('col.skill'))}\"");
+    expect(SUPERVISOR).toContain('#view-org .org-table tr.org-employee-row td.cell-runtime::before');
+    expect(SUPERVISOR).toContain('#view-org .org-table tr.org-employee-row { display: grid;');
+    expect(SUPERVISOR).toContain('.org-page-actions');
     expect(SUPERVISOR).toContain('.chat-artifact-rail { display: none;');
     expect(SUPERVISOR).toContain('if (head) head.hidden = !emp;');
   });
@@ -382,8 +386,10 @@ describe('second UI review fixes', () => {
   it('uses semantic table headers and compact org cards on phones', () => {
     expect(SUPERVISOR).toContain('<thead><tr>');
     expect(SUPERVISOR).toContain('th scope="col"');
-    expect(SUPERVISOR).toContain('"name name name status" "staff type runtime status" "skill skill skill status"');
-    expect(SUPERVISOR).toContain('td.cell-skill.is-empty { display: none; }');
+    expect(SUPERVISOR).toContain('"person status" "type runtime" "skill skill" "actions actions"');
+    expect(SUPERVISOR).toContain('#view-org .org-table td.cell-skill.is-empty { display: none; }');
+    expect(SUPERVISOR).toContain('.org-card-head');
+    expect(SUPERVISOR).toContain('.org-row-actions');
   });
 });
 

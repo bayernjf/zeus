@@ -73,6 +73,57 @@
   .org-profile-btn { min-height: 32px; }
   .panel .body { padding: 12px 14px; }
 
+  /* ===== 组织编制：页面标题 + 组织卡片 + 分组表格 ===== */
+  .org-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .org-page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .org-page-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .org-page-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--text); }
+  .org-page-sub { margin: 0; font-size: 12px; color: var(--text-3); }
+  .org-page-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+  .org-page-actions .btn, .org-card-actions .btn { min-height: 32px; padding: 5px 10px; }
+  .org-write-hint { margin: 0; font-size: 12px; color: var(--text-3); line-height: 1.55; }
+  .org-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .org-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-width: 0; }
+  .org-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+  .org-card-id { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .org-card-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .org-card-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--text); letter-spacing: 0; overflow-wrap: anywhere; }
+  .org-meta-pill { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--panel-2); color: var(--text-3); font-size: 12px; line-height: 1.4; white-space: nowrap; }
+  .org-card-stats { font-size: 12px; color: var(--text-3); }
+  .org-card-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+  .org-card-body { padding: 4px 16px 16px; min-width: 0; }
+  .org-team { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line-soft); min-width: 0; }
+  .org-team:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+  .org-team-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .org-team-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .org-team-edit { flex: none; min-height: 28px; padding: 3px 9px; }
+  .org-inline-empty { padding: 12px 0 2px; font-size: 12px; color: var(--text-3); }
+  .org-table-wrap { overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+  .org-table { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: fixed; }
+  .org-table th { padding: 8px 12px; background: var(--panel-2); font-size: 12px; font-weight: 500; color: var(--text-3); text-align: left; letter-spacing: .02em; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  .org-table td { padding: 11px 12px; font-size: 13px; vertical-align: middle; border-bottom: 1px solid var(--line-soft); word-break: normal; overflow-wrap: anywhere; }
+  .org-table tbody tr:last-child td { border-bottom: 0; }
+  .org-table tbody tr:hover td { background: color-mix(in srgb, var(--panel-2) 55%, transparent); }
+  .org-table th:last-child, .org-table td.cell-actions { text-align: right; }
+  .org-person { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .org-person-name { font-size: 13px; font-weight: 600; color: var(--text); }
+  .org-person-sub { font-size: 12px; color: var(--text-3); }
+  .org-cell-main { display: block; font-size: 13px; color: var(--text-2); }
+  .org-cell-sub { display: block; margin-top: 1px; font-size: 12px; color: var(--text-3); }
+  .org-table td.cell-runtime { font-size: 12px; color: var(--text-2); }
+  .org-skill-list { display: flex; flex-wrap: wrap; gap: 4px; }
+  .org-skill-chip { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--line-soft); border-radius: 4px; background: var(--panel-2); color: var(--text-2); font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+  .org-table td.cell-status { white-space: nowrap; }
+  .org-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+  .org-row-actions .btn { min-height: 30px; padding: 4px 10px; }
+  .org-empty-row td { padding: 14px 12px; text-align: center; color: var(--text-3); font-size: 12px; }
+  .emp-profile { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; padding: 4px 2px; }
+  .emp-profile-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .emp-profile-item.is-wide { grid-column: 1 / -1; }
+  .emp-profile-label { font-size: 12px; color: var(--text-3); }
+  .emp-profile-value { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+  .emp-row td { padding: 12px 14px; background: var(--bg); }
+
   /* 指标卡 */
   .metric { padding: 10px 12px; }
   .metric .label { font-size: 12px; color: var(--text-3); letter-spacing: .04em; }
@@ -493,29 +544,6 @@
     .chat-new-icon { width: 44px; height: 44px; }
   }
   @media (max-width: 760px) {
-    /* Org rows become compact summary cards on phones: name + status on the
-       first line, staff/type/runtime metadata below, skills only when present. */
-    #orgBody .org-scroll { overflow-x: visible; }
-    #orgBody .org-table { min-width: 0 !important; width: 100%; display: block; }
-    #orgBody .org-table colgroup, #orgBody .org-table thead { display: none; }
-    #orgBody .org-table tbody { display: block; }
-    #orgBody .org-table tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "name name name status" "staff type runtime status" "skill skill skill status"; gap: 5px 8px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
-    #orgBody .org-table th { display: none; }
-    #orgBody .org-table td { display: block; padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-    #orgBody .org-table td::before { display: none; }
-    #orgBody .org-table td.cell-name { grid-area: name; font-size: 14px; font-weight: 650; }
-    #orgBody .org-table td.cell-status { grid-area: status; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; white-space: nowrap; }
-    #orgBody .org-table td.cell-status .org-profile-btn { margin-left: 0 !important; min-height: 44px; }
-    #orgBody .org-table td.cell-staff { grid-area: staff; font-size: 12px; color: var(--text-3); }
-    #orgBody .org-table td.cell-type { grid-area: type; font-size: 12px; color: var(--text-2); }
-    #orgBody .org-table td.cell-runtime { grid-area: runtime; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #orgBody .org-table td.cell-skill { grid-area: skill; font-size: 12px; color: var(--text-3); }
-    #orgBody .org-table td.cell-skill.is-empty { display: none; }
-    #orgBody .org-table td.cell-type::before,
-    #orgBody .org-table td.cell-runtime::before,
-    #orgBody .org-table td.cell-skill::before { content: attr(data-label) " · "; color: var(--text-3); }
-    #orgBody .org-table td[colspan] { grid-column: 1 / -1; }
-    #orgBody .org-table td[colspan]::before { display: none; }
     .main .grid[style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
     .panel h2 { flex-wrap: wrap; align-items: flex-start; line-height: 1.45; overflow-wrap: anywhere; }
     .panel h2 .hint { margin-left: 0; flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -654,6 +682,60 @@
     .chat-log { padding: 14px 12px 18px; }
     .chat-compose { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
     .chat-compose-status:empty { display: none; }
+  }
+
+  /* ===== Org page on phones: page toolbar + org cards + employee cards ===== */
+  @media (max-width: 760px) {
+    #view-org .org-page { gap: 12px; }
+    #view-org .org-page-heading { display: none; }
+    #view-org .org-page-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    #view-org .org-page-actions .btn { width: 100%; min-height: 44px; }
+    #view-org .org-write-hint { display: none; }
+    #view-org .org-body { gap: 12px; }
+    #view-org .org-card { border-radius: 14px; border-color: var(--line-soft); }
+    #view-org .org-card-head { padding: 14px 14px 12px; align-items: stretch; flex-direction: column; gap: 10px; }
+    #view-org .org-card-id { gap: 4px; }
+    #view-org .org-card-name-row { gap: 6px; }
+    #view-org .org-card-title { font-size: 17px; line-height: 1.3; }
+    #view-org .org-meta-pill { display: none; }
+    #view-org .org-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    #view-org .org-card-actions .btn { width: 100%; min-height: 44px; }
+    #view-org .org-card-body { padding: 2px 14px 14px; }
+    #view-org .org-team { padding-top: 12px; margin-top: 12px; }
+    #view-org .org-team-head { margin-bottom: 8px; }
+    #view-org .org-team-title { font-size: 13px; }
+    #view-org .org-team-edit { min-height: 44px; padding: 6px 10px; }
+    #view-org .org-table-wrap { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+    #view-org .org-table { display: block; width: 100%; min-width: 0; table-layout: auto; }
+    #view-org .org-table colgroup, #view-org .org-table thead { display: none; }
+    #view-org .org-table tbody { display: flex; flex-direction: column; gap: 10px; }
+    #view-org .org-table tr.org-employee-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "person status" "type runtime" "skill skill" "actions actions"; gap: 10px 12px; padding: 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel-2); }
+    #view-org .org-table tbody tr.org-employee-row:hover td { background: transparent; }
+    #view-org .org-table tr.org-employee-row td { display: block; padding: 0; border: 0; background: transparent; min-width: 0; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+    #view-org .org-table tr.org-employee-row td::before { display: none; }
+    #view-org .org-table td.cell-person { grid-area: person; align-self: center; }
+    #view-org .org-table td.cell-status { grid-area: status; align-self: start; justify-self: end; }
+    #view-org .org-table td.cell-type { grid-area: type; }
+    #view-org .org-table td.cell-runtime { grid-area: runtime; text-align: right; }
+    #view-org .org-table td.cell-skill { grid-area: skill; }
+    #view-org .org-table td.cell-skill.is-empty { display: none; }
+    #view-org .org-table td.cell-actions { grid-area: actions; text-align: left; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+    #view-org .org-table tr.org-employee-row td.cell-type::before,
+    #view-org .org-table tr.org-employee-row td.cell-runtime::before,
+    #view-org .org-table tr.org-employee-row td.cell-skill::before { display: block; content: attr(data-label); margin-bottom: 3px; font-family: var(--sans); font-size: 12px; font-weight: 400; line-height: 1.3; color: var(--text-3); text-align: inherit; }
+    #view-org .org-person-name { font-size: 15px; }
+    #view-org .org-person-sub { font-size: 12px; }
+    #view-org .org-cell-main { font-size: 13px; }
+    #view-org .org-cell-sub { font-size: 12px; }
+    #view-org .org-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    #view-org .org-row-actions .btn { width: 100%; min-height: 44px; padding: 8px 10px; }
+    #view-org .org-table tr.org-empty-row { display: block; border: 1px dashed var(--line-soft); border-radius: 10px; }
+    #view-org .org-table tr.org-empty-row td { display: block; padding: 12px; text-align: center; color: var(--text-3); font-size: 12px; border: 0; }
+    #view-org .emp-row { display: block; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg); overflow: hidden; }
+    #view-org .emp-row td { display: block; padding: 12px; border: 0; }
+    #view-org .emp-profile { gap: 10px 12px; padding: 0; }
+    .dlg-mask { z-index: 80; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+    .dlg.org-dlg { width: calc(100vw - 24px); max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); }
   }
 
 </style>
@@ -1112,10 +1194,19 @@
 
     <!-- ===== 视图：组织（team / employee，操作者写面；P3-09 迁 v1，P4-28 补写面） ===== -->
     <section id="view-org" hidden>
-      <div class="panel">
-        <h2><span data-i18n="org.title">组织编制</span> <span class="hint" data-i18n="org.titleHint">组织 · 团队 · 员工</span><span class="h2-actions" style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button><button class="btn small" data-act="org-new-employee" data-i18n="org.newEmployee">＋ 新建员工</button></span></h2>
-        <div class="body org-write-hint" style="padding-bottom:0"><p class="hint" style="margin:0 0 10px" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p></div>
-        <div class="body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+      <div class="org-page">
+        <div class="org-page-head">
+          <div class="org-page-heading">
+            <h2 class="org-page-title" data-i18n="org.title">组织编制</h2>
+            <p class="org-page-sub" data-i18n="org.titleHint">组织 · 团队 · 员工</p>
+          </div>
+          <div class="org-page-actions">
+            <button class="btn small" data-act="org-new-org" data-i18n="org.newOrg">＋ 新建组织</button>
+            <button class="btn small primary" data-act="org-new-employee" data-i18n="org.newEmployee">＋ 新建员工</button>
+          </div>
+        </div>
+        <p class="hint org-write-hint" data-i18n="org.writeHint">写面仅对操作者开放（zeus:org:write）；员工与看板 MCP 令牌无此 scope。结构变更走显式表单与二次确认，不做拖拽。</p>
+        <div class="org-body" id="orgBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
       </div>
       <details class="advanced-panel">
         <summary><span data-i18n="org.advancedTitle">高级：执行器接入与带教台账</span><span class="hint" data-i18n="org.advancedHint">A2A Roster · 注册执行 Agent · 带教</span></summary>
