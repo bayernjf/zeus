@@ -11,6 +11,7 @@ import {
   DEFAULT_CONVERSATION_TITLE,
   type ChatStore,
   type ChatTurn,
+  type ChatMessage,
   type ChatTaskAnchor,
   type ChatTaskAnchorKind,
   type Conversation,
@@ -39,6 +40,7 @@ import type { Employee, Team } from '../core/org/roster.js';
 import type { ChatAgentPolicy, ChatConversationMember, ChatIdentityStore } from '../core/org/chat-identity-store.js';
 import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
 import { resolveChatMentions } from '../core/org/chat-mentions.js';
+import { evaluateAgentTriggers, findReplyAgentEmployeeId } from '../core/org/chat-agent-triggers.js';
 import type { AuditSink } from '../dispatch/dispatcher.js';
 import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
 import type { ChatPrincipalSession } from './chat-auth.js';
@@ -554,6 +556,37 @@ function requireTaskGroupOwner(
     return { error: reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'task group owner binding is no longer active' }) };
   }
   return { session: auth.session, member };
+}
+
+function startTaskGroupAgentTurn(
+  deps: ChatDeps,
+  params: {
+    conversation: Conversation;
+    employee: Employee;
+    triggerMessage: ChatMessage;
+    policy: ChatAgentPolicy;
+    requestedSkillIds?: readonly string[];
+    clientRequestId?: string | undefined;
+  },
+) {
+  const turnService = deps.turnService;
+  if (!turnService) throw new Error('chat turn service is not assembled');
+  const skills = resolveChatSkills(deps, params.requestedSkillIds ?? [], params.employee);
+  const runtimeId = params.employee.profile?.runtimeId;
+  return turnService.startTurn({
+    conversation: params.conversation,
+    employee: params.employee,
+    systemPrompt: params.employee.profile?.systemPrompt,
+    skills,
+    history: deps.store.listMessages(params.conversation.id)
+      .filter(message => message.id !== params.triggerMessage.id),
+    userText: params.triggerMessage.content,
+    appendUserMessage: false,
+    triggerMessageId: params.triggerMessage.id,
+    triggerPolicy: params.policy,
+    ...(runtimeId ? { runtimeId } : {}),
+    ...(params.clientRequestId ? { clientRequestId: params.clientRequestId } : {}),
+  });
 }
 
 function createTaskGroupConversation(deps: ChatDeps, request: FastifyRequest, reply: FastifyReply): unknown {
@@ -1253,7 +1286,39 @@ export async function postChatMessageRoute(
     if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
       deps.store.updateConversation(id, { title: content.replace(/\s+/g, ' ').slice(0, 30) });
     }
-    return reply.code(201).send({ message });
+    const triggeredTurns: ChatTurn[] = [];
+    if (isTaskGroup && deps.turnService) {
+      const replyAgentEmployeeId = message.replyToMessageId
+        ? findReplyAgentEmployeeId(message, messageId => deps.store.getMessage(messageId))
+        : undefined;
+      const triggers = evaluateAgentTriggers(message, identity.listMembers(id), replyAgentEmployeeId);
+      for (const trigger of triggers) {
+        const agent = resolveChatEmployee(deps, trigger.employeeId);
+        if (!agent) continue;
+        try {
+          const result = startTaskGroupAgentTurn(deps, {
+            conversation,
+            employee: agent,
+            triggerMessage: message,
+            policy: trigger.policy,
+          });
+          if (!result.duplicate) {
+            triggeredTurns.push(result.turn);
+            auditChat(deps.audit, 'chat-agent-turn-requested', {
+              actorPrincipalId: auth.session.principal.id,
+              conversationId: id,
+              employeeId: trigger.employeeId,
+              messageId: message.id,
+              policy: trigger.policy,
+              role: 'agent',
+            });
+          }
+        } catch {
+          // Human messages stay accepted even when runtime/trigger is unavailable.
+        }
+      }
+    }
+    return reply.code(201).send({ message, ...(triggeredTurns.length > 0 ? { triggeredTurns } : {}) });
   }
 
   // T0-M10a a6: re-check the conversation's runtime against the allow-list on
@@ -1558,6 +1623,107 @@ export function updateChatTaskGroupMemberRoute(
     });
   }
   return reply.send({ member: updated });
+}
+
+/** CHAT-TG-03: explicitly trigger one agent member without sending another message. */
+export function createChatAgentTurnRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const auth = requirePrincipal(deps, request, reply);
+  if (auth.error) return auth.error;
+  const identity = deps.identity!;
+  const senderMember = identity.getMember(conversation.id, auth.session.principal.id);
+  if (!senderMember || senderMember.state !== 'active') return notFound(reply, conversation.id);
+  const senderBinding = identity.listBindings(auth.session.principal.id)
+    .find(binding => !binding.revokedAt && binding.employeeId === senderMember.employeeId
+      && binding.organizationId === conversation.organizationId);
+  const senderEmployee = deps.employees().find(employee => employee.id === senderMember.employeeId);
+  if (!senderBinding || !senderEmployee || senderEmployee.type !== 'human' || senderEmployee.status !== 'active'
+    || senderEmployee.organizationId !== conversation.organizationId) {
+    return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'task group sender binding is no longer active' });
+  }
+  const turnService = deps.turnService;
+  if (!turnService) {
+    return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
+  }
+  const body = bodyOf(request);
+  const employeeId = typeof body.employeeId === 'string' ? body.employeeId.trim() : '';
+  if (!employeeId) return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'employeeId is required' });
+  const member = identity.getMemberByEmployee(conversation.id, employeeId);
+  if (!member) return reply.code(404).send({ code: 'CHAT_MEMBER_NOT_FOUND', message: `member not found: ${employeeId}` });
+  if (member.state !== 'active') return reply.code(409).send({ code: 'CHAT_MEMBER_INACTIVE', message: `member is not active: ${employeeId}` });
+  const employee = deps.employees().find(candidate => candidate.id === employeeId);
+  if (member.role !== 'agent' || !employee || employee.type !== 'agent') {
+    return reply.code(400).send({ code: 'CHAT_MEMBER_INVALID', message: `member is not an agent: ${employeeId}` });
+  }
+  if (employee.status !== 'active') return reply.code(409).send({ code: 'CHAT_MEMBER_INACTIVE', message: `employee is not active: ${employeeId}` });
+
+  let triggerMessage: ChatMessage | undefined;
+  if (body.triggerMessageId !== undefined && body.triggerMessageId !== null && body.triggerMessageId !== '') {
+    if (typeof body.triggerMessageId !== 'string' || !body.triggerMessageId.trim()) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'triggerMessageId must be a non-empty string' });
+    }
+    const candidate = deps.store.getMessage(body.triggerMessageId.trim());
+    if (!candidate || candidate.conversationId !== conversation.id) {
+      return reply.code(400).send({ code: 'CHAT_TRIGGER_MESSAGE_NOT_FOUND', message: 'trigger message was not found in this conversation' });
+    }
+    if (candidate.senderKind !== 'human') {
+      return reply.code(400).send({ code: 'CHAT_AGENT_TRIGGER_SOURCE_INVALID', message: 'only a human message can trigger an agent turn' });
+    }
+    triggerMessage = candidate;
+  } else {
+    triggerMessage = [...deps.store.listMessages(conversation.id)].reverse().find(message => message.senderKind === 'human');
+    if (!triggerMessage) {
+      return reply.code(400).send({ code: 'CHAT_TRIGGER_MESSAGE_REQUIRED', message: 'a human message is required before triggering an agent turn' });
+    }
+  }
+  const clientRequestId = readClientRequestId(body);
+  if (!clientRequestId.ok) {
+    return reply.code(400).send({
+      code: 'VALIDATION_FAILED',
+      message: `clientRequestId must be a non-empty string of at most ${CHAT_CLIENT_REQUEST_ID_MAX_CHARS} characters`,
+    });
+  }
+  const requested = Array.isArray(body.skillIds)
+    ? body.skillIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    : [];
+  try {
+    const result = startTaskGroupAgentTurn(deps, {
+      conversation,
+      employee,
+      triggerMessage,
+      policy: 'manual',
+      requestedSkillIds: requested,
+      ...(clientRequestId.value ? { clientRequestId: clientRequestId.value } : {}),
+    });
+    if (!result.duplicate) {
+      auditChat(deps.audit, 'chat-agent-turn-requested', {
+        actorPrincipalId: auth.session.principal.id,
+        conversationId: conversation.id,
+        employeeId,
+        messageId: triggerMessage.id,
+        policy: 'manual',
+        role: 'agent',
+      });
+    }
+    return reply.code(202).send({
+      turn: result.turn,
+      triggerMessage: result.userMessage,
+      ...(result.duplicate ? { duplicate: true } : {}),
+    });
+  } catch (error) {
+    if (error instanceof ChatTurnInProgressError) {
+      return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
+    }
+    if (error instanceof ChatConcurrencyLimitError) return concurrencyLimitReply(reply, error);
+    if (error instanceof ChatWorkspaceNotAllowedError) return workspaceNotAllowedReply(reply, error);
+    if (error instanceof ChatEmployeeUnavailableError) return employeeInactiveReply(reply, employeeId);
+    throw error;
+  }
 }
 
 /**

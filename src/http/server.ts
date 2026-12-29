@@ -36,7 +36,7 @@ import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, get
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
+import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatTurnRoute, createChatAgentTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { chatCsrfValid, chatSessionFromRequest, createChatAuthRoutes } from './chat-auth-routes.js';
 
@@ -1383,6 +1383,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         addChatTaskGroupMemberRoute(chat, request, reply));
       app.patch('/api/v1/chat/conversations/:id/members/:employeeId', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
         updateChatTaskGroupMemberRoute(chat, request, reply));
+      // CHAT-TG-03: explicit manual agent turn trigger, decoupled from sending a message.
+      app.post('/api/v1/chat/conversations/:id/agent-turns', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        createChatAgentTurnRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/read', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
         markChatReadRoute(chat, request, reply));
       // T0-M10c: switch a conversation's workspace (idle only; repos from
