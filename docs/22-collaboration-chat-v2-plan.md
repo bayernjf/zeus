@@ -119,6 +119,16 @@
 - 测试：空库升级、存量聊天升级、迁移中断回滚、旧版本只读兼容；真实库执行前备份。
 - 验收：历史 Agent DM 不丢失；回滚应用后旧功能可用；迁移编号从实施时实际最大值递增。
 
+### M1 实施基线（2026-12-29）
+
+- 已落地 0046 身份/Human DM 迁移与 Memory/SQLite 双实现；旧 Agent DM 回填 `agent_dm`，旧 user 消息回填 `operator`，旧 agent 消息回填会话 employee。
+- 本地认证路由 4 条、principal 管理 2 条、绑定管理 3 条、Human DM 已读 1 条，共新增 10 条；HTTP 路由普查 244 → 254（11 公开 + 243 bearer/session）。
+- Human DM 发送走独立 principal-only 分支，`clientMessageId` 幂等、delivery 与 `lastReadSeq` 未读闭环已实现；human 路径零 `startTurn`/ACP/runtime/TaskWorker。
+- 监督台已接入账号登录/bootstrap、owner 创建账号与代绑定、Human/Agent 会话分流、未读与自动已读；手机账号入口位于「全部功能」。
+- 自动化与隔离 Playwright 覆盖 bootstrap→创建账号→绑定→发送→重新登录→未读→已读，360/390/1440 通过，0 Agent turn 请求、0 横向溢出、0 小触控目标、0 pageerror。
+- PR #306 的 `wall-clock dependency gate (+2y)` 已定位并修复：chat session 校验与 cookie `Max-Age` 统一使用 HTTP 注入时钟，不再隐式依赖真实墙钟；新增 cookie 生命周期回归断言，clock-skew 聚焦 5/5、全量 384 文件 / 4180 项通过。
+- 真实产品库备份、0046 执行与旧版回滚读取演练已完成：备份 `zeus-pre-0046-20261229-160031.sqlite/.env`，副本演练幂等，真实库 9 会话/47 消息无损，旧版 `af6a5b35` 读取迁移前副本通过。iPhone Safari 真机与屏幕阅读器仍未验证；M2 Task Group 待 owner 授权。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点

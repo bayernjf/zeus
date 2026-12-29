@@ -100,9 +100,10 @@ describe('chat-v1 routes (T0-M9a)', () => {
       defaultRuntime: string;
       fallbackRuntime?: string;
     };
-    expect(body.employees.map(e => e.id)).toEqual(['doubao', 'codebuddy']);
+    expect(body.employees.map(e => e.id)).toEqual(['doubao', 'codebuddy', 'human-1']);
     expect(body.employees[0]).toMatchObject({ runtimeId: 'doubao', runtimeAvailable: true });
     expect(body.employees[1]).toMatchObject({ runtimeId: 'codebuddy', runtimeAvailable: false });
+    expect(body.employees[2]).toMatchObject({ type: 'human', runtimeId: '', chatEnabled: false });
     expect(body.defaultRuntime).toBe('doubao');
     expect(body.fallbackRuntime).toBe('codebuddy');
   });
@@ -152,15 +153,20 @@ describe('chat-v1 routes (T0-M9a)', () => {
     expect((out.r.body as { code: string }).code).toBe('RUNTIME_UNKNOWN');
   });
 
-  it('refuses a missing, human or disabled employee with 409 EMPLOYEE_INACTIVE', () => {
+  it('refuses a missing or disabled employee with 409 EMPLOYEE_INACTIVE', () => {
     const deps = makeDeps();
 
-    for (const employeeId of ['human-1', 'disabled-agent', 'ghost']) {
+    for (const employeeId of ['disabled-agent', 'ghost']) {
       const out = reply();
       createChatConversationRoute(deps, request({ body: { employeeId } }), out.f);
       expect(out.r.statusCode, employeeId).toBe(409);
       expect((out.r.body as { code: string }).code, employeeId).toBe('EMPLOYEE_INACTIVE');
     }
+
+    const human = reply();
+    createChatConversationRoute(deps, request({ body: { employeeId: 'human-1' } }), human.f);
+    expect(human.r.statusCode).toBe(401);
+    expect((human.r.body as { code: string }).code).toBe('CHAT_AUTH_REQUIRED');
   });
 
   it('lists, gets, patches and 404s conversations', () => {

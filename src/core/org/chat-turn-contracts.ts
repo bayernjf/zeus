@@ -248,6 +248,8 @@ export interface StartChatTurnInput {
   skills: readonly ChatSkillInput[];
   history: readonly ChatMessage[];
   userText: string;
+  senderPrincipalId?: string | undefined;
+  senderEmployeeId?: string | undefined;
   /** Per-turn runtime override; falls back to the conversation's runtime. */
   runtimeId?: string | undefined;
   /**

@@ -499,6 +499,9 @@ export class ChatTurnService {
       userMessage = this.deps.store.appendMessage({
         conversationId: conversation.id,
         role: 'user',
+        senderKind: input.senderPrincipalId ? 'human' : 'operator',
+        ...(input.senderPrincipalId !== undefined ? { senderPrincipalId: input.senderPrincipalId } : {}),
+        ...(input.senderEmployeeId !== undefined ? { senderEmployeeId: input.senderEmployeeId } : {}),
         content: input.userText,
         turnId: turn.id,
       });

@@ -75,6 +75,8 @@ function loadSend(options: {
       sandbox.state.chatSendingByConversation = next;
     },
     chatTurnIsCurrent: () => true,
+    chatIsHumanConversation: (conversation: { kind?: string } | null | undefined) =>
+      conversation?.kind === 'human_dm',
     subscribeChatTurn: (...args: unknown[]) => {
       messagesAtSubscribe.push((sandbox.state.chatMessages || []).map((m: { id: string }) => m.id));
       subscribed.push(args);

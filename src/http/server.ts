@@ -36,8 +36,9 @@ import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, get
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute } from './chat-v1.js';
+import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
+import { chatCsrfValid, chatSessionFromRequest, createChatAuthRoutes } from './chat-auth-routes.js';
 
 import { apolloMetricsRoute, apolloTaskBudgetRoute, cancelApolloTaskRoute, createApolloTaskRoute, deleteApolloTaskRoute, provisionApolloTaskRoute, releaseApolloTaskRoute, updateApolloTaskRoute, exportApolloTaskRoute, getApolloTaskRoute, getApolloPipelineRoute, executeApolloPipelineRoute, executeApolloPipelineDagRoute, executeApolloParallelRoute, selectApolloFinalLaneRoute, retryApolloPipelineRoute, rerunApolloPipelineRoute, getApolloCoordinatorRoute, planApolloCoordinatorRoute, applyApolloCoordinatorRoute, approveApolloPipelineRoute, rejectApolloPipelineRoute, listApolloHandoffsRoute, listApolloRunEventsRoute, listApolloRunsRoute, listApolloTasksRoute } from './apollo-v1.js';
 import * as apolloControl from './apollo-control-v1.js';
@@ -235,6 +236,8 @@ export type HttpDeps = {
   scheduledPrompts?: ScheduledPromptDeps;
   /** T0-M9a: office chat windows (employee × runtime). Mounts `/api/v1/chat/*`. */
   chat?: ChatDeps;
+  /** Audit sink for local chat identity and Human DM events. */
+  chatAudit?: (entry: AuditEntry) => void;
   /** apollo run store, read by board sync to surface the run output tail in
    *  card evidence. Optional; absent, evidence keeps its pre-output shape. */
   apolloRunsStore?: ApolloRunStore;
@@ -378,19 +381,21 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       const origin = req.headers.origin;
       if (typeof origin !== 'string' || !deps.corsOrigins!.includes(origin)) return;
       reply.header('Access-Control-Allow-Origin', origin);
+      reply.header('Access-Control-Allow-Credentials', 'true');
       reply.header('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
         reply
-          .header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS')
+          .header('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS')
           // Every request header the server actually reads must be preflight-approved,
           // or browser cross-origin callers carrying them fail at the preflight.
-          .header('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Zeus-Caller-Card, X-Zeus-Data-Domain-Actor')
+          .header('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Zeus-Caller-Card, X-Zeus-Data-Domain-Actor, X-Zeus-Csrf')
           .code(204)
           .send();
       }
     });
   }
   const now = deps.now ?? (() => new Date());
+  const chatDeps = deps.chat ? { ...deps.chat, now } : undefined;
   const maxAge = deps.sealMaxAgeSeconds ?? DEFAULT_SEAL_MAX_AGE_SECONDS;
   const attestationTtl = deps.attestationTtlSeconds ?? DEFAULT_ATTESTATION_TTL_SECONDS;
   // Route handler factories (structural debt 6.2 fourth slice): each binds the
@@ -454,6 +459,27 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     const webhookDeps = deps.scheduledPrompts;
     app.post('/api/v1/scheduled-webhooks/:promptId', (request: FastifyRequest, reply: FastifyReply) =>
       receiveScheduledWebhookRoute(webhookDeps, request, reply));
+  }
+
+  const chatAuthDeps = chatDeps?.identity
+    ? {
+        identity: chatDeps.identity,
+        employees: chatDeps.employees,
+        now: () => now().getTime(),
+        audit: deps.chatAudit,
+      }
+    : undefined;
+  if (chatAuthDeps) {
+    const chatAuth = createChatAuthRoutes(chatAuthDeps);
+    app.post('/api/v1/chat/auth/bootstrap', chatAuth.bootstrap);
+    app.post('/api/v1/chat/auth/login', chatAuth.login);
+    app.post('/api/v1/chat/auth/logout', chatAuth.logout);
+    app.get('/api/v1/chat/auth/me', chatAuth.me);
+    app.get('/api/v1/chat/principals', chatAuth.principals);
+    app.post('/api/v1/chat/principals', chatAuth.createPrincipal);
+    app.get('/api/v1/chat/principal-employees', chatAuth.bindings);
+    app.post('/api/v1/chat/principal-employees', chatAuth.bind);
+    app.delete('/api/v1/chat/principal-employees/:employeeId', chatAuth.unbind);
   }
 
   if (deps.internalToken) {
@@ -520,12 +546,30 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       await reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'unauthorized' });
     };
 
+    const chatPrincipalGate = (request: FastifyRequest): 'ok' | 'csrf' | null => {
+      if (!chatAuthDeps) return null;
+      const session = chatSessionFromRequest(chatAuthDeps, request);
+      if (!session) return null;
+      if (isSafeMethod(request.method)) return 'ok';
+      return chatCsrfValid(chatAuthDeps, request, session) ? 'ok' : 'csrf';
+    };
+
+    const requireChatPrincipal = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+      const session = chatPrincipalGate(request);
+      if (session === 'ok') return;
+      if (!session) {
+        await reply.code(401).send({ error: 'unauthorized', code: 'CHAT_AUTH_REQUIRED' });
+        return;
+      }
+      await reply.code(403).send({ error: 'csrf_required', code: 'CHAT_CSRF_REQUIRED' });
+    };
+
     // Accept the operator bearer token or a service-identity credential that
     // carries `requiredScope` for this audience (serviceId `zeus`). Used by H2
     // routes a service may call; routes that only the operator may call keep
     // `requireBearer`.
     const requireServiceScope =
-      (requiredScope: string) =>
+      (requiredScope: string, allowChatPrincipal = false) =>
       async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
         // A human behind the hub session cookie holds the operator's own
         // authority, so the cookie satisfies every scope rather than one
@@ -570,6 +614,14 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
             .code(403)
             .send({ error: 'csrf_required', detail: 'write requests need the x-zeus-csrf header' });
           return;
+        }
+        if (allowChatPrincipal) {
+          const chatSession = chatPrincipalGate(request);
+          if (chatSession === 'ok') return;
+          if (chatSession === 'csrf') {
+            await reply.code(403).send({ error: 'csrf_required', code: 'CHAT_CSRF_REQUIRED' });
+            return;
+          }
         }
         await reply
           .code(401)
@@ -1295,36 +1347,38 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
 
     // T0-M9a: office chat windows (employee × runtime). Same bearer face and
     // scopes as the board; mounted when the chat store is assembled.
-    if (deps.chat) {
-      const chat = deps.chat;
-      app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+    if (chatDeps) {
+      const chat = chatDeps;
+      app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatEmployeesRoute(chat, request, reply));
       app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatSkillsRoute(chat, request, reply));
-      app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         createChatConversationRoute(chat, request, reply));
-      app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatConversationsRoute(chat, request, reply));
-      app.get('/api/v1/chat/messages/search', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/messages/search', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         searchAllChatMessagesRoute(chat, request, reply));
-      app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         getChatConversationRoute(chat, request, reply));
-      app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatMessagesRoute(chat, request, reply));
       // 6.17: in-conversation substring search (snippets only, newest-first).
-      app.get('/api/v1/chat/conversations/:id/messages/search', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations/:id/messages/search', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         searchChatMessagesRoute(chat, request, reply));
       // 6.18: one conversation as a downloadable markdown file (full history).
-      app.get('/api/v1/chat/conversations/:id/export', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.get('/api/v1/chat/conversations/:id/export', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         exportChatConversationRoute(chat, request, reply));
-      app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.patch('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         patchChatConversationRoute(chat, request, reply));
       // T0-M10a a5: delete an idle conversation (409 while a turn runs; the
       // private workspace is removed, a repo-bound directory is never touched).
-      app.delete('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.delete('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         deleteChatConversationRoute(chat, request, reply));
-      app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations/:id/read', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        markChatReadRoute(chat, request, reply));
       // T0-M10c: switch a conversation's workspace (idle only; repos from
       // ZEUS_WORKSPACE_ALLOWED_REPOS; new session generation + cleared grants).
       app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>

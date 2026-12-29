@@ -89,14 +89,15 @@ function hasWholePath(text: string, needle: string, strictSlash = false): boolea
 }
 
 /** The HTTP verb written on the supervisor call site that carries `needle`
- *  at offset `at` (`api('POST', '/api/...')` / `apiText('GET', ...)`), or null
+ *  at offset `at` (`api('POST', '/api/...')` / `apiText('GET', ...)` /
+ *  `principalApi('POST', '/api/...')`), or null
  *  when the call site is dynamic (delegated action, variable path). When a
  *  method is supplied, an explicit verb that differs from it is not an
  *  operator: the same path can be both read (GET) and written (POST, e.g.
  *  /api/v1/meetings) and a GET call must not count as a web POST operator. */
 function webVerbAt(text: string, at: number): string | null {
   const prefix = text.slice(Math.max(0, at - 200), at);
-  const m = /api(?:Text)?\(\s*['"]([A-Z]+)['"]\s*,\s*['"`][^'"`]*$/.exec(prefix);
+  const m = /(?:api(?:Text)?|principalApi)\(\s*['"]([A-Z]+)['"]\s*,\s*['"`][^'"`]*$/.exec(prefix);
   return m ? m[1]! : null;
 }
 

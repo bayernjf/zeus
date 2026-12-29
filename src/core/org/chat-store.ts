@@ -11,6 +11,8 @@
 import { randomUUID } from 'node:crypto';
 
 export type ChatRole = 'user' | 'agent' | 'system';
+export type ChatConversationKind = 'agent_dm' | 'human_dm' | 'task_group';
+export type ChatSenderKind = 'human' | 'agent' | 'system' | 'operator';
 
 /** Turn lifecycle (the state machine lives on `chat_turns`). */
 export const TURN_STATUSES = [
@@ -70,8 +72,10 @@ export type ChatPermissionMode = (typeof CHAT_PERMISSION_MODES)[number];
 export interface Conversation {
   id: string;
   employeeId: string;
+  kind?: ChatConversationKind;
   organizationId?: string | undefined;
   runtimeId: string;
+  createdByPrincipalId?: string | undefined;
   title: string;
   /** Reserved: written when a harness that supports resuming sessions answers. */
   harnessSessionId?: string | undefined;
@@ -109,6 +113,11 @@ export interface ChatMessage {
   id: string;
   conversationId: string;
   role: ChatRole;
+  seq?: number;
+  senderKind?: ChatSenderKind;
+  senderPrincipalId?: string | undefined;
+  senderEmployeeId?: string | undefined;
+  clientMessageId?: string | undefined;
   content: string;
   /** Which runtime actually answered this turn (after a fallback, the backup). */
   runtime?: string | undefined;
@@ -193,8 +202,10 @@ export interface ChatEvent {
 
 export interface CreateConversationInput {
   employeeId: string;
+  kind?: ChatConversationKind;
   organizationId?: string | undefined;
   runtimeId: string;
+  createdByPrincipalId?: string | undefined;
   title?: string | undefined;
   workspaceKind?: ChatWorkspaceKindName | undefined;
   workspaceDir?: string | undefined;
@@ -234,6 +245,10 @@ export interface UpdateSessionGenerationPatch {
 export interface AppendMessageInput {
   conversationId: string;
   role: ChatRole;
+  senderKind?: ChatSenderKind;
+  senderPrincipalId?: string | undefined;
+  senderEmployeeId?: string | undefined;
+  clientMessageId?: string | undefined;
   content: string;
   runtime?: string | undefined;
   requestedRuntime?: string | undefined;
@@ -339,6 +354,7 @@ export interface ChatMessageSearchFilters {
   query: string;
   limit: number;
   conversationId?: string | undefined;
+  conversationIds?: readonly string[] | undefined;
   role?: ChatRole | undefined;
   from?: string | undefined;
   to?: string | undefined;
@@ -371,6 +387,7 @@ export interface ChatStore {
   /** Search only the retained messages the caller may read; newest-first with explicit hasMore. */
   searchAllMessages(options: ChatMessageSearchFilters): ChatMessageSearchResult;
   getMessage(id: string): ChatMessage | undefined;
+  getMessageByClientMessageId(conversationId: string, clientMessageId: string): ChatMessage | undefined;
   appendMessage(input: AppendMessageInput): ChatMessage;
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
   createTurn(input: CreateTurnInput): ChatTurn;
@@ -465,6 +482,7 @@ export class MemoryChatStore implements ChatStore {
   private nextConversationOrder = 0;
   private readonly messages = new Map<string, ChatMessage[]>();
   private readonly messageOrder = new Map<string, number>();
+  private readonly messageSeqByConversation = new Map<string, number>();
   private nextMessageOrder = 0;
   private readonly turns = new Map<string, ChatTurn>();
   private readonly attempts = new Map<string, ChatTurnAttempt>();
@@ -523,8 +541,10 @@ export class MemoryChatStore implements ChatStore {
     const conversation: Conversation = {
       id: `cv_${randomUUID()}`,
       employeeId: input.employeeId,
+      kind: input.kind ?? 'agent_dm',
       ...(input.organizationId ? { organizationId: input.organizationId } : {}),
       runtimeId: input.runtimeId,
+      ...(input.createdByPrincipalId ? { createdByPrincipalId: input.createdByPrincipalId } : {}),
       title: input.title?.trim() || DEFAULT_CONVERSATION_TITLE,
       workspaceKind: input.workspaceKind ?? 'private',
       ...(input.workspaceDir !== undefined ? { workspaceDir: input.workspaceDir } : {}),
@@ -536,6 +556,7 @@ export class MemoryChatStore implements ChatStore {
     this.conversations.set(conversation.id, conversation);
     this.conversationOrder.set(conversation.id, ++this.nextConversationOrder);
     this.messages.set(conversation.id, []);
+    this.messageSeqByConversation.set(conversation.id, 0);
     return conversation;
   }
 
@@ -560,11 +581,11 @@ export class MemoryChatStore implements ChatStore {
   }
 
   listMessages(conversationId: string): ChatMessage[] {
-    return [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return [...(this.messages.get(conversationId) ?? [])].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
   }
 
   listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null {
-    const ordered = [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const ordered = this.listMessages(conversationId);
     const cursor = options.before === undefined ? -1 : ordered.findIndex(message => message.id === options.before);
     if (options.before !== undefined && cursor === -1) return null;
     const end = cursor === -1 ? ordered.length : cursor;
@@ -576,7 +597,7 @@ export class MemoryChatStore implements ChatStore {
   searchMessages(conversationId: string, options: { query: string; limit: number }): ChatMessageSearchResult {
     const needle = asciiLower(options.query);
     if (needle === '') return { hits: [], hasMore: false };
-    const ordered = [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const ordered = this.listMessages(conversationId);
     // Reverse after the stable ascending sort: newest first, ties newest-inserted first (SQLite rowid DESC).
     const matched = ordered.filter(message => asciiLower(message.content).includes(needle)).reverse();
     return { hits: matched.slice(0, options.limit), hasMore: matched.length > options.limit };
@@ -587,13 +608,13 @@ export class MemoryChatStore implements ChatStore {
     if (needle === '') return { hits: [], hasMore: false };
     const matched = [...this.messages.values()].flat().filter(message => {
       if (options.conversationId !== undefined && message.conversationId !== options.conversationId) return false;
+      if (options.conversationIds !== undefined && !options.conversationIds.includes(message.conversationId)) return false;
       if (options.role !== undefined && message.role !== options.role) return false;
       if (options.from !== undefined && message.createdAt < options.from) return false;
       if (options.to !== undefined && message.createdAt > options.to) return false;
       return asciiLower(message.content).includes(needle);
     });
-    matched.sort((a, b) => b.createdAt.localeCompare(a.createdAt)
-      || (this.messageOrder.get(b.id) ?? 0) - (this.messageOrder.get(a.id) ?? 0));
+    matched.sort((a, b) => (this.messageOrder.get(b.id) ?? 0) - (this.messageOrder.get(a.id) ?? 0));
     return { hits: matched.slice(0, options.limit), hasMore: matched.length > options.limit };
   }
 
@@ -603,6 +624,10 @@ export class MemoryChatStore implements ChatStore {
       if (found) return found;
     }
     return undefined;
+  }
+
+  getMessageByClientMessageId(conversationId: string, clientMessageId: string): ChatMessage | undefined {
+    return (this.messages.get(conversationId) ?? []).find(message => message.clientMessageId === clientMessageId);
   }
 
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined {
@@ -631,11 +656,25 @@ export class MemoryChatStore implements ChatStore {
   appendMessage(input: AppendMessageInput): ChatMessage {
     const conversation = this.conversations.get(input.conversationId);
     if (!conversation) throw new Error(`conversation not found: ${input.conversationId}`);
+    if (input.clientMessageId !== undefined) {
+      const existing = this.getMessageByClientMessageId(input.conversationId, input.clientMessageId);
+      if (existing) return existing;
+    }
     const at = this.now().toISOString();
+    const seq = (this.messageSeqByConversation.get(input.conversationId) ?? 0) + 1;
+    this.messageSeqByConversation.set(input.conversationId, seq);
+    const senderKind = input.senderKind ?? (input.role === 'user' ? 'operator' : input.role);
     const message: ChatMessage = {
       id: `msg_${randomUUID()}`,
       conversationId: input.conversationId,
       role: input.role,
+      seq,
+      senderKind,
+      ...(input.senderPrincipalId !== undefined ? { senderPrincipalId: input.senderPrincipalId } : {}),
+      ...(input.senderEmployeeId !== undefined
+        ? { senderEmployeeId: input.senderEmployeeId }
+        : (input.role === 'agent' ? { senderEmployeeId: conversation.employeeId } : {})),
+      ...(input.clientMessageId !== undefined ? { clientMessageId: input.clientMessageId } : {}),
       content: input.content,
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
@@ -877,6 +916,7 @@ export class MemoryChatStore implements ChatStore {
     if (!this.conversations.has(id)) return false;
     this.conversations.delete(id);
     this.conversationOrder.delete(id);
+    this.messageSeqByConversation.delete(id);
     for (const message of this.messages.get(id) ?? []) this.messageOrder.delete(message.id);
     this.messages.delete(id);
     for (const [turnId, turn] of this.turns) {
