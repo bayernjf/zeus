@@ -22,6 +22,7 @@ import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import {
   ChatConcurrencyLimitError,
   ChatEmployeeUnavailableError,
+  ChatQueueFullError,
   ChatTurnInProgressError,
   ChatWorkspaceNotAllowedError,
   type ChatTurnService,
@@ -1287,6 +1288,7 @@ export async function postChatMessageRoute(
       deps.store.updateConversation(id, { title: content.replace(/\s+/g, ' ').slice(0, 30) });
     }
     const triggeredTurns: ChatTurn[] = [];
+    const triggerErrors: Array<{ employeeId: string; code: string }> = [];
     if (isTaskGroup && deps.turnService) {
       const replyAgentEmployeeId = message.replyToMessageId
         ? findReplyAgentEmployeeId(message, messageId => deps.store.getMessage(messageId))
@@ -1313,12 +1315,19 @@ export async function postChatMessageRoute(
               role: 'agent',
             });
           }
-        } catch {
+        } catch (error) {
           // Human messages stay accepted even when runtime/trigger is unavailable.
+          if (error instanceof ChatQueueFullError) {
+            triggerErrors.push({ employeeId: trigger.employeeId, code: error.code });
+          }
         }
       }
     }
-    return reply.code(201).send({ message, ...(triggeredTurns.length > 0 ? { triggeredTurns } : {}) });
+    return reply.code(201).send({
+      message,
+      ...(triggeredTurns.length > 0 ? { triggeredTurns } : {}),
+      ...(triggerErrors.length > 0 ? { triggerErrors } : {}),
+    });
   }
 
   // T0-M10a a6: re-check the conversation's runtime against the allow-list on
@@ -1713,9 +1722,13 @@ export function createChatAgentTurnRoute(
     return reply.code(202).send({
       turn: result.turn,
       triggerMessage: result.userMessage,
+      ...(result.queued ? { queued: true } : {}),
       ...(result.duplicate ? { duplicate: true } : {}),
     });
   } catch (error) {
+    if (error instanceof ChatQueueFullError) {
+      return reply.code(409).send({ code: 'AGENT_QUEUE_FULL', message: `agent queue is full (limit ${error.limit})` });
+    }
     if (error instanceof ChatTurnInProgressError) {
       return reply.code(409).send({ code: 'CHAT_TURN_IN_PROGRESS', message: 'this conversation already has a turn running' });
     }
