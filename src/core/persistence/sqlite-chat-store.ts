@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { unknownText } from '../../util/unknown-text.js';
+import { withSavepoint } from './sqlite-db.js';
 import {
   DEFAULT_CHAT_EVENT_KEEP,
   DEFAULT_CHAT_MESSAGE_KEEP,
@@ -157,6 +158,7 @@ function rowToMessage(row: Row): ChatMessage {
     ...(optionalText(row.sender_principal_id) ? { senderPrincipalId: unknownText(row.sender_principal_id) } : {}),
     ...(optionalText(row.sender_employee_id) ? { senderEmployeeId: unknownText(row.sender_employee_id) } : {}),
     ...(optionalText(row.client_message_id) ? { clientMessageId: unknownText(row.client_message_id) } : {}),
+    ...(optionalText(row.reply_to_message_id) ? { replyToMessageId: unknownText(row.reply_to_message_id) } : {}),
     content: unknownText(row.content),
     ...(optionalText(row.runtime) ? { runtime: unknownText(row.runtime) } : {}),
     ...(optionalText(row.requested_runtime) ? { requestedRuntime: unknownText(row.requested_runtime) } : {}),
@@ -347,11 +349,19 @@ export class SqliteChatStore implements ChatStore {
     return next;
   }
 
+  private hydrateMessage(message: ChatMessage): ChatMessage {
+    const rows = this.db
+      .prepare('SELECT employee_id FROM chat_message_mentions WHERE message_id = ? ORDER BY rowid ASC')
+      .all(message.id) as { employee_id: string }[];
+    if (rows.length === 0) return message;
+    return { ...message, mentionEmployeeIds: rows.map(row => row.employee_id) };
+  }
+
   listMessages(conversationId: string): ChatMessage[] {
     const rows = this.db
       .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(conversationId);
-    return (rows as Row[]).map(rowToMessage);
+    return (rows as Row[]).map(row => this.hydrateMessage(rowToMessage(row)));
   }
 
   listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null {
@@ -372,7 +382,7 @@ export class SqliteChatStore implements ChatStore {
           LIMIT ?
         `).all(conversationId, options.before, conversationId, options.limit + 1) as Row[]);
     const hasMore = pageRows.length > options.limit;
-    const messages = pageRows.slice(0, options.limit).reverse().map(rowToMessage);
+    const messages = pageRows.slice(0, options.limit).reverse().map(row => this.hydrateMessage(rowToMessage(row)));
     return { messages, nextBefore: hasMore ? messages[0]?.id ?? null : null, hasMore };
   }
 
@@ -388,7 +398,7 @@ export class SqliteChatStore implements ChatStore {
         LIMIT ?
       `)
       .all(conversationId, options.query, options.limit + 1) as Row[];
-    return { hits: rows.slice(0, options.limit).map(rowToMessage), hasMore: rows.length > options.limit };
+    return { hits: rows.slice(0, options.limit).map(row => this.hydrateMessage(rowToMessage(row))), hasMore: rows.length > options.limit };
   }
 
   searchAllMessages(options: ChatMessageSearchFilters): ChatMessageSearchResult {
@@ -420,7 +430,7 @@ export class SqliteChatStore implements ChatStore {
     const rows = this.db
       .prepare(`SELECT * FROM messages WHERE ${where.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
       .all(...params) as Row[];
-    return { hits: rows.slice(0, options.limit).map(rowToMessage), hasMore: rows.length > options.limit };
+    return { hits: rows.slice(0, options.limit).map(row => this.hydrateMessage(rowToMessage(row))), hasMore: rows.length > options.limit };
   }
 
   appendMessage(input: AppendMessageInput): ChatMessage {
@@ -445,6 +455,10 @@ export class SqliteChatStore implements ChatStore {
         ? { senderEmployeeId: input.senderEmployeeId }
         : (input.role === 'agent' ? { senderEmployeeId: conversation.employeeId } : {})),
       ...(input.clientMessageId !== undefined ? { clientMessageId: input.clientMessageId } : {}),
+      ...(input.replyToMessageId !== undefined ? { replyToMessageId: input.replyToMessageId } : {}),
+      ...(input.mentionEmployeeIds && input.mentionEmployeeIds.length > 0
+        ? { mentionEmployeeIds: [...new Set(input.mentionEmployeeIds)] }
+        : {}),
       content: input.content,
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
@@ -455,32 +469,39 @@ export class SqliteChatStore implements ChatStore {
       ...(input.status !== undefined ? { status: input.status } : {}),
       createdAt: at,
     };
-    this.db
-      .prepare(
-        `INSERT INTO messages (
-          id, conversation_id, role, seq, sender_kind, sender_principal_id, sender_employee_id, client_message_id,
-          content, runtime, requested_runtime, duration_ms, failure_kind, turn_id, attempt, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        message.id,
-        message.conversationId,
-        message.role,
-        message.seq ?? 0,
-        message.senderKind ?? (message.role === 'user' ? 'operator' : message.role),
-        message.senderPrincipalId ?? null,
-        message.senderEmployeeId ?? null,
-        message.clientMessageId ?? null,
-        message.content,
-        message.runtime ?? null,
-        message.requestedRuntime ?? null,
-        message.durationMs ?? null,
-        message.failureKind ?? null,
-        message.turnId ?? null,
-        message.attempt ?? null,
-        message.status ?? null,
-        message.createdAt,
-      );
+    const insertMention = this.db.prepare(
+      'INSERT INTO chat_message_mentions (message_id, employee_id) VALUES (?, ?)',
+    );
+    withSavepoint(this.db, 'chat-message-append', () => {
+      this.db
+        .prepare(
+          `INSERT INTO messages (
+            id, conversation_id, role, seq, sender_kind, sender_principal_id, sender_employee_id, client_message_id,
+            reply_to_message_id, content, runtime, requested_runtime, duration_ms, failure_kind, turn_id, attempt, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          message.id,
+          message.conversationId,
+          message.role,
+          message.seq ?? 0,
+          message.senderKind ?? (message.role === 'user' ? 'operator' : message.role),
+          message.senderPrincipalId ?? null,
+          message.senderEmployeeId ?? null,
+          message.clientMessageId ?? null,
+          message.replyToMessageId ?? null,
+          message.content,
+          message.runtime ?? null,
+          message.requestedRuntime ?? null,
+          message.durationMs ?? null,
+          message.failureKind ?? null,
+          message.turnId ?? null,
+          message.attempt ?? null,
+          message.status ?? null,
+          message.createdAt,
+        );
+      for (const employeeId of message.mentionEmployeeIds ?? []) insertMention.run(message.id, employeeId);
+    });
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, input.conversationId);
     this.trimMessages(input.conversationId);
     return message;
@@ -488,13 +509,13 @@ export class SqliteChatStore implements ChatStore {
 
   getMessage(id: string): ChatMessage | undefined {
     const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined;
-    return row ? rowToMessage(row) : undefined;
+    return row ? this.hydrateMessage(rowToMessage(row)) : undefined;
   }
 
   getMessageByClientMessageId(conversationId: string, clientMessageId: string): ChatMessage | undefined {
     const row = this.db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND client_message_id = ?')
       .get(conversationId, clientMessageId) as Row | undefined;
-    return row ? rowToMessage(row) : undefined;
+    return row ? this.hydrateMessage(rowToMessage(row)) : undefined;
   }
 
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined {
@@ -920,17 +941,26 @@ export class SqliteChatStore implements ChatStore {
       .get(conversationId) as { n: number };
     const excess = Number(row.n) - this.keepMessages;
     if (excess <= 0) return;
-    const result = this.db
-      .prepare(
-        `DELETE FROM messages
-         WHERE id IN (
-           SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?
-         )`,
-      )
-      .run(conversationId, excess);
-    if (result.changes > 0) {
-      this.onTrim?.({ conversationId, kind: 'messages', dropped: Number(result.changes), keep: this.keepMessages });
-    }
+    withSavepoint(this.db, 'chat-message-trim', () => {
+      this.db
+        .prepare(
+          `DELETE FROM chat_message_mentions WHERE message_id IN (
+             SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?
+           )`,
+        )
+        .run(conversationId, excess);
+      const result = this.db
+        .prepare(
+          `DELETE FROM messages
+           WHERE id IN (
+             SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?
+           )`,
+        )
+        .run(conversationId, excess);
+      if (result.changes > 0) {
+        this.onTrim?.({ conversationId, kind: 'messages', dropped: Number(result.changes), keep: this.keepMessages });
+      }
+    });
   }
 
   deleteConversation(id: string): boolean {
@@ -943,6 +973,11 @@ export class SqliteChatStore implements ChatStore {
       this.db
         .prepare(
           'DELETE FROM chat_turn_attempts WHERE turn_id IN (SELECT id FROM chat_turns WHERE conversation_id = ?)',
+        )
+        .run(id);
+      this.db
+        .prepare(
+          'DELETE FROM chat_message_mentions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)',
         )
         .run(id);
       this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);

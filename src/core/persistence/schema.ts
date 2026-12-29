@@ -59,6 +59,7 @@ export const MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL = '0044_scheduled_prompt_i
 export const MIGRATION_0045_SCHEDULED_PROMPT_CRON = '0045_scheduled_prompt_cron';
 export const MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM = '0046_chat_identity_human_dm';
 export const MIGRATION_0047_CHAT_TASK_GROUP = '0047_chat_task_group';
+export const MIGRATION_0048_CHAT_REPLY_MENTIONS = '0048_chat_reply_mentions';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1322,6 +1323,23 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
         ON chat_conversation_members(principal_id, state)`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_members_employee
         ON chat_conversation_members(conversation_id, employee_id, state)`);
+    },
+  },
+  {
+    // Chat V2 M2 CHAT-TG-02: reply pointers and deterministic mention targets.
+    id: MIGRATION_0048_CHAT_REPLY_MENTIONS,
+    up: (db) => {
+      addColumnIfMissing(db, 'messages', 'reply_to_message_id', 'TEXT');
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_message_mentions (
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        employee_id TEXT NOT NULL,
+        principal_id TEXT,
+        delivered_at TEXT,
+        read_at TEXT,
+        PRIMARY KEY (message_id, employee_id)
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_message_mentions_employee
+        ON chat_message_mentions(employee_id, message_id);`);
     },
   },
 ];
