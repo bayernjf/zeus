@@ -19,6 +19,7 @@ import {
   type ChatEventStatus,
   type ChatMessage,
   type ChatMessagePage,
+  type ChatMessageSearchFilters,
   type ChatMessageSearchResult,
   type ChatRetentionOptions,
   type ChatRole,
@@ -28,6 +29,7 @@ import {
   type ChatTurn,
   type ChatTurnAttempt,
   type Conversation,
+  type ConversationSummary,
   type CreateConversationInput,
   type CreateSessionGenerationInput,
   type CreateTurnAttemptInput,
@@ -44,6 +46,7 @@ import {
   type UpdateTurnAttemptPatch,
   type UpdateTurnPatch,
 } from '../org/chat-store.js';
+import { conversationMessagePreview } from '../org/chat-store.js';
 
 type Row = Record<string, unknown>;
 
@@ -181,6 +184,45 @@ export class SqliteChatStore implements ChatStore {
     return (rows as Row[]).map(rowToConversation);
   }
 
+  listConversationSummaries(filter: { employeeId?: string | undefined } = {}): ConversationSummary[] {
+    const where = filter.employeeId ? 'WHERE c.employee_id = ?' : '';
+    const params: (string | number)[] = filter.employeeId ? [filter.employeeId] : [];
+    const rows = this.db.prepare(`
+      WITH ranked_messages AS (
+        SELECT m.*, ROW_NUMBER() OVER (
+          PARTITION BY m.conversation_id ORDER BY m.created_at DESC, m.rowid DESC
+        ) AS rn
+        FROM messages m
+      )
+      SELECT c.*, lm.id AS last_message_id, lm.role AS last_message_role,
+             lm.content AS last_message_content, lm.created_at AS last_message_created_at,
+             EXISTS(
+               SELECT 1 FROM chat_turns t
+               WHERE t.conversation_id = c.id AND t.status IN ('queued', 'running')
+             ) AS active_turn
+      FROM conversations c
+      LEFT JOIN ranked_messages lm ON lm.conversation_id = c.id AND lm.rn = 1
+      ${where}
+      ORDER BY c.updated_at DESC, c.rowid DESC
+    `).all(...params) as Row[];
+    return rows.map(row => {
+      const conversation = rowToConversation(row);
+      const lastMessageId = optionalText(row.last_message_id);
+      return {
+        ...conversation,
+        lastMessage: lastMessageId
+          ? {
+              id: lastMessageId,
+              role: unknownText(row.last_message_role) as ChatRole,
+              preview: conversationMessagePreview(unknownText(row.last_message_content)),
+              createdAt: unknownText(row.last_message_created_at),
+            }
+          : null,
+        activeTurn: Number(row.active_turn ?? 0) === 1,
+      };
+    });
+  }
+
   getConversation(id: string): Conversation | undefined {
     const row = this.db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as Row | undefined;
     return row ? rowToConversation(row) : undefined;
@@ -303,6 +345,33 @@ export class SqliteChatStore implements ChatStore {
         LIMIT ?
       `)
       .all(conversationId, options.query, options.limit + 1) as Row[];
+    return { hits: rows.slice(0, options.limit).map(rowToMessage), hasMore: rows.length > options.limit };
+  }
+
+  searchAllMessages(options: ChatMessageSearchFilters): ChatMessageSearchResult {
+    if (options.query === '') return { hits: [], hasMore: false };
+    const where = ['instr(lower(content), lower(?)) > 0'];
+    const params: (string | number)[] = [options.query];
+    if (options.conversationId !== undefined) {
+      where.push('conversation_id = ?');
+      params.push(options.conversationId);
+    }
+    if (options.role !== undefined) {
+      where.push('role = ?');
+      params.push(options.role);
+    }
+    if (options.from !== undefined) {
+      where.push('created_at >= ?');
+      params.push(options.from);
+    }
+    if (options.to !== undefined) {
+      where.push('created_at <= ?');
+      params.push(options.to);
+    }
+    params.push(options.limit + 1);
+    const rows = this.db
+      .prepare(`SELECT * FROM messages WHERE ${where.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
+      .all(...params) as Row[];
     return { hits: rows.slice(0, options.limit).map(rowToMessage), hasMore: rows.length > options.limit };
   }
 

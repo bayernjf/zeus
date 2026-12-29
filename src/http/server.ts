@@ -36,7 +36,7 @@ import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, get
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchChatMessagesRoute, switchChatWorkspaceRoute } from './chat-v1.js';
+import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 
 import { apolloMetricsRoute, apolloTaskBudgetRoute, cancelApolloTaskRoute, createApolloTaskRoute, deleteApolloTaskRoute, provisionApolloTaskRoute, releaseApolloTaskRoute, updateApolloTaskRoute, exportApolloTaskRoute, getApolloTaskRoute, getApolloPipelineRoute, executeApolloPipelineRoute, executeApolloPipelineDagRoute, executeApolloParallelRoute, selectApolloFinalLaneRoute, retryApolloPipelineRoute, rerunApolloPipelineRoute, getApolloCoordinatorRoute, planApolloCoordinatorRoute, applyApolloCoordinatorRoute, approveApolloPipelineRoute, rejectApolloPipelineRoute, listApolloHandoffsRoute, listApolloRunEventsRoute, listApolloRunsRoute, listApolloTasksRoute } from './apollo-v1.js';
@@ -1305,6 +1305,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         createChatConversationRoute(chat, request, reply));
       app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatConversationsRoute(chat, request, reply));
+      app.get('/api/v1/chat/messages/search', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        searchAllChatMessagesRoute(chat, request, reply));
       app.get('/api/v1/chat/conversations/:id', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getChatConversationRoute(chat, request, reply));
       app.get('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>

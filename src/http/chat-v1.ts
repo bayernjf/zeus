@@ -7,7 +7,13 @@
  * operator token and the agent-facing `ZEUS_INTERNAL_TOKEN` already carry them.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { DEFAULT_CONVERSATION_TITLE, type ChatStore, type ChatTurn, type Conversation } from '../core/org/chat-store.js';
+import {
+  DEFAULT_CONVERSATION_TITLE,
+  type ChatStore,
+  type ChatTurn,
+  type Conversation,
+  type ConversationSummary,
+} from '../core/org/chat-store.js';
 import type { ChatSkillInput } from '../core/org/chat-turn-exec.js';
 import type { ChatTurnEventHub } from '../core/org/chat-stream.js';
 import {
@@ -64,6 +70,10 @@ export interface ChatEmployeeView {
   teamId?: string | undefined;
   /** Resolved team name when the roster can supply teams. */
   teamName?: string | undefined;
+}
+
+export interface ChatConversationView extends ConversationSummary {
+  employee: ChatEmployeeView;
 }
 
 const DEFAULT_RUNTIME = 'doubao';
@@ -278,10 +288,26 @@ export function listChatEmployeesRoute(
   _request: FastifyRequest,
   reply: FastifyReply,
 ): unknown {
+  const view = chatEmployeeDirectory(deps);
+  return reply.send({
+    employees: view.employees,
+    runtimes: view.runtimes,
+    ...(view.acpRuntimes.length > 0 ? { acpRuntimes: view.acpRuntimes } : {}),
+    defaultRuntime: view.defaultRuntime,
+    ...(view.fallbackRuntime ? { fallbackRuntime: view.fallbackRuntime } : {}),
+  });
+}
+
+function chatEmployeeDirectory(deps: ChatDeps): {
+  employees: ChatEmployeeView[];
+  runtimes: string[];
+  acpRuntimes: string[];
+  defaultRuntime: string;
+  fallbackRuntime: string;
+} {
   const runtimes = new Set(deps.runtimes());
   const defaultRuntime = deps.defaultRuntime?.trim() || DEFAULT_RUNTIME;
   const fallbackRuntime = deps.fallbackRuntime?.trim() || '';
-  // The allow-list gate: absent (tests) falls back to "registered = allowed".
   const allowed = deps.allowedRuntimes?.() ?? runtimes;
   const acpRuntimes = deps.acpRuntimes?.() ?? [];
   const teams = new Map((deps.teams?.() ?? []).map(team => [team.id, team.name]));
@@ -306,13 +332,7 @@ export function listChatEmployeesRoute(
         ...(teamName ? { teamName } : {}),
       };
     });
-  return reply.send({
-    employees,
-    runtimes: [...runtimes],
-    ...(acpRuntimes.length > 0 ? { acpRuntimes } : {}),
-    defaultRuntime,
-    ...(fallbackRuntime ? { fallbackRuntime } : {}),
-  });
+  return { employees, runtimes: [...runtimes], acpRuntimes, defaultRuntime, fallbackRuntime };
 }
 
 export function createChatConversationRoute(
@@ -395,7 +415,18 @@ export function listChatConversationsRoute(
   // A repeated `employeeId` query param arrives as an array; only a single string
   // is a meaningful filter (an array would silently match nothing in the store).
   const employeeId = ((request.query ?? {}) as { employeeId?: unknown }).employeeId;
-  const conversations = deps.store.listConversations(typeof employeeId === 'string' ? { employeeId } : {});
+  const summaries = deps.store.listConversationSummaries(typeof employeeId === 'string' ? { employeeId } : {});
+  const employees = new Map(chatEmployeeDirectory(deps).employees.map(employee => [employee.id, employee]));
+  const conversations: ChatConversationView[] = summaries.map(summary => ({
+    ...summary,
+    employee: employees.get(summary.employeeId) ?? {
+      id: summary.employeeId,
+      name: summary.employeeId,
+      runtimeId: summary.runtimeId,
+      runtimeAvailable: false,
+      chatEnabled: false,
+    },
+  }));
   return reply.send({ conversations });
 }
 
@@ -520,6 +551,74 @@ export function searchChatMessagesRoute(
     results: found.hits.map(message => {
       const { snippet, matchCount } = chatSearchSnippet(message.content, text);
       return { id: message.id, role: message.role, createdAt: message.createdAt, snippet, matchCount };
+    }),
+    hasMore: found.hasMore,
+  });
+}
+
+/** M0: `GET /api/v1/chat/messages/search?q=&scope=all&conversationId=&role=&from=&to=&limit=`. */
+export function searchAllChatMessagesRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const query = (request.query ?? {}) as Record<string, unknown>;
+  const text = typeof query.q === 'string' ? query.q.trim() : '';
+  const rawLimit = query.limit ?? String(CHAT_MESSAGE_SEARCH_DEFAULT);
+  const limit = typeof rawLimit === 'string' && /^[1-9]\d*$/.test(rawLimit) ? Number(rawLimit) : NaN;
+  if (text === '' || text.length > CHAT_MESSAGE_SEARCH_QUERY_MAX || !Number.isSafeInteger(limit) || limit > CHAT_MESSAGE_SEARCH_MAX) {
+    return reply.code(400).send({
+      code: 'CHAT_MESSAGE_SEARCH_INVALID',
+      message: `q must be a non-empty string of at most ${CHAT_MESSAGE_SEARCH_QUERY_MAX} characters; limit must be an integer between 1 and ${CHAT_MESSAGE_SEARCH_MAX}`,
+    });
+  }
+  const conversationId = typeof query.conversationId === 'string' && query.conversationId !== '' ? query.conversationId : undefined;
+  if (conversationId !== undefined && !deps.store.getConversation(conversationId)) return notFound(reply, conversationId);
+  const roleRaw = typeof query.role === 'string' && query.role !== '' ? query.role : undefined;
+  if (roleRaw !== undefined && roleRaw !== 'user' && roleRaw !== 'agent' && roleRaw !== 'system') {
+    return reply.code(400).send({ code: 'CHAT_MESSAGE_SEARCH_INVALID', message: 'role must be user, agent or system' });
+  }
+  const dateBound = (raw: unknown, endOfDay: boolean): string | undefined => {
+    if (raw === undefined || raw === '') return undefined;
+    if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      throw new Error('invalid date');
+    }
+    const parsed = new Date(`${raw}T00:00:00.000Z`);
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) throw new Error('invalid date');
+    if (endOfDay) parsed.setUTCHours(23, 59, 59, 999);
+    return parsed.toISOString();
+  };
+  let from: string | undefined;
+  let to: string | undefined;
+  try {
+    from = dateBound(query.from, false);
+    to = dateBound(query.to, true);
+  } catch {
+    return reply.code(400).send({ code: 'CHAT_MESSAGE_SEARCH_INVALID', message: 'from and to must be YYYY-MM-DD dates' });
+  }
+  if (from !== undefined && to !== undefined && from > to) {
+    return reply.code(400).send({ code: 'CHAT_MESSAGE_SEARCH_INVALID', message: 'from must not be after to' });
+  }
+  const found = deps.store.searchAllMessages({ query: text, limit, conversationId, role: roleRaw, from, to });
+  const conversations = new Map(deps.store.listConversations().map(conversation => [conversation.id, conversation]));
+  const employees = new Map(deps.employees().map(employee => [employee.id, employee]));
+  return reply.send({
+    query: text,
+    results: found.hits.map(message => {
+      const conversation = conversations.get(message.conversationId);
+      const employee = conversation ? employees.get(conversation.employeeId) : undefined;
+      const { snippet, matchCount } = chatSearchSnippet(message.content, text);
+      return {
+        id: message.id,
+        conversationId: message.conversationId,
+        conversationTitle: conversation?.title ?? '',
+        employeeId: conversation?.employeeId ?? '',
+        employeeName: employee?.name ?? '',
+        role: message.role,
+        createdAt: message.createdAt,
+        snippet,
+        matchCount,
+      };
     }),
     hasMore: found.hasMore,
   });
