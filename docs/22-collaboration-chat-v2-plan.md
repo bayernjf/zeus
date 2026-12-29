@@ -143,6 +143,13 @@
 - 新增 `chat_message_mentions` 表与迁移 `0048_chat_reply_mentions`（`messages.reply_to_message_id` 列 + mention 表），Memory/SQLite 读写、分页、搜索、trim 与删除清理对齐；无新增路由。
 - 自动化新增 `src/core/org/chat-mentions.test.ts` 与 HTTP Memory/SQLite parity 用例，全量 386 文件 / 4202 项通过；尚未在真实产品库执行 0048 迁移。
 
+### CHAT-TG-03 实施基线（2026-12-29）
+
+- 策略语义落地：active agent 成员 `mention` 在消息提及该 agent 时触发、`reply` 在人类回复链最近 agent 作者匹配该 agent 时触发、`manual` 仅由显式 API 触发；agent 发送的消息永不触发其他 agent，human 消息先落库，runtime/启动失败不影响发送响应。
+- 新增 `POST /api/v1/chat/conversations/:id/agent-turns`（principal session + CSRF；任意 active human 成员可手动触发 active agent 成员；`triggerMessageId` 缺省取最新 human 消息，显式传入时必须为同会话 human 消息；支持 `clientRequestId` 幂等）。
+- 审计新增 `chat-agent-turn-requested`；迁移 `0049_chat_turn_trigger` 为 `chat_turns` 增加 `trigger_message_id`/`trigger_policy`，ChatTurnService 复用触发消息（不重复落 user row），retry/fallback 也会排除 trigger 消息避免重复。
+- 自动化补齐策略正反例、显式触发、策略变更即时生效、Memory/SQLite parity 与迁移 0049 测试；全量 387 文件 / 4208 项通过，路由 258（11 公开 + 247 bearer/session）；尚未在真实产品库执行 0047–0049 迁移。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点
