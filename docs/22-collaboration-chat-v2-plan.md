@@ -320,6 +320,14 @@
 - 自动化：新增 `src/core/org/chat-upgrades.test.ts`（解析、来源快照、幂等比较与 Memory/SQLite 台账 parity），`tests/http-chat-task-group.test.ts` Memory/SQLite 各新增 3 例（幂等/来源越权/故障恢复），persistence 覆盖 0051 迁移；全量 **391 文件 / 4270 项**、typecheck/lint/build 过；路由 259 → 260（11 公开 + 249 bearer/session），无新 env。
 - **真实库落库（2026-12-29 19:50）**：备份 `~/000mycodes-backups/zeus/zeus-pre-0051-20261229-195017.sqlite/.env`（integrity ok）后重启 launchd，服务自动应用 `0051_chat_upgrade_requests`，新 PID 91842、`/healthz` 与 `/` `/supervisor` `/board` `/scheduled` 均 200，匿名 POST upgrades 返回 401 `CHAT_AUTH_REQUIRED`，真实库 9 会话 / 47 消息无损、upgrade_requests=0。
 
+### CHAT-UP-02 实施基线（2026-12-29）
+
+- `POST /api/v1/chat/conversations/:id/upgrades` 的 `kind=meeting` 在创建升级记录后调用现有 Meeting 能力：`createMeeting` + `convene` 将冻结的来源消息映射为第 1 轮 proposal claims（每条来源消息一条 utterance/claim，`speakerId` 取 sender employee/principal，`kind` 保留 human/agent，evidence `kind=reference, ref=chat:<conversationId>:message:<messageId>, note=seq <n>`），不直接改写 claim graph 或 decision。
+- Meeting id 由 upgrade id 确定性派生（`mtg-<upgrade-id>`，协议安全字符），重试复用同一 id；Meeting 写入与 `/api/v1/meetings` 共享的 `ZEUS_MEETING_DIR` store；升级成功写入 `chat_conversation_links(kind=meeting, role=context)` 并回填 upgrade `status=completed` / `targetObjectId`；会话详情响应增加 `conversation.links` 与 `upgrades`，使群聊→Meeting（targetObjectId）→来源消息（evidence ref）可双向定位。
+- 失败恢复：Meeting 写入或链接失败将 upgrade 标记 `failed` / `CHAT_UPGRADE_MEETING_FAILED`，不新增 Meeting 文件或会话链接、不改聊天消息/会话状态；同 idempotencyKey 重试重新物化并成功返回同一 upgrade/meeting；Meeting 存储未装配时返回 503 `CHAT_UPGRADE_MEETING_UNAVAILABLE`。Meeting 升级仍仅允许 active task-group human owner（operator/automation token 401、participant 403）；Meeting 保持 maxRounds/轮次推进与只有人类可 decision 的既有协议（round 1 提前 decision 仍 409 `invalid-state`）。
+- 自动化：`src/core/org/chat-upgrades.test.ts` 补 Meeting id 派生与 proposal/evidence 映射单测，Memory/SQLite 台账补 update；`tests/http-chat-task-group.test.ts` Memory/SQLite 各新增 2 例（来源消息→Meeting 双向定位+既有 Meeting 协议推进、Meeting 创建失败不污染聊天并可幂等重试）；全量 **391 文件 / 4276 项**、typecheck/lint（0 error / 1424 warning 基线）/build 过；无新路由/迁移/env。
+- **真实 8787 重启（2026-12-29 20:10）**：备份 `~/000mycodes-backups/zeus/zeus-pre-up02-20261229-201053.sqlite/.env` 与 meetings 快照后重启 launchd，加载 CHAT-UP-02 构建（新 PID 4731）；`/healthz` 与 `/` `/supervisor` `/board` `/scheduled` 均 200，`GET /api/v1/meetings`（operator bearer）200 `{"meetings":[]}`，匿名 POST upgrades 401，真实库 9 会话/47 消息、51 迁移、meeting link 0 不变。
+
 ## 7. M4：通用自由群聊（延后候选）
 
 ### CHAT-GEN-01 重新立项评估
