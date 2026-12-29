@@ -345,6 +345,15 @@
 - 失败恢复与持久化：任务创建失败或来源链接写入失败将 upgrade 置 `failed` / `CHAT_UPGRADE_EXECUTION_FAILED`，不改源消息或会话状态，失败前不留下半成品 context link；同表单重试可恢复，且 `OrgService.createTask` 按同一 `idempotencyKey` 复用既有任务，不产生重复任务。新增迁移 `0053_chat_upgrade_execution` 为 `chat_upgrade_requests` 增加 `execution_json`，Memory/SQLite 均持久化 `execution` 表单与 `cancelled` 状态并支持清除失败错误码；`OrgService` 未装配时返回 503 `CHAT_UPGRADE_EXECUTION_UNAVAILABLE`。审计新增 `chat-upgrade-execution-confirmed` 与 `chat-upgrade-cancelled`（仅 JSON ids，不含正文/凭证）。
 - 自动化：`src/core/org/chat-upgrades.test.ts` 新增 4 例（确认表单解析与别名/边界拒绝、表单比较与 payload 构造、Memory/SQLite execution/cancelled/errorCode 往返）；`tests/http-chat-task-group.test.ts` Memory/SQLite 各新增 5 例（确认→单个 pending Org Task+来源链接+既有 Org API/状态机回归、取消不创建、重复提交幂等与表单冲突、agent/非 owner/非法表单/非 execution 拒绝、任务创建失败与链接失败恢复复用）；persistence 更新 0053 迁移断言；全量 **391 文件 / 4301 项**、typecheck/lint（0 error / 1424 warning 基线）/build 过；路由 260 → 262（11 公开 + 251 bearer/session）、无新 env。
 
+### CHAT-UP-05 实施基线（2026-12-29）
+
+- 监督台闭环 UI：任务群头部新增「升级」入口（`#chatGroupUpgradeToggle`，与「群信息」并排、移动端换行且保持 44px 触控），群信息弹层新增「结构化升级与结果」区段：owner 可通过来源消息勾选（过滤 system 消息）+ 类型切换（meeting/decision/execution）+ rationale 创建升级；decision 显示 chosen/rejected（每行一项），execution 显示目标/约束/验收/负责人/可选标题表单；升级记录展示状态、错误码、目标对象、来源消息数及 `#seq` 来源跳转按钮；requested/failed execution 显示确认或重试确认表单，requested 另提供取消按钮；已完成升级回链显示 conversation links（含 primary 锚点与 context 目标）。非 owner 只读（不渲染创建/确认/取消控件），`loadChatThread` 将会话详情顶层 `upgrades` 合并进 `state.chatConversation`。
+- 浏览器/前端正反例：沿用现有监督台 HTML/CSS 静态合约 + `node:vm` 提取函数测试口径（新增 `tests/web-supervisor-chat-upgrades.test.ts` 5 例），覆盖 owner 创建/确认/取消/失败重试与回链展示、非 owner 只读、空态、来源消息与错误/目标对象 HTML 转义（XSS 负例）、i18n zh/en 对称（脚本无硬编码中文）与移动端样式守卫；未引入 Playwright 依赖。
+- API 端到端：`tests/http-chat-task-group.test.ts` 在 Memory/SQLite 两种 store 各新增 2 例：① 讨论（owner/participant/agent 消息）→ Meeting 升级（来源 claims/evidence、幂等重放、Meeting 轮次推进并 decision）→ Decision 升级（DecisionService + Memory claim/fact、幂等）→ Execution（requested→非 owner/匿名确认拒绝→owner 确认生成单个 pending Org Task→确认与升级幂等重放）→ GET 会话详情 links/upgrades 与 GET Org Task 回链，源消息/会话状态不变；② Meeting/Decision/Execution 每步注入失败均返回对应错误码、不产生下游对象/链接/任务、不伪造后续成功状态，并可用同 idempotencyKey 重试恢复。
+- 自动化与门禁：全量 **392 文件 / 4310 项**、`npm run build` / `npm run typecheck` 过、lint **0 error / 1424 warning 基线**、operator-surface-coverage 11/11（升级三条写路由从 HTTP_ONLY 移出，已有 Web 操作面）；无新路由（路由 262 = 11 公开 + 251 bearer/session）、无新迁移（最大 0053）、无新 env。
+- **真实 8787 重启（2026-12-29 22:39）**：备份 `~/000mycodes-backups/zeus/zeus-pre-up05-20261229-223848.sqlite/.env`（integrity ok，53 迁移/9 会话/47 消息/0 links/0 upgrade_requests）后 `launchctl kickstart -k` 重启（旧 PID 76794 → 新 PID 11131）；`/healthz`（首次 000，随后 200）与 `/` `/supervisor` `/board` `/scheduled` 均 200，`/supervisor` 响应含 `id="chatGroupUpgradeToggle"`，匿名 POST `/api/v1/chat/conversations/x/upgrades` 401 `CHAT_AUTH_REQUIRED`；真实库数据无损。
+
+
 ## 7. M4：通用自由群聊（延后候选）
 
 ### CHAT-GEN-01 重新立项评估
