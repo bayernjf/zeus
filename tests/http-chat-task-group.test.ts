@@ -18,6 +18,12 @@ import { ChatLatencyRecorder } from '../src/core/org/chat-metrics.js';
 import { ChatTurnEventHub } from '../src/core/org/chat-stream.js';
 import type { Employee, EmployeeStatus } from '../src/core/org/roster.js';
 import { MeetingStore } from '../src/meeting/store.js';
+import { DecisionService } from '../src/core/decision-service/service.js';
+import { MemoryDecisionStore } from '../src/core/decision-service/store.js';
+import { MemoryPolicyStore } from '../src/core/grading/policy-loader.js';
+import { DEFAULT_POLICY_V1 } from '../src/core/grading/default-policy.js';
+import { DecisionAuditChain } from '../src/core/audit/audit-chain.js';
+import { MemoryStore } from '../src/memory/memory-store.js';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -120,6 +126,16 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   const meetingDir = mkdtempSync(join(tmpdir(), 'zeus-chat-upgrade-meeting-'));
   tempDirs.push(meetingDir);
   const meetings = new MeetingStore(meetingDir);
+  const policyStore = new MemoryPolicyStore();
+  policyStore.put(DEFAULT_POLICY_V1);
+  const decisionStore = new MemoryDecisionStore();
+  const decisions = new DecisionService({
+    policyStore,
+    recordStore: decisionStore,
+    audit: new DecisionAuditChain(new Ed25519MemorySigner('zeus-chat-decision-test')),
+    clock: () => NOW.toISOString(),
+  });
+  const memory = new MemoryStore(() => {}, () => NOW);
   const chat: ChatDeps = {
     store,
     identity,
@@ -127,6 +143,8 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     hub,
     metrics,
     meetings,
+    decisions,
+    memory,
     employees: () => employees,
     runtimes: () => ['doubao'],
     resolveTaskAnchor: (kind, objectId) => anchors.get(`${kind}:${objectId}`),
@@ -134,7 +152,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   };
   app = await createHttpServer({
     registry: new ExecutorRegistry(), signer: new Ed25519MemorySigner('zeus-rsk-test'),
-    internalToken: TOKEN, chat, meetingsStore: meetings, now: () => NOW,
+    internalToken: TOKEN, chat, meetingsStore: meetings, decisionService: decisions, now: () => NOW,
   });
   const bootstrap = await app.inject({
     method: 'POST', url: '/api/v1/chat/auth/bootstrap',
@@ -170,6 +188,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   expect(login.statusCode).toBe(200);
   return {
     instance: app, store, identity, startTurn, hasRunningTurn, cancelTurn, retryTurn, answerPermission, switchWorkspace, audit, hub, metrics, meetings,
+    decisions, decisionStore, memory,
     ownerCookie, ownerCsrf, ownerId: owner.id,
     secondCookie: cookieHeader(login),
     secondCsrf: (login.json() as { csrf: string }).csrf,
@@ -1139,20 +1158,31 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     const conflict = await h.instance.inject({
       method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
       headers: upgradeHeaders,
-      payload: { kind: 'decision', messageIds: [firstId, secondId], rationale: '需要结构化会议' },
+      payload: { kind: 'decision', messageIds: [firstId, secondId], rationale: '需要结构化会议', chosen: ['方案A'] },
     });
     expect(conflict.statusCode).toBe(409);
     expect((conflict.json() as { code: string }).code).toBe('CHAT_UPGRADE_IDEMPOTENCY_CONFLICT');
     expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
 
-    for (const kind of ['decision', 'execution']) {
-      const other = await h.instance.inject({
-        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
-        headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
-        payload: { kind, messageIds: [firstId], rationale: `${kind} rationale`, idempotencyKey: `upgrade-key-${kind}` },
-      });
-      expect(other.statusCode).toBe(201);
-    }
+    const decisionUpgrade = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: {
+        kind: 'decision', chosen: ['采用会议结论'], rejected: ['继续讨论'],
+        messageIds: [firstId], rationale: 'decision rationale', idempotencyKey: 'upgrade-key-decision',
+      },
+    });
+    expect(decisionUpgrade.statusCode).toBe(201);
+    expect(decisionUpgrade.json()).toMatchObject({
+      duplicate: false, upgrade: { kind: 'decision', status: 'completed' },
+    });
+    const execution = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { kind: 'execution', messageIds: [firstId], rationale: 'execution rationale', idempotencyKey: 'upgrade-key-execution' },
+    });
+    expect(execution.statusCode).toBe(201);
+    expect(execution.json()).toMatchObject({ duplicate: false, upgrade: { kind: 'execution', status: 'requested' } });
     expect(h.store.listConversationUpgrades(id)).toHaveLength(3);
 
     const auditEntries = h.audit.mock.calls.map(call => call[0] as { decision: string; detail: string });
@@ -1478,6 +1508,331 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
       meeting: { id: retryBody.meeting.id },
     });
     expect(await h.meetings.list()).toHaveLength(1);
+  });
+
+  it('writes an explicit task-group Decision into DecisionService and Memory with idempotent replay', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '选型决策群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const human = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '我们倾向方案A，先灰度' },
+    });
+    expect(human.statusCode).toBe(201);
+    const humanId = String((human.json() as { message: { id: string } }).message.id);
+    const agentMessage = h.store.appendMessage({
+      conversationId: id, role: 'agent', senderKind: 'agent', senderEmployeeId: 'agent-1',
+      content: '方案B全量上线风险更高',
+    });
+    const payload = {
+      kind: 'decision',
+      messageIds: [humanId, agentMessage.id],
+      rationale: '风险更低，先灰度',
+      chosen: ['方案A：先灰度'],
+      rejected: ['方案B：全量'],
+      idempotencyKey: 'decision-upg-1',
+    };
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const response = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json() as {
+      duplicate: boolean;
+      upgrade: {
+        id: string; conversationId: string; kind: string; actorPrincipalId: string; rationale: string;
+        messageIds: string[]; decision: { chosen: string[]; rejected: string[] }; status: string;
+        targetObjectId: string; createdAt: string;
+      };
+      decision: {
+        id: string; intent: string; domain: string; impact: string; reversibility: string;
+        status: string; auditSeq?: number;
+        proposal: Record<string, unknown>;
+        result?: { outcome: string; approver: string; comment?: string };
+      };
+    };
+    expect(body.duplicate).toBe(false);
+    expect(body.upgrade).toMatchObject({
+      conversationId: id, kind: 'decision', actorPrincipalId: h.ownerId, rationale: '风险更低，先灰度',
+      messageIds: [humanId, agentMessage.id],
+      decision: { chosen: ['方案A：先灰度'], rejected: ['方案B：全量'] },
+      status: 'completed',
+    });
+    expect(body.upgrade.targetObjectId).toMatch(/^dec_/);
+    expect(body.decision).toMatchObject({
+      id: body.upgrade.targetObjectId, intent: 'chat-decision', domain: 'chat',
+      impact: 'team', reversibility: 'reversible', status: 'decided',
+      proposal: {
+        version: 1, source: 'chat_task_group', conversationId: id, upgradeId: body.upgrade.id,
+        title: '选型决策群', chosen: ['方案A：先灰度'], rejected: ['方案B：全量'],
+        rationale: '风险更低，先灰度',
+        actor: { principalId: h.ownerId, employeeId: 'human-a', username: 'owner' },
+        sourceMessageIds: [humanId, agentMessage.id],
+        decidedAt: body.upgrade.createdAt,
+      },
+      result: { outcome: 'approved', approver: 'human-a', comment: '风险更低，先灰度' },
+    });
+    expect(typeof body.decision.auditSeq).toBe('number');
+
+    const stored = await h.decisions.get(body.decision.id);
+    expect(stored).toMatchObject({ id: body.decision.id, status: 'decided', auditSeq: body.decision.auditSeq });
+    expect(await h.decisionStore.findByIdempotencyKey(`chat-upgrade:${body.upgrade.id}`))
+      .toMatchObject({ id: body.decision.id });
+
+    const memoryState = h.memory.exportState();
+    const decisionEvents = memoryState.events.filter(event => event.eventId.startsWith(`chat-decision:${id}:`));
+    expect(decisionEvents).toHaveLength(1);
+    expect(decisionEvents[0]).toMatchObject({
+      kind: 'claim',
+      confidence: 1,
+      refs: [
+        `chat:${id}`, `chat-upgrade:${body.upgrade.id}`, `decision:${body.decision.id}`,
+        `chat-message:${humanId}`, `chat-message:${agentMessage.id}`,
+      ],
+    });
+    const memoryFacts = memoryState.facts.flatMap(([, facts]) => facts).filter(fact => fact.predicate === 'chat-decision');
+    expect(memoryFacts).toHaveLength(1);
+    expect(memoryFacts[0]).toMatchObject({
+      subject: '选型决策群', predicate: 'chat-decision', provenance: [decisionEvents[0]!.eventId],
+    });
+    expect(memoryFacts[0]!.object).toMatchObject({
+      conversationId: id, upgradeId: body.upgrade.id, decisionId: body.decision.id,
+      chosen: ['方案A：先灰度'], rejected: ['方案B：全量'], rationale: '风险更低，先灰度',
+      decidedBy: 'human-a', sourceMessageIds: [humanId, agentMessage.id],
+    });
+
+    const detailResponse = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: { cookie: h.ownerCookie },
+    });
+    expect(detailResponse.statusCode).toBe(200);
+    const detail = detailResponse.json() as {
+      conversation: { links: Array<{ kind: string; objectId: string; role: string }> };
+      upgrades: Array<{ id: string; status: string; targetObjectId?: string }>;
+    };
+    expect(detail.conversation.links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'board_card', objectId: 'b-001', role: 'primary' }),
+      expect.objectContaining({ kind: 'decision', objectId: body.decision.id, role: 'context' }),
+    ]));
+    expect(detail.upgrades).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: body.upgrade.id, status: 'completed', targetObjectId: body.decision.id }),
+    ]));
+
+    const duplicate = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(duplicate.statusCode).toBe(200);
+    expect(duplicate.json()).toMatchObject({
+      duplicate: true,
+      upgrade: { id: body.upgrade.id, status: 'completed', targetObjectId: body.decision.id },
+      decision: { id: body.decision.id, status: 'decided' },
+    });
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+    expect(h.decisionStore.list()).toHaveLength(1);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toHaveLength(1);
+    expect(h.memory.exportState().events.filter(event => event.eventId.startsWith(`chat-decision:${id}:`)))
+      .toHaveLength(1);
+    expect(h.memory.exportState().facts.flatMap(([, facts]) => facts)
+      .filter(fact => fact.predicate === 'chat-decision')).toHaveLength(1);
+    expect(h.store.listMessages(id).filter(message => message.content === '我们倾向方案A，先灰度')).toHaveLength(1);
+  });
+
+  it('rejects agent, non-owner, missing-rationale and invalid Decision upgrades without records', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '决策拒绝用例', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '需要老板拍板' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const ownerHeaders = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const base = {
+      kind: 'decision', messageIds: [messageId], rationale: '拍板', chosen: ['方案A'], rejected: ['方案B'],
+    };
+
+    const operator = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: AUTH,
+      payload: { ...base, idempotencyKey: 'decision-agent' },
+    });
+    expect(operator.statusCode).toBe(401);
+    expect((operator.json() as { code: string }).code).toBe('CHAT_AUTH_REQUIRED');
+
+    const nonOwner = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { ...base, idempotencyKey: 'decision-non-owner' },
+    });
+    expect(nonOwner.statusCode).toBe(403);
+    expect((nonOwner.json() as { code: string }).code).toBe('CHAT_TASK_GROUP_OWNER_ONLY');
+
+    const missingRationale = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { ...base, rationale: '   ', idempotencyKey: 'decision-no-rationale' },
+    });
+    expect(missingRationale.statusCode).toBe(400);
+    expect((missingRationale.json() as { code: string }).code).toBe('CHAT_UPGRADE_RATIONALE_INVALID');
+
+    const emptyChoices = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { ...base, chosen: [], rejected: [], idempotencyKey: 'decision-empty' },
+    });
+    expect(emptyChoices.statusCode).toBe(400);
+    expect((emptyChoices.json() as { code: string }).code).toBe('CHAT_UPGRADE_DECISION_INVALID');
+
+    const overlapping = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { ...base, chosen: ['方案A'], rejected: ['方案A'], idempotencyKey: 'decision-overlap' },
+    });
+    expect(overlapping.statusCode).toBe(400);
+    expect((overlapping.json() as { code: string }).code).toBe('CHAT_UPGRADE_DECISION_INVALID');
+
+    const noRationale = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { ...base, rationale: undefined, idempotencyKey: 'decision-missing-rationale' },
+    });
+    expect(noRationale.statusCode).toBe(400);
+    expect((noRationale.json() as { code: string }).code).toBe('CHAT_UPGRADE_RATIONALE_INVALID');
+
+    expect(h.store.listConversationUpgrades(id)).toEqual([]);
+    expect(h.decisionStore.list()).toEqual([]);
+    expect(h.memory.exportState().events).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toEqual([]);
+  });
+
+  it('makes Decision memory writeback failures visible without altering source messages and recovers', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '写回失败恢复群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '源消息不能被失败改写' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const payload = {
+      kind: 'decision', messageIds: [messageId], rationale: '写回失败演练',
+      chosen: ['方案A'], rejected: ['方案B'], idempotencyKey: 'decision-writeback-fail-1',
+    };
+    const beforeMessages = h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]);
+
+    const appendSpy = vi.spyOn(h.memory, 'append').mockImplementationOnce(() => {
+      throw new Error('injected memory write outage');
+    });
+    const failed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(failed.statusCode).toBe(500);
+    expect((failed.json() as { code: string }).code).toBe('CHAT_UPGRADE_DECISION_WRITEBACK_FAILED');
+    appendSpy.mockRestore();
+
+    expect(h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]))
+      .toEqual(beforeMessages);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toEqual([]);
+    expect(h.memory.exportState().events).toEqual([]);
+    const failedUpgrades = h.store.listConversationUpgrades(id);
+    expect(failedUpgrades).toHaveLength(1);
+    expect(failedUpgrades[0]).toMatchObject({
+      status: 'failed', errorCode: 'CHAT_UPGRADE_DECISION_WRITEBACK_FAILED',
+    });
+    expect(failedUpgrades[0]?.targetObjectId).toBeUndefined();
+    const failedDecision = h.decisionStore.list()[0];
+    expect(failedDecision).toMatchObject({
+      status: 'decided', idempotencyKey: `chat-upgrade:${failedUpgrades[0]!.id}`,
+    });
+
+    const retry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(retry.statusCode).toBe(200);
+    const retryBody = retry.json() as {
+      duplicate: boolean; upgrade: { id: string; status: string; targetObjectId: string };
+      decision: { id: string; status: string };
+    };
+    expect(retryBody).toMatchObject({
+      duplicate: true,
+      upgrade: { id: failedUpgrades[0]!.id, status: 'completed', targetObjectId: failedDecision!.id },
+      decision: { id: failedDecision!.id, status: 'decided' },
+    });
+    expect(h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]))
+      .toEqual(beforeMessages);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toEqual([
+      expect.objectContaining({ kind: 'decision', objectId: failedDecision!.id, role: 'context' }),
+    ]);
+    expect(h.memory.exportState().events.filter(event => event.eventId.startsWith(`chat-decision:${id}:`)))
+      .toHaveLength(1);
+    expect(h.memory.exportState().facts.flatMap(([, facts]) => facts)
+      .filter(fact => fact.predicate === 'chat-decision')).toHaveLength(1);
+
+    const again = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({
+      duplicate: true, upgrade: { status: 'completed', targetObjectId: failedDecision!.id },
+      decision: { id: failedDecision!.id, status: 'decided' },
+    });
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+    expect(h.decisionStore.list()).toHaveLength(1);
+    expect(h.memory.exportState().events.filter(event => event.eventId.startsWith(`chat-decision:${id}:`)))
+      .toHaveLength(1);
+  });
+
+  it('marks Decision creation failure visible and recovers on retry without changing chat state', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '决策创建失败群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '创建失败也不能丢源消息' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const payload = {
+      kind: 'decision', messageIds: [messageId], rationale: '创建失败演练',
+      chosen: ['方案A'], rejected: [], idempotencyKey: 'decision-create-fail-1',
+    };
+    const beforeMessages = h.store.listMessages(id).map(message => [message.id, message.content]);
+
+    const createSpy = vi.spyOn(h.decisions, 'createDecision').mockRejectedValueOnce(new Error('injected decision outage'));
+    const failed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(failed.statusCode).toBe(500);
+    expect((failed.json() as { code: string }).code).toBe('CHAT_UPGRADE_DECISION_FAILED');
+    createSpy.mockRestore();
+
+    expect(h.store.listMessages(id).map(message => [message.id, message.content])).toEqual(beforeMessages);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toEqual([]);
+    expect(h.decisionStore.list()).toEqual([]);
+    expect(h.memory.exportState().events).toEqual([]);
+    const failedUpgrades = h.store.listConversationUpgrades(id);
+    expect(failedUpgrades).toHaveLength(1);
+    expect(failedUpgrades[0]).toMatchObject({ status: 'failed', errorCode: 'CHAT_UPGRADE_DECISION_FAILED' });
+    expect(failedUpgrades[0]?.targetObjectId).toBeUndefined();
+
+    const retry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toMatchObject({
+      duplicate: true, upgrade: { id: failedUpgrades[0]!.id, status: 'completed' },
+      decision: { intent: 'chat-decision', status: 'decided' },
+    });
+    expect(h.store.listMessages(id).map(message => [message.id, message.content])).toEqual(beforeMessages);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toHaveLength(1);
+    expect(h.memory.exportState().events.filter(event => event.eventId.startsWith(`chat-decision:${id}:`)))
+      .toHaveLength(1);
   });
 
 });

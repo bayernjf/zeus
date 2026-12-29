@@ -5,7 +5,15 @@ import {
   type ChatStore,
   type ChatUpgradeSourceSnapshot,
 } from './chat-store.js';
-import { buildChatUpgradeSourceSnapshot, meetingDraftsFromChatUpgrade, meetingIdForChatUpgrade, parseChatUpgradeRequest, sameChatUpgradeRequest } from './chat-upgrades.js';
+import {
+  buildChatDecisionProposal,
+  buildChatUpgradeSourceSnapshot,
+  chatDecisionMemoryEvent,
+  meetingDraftsFromChatUpgrade,
+  meetingIdForChatUpgrade,
+  parseChatUpgradeRequest,
+  sameChatUpgradeRequest,
+} from './chat-upgrades.js';
 import { openSqlite, migrate } from '../persistence/index.js';
 import { SqliteChatStore } from '../persistence/sqlite-chat-store.js';
 
@@ -115,6 +123,102 @@ describe('CHAT-UP-01 source snapshot and idempotency comparison', () => {
     expect(sameChatUpgradeRequest(existing, { kind: 'decision', messageIds: ['msg-1', 'msg-2'], rationale: 'why' })).toBe(false);
     expect(sameChatUpgradeRequest(existing, { kind: 'meeting', messageIds: ['msg-1', 'msg-2'], rationale: 'other' })).toBe(false);
   });
+
+  it('requires explicit non-empty chosen/rejected for decision upgrades and rejects overlap', () => {
+    const base = { kind: 'decision', messageIds: ['msg-1'], rationale: '拍板', idempotencyKey: 'key-1' };
+    expect(parseChatUpgradeRequest(base)).toMatchObject({
+      ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID', message: expect.stringContaining('chosen or rejected'),
+    });
+    expect(parseChatUpgradeRequest({ ...base, chosen: '方案A' })).toMatchObject({
+      ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID',
+    });
+    expect(parseChatUpgradeRequest({ ...base, chosen: [' 方案A '], rejected: ['方案A'] })).toMatchObject({
+      ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID', message: expect.stringContaining('overlap'),
+    });
+    const valid = parseChatUpgradeRequest({
+      ...base, chosen: [' 方案A ', '方案A'], rejected: ['方案B'],
+    });
+    expect(valid).toMatchObject({
+      ok: true,
+      value: { kind: 'decision', decision: { chosen: ['方案A'], rejected: ['方案B'] } },
+    });
+    const emptyItem = parseChatUpgradeRequest({ ...base, chosen: ['方案A', '  '] });
+    expect(emptyItem).toMatchObject({ ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID' });
+    const tooMany = parseChatUpgradeRequest({
+      ...base, chosen: Array.from({ length: 21 }, (_, index) => `方案${index}`),
+    });
+    expect(tooMany).toMatchObject({ ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID' });
+  });
+
+  it('treats decision payload changes as idempotency conflicts', () => {
+    const snapshot: ChatUpgradeSourceSnapshot = {
+      version: 1, conversationId: 'cv-1', capturedAt: NOW.toISOString(), messageIds: ['msg-1'], messages: [],
+    };
+    const existing = {
+      id: 'upg-1', conversationId: 'cv-1', kind: 'decision' as const, actorPrincipalId: 'prn-owner',
+      idempotencyKey: 'key-1', rationale: 'why', messageIds: ['msg-1'], sourceSnapshot: snapshot,
+      decision: { chosen: ['A'], rejected: ['B'] },
+      status: 'requested' as const, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+    };
+    expect(sameChatUpgradeRequest(existing, {
+      kind: 'decision', messageIds: ['msg-1'], rationale: 'why', decision: { chosen: ['A'], rejected: ['B'] },
+    })).toBe(true);
+    expect(sameChatUpgradeRequest(existing, {
+      kind: 'decision', messageIds: ['msg-1'], rationale: 'why', decision: { chosen: ['A'], rejected: ['C'] },
+    })).toBe(false);
+  });
+});
+
+describe('CHAT-UP-03 Decision materialization helpers', () => {
+  it('builds an explicit proposal and deterministic memory event with provenance refs', () => {
+    const snapshot: ChatUpgradeSourceSnapshot = {
+      version: 1, conversationId: 'cv-1', capturedAt: NOW.toISOString(), messageIds: ['msg-1', 'msg-2'], messages: [],
+    };
+    const upgrade = {
+      id: 'upg-1', conversationId: 'cv-1', kind: 'decision' as const, actorPrincipalId: 'prn-owner',
+      idempotencyKey: 'key-1', rationale: '风险更低', messageIds: ['msg-1', 'msg-2'], sourceSnapshot: snapshot,
+      decision: { chosen: ['方案A'], rejected: ['方案B'] },
+      status: 'requested' as const, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+    };
+    const actor = { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' };
+    expect(buildChatDecisionProposal({ upgrade, conversationTitle: '选型讨论', actor })).toEqual({
+      version: 1,
+      source: 'chat_task_group',
+      conversationId: 'cv-1',
+      upgradeId: 'upg-1',
+      title: '选型讨论',
+      chosen: ['方案A'],
+      rejected: ['方案B'],
+      rationale: '风险更低',
+      actor,
+      sourceMessageIds: ['msg-1', 'msg-2'],
+      sourceSnapshot: snapshot,
+      decidedAt: NOW.toISOString(),
+    });
+    const event = chatDecisionMemoryEvent({
+      upgrade, decisionId: 'dec-1', conversationTitle: '选型讨论', actor,
+    });
+    expect(event).toMatchObject({
+      eventId: 'chat-decision:cv-1:upg-1:dec-1',
+      dataDomainId: 'personal',
+      runId: 'chat-upgrade-upg-1',
+      kind: 'claim',
+      refs: ['chat:cv-1', 'chat-upgrade:upg-1', 'decision:dec-1', 'chat-message:msg-1', 'chat-message:msg-2'],
+      confidence: 1,
+    });
+    expect(event.content).toMatchObject({
+      subject: '选型讨论',
+      predicate: 'chat-decision',
+      category: 'decision',
+      object: {
+        conversationId: 'cv-1', upgradeId: 'upg-1', decisionId: 'dec-1',
+        chosen: ['方案A'], rejected: ['方案B'], rationale: '风险更低',
+        decidedBy: 'human-a', actor, sourceMessageIds: ['msg-1', 'msg-2'],
+      },
+    });
+    expect(chatDecisionMemoryEvent({ upgrade, decisionId: 'dec-1', conversationTitle: '选型讨论', actor }))
+      .toEqual(event);
+  });
 });
 
 describe('CHAT-UP-02 Meeting materialization helpers', () => {
@@ -173,6 +277,7 @@ describe.each(['memory', 'sqlite'] as const)('CHAT-UP-01 upgrade ledger (%s)', (
       rationale: '决定',
       messageIds: ['msg-1'],
       sourceSnapshot: snapshot,
+      decision: { chosen: ['方案A'], rejected: ['方案B'] },
     });
     expect(upgrade).toMatchObject({
       conversationId: conversation.id,
@@ -181,6 +286,7 @@ describe.each(['memory', 'sqlite'] as const)('CHAT-UP-01 upgrade ledger (%s)', (
       idempotencyKey: 'key-1',
       rationale: '决定',
       messageIds: ['msg-1'],
+      decision: { chosen: ['方案A'], rejected: ['方案B'] },
       status: 'requested',
     });
     expect(store.getConversationUpgradeByKey(conversation.id, 'key-1')).toEqual(upgrade);
