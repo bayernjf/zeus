@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
@@ -14,6 +17,7 @@ import { ChatQueueFullError, type ChatTurnService } from '../src/core/org/chat-t
 import { ChatLatencyRecorder } from '../src/core/org/chat-metrics.js';
 import { ChatTurnEventHub } from '../src/core/org/chat-stream.js';
 import type { Employee, EmployeeStatus } from '../src/core/org/roster.js';
+import { MeetingStore } from '../src/meeting/store.js';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -43,11 +47,13 @@ function cookieHeader(res: { headers: Record<string, unknown> }): string {
 
 let app: FastifyInstance | undefined;
 let db: DatabaseSync | undefined;
+const tempDirs: string[] = [];
 afterEach(async () => {
   await app?.close();
   app = undefined;
   db?.close();
   db = undefined;
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
@@ -111,12 +117,16 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   const audit = vi.fn();
   const hub = new ChatTurnEventHub();
   const metrics = new ChatLatencyRecorder();
+  const meetingDir = mkdtempSync(join(tmpdir(), 'zeus-chat-upgrade-meeting-'));
+  tempDirs.push(meetingDir);
+  const meetings = new MeetingStore(meetingDir);
   const chat: ChatDeps = {
     store,
     identity,
     audit,
     hub,
     metrics,
+    meetings,
     employees: () => employees,
     runtimes: () => ['doubao'],
     resolveTaskAnchor: (kind, objectId) => anchors.get(`${kind}:${objectId}`),
@@ -124,7 +134,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   };
   app = await createHttpServer({
     registry: new ExecutorRegistry(), signer: new Ed25519MemorySigner('zeus-rsk-test'),
-    internalToken: TOKEN, chat, now: () => NOW,
+    internalToken: TOKEN, chat, meetingsStore: meetings, now: () => NOW,
   });
   const bootstrap = await app.inject({
     method: 'POST', url: '/api/v1/chat/auth/bootstrap',
@@ -159,7 +169,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   });
   expect(login.statusCode).toBe(200);
   return {
-    instance: app, store, identity, startTurn, hasRunningTurn, cancelTurn, retryTurn, answerPermission, switchWorkspace, audit, hub, metrics,
+    instance: app, store, identity, startTurn, hasRunningTurn, cancelTurn, retryTurn, answerPermission, switchWorkspace, audit, hub, metrics, meetings,
     ownerCookie, ownerCsrf, ownerId: owner.id,
     secondCookie: cookieHeader(login),
     secondCsrf: (login.json() as { csrf: string }).csrf,
@@ -1084,15 +1094,22 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
       duplicate: boolean;
       upgrade: {
         id: string; conversationId: string; kind: string; actorPrincipalId: string; idempotencyKey: string;
-        rationale: string; messageIds: string[]; status: string; sourceSnapshot: Record<string, unknown>;
+        rationale: string; messageIds: string[]; status: string; targetObjectId?: string;
+        sourceSnapshot: Record<string, unknown>;
       };
+      meeting: Record<string, unknown>;
     };
     expect(body.duplicate).toBe(false);
     expect(body.upgrade).toMatchObject({
       conversationId: id, kind: 'meeting', actorPrincipalId: h.ownerId, idempotencyKey: 'upgrade-key-1',
-      rationale: '需要结构化会议', messageIds: [firstId, secondId], status: 'requested',
+      rationale: '需要结构化会议', messageIds: [firstId, secondId], status: 'completed',
     });
     expect(body.upgrade.id).toMatch(/^upg_/);
+    expect(body.upgrade.targetObjectId).toMatch(/^mtg-/);
+    expect(body.meeting).toMatchObject({
+      id: body.upgrade.targetObjectId, topic: 'M2 任务群', status: 'proposing', round: 1, maxRounds: 2,
+    });
+    expect((body.meeting.utterances as unknown[])).toHaveLength(2);
     expect(body.upgrade.sourceSnapshot).toMatchObject({
       version: 1, conversationId: id, capturedAt: NOW.toISOString(),
       messageIds: [firstId, secondId], anchor: { kind: 'board_card', objectId: 'b-001' },
@@ -1113,7 +1130,10 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
       payload: { kind: 'meeting', messageIds: [firstId, secondId], rationale: '需要结构化会议', idempotencyKey: 'upgrade-key-1' },
     });
     expect(duplicate.statusCode).toBe(200);
-    expect(duplicate.json()).toMatchObject({ duplicate: true, upgrade: { id: body.upgrade.id } });
+    expect(duplicate.json()).toMatchObject({
+      duplicate: true, upgrade: { id: body.upgrade.id, status: 'completed', targetObjectId: body.upgrade.targetObjectId },
+      meeting: { id: body.upgrade.targetObjectId },
+    });
     expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
 
     const conflict = await h.instance.inject({
@@ -1270,6 +1290,194 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     expect(duplicate.statusCode).toBe(200);
     expect(duplicate.json()).toMatchObject({ duplicate: true, upgrade: { id: upgradeId } });
     expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+  });
+
+  it('upgrades selected chat messages into a Meeting with bidirectional source links and protocol guards', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '发布方案讨论群' }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const human = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '我们需要决定发布方案' },
+    });
+    expect(human.statusCode).toBe(201);
+    const humanId = String((human.json() as { message: { id: string } }).message.id);
+    const agentMessage = h.store.appendMessage({
+      conversationId: id, role: 'agent', senderKind: 'agent', senderEmployeeId: 'agent-1', content: '建议先灰度发布',
+    });
+
+    const upgrade = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: {
+        kind: 'meeting', messageIds: [humanId, agentMessage.id], rationale: '形成会议纪要',
+        idempotencyKey: 'meeting-upg-1',
+      },
+    });
+    expect(upgrade.statusCode).toBe(201);
+    const body = upgrade.json() as {
+      upgrade: { id: string; status: string; targetObjectId: string; messageIds: string[] };
+      meeting: {
+        id: string; topic: string; status: string; round: number; maxRounds: number;
+        utterances: Array<{ speakerId: string; kind: string; claims: Array<{ id: string; text: string; evidence: Array<{ kind: string; ref: string; note: string }> }> }>;
+      };
+    };
+    expect(body.upgrade.status).toBe('completed');
+    expect(body.upgrade.targetObjectId).toMatch(/^mtg-/);
+    expect(body.meeting).toMatchObject({
+      id: body.upgrade.targetObjectId, topic: '发布方案讨论群', status: 'proposing', round: 1, maxRounds: 2,
+    });
+    expect(body.meeting.utterances).toHaveLength(2);
+    expect(body.meeting.utterances[0]).toMatchObject({ speakerId: 'human-a', kind: 'human' });
+    expect(body.meeting.utterances[0]!.claims[0]!.text).toBe('我们需要决定发布方案');
+    expect(body.meeting.utterances[0]!.claims[0]!.evidence[0]).toMatchObject({
+      kind: 'reference', ref: `chat:${id}:message:${humanId}`,
+    });
+    expect(body.meeting.utterances[1]).toMatchObject({ speakerId: 'agent-1', kind: 'agent' });
+    expect(body.meeting.utterances[1]!.claims[0]!.evidence[0]).toMatchObject({
+      kind: 'reference', ref: `chat:${id}:message:${agentMessage.id}`,
+    });
+
+    const conversationDetail = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: { cookie: h.ownerCookie },
+    });
+    expect(conversationDetail.statusCode).toBe(200);
+    const detail = conversationDetail.json() as {
+      conversation: { links: Array<{ kind: string; objectId: string; role: string }> };
+      upgrades: Array<{ id: string; status: string; targetObjectId?: string; messageIds: string[] }>;
+    };
+    expect(detail.conversation.links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'board_card', objectId: 'b-001', role: 'primary' }),
+      expect.objectContaining({ kind: 'meeting', objectId: body.meeting.id, role: 'context' }),
+    ]));
+    expect(detail.upgrades).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: body.upgrade.id, status: 'completed', targetObjectId: body.meeting.id,
+        messageIds: [humanId, agentMessage.id],
+      }),
+    ]));
+
+    const agentAttempt = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: AUTH,
+      payload: {
+        kind: 'meeting', messageIds: [humanId], rationale: 'agent token attempt', idempotencyKey: 'meeting-agent-1',
+      },
+    });
+    expect(agentAttempt.statusCode).toBe(401);
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+    expect(await h.meetings.list()).toHaveLength(1);
+
+    const stored = await h.meetings.load(body.meeting.id);
+    expect(stored.id).toBe(body.meeting.id);
+    const meetingApi = await h.instance.inject({
+      method: 'GET', url: `/api/v1/meetings/${body.meeting.id}`, headers: AUTH,
+    });
+    expect(meetingApi.statusCode).toBe(200);
+    expect(meetingApi.json()).toMatchObject({ id: body.meeting.id, status: 'proposing', round: 1, maxRounds: 2 });
+
+    const claimId = body.meeting.utterances[0]!.claims[0]!.id;
+    const prematureDecision = await h.instance.inject({
+      method: 'POST', url: `/api/v1/meetings/${body.meeting.id}/decision`, headers: AUTH,
+      payload: { by: 'owner', chosenClaimIds: [claimId], rationale: '提前决策' },
+    });
+    expect(prematureDecision.statusCode).toBe(409);
+    expect((prematureDecision.json() as { code: string }).code).toBe('invalid-state');
+
+    const advanceOne = await h.instance.inject({
+      method: 'POST', url: `/api/v1/meetings/${body.meeting.id}/advance`, headers: AUTH,
+    });
+    expect(advanceOne.statusCode).toBe(200);
+    expect(advanceOne.json()).toMatchObject({ status: 'challenging', round: 2 });
+    const challenge = await h.instance.inject({
+      method: 'POST', url: `/api/v1/meetings/${body.meeting.id}/utterances`, headers: AUTH,
+      payload: {
+        speakerId: 'agent-1', kind: 'agent', stance: 'challenge', rebuts: [claimId],
+        claims: [{
+          text: '灰度发布需要回滚预案',
+          evidence: [{ kind: 'observation', ref: `chat:${id}:message:${agentMessage.id}`, note: '风险补充' }],
+        }],
+      },
+    });
+    expect(challenge.statusCode).toBe(201);
+    const advanceTwo = await h.instance.inject({
+      method: 'POST', url: `/api/v1/meetings/${body.meeting.id}/advance`, headers: AUTH,
+    });
+    expect(advanceTwo.statusCode).toBe(200);
+    expect(advanceTwo.json()).toMatchObject({ status: 'converging', round: 2 });
+    const decided = await h.instance.inject({
+      method: 'POST', url: `/api/v1/meetings/${body.meeting.id}/decision`, headers: AUTH,
+      payload: { by: 'owner', chosenClaimIds: [claimId], rationale: '按讨论结论推进' },
+    });
+    expect(decided.statusCode).toBe(201);
+    expect(decided.json()).toMatchObject({ status: 'decided' });
+  });
+
+  it('fails meeting materialization without polluting chat and retries with the same idempotency key', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '失败恢复群' }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '来源消息不能丢' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const payload = {
+      kind: 'meeting', messageIds: [messageId], rationale: '会议创建失败演练', idempotencyKey: 'meeting-fail-1',
+    };
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+
+    const spy = vi.spyOn(h.meetings, 'save');
+    spy.mockRejectedValueOnce(new Error('injected meeting disk full'));
+    const failed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(failed.statusCode).toBe(500);
+    expect((failed.json() as { code: string }).code).toBe('CHAT_UPGRADE_MEETING_FAILED');
+    expect(h.store.listMessages(id)).toHaveLength(1);
+    expect(h.store.listConversationLinks(id)).toEqual([
+      expect.objectContaining({ kind: 'board_card', objectId: 'b-001', role: 'primary' }),
+    ]);
+    expect(await h.meetings.list()).toEqual([]);
+    const failedUpgrades = h.store.listConversationUpgrades(id);
+    expect(failedUpgrades).toHaveLength(1);
+    expect(failedUpgrades[0]).toMatchObject({ status: 'failed', errorCode: 'CHAT_UPGRADE_MEETING_FAILED' });
+    expect(failedUpgrades[0]?.targetObjectId).toBeUndefined();
+    spy.mockRestore();
+
+    const retry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(retry.statusCode).toBe(200);
+    const retryBody = retry.json() as {
+      duplicate: boolean; upgrade: { id: string; status: string; targetObjectId: string }; meeting: { id: string };
+    };
+    expect(retryBody).toMatchObject({
+      duplicate: true,
+      upgrade: { id: failedUpgrades[0]!.id, status: 'completed' },
+      meeting: { id: retryBody.upgrade.targetObjectId },
+    });
+    expect(retryBody.meeting.id).toBe(retryBody.upgrade.targetObjectId);
+    expect(h.store.listMessages(id)).toHaveLength(1);
+    expect(h.store.listConversationLinks(id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'meeting', objectId: retryBody.meeting.id, role: 'context' }),
+    ]));
+    expect(await h.meetings.list()).toHaveLength(1);
+
+    const again = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload,
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({
+      duplicate: true, upgrade: { id: retryBody.upgrade.id, targetObjectId: retryBody.meeting.id },
+      meeting: { id: retryBody.meeting.id },
+    });
+    expect(await h.meetings.list()).toHaveLength(1);
   });
 
 });
