@@ -36,7 +36,7 @@ import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, get
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import { answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute } from './chat-v1.js';
+import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { chatCsrfValid, chatSessionFromRequest, createChatAuthRoutes } from './chat-auth-routes.js';
 
@@ -1377,6 +1377,12 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         deleteChatConversationRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/messages', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         postChatMessageRoute(chat, request, reply));
+      app.get('/api/v1/chat/conversations/:id/members', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        listChatTaskGroupMembersRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations/:id/members', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        addChatTaskGroupMemberRoute(chat, request, reply));
+      app.patch('/api/v1/chat/conversations/:id/members/:employeeId', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        updateChatTaskGroupMemberRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations/:id/read', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
         markChatReadRoute(chat, request, reply));
       // T0-M10c: switch a conversation's workspace (idle only; repos from

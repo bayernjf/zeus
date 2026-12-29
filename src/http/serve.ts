@@ -1293,6 +1293,28 @@ async function main(): Promise<void> {
         runsRoot: chatRunsRoot,
         workspaceAllowedRepos: () => allowedReposFromEnv(),
         workspaceRepoStatus: chatWorkspaceRepoStatus,
+        resolveTaskAnchor: (kind, objectId) => {
+          if (kind === 'board_card') {
+            const card = boardService?.list().find(task => task.id === objectId);
+            if (!card) return undefined;
+            return {
+              kind,
+              objectId: card.id,
+              title: card.title,
+              status: card.status,
+              organizationId: card.organizationId ?? '',
+            };
+          }
+          const task = orgService?.listTasks().find(item => item.id === objectId);
+          if (!task) return undefined;
+          return {
+            kind,
+            objectId: task.id,
+            title: task.title,
+            status: task.status,
+            organizationId: task.organizationId,
+          };
+        },
         turnService,
         hub: chatHub,
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),

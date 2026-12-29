@@ -7,12 +7,27 @@ export type ChatAuditAction = Extract<AuditDecision,
   | 'chat-employee-bound'
   | 'chat-employee-unbound'
   | 'chat-human-message-sent'
-  | 'chat-human-message-read'>;
+  | 'chat-human-message-read'
+  | 'chat-task-group-created'
+  | 'chat-task-group-member-added'
+  | 'chat-task-group-member-updated'
+  | 'chat-task-group-policy-updated'>;
 
 export function auditChat(
   sink: AuditSink | undefined,
   action: ChatAuditAction,
-  ids: { actorPrincipalId?: string; principalId?: string; employeeId?: string; conversationId?: string; messageId?: string },
+  ids: {
+    actorPrincipalId?: string;
+    principalId?: string;
+    employeeId?: string;
+    conversationId?: string;
+    messageId?: string;
+    anchorKind?: string;
+    objectId?: string;
+    role?: string;
+    state?: string;
+    policy?: string;
+  },
 ): void {
   if (!sink) return;
   sink({

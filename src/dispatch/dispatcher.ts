@@ -222,6 +222,10 @@ export const AUDIT_DECISIONS = [
   'chat-employee-unbound',
   'chat-human-message-sent',
   'chat-human-message-read',
+  'chat-task-group-created',
+  'chat-task-group-member-added',
+  'chat-task-group-member-updated',
+  'chat-task-group-policy-updated',
 ] as const;
 
 export type AuditDecision = (typeof AUDIT_DECISIONS)[number];

@@ -65,6 +65,10 @@ const AUDIT_TOKEN: Record<string, SemanticColor> = {
   'chat-employee-unbound': 'warning',
   'chat-human-message-sent': 'info',
   'chat-human-message-read': 'info',
+  'chat-task-group-created': 'info',
+  'chat-task-group-member-added': 'info',
+  'chat-task-group-member-updated': 'info',
+  'chat-task-group-policy-updated': 'warning',
   // The lifecycle counterpart of `dispatched`: a branch ending on purpose.
   'cancel-requested': 'accent',
   'dispatch-failed': 'danger',
