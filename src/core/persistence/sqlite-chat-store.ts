@@ -92,6 +92,8 @@ function rowToTurn(row: Row): ChatTurn {
     ...(optionalText(row.client_request_id) ? { clientRequestId: unknownText(row.client_request_id) } : {}),
     ...(optionalText(row.trigger_message_id) ? { triggerMessageId: unknownText(row.trigger_message_id) } : {}),
     ...(optionalText(row.trigger_policy) ? { triggerPolicy: unknownText(row.trigger_policy) as ChatTurn['triggerPolicy'] } : {}),
+    ...(optionalText(row.projection_version) ? { projectionVersion: unknownText(row.projection_version) } : {}),
+    ...(optionalText(row.projection_json) ? { projectionJson: unknownText(row.projection_json) } : {}),
     ...(optionalText(row.started_at) ? { startedAt: unknownText(row.started_at) } : {}),
     ...(optionalText(row.ended_at) ? { endedAt: unknownText(row.ended_at) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
@@ -569,15 +571,17 @@ export class SqliteChatStore implements ChatStore {
       ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
       ...(input.triggerMessageId !== undefined ? { triggerMessageId: input.triggerMessageId } : {}),
       ...(input.triggerPolicy !== undefined ? { triggerPolicy: input.triggerPolicy } : {}),
+      ...(input.projectionVersion !== undefined ? { projectionVersion: input.projectionVersion } : {}),
+      ...(input.projectionJson !== undefined ? { projectionJson: input.projectionJson } : {}),
       ...(input.skillIdsJson !== undefined ? { skillIdsJson: input.skillIdsJson } : {}),
     };
     this.db
       .prepare(
         `INSERT INTO chat_turns (
           id, conversation_id, employee_id, requested_runtime, runtime, status, attempt_count,
-          current_attempt_id, client_request_id, trigger_message_id, trigger_policy, started_at, ended_at, duration_ms,
-          failure_kind, cancel_requested, skill_ids_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          current_attempt_id, client_request_id, trigger_message_id, trigger_policy, projection_version,
+          projection_json, started_at, ended_at, duration_ms, failure_kind, cancel_requested, skill_ids_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         turn.id,
@@ -591,6 +595,8 @@ export class SqliteChatStore implements ChatStore {
         turn.clientRequestId ?? null,
         turn.triggerMessageId ?? null,
         turn.triggerPolicy ?? null,
+        turn.projectionVersion ?? null,
+        turn.projectionJson ?? null,
         turn.startedAt ?? null,
         turn.endedAt ?? null,
         turn.durationMs ?? null,
@@ -633,13 +639,16 @@ export class SqliteChatStore implements ChatStore {
       ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt ?? undefined } : {}),
       ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs ?? undefined } : {}),
       ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind ?? undefined } : {}),
+      ...(patch.projectionVersion !== undefined ? { projectionVersion: patch.projectionVersion } : {}),
+      ...(patch.projectionJson !== undefined ? { projectionJson: patch.projectionJson } : {}),
       ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
     };
     this.db
       .prepare(
         `UPDATE chat_turns
          SET status = ?, runtime = ?, attempt_count = ?, current_attempt_id = ?, started_at = ?,
-             ended_at = ?, duration_ms = ?, failure_kind = ?, cancel_requested = ?
+             ended_at = ?, duration_ms = ?, failure_kind = ?, projection_version = ?, projection_json = ?,
+             cancel_requested = ?
          WHERE id = ?`,
       )
       .run(
@@ -651,6 +660,8 @@ export class SqliteChatStore implements ChatStore {
         next.endedAt ?? null,
         next.durationMs ?? null,
         next.failureKind ?? null,
+        next.projectionVersion ?? null,
+        next.projectionJson ?? null,
         next.cancelRequested ? 1 : 0,
         id,
       );

@@ -61,6 +61,7 @@ export const MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM = '0046_chat_identity_human_d
 export const MIGRATION_0047_CHAT_TASK_GROUP = '0047_chat_task_group';
 export const MIGRATION_0048_CHAT_REPLY_MENTIONS = '0048_chat_reply_mentions';
 export const MIGRATION_0049_CHAT_TURN_TRIGGER = '0049_chat_turn_trigger';
+export const MIGRATION_0050_CHAT_TURN_PROJECTION = '0050_chat_turn_projection';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1351,6 +1352,16 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       if (!hasTurns) return;
       addColumnIfMissing(db, 'chat_turns', 'trigger_message_id', 'TEXT');
       addColumnIfMissing(db, 'chat_turns', 'trigger_policy', 'TEXT');
+    },
+  },
+  {
+    // Chat V2 M2 CHAT-TG-05: persist context projection version + audit manifest per turn.
+    id: MIGRATION_0050_CHAT_TURN_PROJECTION,
+    up: (db) => {
+      const hasTurns = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_turns'").get());
+      if (!hasTurns) return;
+      addColumnIfMissing(db, 'chat_turns', 'projection_version', 'TEXT');
+      addColumnIfMissing(db, 'chat_turns', 'projection_json', 'TEXT');
     },
   },
 ];
