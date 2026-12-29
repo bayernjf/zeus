@@ -1052,4 +1052,224 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     expect(snapshot.search).toMatchObject({ count: 2 });
     expect(snapshot.upgrades).toEqual({ enabled: false, successRate: null });
   });
+  it('creates structured upgrade requests idempotently with source snapshot and audit', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const first = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '第一段讨论', clientMessageId: 'upgrade-src-1' },
+    });
+    expect(first.statusCode).toBe(201);
+    const firstId = String((first.json() as { message: { id: string } }).message.id);
+    const second = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '第二段讨论', replyToMessageId: firstId, clientMessageId: 'upgrade-src-2' },
+    });
+    expect(second.statusCode).toBe(201);
+    const secondId = String((second.json() as { message: { id: string } }).message.id);
+
+    const upgradeHeaders = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf, 'idempotency-key': 'upgrade-key-1' };
+    const createdUpgrade = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: upgradeHeaders,
+      payload: { kind: 'meeting', messageIds: [secondId, firstId], rationale: '  需要结构化会议  ' },
+    });
+    expect(createdUpgrade.statusCode).toBe(201);
+    const body = createdUpgrade.json() as {
+      duplicate: boolean;
+      upgrade: {
+        id: string; conversationId: string; kind: string; actorPrincipalId: string; idempotencyKey: string;
+        rationale: string; messageIds: string[]; status: string; sourceSnapshot: Record<string, unknown>;
+      };
+    };
+    expect(body.duplicate).toBe(false);
+    expect(body.upgrade).toMatchObject({
+      conversationId: id, kind: 'meeting', actorPrincipalId: h.ownerId, idempotencyKey: 'upgrade-key-1',
+      rationale: '需要结构化会议', messageIds: [firstId, secondId], status: 'requested',
+    });
+    expect(body.upgrade.id).toMatch(/^upg_/);
+    expect(body.upgrade.sourceSnapshot).toMatchObject({
+      version: 1, conversationId: id, capturedAt: NOW.toISOString(),
+      messageIds: [firstId, secondId], anchor: { kind: 'board_card', objectId: 'b-001' },
+    });
+    const snapMessages = body.upgrade.sourceSnapshot.messages as Array<Record<string, unknown>>;
+    expect(snapMessages).toHaveLength(2);
+    expect(snapMessages[0]).toMatchObject({
+      id: firstId, seq: 1, role: 'user', senderKind: 'human', senderPrincipalId: h.ownerId,
+      senderEmployeeId: 'human-a', content: '第一段讨论',
+    });
+    expect(snapMessages[1]).toMatchObject({
+      id: secondId, seq: 2, role: 'user', senderKind: 'human', replyToMessageId: firstId, content: '第二段讨论',
+    });
+
+    const duplicate = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { kind: 'meeting', messageIds: [firstId, secondId], rationale: '需要结构化会议', idempotencyKey: 'upgrade-key-1' },
+    });
+    expect(duplicate.statusCode).toBe(200);
+    expect(duplicate.json()).toMatchObject({ duplicate: true, upgrade: { id: body.upgrade.id } });
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+
+    const conflict = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: upgradeHeaders,
+      payload: { kind: 'decision', messageIds: [firstId, secondId], rationale: '需要结构化会议' },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect((conflict.json() as { code: string }).code).toBe('CHAT_UPGRADE_IDEMPOTENCY_CONFLICT');
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+
+    for (const kind of ['decision', 'execution']) {
+      const other = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+        headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+        payload: { kind, messageIds: [firstId], rationale: `${kind} rationale`, idempotencyKey: `upgrade-key-${kind}` },
+      });
+      expect(other.statusCode).toBe(201);
+    }
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(3);
+
+    const auditEntries = h.audit.mock.calls.map(call => call[0] as { decision: string; detail: string });
+    const upgradeAudit = auditEntries.find(entry => entry.decision === 'chat-upgrade-created');
+    expect(upgradeAudit).toBeTruthy();
+    expect(JSON.parse(upgradeAudit!.detail)).toMatchObject({
+      actorPrincipalId: h.ownerId, conversationId: id, upgradeId: body.upgrade.id,
+      upgradeKind: 'meeting', sourceMessageIds: [firstId, secondId],
+    });
+    expect(upgradeAudit!.detail).not.toContain('需要结构化会议');
+    expect(upgradeAudit!.detail).not.toContain('第一段讨论');
+  });
+
+  it('rejects empty, cross-conversation, missing and unauthorized upgrade sources without records', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const secondGroup = await createGroup(h, {
+      kind: 'task_group', organizationId: 'org-1',
+      anchor: { kind: 'org_task', objectId: 'task-1' }, participantEmployeeIds: ['agent-1'],
+    });
+    expect(secondGroup.statusCode).toBe(201);
+    const secondId = String((secondGroup.json() as { conversation: { id: string } }).conversation.id);
+
+    const localMessage = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '本群消息' },
+    });
+    expect(localMessage.statusCode).toBe(201);
+    const localMessageId = String((localMessage.json() as { message: { id: string } }).message.id);
+    const foreignMessage = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${secondId}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '另一个群消息' },
+    });
+    expect(foreignMessage.statusCode).toBe(201);
+    const foreignMessageId = String((foreignMessage.json() as { message: { id: string } }).message.id);
+
+    const ownerHeaders = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const empty = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { kind: 'meeting', messageIds: [], rationale: '空来源', idempotencyKey: 'bad-empty' },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect((empty.json() as { code: string }).code).toBe('CHAT_UPGRADE_SOURCE_INVALID');
+
+    const crossConversation = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { kind: 'meeting', messageIds: [localMessageId, foreignMessageId], rationale: '跨会话', idempotencyKey: 'bad-cross' },
+    });
+    expect(crossConversation.statusCode).toBe(400);
+    expect((crossConversation.json() as { code: string }).code).toBe('CHAT_UPGRADE_SOURCE_INVALID');
+
+    const missing = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { kind: 'meeting', messageIds: ['msg_missing'], rationale: '缺消息', idempotencyKey: 'bad-missing' },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect((missing.json() as { code: string }).code).toBe('CHAT_UPGRADE_SOURCE_INVALID');
+
+    const badKind = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { kind: 'auto', messageIds: [localMessageId], rationale: 'kind', idempotencyKey: 'bad-kind' },
+    });
+    expect(badKind.statusCode).toBe(400);
+    expect((badKind.json() as { code: string }).code).toBe('CHAT_UPGRADE_KIND_INVALID');
+
+    const badRationale = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { kind: 'meeting', messageIds: [localMessageId], rationale: '  ', idempotencyKey: 'bad-rationale' },
+    });
+    expect(badRationale.statusCode).toBe(400);
+    expect((badRationale.json() as { code: string }).code).toBe('CHAT_UPGRADE_RATIONALE_INVALID');
+
+    const badKey = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: ownerHeaders,
+      payload: { kind: 'meeting', messageIds: [localMessageId], rationale: 'no key' },
+    });
+    expect(badKey.statusCode).toBe(400);
+    expect((badKey.json() as { code: string }).code).toBe('CHAT_UPGRADE_IDEMPOTENCY_INVALID');
+
+    const nonOwner = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { kind: 'meeting', messageIds: [localMessageId], rationale: '参与者发起', idempotencyKey: 'bad-role' },
+    });
+    expect(nonOwner.statusCode).toBe(403);
+    expect((nonOwner.json() as { code: string }).code).toBe('CHAT_TASK_GROUP_OWNER_ONLY');
+
+    const operator = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers: AUTH,
+      payload: { kind: 'meeting', messageIds: [localMessageId], rationale: '自动化发起', idempotencyKey: 'bad-operator' },
+    });
+    expect(operator.statusCode).toBe(401);
+    expect(h.store.listConversationUpgrades(id)).toEqual([]);
+  });
+
+  it('recovers from a transient upgrade persistence failure without a partial record', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '故障恢复来源' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+
+    const spy = vi.spyOn(h.store, 'createConversationUpgrade');
+    spy.mockImplementationOnce(() => { throw new Error('injected upgrade storage outage'); });
+    const payload = { kind: 'meeting', messageIds: [messageId], rationale: '故障恢复', idempotencyKey: 'upgrade-retry-1' };
+    const first = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf }, payload,
+    });
+    expect(first.statusCode).toBe(500);
+    expect((first.json() as { code: string }).code).toBe('CHAT_UPGRADE_FAILED');
+    expect(h.store.listConversationUpgrades(id)).toEqual([]);
+    spy.mockRestore();
+
+    const retry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf }, payload,
+    });
+    expect(retry.statusCode).toBe(201);
+    const upgradeId = String((retry.json() as { upgrade: { id: string } }).upgrade.id);
+    const duplicate = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf }, payload,
+    });
+    expect(duplicate.statusCode).toBe(200);
+    expect(duplicate.json()).toMatchObject({ duplicate: true, upgrade: { id: upgradeId } });
+    expect(h.store.listConversationUpgrades(id)).toHaveLength(1);
+  });
+
 });
