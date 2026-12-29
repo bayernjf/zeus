@@ -1,0 +1,426 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { createHttpServer } from '../src/http/server.js';
+import { ExecutorRegistry } from '../src/registry/registry.js';
+import { Ed25519MemorySigner } from '../src/registry/signing.js';
+import { MemoryChatStore, type ChatTaskAnchor } from '../src/core/org/chat-store.js';
+import { MemoryChatIdentityStore } from '../src/core/org/chat-identity-store.js';
+import { SqliteChatStore } from '../src/core/persistence/sqlite-chat-store.js';
+import { SqliteChatIdentityStore } from '../src/core/org/chat-identity-store.js';
+import { openSqlite, migrate } from '../src/core/persistence/index.js';
+import type { DatabaseSync } from 'node:sqlite';
+import type { ChatDeps } from '../src/http/chat-v1.js';
+import type { ChatTurnService } from '../src/core/org/chat-turn-service.js';
+import type { Employee, EmployeeStatus } from '../src/core/org/roster.js';
+
+const TOKEN = 'operator-secret';
+const AUTH = { authorization: `Bearer ${TOKEN}` };
+const NOW = new Date('2026-12-29T08:00:00.000Z');
+
+function employee(id: string, type: 'agent' | 'human', organizationId = 'org-1', status: EmployeeStatus = 'active'): Employee {
+  return {
+    format: 'zeus-employee', version: 1, id, organizationId, staffId: id,
+    name: id, nameNorm: id, type, status,
+    profile: type === 'agent' ? { runtimeId: 'doubao', skills: [] } : { role: '同事', skills: [] },
+    createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+  };
+}
+
+function cookieHeader(res: { headers: Record<string, unknown> }): string {
+  const raw = res.headers['set-cookie'];
+  const values = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+  return values.map(value => value.split(';')[0]).join('; ');
+}
+
+let app: FastifyInstance | undefined;
+let db: DatabaseSync | undefined;
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  db?.close();
+  db = undefined;
+});
+
+async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
+  const store = storeKind === 'sqlite'
+    ? (() => {
+        db = openSqlite(':memory:');
+        migrate(db);
+        return new SqliteChatStore(db, () => NOW);
+      })()
+    : new MemoryChatStore(() => NOW);
+  const identity = storeKind === 'sqlite'
+    ? new SqliteChatIdentityStore(db!, () => NOW)
+    : new MemoryChatIdentityStore(() => NOW, messageId => {
+        const message = store.getMessage(messageId);
+        return message ? { conversationId: message.conversationId, seq: message.seq ?? 0 } : undefined;
+      });
+  const employees = [
+    employee('human-a', 'human'),
+    employee('human-b', 'human'),
+    employee('human-unbound', 'human'),
+    employee('human-disabled', 'human', 'org-1', 'disabled'),
+    employee('agent-1', 'agent'),
+    employee('agent-2', 'agent'),
+    employee('agent-disabled', 'agent', 'org-1', 'disabled'),
+    employee('agent-org2', 'agent', 'org-2'),
+    employee('human-org2', 'human', 'org-2'),
+  ];
+  const anchors = new Map<string, ChatTaskAnchor>([
+    ['board_card:b-001', { kind: 'board_card', objectId: 'b-001', title: '实现 M2', status: 'in_progress', organizationId: 'org-1' }],
+    ['board_card:b-org2', { kind: 'board_card', objectId: 'b-org2', title: '外组织卡', status: 'todo', organizationId: 'org-2' }],
+    ['org_task:task-1', { kind: 'org_task', objectId: 'task-1', title: '组织任务', status: 'running', organizationId: 'org-1' }],
+  ]);
+  const startTurn = vi.fn();
+  const hasRunningTurn = vi.fn(() => false);
+  const chat: ChatDeps = {
+    store,
+    identity,
+    employees: () => employees,
+    runtimes: () => ['doubao'],
+    resolveTaskAnchor: (kind, objectId) => anchors.get(`${kind}:${objectId}`),
+    turnService: { startTurn, hasRunningTurn } as unknown as ChatTurnService,
+  };
+  app = await createHttpServer({
+    registry: new ExecutorRegistry(), signer: new Ed25519MemorySigner('zeus-rsk-test'),
+    internalToken: TOKEN, chat, now: () => NOW,
+  });
+  const bootstrap = await app.inject({
+    method: 'POST', url: '/api/v1/chat/auth/bootstrap',
+    payload: { username: 'owner', password: 'password123' },
+  });
+  expect(bootstrap.statusCode).toBe(201);
+  const owner = (bootstrap.json() as { principal: { id: string }; csrf: string }).principal;
+  const ownerCookie = cookieHeader(bootstrap);
+  const ownerCsrf = (bootstrap.json() as { csrf: string }).csrf;
+  const bindOwner = await app.inject({
+    method: 'POST', url: '/api/v1/chat/principal-employees',
+    headers: { cookie: ownerCookie, 'x-zeus-csrf': ownerCsrf },
+    payload: { employeeId: 'human-a' },
+  });
+  expect(bindOwner.statusCode).toBe(201);
+  const createdSecond = await app.inject({
+    method: 'POST', url: '/api/v1/chat/principals',
+    headers: { cookie: ownerCookie, 'x-zeus-csrf': ownerCsrf },
+    payload: { username: 'second', password: 'password123' },
+  });
+  expect(createdSecond.statusCode).toBe(201);
+  const second = (createdSecond.json() as { principal: { id: string } }).principal;
+  const boundSecond = await app.inject({
+    method: 'POST', url: '/api/v1/chat/principal-employees',
+    headers: { cookie: ownerCookie, 'x-zeus-csrf': ownerCsrf },
+    payload: { employeeId: 'human-b', principalId: second.id },
+  });
+  expect(boundSecond.statusCode).toBe(201);
+  const login = await app.inject({
+    method: 'POST', url: '/api/v1/chat/auth/login',
+    payload: { username: 'second', password: 'password123' },
+  });
+  expect(login.statusCode).toBe(200);
+  return {
+    instance: app, store, identity, startTurn, hasRunningTurn,
+    ownerCookie, ownerCsrf, ownerId: owner.id,
+    secondCookie: cookieHeader(login),
+    secondCsrf: (login.json() as { csrf: string }).csrf,
+    secondId: second.id,
+  };
+}
+
+type H = Awaited<ReturnType<typeof harness>>;
+
+async function createGroup(h: H, payload: Record<string, unknown>, headers: Record<string, string> = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf }) {
+  return h.instance.inject({
+    method: 'POST', url: '/api/v1/chat/conversations', headers, payload,
+  });
+}
+
+function groupPayload(extra: Record<string, unknown> = {}) {
+  return {
+    kind: 'task_group',
+    organizationId: 'org-1',
+    anchor: { kind: 'board_card', objectId: 'b-001' },
+    participantEmployeeIds: ['human-b', 'agent-1'],
+    title: 'M2 任务群',
+    ...extra,
+  };
+}
+
+describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (storeKind) => {
+  it('creates a task group with owner, human and agent members and returns anchor on read/list', async () => {
+    const h = await harness(storeKind);
+    const res = await createGroup(h, groupPayload({ agentPolicies: { 'agent-1': 'manual' } }));
+    expect(res.statusCode).toBe(201);
+    const conversation = (res.json() as { conversation: Record<string, unknown> }).conversation;
+    expect(conversation).toMatchObject({
+      kind: 'task_group', runtimeId: '', organizationId: 'org-1',
+      createdByPrincipalId: h.ownerId, title: 'M2 任务群',
+    });
+    expect(conversation.anchor).toMatchObject({ kind: 'board_card', objectId: 'b-001', title: '实现 M2', organizationId: 'org-1' });
+    expect(conversation.members).toEqual(expect.arrayContaining([
+      expect.objectContaining({ employeeId: 'human-a', role: 'owner', principalId: h.ownerId, state: 'active' }),
+      expect.objectContaining({ employeeId: 'human-b', role: 'participant', principalId: h.secondId, state: 'active' }),
+      expect.objectContaining({ employeeId: 'agent-1', role: 'agent', policy: 'manual', state: 'active' }),
+    ]));
+    expect((conversation.members as Array<{ employeeId: string }>)).toHaveLength(3);
+
+    const id = String(conversation.id);
+    const fetched = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: { cookie: h.ownerCookie },
+    });
+    expect(fetched.statusCode).toBe(200);
+    const fetchedConversation = (fetched.json() as { conversation: Record<string, unknown> }).conversation;
+    expect(fetchedConversation.anchor).toMatchObject({ kind: 'board_card', objectId: 'b-001' });
+    expect(fetchedConversation.members).toHaveLength(3);
+
+    const listed = await h.instance.inject({
+      method: 'GET', url: '/api/v1/chat/conversations', headers: { cookie: h.secondCookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    const row = (listed.json() as { conversations: Array<Record<string, unknown>> }).conversations.find(item => item.id === id);
+    expect(row).toMatchObject({ kind: 'task_group' });
+    expect(row?.anchor).toMatchObject({ kind: 'board_card', objectId: 'b-001' });
+    expect(row?.members).toHaveLength(3);
+  });
+
+  it('supports Org Task anchors and creates owner plus default-policy agent groups', async () => {
+    const h = await harness(storeKind);
+    const res = await createGroup(h, {
+      kind: 'task_group', organizationId: 'org-1',
+      anchor: { kind: 'org_task', objectId: 'task-1' },
+      participantEmployeeIds: ['agent-2'],
+      title: 'Org 任务群',
+    });
+    expect(res.statusCode).toBe(201);
+    const conversation = (res.json() as { conversation: { anchor: Record<string, unknown>; members: Array<Record<string, unknown>> } }).conversation;
+    expect(conversation.anchor).toMatchObject({ kind: 'org_task', objectId: 'task-1', title: '组织任务' });
+    expect(conversation.members).toEqual(expect.arrayContaining([
+      expect.objectContaining({ employeeId: 'agent-2', role: 'agent', policy: 'mention' }),
+    ]));
+  });
+
+  it('rejects missing, unknown, cross-org and already occupied anchors', async () => {
+    const h = await harness(storeKind);
+    const missing = await createGroup(h, { kind: 'task_group', organizationId: 'org-1', anchor: {}, participantEmployeeIds: [] });
+    expect(missing.statusCode).toBe(400);
+    expect((missing.json() as { code: string }).code).toBe('CHAT_TASK_ANCHOR_INVALID');
+
+    const noAnchor = await createGroup(h, { kind: 'task_group', organizationId: 'org-1', participantEmployeeIds: [] });
+    expect(noAnchor.statusCode).toBe(400);
+
+    const unknown = await createGroup(h, groupPayload({ anchor: { kind: 'board_card', objectId: 'missing' } }));
+    expect(unknown.statusCode).toBe(404);
+    expect((unknown.json() as { code: string }).code).toBe('CHAT_TASK_ANCHOR_NOT_FOUND');
+
+    const crossOrg = await createGroup(h, groupPayload({ anchor: { kind: 'board_card', objectId: 'b-org2' } }));
+    expect(crossOrg.statusCode).toBe(409);
+    expect((crossOrg.json() as { code: string }).code).toBe('CHAT_TASK_ANCHOR_ORG_MISMATCH');
+
+    const first = await createGroup(h, groupPayload());
+    expect(first.statusCode).toBe(201);
+    const second = await createGroup(h, groupPayload({ title: '第二个群' }));
+    expect(second.statusCode).toBe(409);
+    expect((second.json() as { code: string }).code).toBe('CHAT_TASK_ANCHOR_OCCUPIED');
+  });
+
+  it('rejects inactive, unbound, cross-org and invalid-policy participants', async () => {
+    const h = await harness(storeKind);
+    const disabledAgent = await createGroup(h, groupPayload({ participantEmployeeIds: ['agent-disabled'] }));
+    expect(disabledAgent.statusCode).toBe(409);
+    expect((disabledAgent.json() as { code: string }).code).toBe('CHAT_MEMBER_INACTIVE');
+
+    const disabledHuman = await createGroup(h, groupPayload({ participantEmployeeIds: ['human-disabled'] }));
+    expect(disabledHuman.statusCode).toBe(409);
+
+    const unbound = await createGroup(h, groupPayload({ participantEmployeeIds: ['human-unbound'] }));
+    expect(unbound.statusCode).toBe(409);
+    expect((unbound.json() as { code: string }).code).toBe('CHAT_TARGET_NOT_BOUND');
+
+    const crossOrg = await createGroup(h, groupPayload({ participantEmployeeIds: ['agent-org2'] }));
+    expect(crossOrg.statusCode).toBe(400);
+    expect((crossOrg.json() as { code: string }).code).toBe('CHAT_MEMBER_INVALID');
+
+    const badPolicy = await createGroup(h, groupPayload({ participantEmployeeIds: ['agent-1'], agentPolicies: { 'agent-1': 'auto' } }));
+    expect(badPolicy.statusCode).toBe(400);
+  });
+
+  it('keeps task groups closed to the operator bearer token', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const operatorCreate = await createGroup(h, groupPayload({ anchor: { kind: 'board_card', objectId: 'b-001' } }), AUTH);
+    expect(operatorCreate.statusCode).toBe(401);
+
+    const operatorRead = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: AUTH,
+    });
+    expect(operatorRead.statusCode).toBe(404);
+    const operatorMembers = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}/members`, headers: AUTH,
+    });
+    expect(operatorMembers.statusCode).toBe(401);
+    const operatorWrite = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`, headers: AUTH,
+      payload: { content: 'operator cannot send' },
+    });
+    expect(operatorWrite.statusCode).toBe(404);
+  });
+
+  it('lets only the owner manage members, policies and last-human/owner invariants', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const list = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}/members`, headers: { cookie: h.secondCookie },
+    });
+    expect(list.statusCode).toBe(200);
+    expect((list.json() as { members: unknown[] }).members).toHaveLength(3);
+
+    const nonOwnerAdd = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/members`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { employeeId: 'agent-2' },
+    });
+    expect(nonOwnerAdd.statusCode).toBe(403);
+    expect((nonOwnerAdd.json() as { code: string }).code).toBe('CHAT_TASK_GROUP_OWNER_ONLY');
+
+    const nonOwnerPatch = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${id}/members/agent-1`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { policy: 'reply' },
+    });
+    expect(nonOwnerPatch.statusCode).toBe(403);
+
+    const added = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/members`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { employeeId: 'agent-2' },
+    });
+    expect(added.statusCode).toBe(201);
+    expect((added.json() as { member: Record<string, unknown> }).member).toMatchObject({ employeeId: 'agent-2', role: 'agent', policy: 'mention' });
+
+    const duplicate = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/members`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { employeeId: 'agent-2' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect((duplicate.json() as { code: string }).code).toBe('CHAT_MEMBER_EXISTS');
+
+    const policy = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${id}/members/agent-2`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { policy: 'reply' },
+    });
+    expect(policy.statusCode).toBe(200);
+    expect((policy.json() as { member: Record<string, unknown> }).member.policy).toBe('reply');
+
+    const badPolicy = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${id}/members/agent-2`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { policy: 'auto' },
+    });
+    expect(badPolicy.statusCode).toBe(400);
+
+    const leave = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${id}/members/human-b`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { state: 'left' },
+    });
+    expect(leave.statusCode).toBe(200);
+    expect((leave.json() as { member: Record<string, unknown> }).member.state).toBe('left');
+    const leftRead = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: { cookie: h.secondCookie },
+    });
+    expect(leftRead.statusCode).toBe(404);
+    const afterLeave = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: 'member left' },
+    });
+    expect(afterLeave.statusCode).toBe(201);
+    expect(h.identity.listDeliveries(h.secondId)).toEqual([]);
+
+    const solo = await createGroup(h, {
+      kind: 'task_group', organizationId: 'org-1',
+      anchor: { kind: 'board_card', objectId: 'b-001' }, participantEmployeeIds: ['agent-1'],
+    });
+    // The first group already owns b-001; create another anchor by using the Org Task.
+    const soloTask = solo.statusCode === 201 ? solo : await createGroup(h, {
+      kind: 'task_group', organizationId: 'org-1',
+      anchor: { kind: 'org_task', objectId: 'task-1' }, participantEmployeeIds: ['agent-1'],
+    });
+    expect(soloTask.statusCode).toBe(201);
+    const soloId = String((soloTask.json() as { conversation: { id: string } }).conversation.id);
+    const lastHuman = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${soloId}/members/human-a`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { state: 'left' },
+    });
+    expect(lastHuman.statusCode).toBe(409);
+    expect((lastHuman.json() as { code: string }).code).toBe('CHAT_LAST_HUMAN_REQUIRED');
+    const lastOwner = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${soloId}/members/human-a`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { role: 'participant' },
+    });
+    expect(lastOwner.statusCode).toBe(409);
+    expect((lastOwner.json() as { code: string }).code).toBe('CHAT_LAST_OWNER_REQUIRED');
+  });
+
+  it('stores human messages, delivers only to humans, marks read, and never invokes runtime', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '请 @agent-1 看一下', clientMessageId: 'tg-msg-1' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const message = (sent.json() as { message: Record<string, unknown> }).message;
+    expect(message).toMatchObject({ senderKind: 'human', senderPrincipalId: h.ownerId, senderEmployeeId: 'human-a', content: '请 @agent-1 看一下' });
+    expect(h.startTurn).not.toHaveBeenCalled();
+    expect(h.hasRunningTurn).not.toHaveBeenCalled();
+    expect(h.store.listTurns(id)).toEqual([]);
+    expect(h.identity.listDeliveries(h.ownerId)).toEqual([]);
+    expect(h.identity.listDeliveries(h.secondId).map(delivery => delivery.messageId)).toEqual([message.id]);
+
+    const duplicated = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '重复发送', clientMessageId: 'tg-msg-1' },
+    });
+    expect(duplicated.statusCode).toBe(200);
+    expect(duplicated.json()).toMatchObject({ duplicate: true, message: { id: message.id } });
+    expect(h.store.listMessages(id)).toHaveLength(1);
+
+    const beforeRead = await h.instance.inject({
+      method: 'GET', url: '/api/v1/chat/conversations', headers: { cookie: h.secondCookie },
+    });
+    expect(beforeRead.statusCode).toBe(200);
+    const row = (beforeRead.json() as { conversations: Array<{ id: string; unreadCount: number }> }).conversations.find(item => item.id === id);
+    expect(row?.unreadCount).toBe(1);
+
+    const read = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/read`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: {},
+    });
+    expect(read.statusCode).toBe(200);
+    expect((read.json() as { unreadCount: number }).unreadCount).toBe(0);
+
+    const replied = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { content: '收到' },
+    });
+    expect(replied.statusCode).toBe(201);
+    expect(h.identity.listDeliveries(h.ownerId)).toHaveLength(1);
+    expect(h.startTurn).not.toHaveBeenCalled();
+    expect(h.store.listTurns(id)).toEqual([]);
+  });
+});

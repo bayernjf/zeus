@@ -56,6 +56,7 @@ import {
   MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
   MIGRATION_0045_SCHEDULED_PROMPT_CRON,
   MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
+  MIGRATION_0047_CHAT_TASK_GROUP,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -172,6 +173,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
   MIGRATION_0045_SCHEDULED_PROMPT_CRON,
   MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
+  MIGRATION_0047_CHAT_TASK_GROUP,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -221,6 +223,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL,
   MIGRATION_0045_SCHEDULED_PROMPT_CRON,
   MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
+  MIGRATION_0047_CHAT_TASK_GROUP,
     ]);
     db.close();
   });
@@ -296,7 +299,8 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   it('upgrades legacy Agent DM rows through 0046 without inventing human senders', () => {
     const baseline = openSqlite(':memory:');
     migrate(baseline);
-    const priorMigrations = appliedMigrations(baseline).filter(id => id !== MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM);
+    const priorMigrations = appliedMigrations(baseline)
+      .filter(id => id !== MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM && id !== MIGRATION_0047_CHAT_TASK_GROUP);
     baseline.close();
 
     const db = openSqlite(':memory:');
@@ -320,13 +324,58 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
 
     expect(migrate(db)).toBe(true);
     expect(appliedMigrations(db)).toContain(MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0047_CHAT_TASK_GROUP);
     expect(db.prepare('SELECT kind FROM conversations WHERE id = ?').get('cv-legacy')).toMatchObject({ kind: 'agent_dm' });
     expect(db.prepare('SELECT id, seq, sender_kind, sender_employee_id FROM messages ORDER BY rowid').all()).toEqual([
       { id: 'msg-user', seq: 1, sender_kind: 'operator', sender_employee_id: null },
       { id: 'msg-agent', seq: 2, sender_kind: 'agent', sender_employee_id: 'emp-1' },
     ]);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('chat_principals','chat_sessions','chat_principal_employees','chat_conversation_members','chat_message_deliveries')").all())
-      .toHaveLength(5);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('chat_principals','chat_sessions','chat_principal_employees','chat_conversation_members','chat_message_deliveries','chat_conversation_links')").all())
+      .toHaveLength(6);
+    db.close();
+  });
+
+  it('upgrades 0046 chat members through 0047 and enforces one primary task anchor', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    db.prepare(`INSERT INTO chat_principals (id, kind, username, password_hash, status, created_at)
+      VALUES ('prn-1', 'local_owner', 'owner', 'hash', 'active', ?)`).run(TS);
+    db.prepare(`INSERT INTO conversations (id, employee_id, kind, runtime_id, title, created_at, updated_at)
+      VALUES ('cv-1', 'emp-1', 'human_dm', '', 'dm', ?, ?)`).run(TS, TS);
+    db.exec(`DROP TABLE chat_conversation_members;
+      CREATE TABLE chat_conversation_members (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        principal_id TEXT NOT NULL REFERENCES chat_principals(id),
+        employee_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'active',
+        last_read_seq INTEGER NOT NULL DEFAULT 0,
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, principal_id)
+      );`);
+    db.prepare(`INSERT INTO chat_conversation_members
+      (conversation_id, principal_id, employee_id, role, state, last_read_seq, joined_at)
+      VALUES ('cv-1', 'prn-1', 'human-a', 'owner', 'active', 1, ?)`).run(TS);
+    db.prepare('DELETE FROM schema_migrations WHERE id = ?').run(MIGRATION_0047_CHAT_TASK_GROUP);
+
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0047_CHAT_TASK_GROUP);
+    const columns = db.prepare('PRAGMA table_info(chat_conversation_members)').all() as { name: string; notnull: number }[];
+    expect(columns.find(column => column.name === 'principal_id')?.notnull).toBe(0);
+    expect(columns.some(column => column.name === 'policy')).toBe(true);
+    expect(db.prepare(`SELECT principal_id, employee_id, role, state, policy, last_read_seq
+      FROM chat_conversation_members WHERE conversation_id = 'cv-1'`).get()).toEqual({
+      principal_id: 'prn-1', employee_id: 'human-a', role: 'owner', state: 'active', policy: null, last_read_seq: 1,
+    });
+    expect(() => db.prepare(`INSERT INTO chat_conversation_members
+      (conversation_id, principal_id, employee_id, role, state, policy, last_read_seq, joined_at)
+      VALUES ('cv-1', NULL, 'agent-1', 'agent', 'active', 'mention', 0, ?)`).run(TS)).not.toThrow();
+    db.prepare(`INSERT INTO conversations (id, employee_id, kind, runtime_id, title, created_at, updated_at)
+      VALUES ('cv-2', 'emp-2', 'human_dm', '', 'dm2', ?, ?)`).run(TS, TS);
+    const insertLink = db.prepare(`INSERT INTO chat_conversation_links
+      (conversation_id, kind, object_id, role, created_at) VALUES (?, 'board_card', 'b-1', 'primary', ?)`);
+    insertLink.run('cv-1', TS);
+    expect(() => insertLink.run('cv-2', TS)).toThrow(/UNIQUE/);
     db.close();
   });
 
