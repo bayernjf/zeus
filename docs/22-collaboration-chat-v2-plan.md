@@ -162,6 +162,15 @@
 - 接入 `ChatTurnService`：task_group（含 queued 恢复/重试）在 `runTurn` 前重建投影、清空原始 history，仅将投影块交给 one-shot/ACP prompt，并把 `projectionVersion/projectionJson` 持久化到 `chat_turns`（迁移 `0050_chat_turn_projection`）；ACP 任务群每轮新建 session generation（`projection_boundary` 关闭旧 generation），不复用共享会话。
 - `serve.ts` 注入 `resolveProjectionContext`（锚点含 description/acceptance/constraints、成员目录与员工 allowedTools/blockedTools），`buildChatPrompt` 有 projectionText 时不再拼接原始 history；自动化覆盖确定性、跨会话/Human DM/推理排除、回复链/提及/锚点纳入、窗口上限与摘要、预算裁剪、脱敏与 traceability、service 持久化和 ACP fresh generation；全量 388 文件 / 4224 项通过，路由 258（11 公开 + 247 bearer/session）；尚未在真实产品库执行 0047–0050 迁移。
 
+### CHAT-TG-06 实施基线（2026-12-29）
+
+- 监督台任务群 UI：侧栏新增新建任务群入口与弹层（组织 + Board Card/Org Task 主锚点 + 可选 human/agent 参与者与策略）；会话列表显示任务群徽标、锚点/会话标题、运行/排队状态；任务群头部条展示锚点 kind/title/status、参与者摘要与 Agent 运行/排队文本状态（`role="status" aria-live="polite"`），并隐藏与任务群无关的 runtime/工作区/配置入口与会话设置按钮。
+- 群信息弹层：只读展示锚点说明/验收/约束、参与者（role/type/staffId，去重 meta）与 Agent 状态（空闲/运行中/排队中）；owner 可切换 Agent 策略（`manual`/`mention`/`reply`）、添加/移除参与者、手动触发 Agent（409 `AGENT_QUEUE_FULL` 文案）；发送区新增 `@ 提及` 选择器（按 `staffId` 插入，重名不歧义）、回复条与消息回复按钮/引用块。
+- 任务群发送走 `principalApi`：201 返回后立即合并 `message`，按 `triggeredTurns` 更新每 Agent 运行/排队状态并订阅 running turn，`triggerErrors` 提示队列已满；Agent 运行期间仍可继续发消息且发送按钮不强转 stop；`GET /api/v1/chat/conversations/:id` 对 task_group 返回 `activeTurns`（running/queued），`GET /api/v1/chat/employees` 返回 `staffId/organizationId`；任务群 SSE 使用 principal 会话 cookie（不发 operator bearer）；Agent 流与历史消息按 `senderEmployeeId` 显示正确名称，rail 覆盖群内全部 human 消息。
+- 移动端：≤760px 群信息/新建任务群弹层为 bottom sheet，mention 菜单为底部 sheet；长名称 ellipsis / overflow-wrap anywhere，主要操作触控 ≥44px；状态均同时用文本表达（不依赖颜色）；桌面 banner 为两行主体 + 右侧群信息按钮。
+- 自动化：新增 `tests/web-supervisor-chat-task-group.test.ts` 13 例；`tests/http-chat-task-group.test.ts` 增补 `staffId/organizationId` 与 `activeTurns` 读写断言（Memory/SQLite 各 +1）；`tests/operator-surface-coverage.test.ts` 将 GET/POST/PATCH 成员与手动触发 4 条路由移出 API-only 表（均已由 web 驱动）。全量 **389 文件 / 4239 项**通过，路由 258 不变，无新增迁移/新 env。
+- 隔离 Playwright（临时 SQLite + 临时 serve 8799，不动真实产品库）：360×780 / 390×844 / 1440×900 验证任务群列表→头部/banner→mention（含重名 staffId）→发送并即时显示→回复条→群信息策略切换/添加/移除参与者→移动端新建任务群（Board/Org Task 锚点选择）→rail 与搜索定位，0 横向溢出、0 小触控目标、0 pageerror；真实产品库 0047–0050 仍待 M2 门禁后执行。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点

@@ -66,6 +66,10 @@ export const CHAT_CLIENT_REQUEST_ID_MAX_CHARS = 128;
 export interface ChatEmployeeView {
   id: string;
   name: string;
+  /** CHAT-TG-06: stable mention display id for task-group pickers. */
+  staffId?: string | undefined;
+  /** CHAT-TG-06: organization scope used by task-group creation dialogs. */
+  organizationId?: string | undefined;
   type: 'agent' | 'human';
   runtimeId: string;
   runtimeAvailable: boolean;
@@ -405,6 +409,8 @@ function chatEmployeeDirectory(deps: ChatDeps, principalId?: string): {
         return {
           id: employee.id,
           name: employee.name,
+          staffId: employee.staffId,
+          organizationId: employee.organizationId,
           type: 'human' as const,
           runtimeId: '',
           runtimeAvailable: true,
@@ -425,6 +431,8 @@ function chatEmployeeDirectory(deps: ChatDeps, principalId?: string): {
       return {
         id: employee.id,
         name: employee.name,
+        staffId: employee.staffId,
+        organizationId: employee.organizationId,
         type: 'agent' as const,
         runtimeId,
         runtimeAvailable: runtimes.has(runtimeId),
@@ -903,15 +911,29 @@ export function getChatConversationRoute(
   const messages = page.messages;
   const pageMeta = pageQuery.paged ? { nextBefore: page.nextBefore, hasMore: page.hasMore } : {};
   const workspace = workspaceViewOf(conversation);
+  // CHAT-TG-06: task-group UI renders per-agent running/queued state from the
+  // durable turn rows instead of guessing from a single conversation flag.
+  const activeTurns = (conversation.kind ?? 'agent_dm') === 'task_group'
+    ? deps.store.listTurns(id)
+      .filter(turn => turn.status === 'running' || turn.status === 'queued')
+      .map(turn => ({
+        id: turn.id,
+        employeeId: turn.employeeId,
+        status: turn.status,
+        ...(turn.triggerPolicy ? { triggerPolicy: turn.triggerPolicy } : {}),
+        attemptCount: turn.attemptCount,
+      }))
+    : undefined;
+  const turnMeta = activeTurns ? { activeTurns } : {};
   // M10c: repo-bound conversations report branch/dirty + same-repo active runs.
   // The async status lookup only runs for repo workspaces, so the private path
   // stays synchronous for unit tests.
   if (workspace.kind === 'repo' && deps.workspaceRepoStatus && conversation.workspaceDir) {
     return deps.workspaceRepoStatus(conversation.workspaceDir)
-      .then(repo => reply.send({ conversation: conversationView, messages, ...pageMeta, workspace: { ...workspace, repo } }))
-      .catch(() => reply.send({ conversation: conversationView, messages, ...pageMeta, workspace }));
+      .then(repo => reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, workspace: { ...workspace, repo } }))
+      .catch(() => reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, workspace }));
   }
-  return reply.send({ conversation: conversationView, messages, ...pageMeta, workspace });
+  return reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, workspace });
 }
 
 export function listChatMessagesRoute(
