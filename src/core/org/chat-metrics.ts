@@ -90,10 +90,15 @@ export interface ChatMetricsSnapshot {
     failureRate: number | null;
   };
   search: ChatLatencySummary | null;
-  /** M3 structured upgrades are not implemented yet; honest null instead of a fake zero. */
+  /** M3 structured upgrades; pending/cancelled are excluded from the success-rate denominator. */
   upgrades: {
-    enabled: false;
-    successRate: null;
+    enabled: boolean;
+    total: number;
+    completed: number;
+    failed: number;
+    cancelled: number;
+    requested: number;
+    successRate: number | null;
   };
 }
 
@@ -118,6 +123,7 @@ export function computeChatMetrics(input: ChatMetricsInput): ChatMetricsSnapshot
     queued: 0,
   };
   const triggers = { manual: 0, mention: 0, reply: 0 };
+  const upgrades = { total: 0, completed: 0, failed: 0, cancelled: 0, requested: 0 };
   const messageCreatedAt = new Map<string, string>();
 
   for (const conversation of conversations) {
@@ -136,6 +142,13 @@ export function computeChatMetrics(input: ChatMetricsInput): ChatMetricsSnapshot
       if (turn.triggerPolicy === 'manual') triggers.manual += 1;
       else if (turn.triggerPolicy === 'mention') triggers.mention += 1;
       else if (turn.triggerPolicy === 'reply') triggers.reply += 1;
+    }
+    for (const upgrade of store.listConversationUpgrades(conversation.id)) {
+      upgrades.total += 1;
+      if (upgrade.status === 'completed') upgrades.completed += 1;
+      else if (upgrade.status === 'failed') upgrades.failed += 1;
+      else if (upgrade.status === 'cancelled') upgrades.cancelled += 1;
+      else if (upgrade.status === 'requested') upgrades.requested += 1;
     }
   }
 
@@ -164,6 +177,8 @@ export function computeChatMetrics(input: ChatMetricsInput): ChatMetricsSnapshot
 
   const terminal = turns.completed + turns.failed + turns.interrupted;
   const failureRate = terminal > 0 ? (turns.failed + turns.interrupted) / terminal : null;
+  const upgradeTerminal = upgrades.completed + upgrades.failed;
+  const upgradeSuccessRate = upgradeTerminal > 0 ? upgrades.completed / upgradeTerminal : null;
 
   return {
     generatedAt: (input.now?.() ?? new Date()).toISOString(),
@@ -184,6 +199,14 @@ export function computeChatMetrics(input: ChatMetricsInput): ChatMetricsSnapshot
       failureRate,
     },
     search: metrics?.searchSummary() ?? null,
-    upgrades: { enabled: false, successRate: null },
+    upgrades: {
+      enabled: true,
+      total: upgrades.total,
+      completed: upgrades.completed,
+      failed: upgrades.failed,
+      cancelled: upgrades.cancelled,
+      requested: upgrades.requested,
+      successRate: upgradeSuccessRate,
+    },
   };
 }

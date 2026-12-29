@@ -177,7 +177,7 @@
 - 对象级授权：`workspace`、`permissions/:permissionId/answer`、`turns/:turnId/cancel`、`turns/:turnId/retry` 与 `turns/:turnId/events` 统一校验 turn 所属会话访问权；未知 turn 返回 404 `CHAT_TURN_NOT_FOUND`，非参与者或 operator bearer 访问 task_group turn 返回 404 `CONVERSATION_NOT_FOUND`，owner/participant 可通过。`turns/:turnId/events` 支持 chat principal cookie 且仍保留 operator/hub 路径；task_group retry 按 turn.employeeId 解析 agent（不再误用 task_group 为空的 conversation.employeeId）。
 - 可靠性：human 投递 fan-out 抽出幂等 helper；消息已落库但投递失败时，客户端以同一 `clientMessageId` 重试会补投且不重复消息/不重复 delivery；触发链路非队列异常不再丢弃已落库 human 消息，改为 201 + `triggerErrors: [{employeeId, code:'AGENT_TRIGGER_FAILED'}]`，队列满仍为 `AGENT_QUEUE_FULL`。监督台 turn 控制改走 `chatConversationApi`（task_group/human_dm 用 principal cookie+CSRF，agent_dm 用 operator bearer）；新增 triggerFailed zh/en 文案。
 - 测试：新增 `tests/chat-metrics.test.ts`（纯函数 + 空快照 + 持久数据投影 + 搜索窗口上限）；`tests/http-chat-task-group.test.ts` 新增 Memory/SQLite parity 的安全矩阵、turn 控制/SSE 对象级授权、发送者字段伪造、投递故障注入重试、`AGENT_TRIGGER_FAILED`、审计不含正文/凭证、metrics HTTP 快照 7 类用例；`tests/web-supervisor-chat-task-group.test.ts` 补监控面板静态断言。全量 **390 文件 / 4257 项**通过，typecheck/lint/build 与 doc gates 通过。
-- 已知限制：升级指标待 M3 实现后接线；M2 真实库迁移与重启演练已于 2026-12-29 完成（见下节）。
+- 已知限制：升级指标待 M3 实现后接线（已于 CHAT-OBS-01 接线，见下节）；M2 真实库迁移与重启演练已于 2026-12-29 完成（见下节）。
 
 ### M2 真实库迁移与重启演练（2026-12-29）
 
@@ -212,7 +212,7 @@
 - `humanMessages.total`：`senderKind='human'` 消息数；`delivered`：identity delivery 行数；`deliveryLatency`：delivery.deliveredAt - message.createdAt 的 count/avg/p50/p95/max（无样本返回 null）。
 - `inbox.unreadTotal`：未读 delivery 行数；`principalsWithUnread`：存在未读 delivery 的 principal 数。
 - `queue`：turn status `running`/`queued` 计数，`depth=queued`；`triggers`：turn.triggerPolicy `manual`/`mention`/`reply` 计数，`total` 为三者之和。
-- `turns`：按状态计数；`failureRate=(failed+interrupted)/(completed+failed+interrupted)`，无 terminal 时为 null（cancelled 不计入分母）；`search`：进程内有界窗口最近 200 次搜索延迟；`upgrades`：M3 未实现返回 `{enabled:false, successRate:null}`。
+- `turns`：按状态计数；`failureRate=(failed+interrupted)/(completed+failed+interrupted)`，无 terminal 时为 null（cancelled 不计入分母）；`search`：进程内有界窗口最近 200 次搜索延迟；`upgrades`（CHAT-OBS-01 起）：`enabled=true`，`total/completed/failed/cancelled/requested` 为持久化升级台账计数，`successRate=completed/(completed+failed)`，pending/cancelled 不进分母，无终态时为 null。
 
 #### 故障注入与恢复场景
 
@@ -354,6 +354,15 @@
 - **真实 8787 重启（2026-12-29 22:39）**：备份 `~/000mycodes-backups/zeus/zeus-pre-up05-20261229-223848.sqlite/.env`（integrity ok，53 迁移/9 会话/47 消息/0 links/0 upgrade_requests）后 `launchctl kickstart -k` 重启（旧 PID 76794 → 新 PID 11131）；`/healthz`（首次 000，随后 200）与 `/` `/supervisor` `/board` `/scheduled` 均 200，`/supervisor` 响应含 `id="chatGroupUpgradeToggle"`，匿名 POST `/api/v1/chat/conversations/x/upgrades` 401 `CHAT_AUTH_REQUIRED`；真实库数据无损。
 
 
+### CHAT-OBS-01 实施基线（2026-12-29）
+
+- 背景：CHAT-TG-07 的聊天指标在 M3 实现前将 `upgrades` 固定为 `{enabled:false, successRate:null}`；M3 已落库 `chat_upgrade_requests`（0051–0053），本次补齐指标投影，避免监控把已实现能力继续显示成「未启用」。
+- 接口：`GET /api/v1/chat/metrics` 的 `upgrades` 现在返回 `{enabled:true, total, completed, failed, cancelled, requested, successRate}`；`total/completed/failed/cancelled/requested` 为当前持久化升级请求的状态计数，`successRate=completed/(completed+failed)`，pending/cancelled 不进分母，无终态时为 `null`（不伪造 0）；仍由 `zeus:chat:read` 保护，不新增路由、迁移或 env。
+- 监督台：监控「协作聊天指标」升级卡显示成功率数值（无终态显示 `—`）及「完成 / 失败 / 待确认 / 取消」明细；移除过时的「M3 未启用 / not enabled until M3」文案与 `upgradesOff` i18n 键。
+- 测试与门禁：`tests/chat-metrics.test.ts` 新增 1 例（completed/failed/cancelled/requested 混合统计及终态成功率）；`tests/chat-metrics.test.ts` 与 `tests/http-chat-task-group.test.ts` 的空快照断言更新为新形状；`tests/web-supervisor-chat-task-group.test.ts` 增加 `node:vm` 渲染正反例（无终态 `—`、有失败时 50% 且带明细）；全量 **392 文件 / 4311 项**、typecheck/lint（0 error / 1424 warning 基线）/build 过。
+- **真实 8787 重启（2026-12-29 23:08）**：备份 `~/000mycodes-backups/zeus/zeus-pre-obs01-20261229-230832.sqlite/.env`（integrity ok，53 迁移/9 会话/47 消息）后 `launchctl kickstart -k` 重启（PID 11131 → 44436）；`/healthz` `/` `/supervisor` `/board` `/scheduled` 均 200，`/supervisor` 含 `chatMetrics.upgradeBreakdown`，带令牌 `GET /api/v1/chat/metrics` 返回 `upgrades={enabled:true,total:0,completed:0,failed:0,cancelled:0,requested:0,successRate:null}`；真实库保持 53 迁移/9 会话/47 消息/0 principals/0 links/0 upgrades。
+
+
 ## 7. M4：通用自由群聊（延后候选）
 
 ### CHAT-GEN-01 重新立项评估
@@ -361,6 +370,13 @@
 - 优先级：`p3`；工作量：`S`；依赖：M2/M3 真实使用证据。
 - 交付物：是否需要的评估：任务群未覆盖场景、成员规模、 moderation、通知、存储与权限成本。
 - 验收：只有出现明确、重复的真实需求才立项；不得提前实现通用 IM。
+
+
+### CHAT-GEN-01 重新立项评估（2026-12-29）
+
+- 结论：**不立项**，M4 通用自由群聊维持延后候选，不实现无任务锚点群聊、成员邀请或通用通知。
+- 证据（真实库 `data/zeus.sqlite`，2026-12-29 晚实测）：`conversations` 共 9 条，全部为旧 `agent_dm`（0 `human_dm`、0 `task_group`）；`chat_principals` 0、`chat_conversation_members` 0、`chat_conversation_links` 0、`chat_upgrade_requests` 0；实时 `GET /api/v1/chat/metrics` 显示 humanMessages 0、triggers 0、queue 0，仅既有 18 个 agent turn。M2/M3 刚于 2026-12-29 落码，尚无任务群或结构化升级的真实使用证据，更没有「任务群无法覆盖、需要无任务锚点群聊」的明确重复需求。
+- 重新评估触发条件：出现可验证的真实重复需求（至少覆盖任务群未覆盖场景与多人使用样本），再按原交付物评估成员规模、内容治理、通知、存储与权限成本；本轮不启动 CHAT-GEN-02。
 
 ### CHAT-GEN-02 通用群聊（条件性）
 

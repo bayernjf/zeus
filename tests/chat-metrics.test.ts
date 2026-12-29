@@ -43,7 +43,7 @@ describe('computeChatMetrics', () => {
       triggers: { manual: 0, mention: 0, reply: 0, total: 0 },
       turns: { total: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, failureRate: null },
       search: null,
-      upgrades: { enabled: false, successRate: null },
+      upgrades: { enabled: true, total: 0, completed: 0, failed: 0, cancelled: 0, requested: 0, successRate: null },
     });
   });
 
@@ -105,6 +105,33 @@ describe('computeChatMetrics', () => {
       total: 6, completed: 1, failed: 1, cancelled: 1, interrupted: 1, failureRate: 2 / 3,
     });
     expect(snapshot.search).toEqual({ count: 2, avgMs: 20, p50Ms: 10, p95Ms: 30, maxMs: 30 });
-    expect(snapshot.upgrades).toEqual({ enabled: false, successRate: null });
+    expect(snapshot.upgrades).toEqual({ enabled: true, total: 0, completed: 0, failed: 0, cancelled: 0, requested: 0, successRate: null });
+  });
+
+  it('projects upgrade totals and terminal success rate without counting pending or cancelled', () => {
+    const now = () => new Date('2026-12-29T08:00:00.000Z');
+    const store = new MemoryChatStore(now);
+    const conversation = store.createConversation({ employeeId: '', kind: 'task_group', runtimeId: '', title: 'M3 metrics' });
+    const sourceSnapshot = {
+      version: 1 as const,
+      conversationId: conversation.id,
+      capturedAt: now().toISOString(),
+      messageIds: [],
+      messages: [],
+    };
+    for (const [key, status] of [
+      ['k-completed', 'completed'], ['k-failed', 'failed'], ['k-cancelled', 'cancelled'], ['k-requested', 'requested'],
+    ] as const) {
+      const upgrade = store.createConversationUpgrade({
+        conversationId: conversation.id, kind: 'decision', actorPrincipalId: 'prn-owner',
+        idempotencyKey: key, rationale: 'metrics', messageIds: ['msg-1'], sourceSnapshot,
+        decision: { chosen: ['A'], rejected: [] },
+      });
+      if (status !== 'requested') store.updateConversationUpgrade(upgrade.id, { status });
+    }
+    const snapshot = computeChatMetrics({ store, now });
+    expect(snapshot.upgrades).toEqual({
+      enabled: true, total: 4, completed: 1, failed: 1, cancelled: 1, requested: 1, successRate: 0.5,
+    });
   });
 });

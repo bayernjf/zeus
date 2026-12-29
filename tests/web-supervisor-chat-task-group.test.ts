@@ -363,13 +363,28 @@ describe('CHAT-TG-07 chat metrics monitor panel', () => {
     expect(HTML).toContain('GET /api/v1/chat/metrics');
     expect(SCRIPT).toContain("api('GET', '/api/v1/chat/metrics')");
     expect(SCRIPT).toContain('renderChatMetrics(chatMetrics)');
-    expect(SCRIPT).toContain("t('chatMetrics.upgradesOff')");
+    expect(SCRIPT).toContain("t('chatMetrics.upgradeBreakdown'");
     expect(SCRIPT).toContain('chatMetrics.failed');
   });
 
   it('renders upgrade rate as unavailable instead of faking zero', () => {
     const render = slice('function renderChatMetrics(m)', 'function renderMetrics(m)');
-    expect(render).toContain("m.upgrades && m.upgrades.enabled ? pct(m.upgrades.successRate) : t('chatMetrics.upgradesOff')");
+    expect(render).toContain("pct(upgrades.successRate)");
+    expect(render).toContain("t('chatMetrics.upgradeBreakdown'");
     expect(render).toContain("pct = /** @param {any} [v] */ v => v == null ? '—'");
+    const els: Record<string, any> = { chatMetricsBody: { innerHTML: '' } };
+    const sandbox: Record<string, any> = {
+      $: (id: string) => els[id] ?? null,
+      t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
+      emptyRow: (msg: string) => `<div class="empty">${msg || 'none'}</div>`,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(`${slice('function renderChatMetrics(m)', 'function renderMetrics(m)')} this.renderChatMetrics = renderChatMetrics;`, sandbox);
+    sandbox.renderChatMetrics({ upgrades: { enabled: true, total: 0, completed: 0, failed: 0, cancelled: 0, requested: 0, successRate: null } });
+    expect(els.chatMetricsBody.innerHTML).toContain('>—</div>');
+    expect(els.chatMetricsBody.innerHTML).toContain('chatMetrics.upgradeBreakdown:{"completed":0,"failed":0,"requested":0,"cancelled":0}');
+    sandbox.renderChatMetrics({ upgrades: { enabled: true, total: 2, completed: 1, failed: 1, cancelled: 0, requested: 0, successRate: 0.5 } });
+    expect(els.chatMetricsBody.innerHTML).toContain('class="value bad">50%</div>');
+    expect(els.chatMetricsBody.innerHTML).toContain('chatMetrics.upgradeBreakdown:{"completed":1,"failed":1,"requested":0,"cancelled":0}');
   });
 });
