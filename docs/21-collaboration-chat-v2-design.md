@@ -103,6 +103,13 @@ P1 先支持本地 principal：
 - 停用 employee、解绑 principal 或撤销会话权限后，立即拒绝新消息；历史消息按权限保留或脱敏。
 - Agent employee 不需要 principal；其发送者身份由 employee + runtime + turn 记录确定。
 
+### 5.4 M1 本地身份实施契约
+
+- 首个 principal 只能经 loopback `POST /api/v1/chat/auth/bootstrap` 创建，类型为 `local_owner`；已有 principal 后 bootstrap 返回 409。
+- 密码使用 Node `scryptSync` 哈希；session token 与 CSRF 值仅存 SHA-256 hash，cookie 为 `zeus_chat_session` / `zeus_chat_csrf`，写请求必须带 `x-zeus-csrf`。
+- `GET/POST /api/v1/chat/principals` 仅 local owner 可用；owner 可创建后续本地账号，并可代其他 principal 绑定或解绑 active human employee。
+- 非 local owner 只能管理自己的绑定；同一 human employee 同时最多一个 active binding，解绑后可重新绑定。
+
 ## 6. Human 单聊（Human DM）
 
 ### 6.1 使用场景
@@ -124,6 +131,13 @@ Human DM 是人工介入、审批答复与任务处理的收件箱。当前 oper
 - P1 通知默认为站内 inbox + 页面内 toast；不默认接入邮件或公网推送。
 - `@提及` 通知仅对任务群开放；Human DM 不需要提及。
 - 已读回执默认只显示「已读 / 未读」，不向所有参与者暴露精确阅读时间；精确时间仅参与者本人与审计可见。
+
+### 6.4 M1 Human DM 实施契约
+
+- `POST /api/v1/chat/conversations` 在 human 路径强制 principal + CSRF，发送方必须绑定同组织 active human employee，目标 human 必须绑定另一 active principal；创建 `kind=human_dm`、空 `runtimeId` 与两个 member。
+- `POST /api/v1/chat/conversations/:id/messages` 在 human 路径只校验成员、绑定、内容与 `clientMessageId`，写入 `senderKind=human` 与发送者 principal/employee，并为其他 active member 写 delivery；不访问 turn service、ACP、runtime registry 或 TaskWorker。
+- `POST /api/v1/chat/conversations/:id/read` 仅接受 active member，按会话内单调 `seq` 推进 `lastReadSeq`；未读数由服务端按 delivery 与 read cursor 计算。
+- 会话读取、搜索、导出、重命名与删除均做对象级授权；principal 只能访问参与或创建的会话，且不能物理删除 Human DM 历史。
 
 ## 7. 任务型群聊（Task Group）
 
@@ -263,6 +277,10 @@ Meeting 可以作为附加上下文或后续升级产物，但不能作为唯一
 - 新查询默认按 `seq` 排序；旧 API 的时间排序输出保持稳定。
 - Memory store 与 SQLite store 同步实现新契约，测试覆盖双实现一致性。
 
+### 10.5 M1 已实施迁移 0046
+
+`0046_chat_identity_human_dm` 新增 `chat_principals`、`chat_sessions`、`chat_principal_employees`、`chat_conversation_members`、`chat_message_deliveries`，并扩展 `conversations.kind/created_by_principal_id` 与 `messages.seq/sender_kind/sender_principal_id/sender_employee_id/client_message_id`。旧会话回填 `agent_dm`，旧 user 消息回填 `operator`，旧 agent 消息从会话回填 employee，旧消息按 `created_at,rowid` 回填单调 `seq`。M2 的 mention、link、reply 与 archived 字段不在本批实施。
+
 ## 11. API 设计
 
 以下为建议契约，实施时以路由普查和现有错误映射为准。
@@ -271,7 +289,8 @@ Meeting 可以作为附加上下文或后续升级产物，但不能作为唯一
 
 - `POST /api/v1/chat/auth/bootstrap`：仅无 principal 且本机/显式安全入口可用。
 - `POST /api/v1/chat/auth/login`、`POST /api/v1/chat/auth/logout`、`GET /api/v1/chat/auth/me`。
-- `GET/POST/DELETE /api/v1/chat/principal-employees`：human employee 绑定管理。
+- `GET/POST /api/v1/chat/principals`：local owner 列出/创建本地 principal。
+- `GET/POST/DELETE /api/v1/chat/principal-employees`：human employee 绑定管理；DELETE 使用 `:employeeId`，owner 可通过 `principalId` 代操作。
 
 ### 11.2 会话与消息
 
