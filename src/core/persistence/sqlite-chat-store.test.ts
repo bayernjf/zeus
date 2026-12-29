@@ -631,7 +631,16 @@ describe('SqliteChatStore message search (6.17)', () => {
     expect(store.getTurn(first.id)).toMatchObject({
       status: 'queued', triggerMessageId: 'msg-1', triggerPolicy: 'mention',
     });
-    store.updateTurn(first.id, { status: 'running' });
+    store.updateTurn(first.id, {
+      status: 'running',
+      projectionVersion: 'chat-context-projection-v1',
+      projectionJson: '{"includedMessageIds":["msg-1"]}',
+    });
+    expect(store.getTurn(first.id)).toMatchObject({
+      status: 'running',
+      projectionVersion: 'chat-context-projection-v1',
+      projectionJson: '{"includedMessageIds":["msg-1"]}',
+    });
     expect(store.listQueuedTurns(conversation.id, 'agent-1').map(turn => turn.id)).toEqual([second.id]);
     db.close();
   });

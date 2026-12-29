@@ -156,6 +156,12 @@
 - queued turn 持久化支持取消（不等待 runtime）、服务启动 `recoverQueuedTurns()` 继续 FIFO；running turn 仍由 `reconcileInterruptedTurns()` 收口为 interrupted；取消后迟到回答不覆盖新 queued turn 的消息行。
 - Memory/SQLite 对齐 `listQueuedTurns`/`listAllQueuedTurns` 与 `createTurn` trigger 字段持久化；自动化覆盖 FIFO 并发、上限、取消、重启恢复、迟到帧与 SQLite 队列持久化；全量 387 文件 / 4215 项通过，路由 258（11 公开 + 247 bearer/session）；尚未在真实产品库执行 0047–0049 迁移。
 
+### CHAT-TG-05 实施基线（2026-12-29）
+
+- 新增纯函数 `src/core/org/chat-context-projection.ts`：任务群 turn 只消费确定性投影（任务锚点摘要、活跃参与者目录、触发消息、回复链、显式提及、上次该 agent 参与后的 human 消息窗口默认 30 条）；跨会话/Human DM、系统事件、其他 agent 未发布推理与其他 agent 无关公开消息按原因排除；窗口溢出生成携带 messageId 范围的确定性摘要；默认预算 12k 字符并记录 `usedChars/chars/tokens/truncated/budgetExceeded`；敏感表面脱敏并计数；每个纳入项回指 messageId 或任务字段。
+- 接入 `ChatTurnService`：task_group（含 queued 恢复/重试）在 `runTurn` 前重建投影、清空原始 history，仅将投影块交给 one-shot/ACP prompt，并把 `projectionVersion/projectionJson` 持久化到 `chat_turns`（迁移 `0050_chat_turn_projection`）；ACP 任务群每轮新建 session generation（`projection_boundary` 关闭旧 generation），不复用共享会话。
+- `serve.ts` 注入 `resolveProjectionContext`（锚点含 description/acceptance/constraints、成员目录与员工 allowedTools/blockedTools），`buildChatPrompt` 有 projectionText 时不再拼接原始 history；自动化覆盖确定性、跨会话/Human DM/推理排除、回复链/提及/锚点纳入、窗口上限与摘要、预算裁剪、脱敏与 traceability、service 持久化和 ACP fresh generation；全量 388 文件 / 4224 项通过，路由 258（11 公开 + 247 bearer/session）；尚未在真实产品库执行 0047–0050 迁移。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点

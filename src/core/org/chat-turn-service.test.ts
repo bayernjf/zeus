@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { MemoryChatStore, type ChatMessage, type ChatStore } from './chat-store.js';
+import { MemoryChatStore, type ChatMessage, type ChatStore, type Conversation } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
 import { TurnRegistry, CANCELLED_TURN_NOTE, reconcileInterruptedTurns } from './chat-turn-lifecycle.js';
 import { ChatTurnService, ChatQueueFullError, ChatTurnInProgressError, ChatConcurrencyLimitError } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
 import type { Employee } from './roster.js';
+import type { ChatProjectionContext } from './chat-turn-contracts.js';
 
 /**
  * The turn service is exercised against a scriptable in-process fake ACP agent
@@ -133,6 +134,9 @@ function makeService(overrides: {
   maxRunningTurnsPerEmployee?: number;
   agentQueueLimit?: number;
   resolveEmployee?: (employeeId: string) => Employee | undefined;
+  resolveProjectionContext?: (conversation: Conversation, employeeId: string) => ChatProjectionContext | undefined;
+  projectionMaxChars?: number;
+  projectionWindowLimit?: number;
 } = {}): {
   store: ChatStore;
   hub: ChatTurnEventHub;
@@ -854,5 +858,115 @@ describe('ChatTurnService task-group FIFO queue (CHAT-TG-04)', () => {
     expect(messages.find(message => message.turnId === first.turn.id && message.role === 'agent')?.content).toBe('');
     expect(messages.find(message => message.turnId === second.turn.id && message.role === 'agent')?.content).toBe('新回答');
     expect(hub.snapshot(first.turn.id)?.accumulatedText).toBe('');
+  });
+});
+
+
+describe('ChatTurnService task-group context projection (CHAT-TG-05)', () => {
+  const taskGroup = (store: ChatStore) =>
+    store.createConversation({ employeeId: '', kind: 'task_group', organizationId: 'org-1', runtimeId: '' });
+  const human = (store: ChatStore, conversationId: string, content: string, mentionEmployeeIds?: string[]) =>
+    store.appendMessage({
+      conversationId, role: 'user', senderKind: 'human', senderEmployeeId: 'human-a', content,
+      ...(mentionEmployeeIds ? { mentionEmployeeIds } : {}),
+    });
+
+  it('projects task-group context, persists the manifest, and never hands raw history to the executor', async () => {
+    const seen: Array<{ projectionText?: string | undefined; historyLength: number; userText: string }> = [];
+    const { store, hub, service } = makeService({
+      resolveProjectionContext: () => ({
+        anchor: {
+          kind: 'board_card', objectId: 'b-001', title: '实现上下文投影', status: 'in_progress',
+          organizationId: 'org-1', acceptance: '相同输入得到相同投影', constraints: '不得读取其他会话',
+        },
+        participants: [
+          { employeeId: 'human-a', name: '张三', staffId: 'tst1', type: 'human', role: 'owner' },
+          { employeeId: 'agent-1', name: 'Agent One', staffId: 'tst2', type: 'agent', role: 'agent', policy: 'mention' },
+        ],
+        workspace: { kind: 'private', label: '任务群临时工作区', permissionMode: 'ask', allowedTools: ['read_file'] },
+      }),
+      oneShotExecutor: {
+        run: async (input) => {
+          seen.push({ projectionText: input.projectionText, historyLength: input.history.length, userText: input.userText });
+          return { output: '投影回答', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 1, exitCode: 0, dir: '/tmp/x' };
+        },
+      },
+    });
+    const conversation = taskGroup(store);
+    const contextHuman = human(store, conversation.id, '窗口内背景消息');
+    const streaming = store.appendMessage({
+      conversationId: conversation.id, role: 'agent', senderKind: 'agent', senderEmployeeId: 'agent-2',
+      status: 'streaming', content: '其他 agent 的未完成推理内容',
+    });
+    const trigger = human(store, conversation.id, '@agent-1 请开始任务', ['agent-1']);
+    const dmConversation = store.createConversation({ employeeId: 'agent-1', kind: 'human_dm', runtimeId: 'auriga' });
+    const dmMessage = human(store, dmConversation.id, 'Human DM 私密消息');
+    const agent = agentEmployee('agent-1', 'auriga');
+    const { turn } = service.startTurn({
+      conversation, employee: agent, skills: [],
+      history: [dmMessage, contextHuman, streaming, trigger],
+      userText: trigger.content, appendUserMessage: false, triggerMessageId: trigger.id,
+      triggerPolicy: 'mention', runtimeId: 'auriga',
+    });
+    expect((await settle(hub, turn.id)).type).toBe('done');
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.historyLength).toBe(0);
+    expect(seen[0]?.userText).toBe('@agent-1 请开始任务');
+    expect(seen[0]?.projectionText).toContain('实现上下文投影');
+    expect(seen[0]?.projectionText).toContain('相同输入得到相同投影');
+    expect(seen[0]?.projectionText).toContain('张三');
+    expect(seen[0]?.projectionText).toContain(contextHuman.id);
+    expect(seen[0]?.projectionText).not.toContain('Human DM 私密消息');
+    expect(seen[0]?.projectionText).not.toContain('未完成推理内容');
+    expect(seen[0]?.projectionText).not.toContain(trigger.id);
+
+    const persisted = store.getTurn(turn.id);
+    expect(persisted?.projectionVersion).toBe('chat-context-projection-v1');
+    const manifest = JSON.parse(persisted?.projectionJson ?? '{}') as {
+      includedMessageIds: string[];
+      excluded: Array<{ reason: string; messageId?: string }>;
+      included: Array<{ kind: string; ref: string }>;
+      watermark: { usedChars: number; maxChars: number };
+    };
+    expect(manifest.includedMessageIds).toEqual([contextHuman.id, trigger.id]);
+    expect(manifest.excluded).toContainEqual({ reason: 'agent_reasoning', messageId: streaming.id });
+    expect(manifest.included).toContainEqual({ kind: 'task_anchor', ref: 'task:board_card:b-001' });
+    expect(manifest.included).toContainEqual({ kind: 'message', ref: trigger.id, messageId: trigger.id, source: 'trigger' });
+    expect(manifest.watermark.usedChars).toBeLessThanOrEqual(manifest.watermark.maxChars);
+  });
+
+  it('opens a fresh ACP generation for every task-group turn instead of resuming a shared session', async () => {
+    const { store, hub, service } = makeService({
+      spawnImpl: sequenceSpawn(['streaming', 'streaming']),
+      resolveProjectionContext: () => ({
+        anchor: { kind: 'org_task', objectId: 'task-1', title: '组织任务', status: 'pending', organizationId: 'org-1' },
+        participants: [{ employeeId: 'agent-1', name: 'Agent One', staffId: 'tst2', type: 'agent', role: 'agent' }],
+      }),
+    });
+    const conversation = taskGroup(store);
+    const firstTrigger = human(store, conversation.id, '第一问');
+    const secondTrigger = human(store, conversation.id, '第二问');
+    const agent = agentEmployee('agent-1');
+    const start = (trigger: ChatMessage) => service.startTurn({
+      conversation, employee: agent, skills: [], history: [], userText: trigger.content,
+      appendUserMessage: false, triggerMessageId: trigger.id, triggerPolicy: 'mention', runtimeId: 'doubao',
+    });
+    const first = start(firstTrigger);
+    expect((await settle(hub, first.turn.id)).type).toBe('done');
+    const afterFirst = store.listSessionGenerations(conversation.id);
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]).toMatchObject({ kind: 'new' });
+    expect(afterFirst[0]?.closedAt).toBeUndefined();
+
+    const second = start(secondTrigger);
+    expect((await settle(hub, second.turn.id)).type).toBe('done');
+    const afterSecond = store.listSessionGenerations(conversation.id);
+    expect(afterSecond).toHaveLength(2);
+    expect(afterSecond[0]?.closedReason).toBe('projection_boundary');
+    expect(afterSecond[0]?.closedAt).toBeDefined();
+    expect(afterSecond[1]).toMatchObject({ kind: 'new' });
+    expect(store.getTurn(first.turn.id)?.projectionVersion).toBe('chat-context-projection-v1');
+    expect(store.getTurn(second.turn.id)?.projectionVersion).toBe('chat-context-projection-v1');
   });
 });

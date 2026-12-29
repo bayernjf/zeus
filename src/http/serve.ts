@@ -133,7 +133,7 @@ import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
 import { SqliteChatStore } from '../core/persistence/sqlite-chat-store.js';
 import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-comment-store.js';
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
-import { MemoryChatStore, type ChatTrimEvent } from '../core/org/chat-store.js';
+import { MemoryChatStore, type ChatTaskAnchor, type ChatTrimEvent } from '../core/org/chat-store.js';
 import { MemoryChatIdentityStore, SqliteChatIdentityStore } from '../core/org/chat-identity-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
 import { resolveChatAllowedRuntimes } from '../core/org/chat-runtime-policy.js';
@@ -1244,6 +1244,47 @@ async function main(): Promise<void> {
           });
       const chatHub = new ChatTurnEventHub();
       const turnRegistry = new TurnRegistry();
+      const resolveTaskAnchorForChat = (kind: ChatTaskAnchor['kind'], objectId: string): ChatTaskAnchor | undefined => {
+        if (kind === 'board_card') {
+          const card = boardService?.list().find(task => task.id === objectId);
+          if (!card) return undefined;
+          return {
+            kind,
+            objectId: card.id,
+            title: card.title,
+            status: card.status,
+            organizationId: card.organizationId ?? '',
+            ...(card.description ? { description: card.description } : {}),
+            ...(card.acceptance ? { acceptance: card.acceptance } : {}),
+            ...(card.repo ? { constraints: `repo: ${card.repo}` } : {}),
+          };
+        }
+        const task = orgService?.listTasks().find(item => item.id === objectId);
+        if (!task) return undefined;
+        const payload = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload)
+          ? task.payload as Record<string, unknown>
+          : undefined;
+        const pickText = (...keys: string[]): string | undefined => {
+          for (const key of keys) {
+            const value = payload?.[key];
+            if (typeof value === 'string' && value.trim()) return value.trim();
+          }
+          return undefined;
+        };
+        const description = pickText('description', 'objective', 'summary', 'goal')
+          ?? (typeof task.payload === 'string' && task.payload.trim() ? task.payload.trim() : undefined)
+          ?? (task.payload !== undefined ? JSON.stringify(task.payload).slice(0, 1_000) : undefined);
+        const constraints = pickText('constraints', 'acceptance', 'acceptanceCriteria');
+        return {
+          kind,
+          objectId: task.id,
+          title: task.title,
+          status: task.status,
+          organizationId: task.organizationId,
+          ...(description ? { description } : {}),
+          ...(constraints ? { constraints } : {}),
+        };
+      };
       const turnService = new ChatTurnService({
         store: chatStore,
         hub: chatHub,
@@ -1264,6 +1305,38 @@ async function main(): Promise<void> {
           const spec = skillCatalogStore?.get(skillId);
           return spec && spec.status === 'active' ? [{ id: spec.id, instructions: spec.instructions }] : [];
         }),
+        resolveProjectionContext: (conversation, employeeId) => {
+          const link = chatStore.listConversationLinks(conversation.id)
+            .find(item => item.role === 'primary' && (item.kind === 'board_card' || item.kind === 'org_task'));
+          const anchor = link ? resolveTaskAnchorForChat(link.kind as ChatTaskAnchor['kind'], link.objectId) : undefined;
+          const employees = rosterStore?.listAllEmployees() ?? [];
+          const byId = new Map(employees.map(employee => [employee.id, employee]));
+          const participants = chatIdentity.listMembers(conversation.id).flatMap(member => {
+            const employee = byId.get(member.employeeId);
+            if (!employee) return [];
+            return [{
+              employeeId: employee.id,
+              name: employee.name,
+              staffId: employee.staffId,
+              type: employee.type,
+              role: member.role,
+              ...(member.policy ? { policy: member.policy } : {}),
+              state: member.state,
+            }];
+          });
+          const target = byId.get(employeeId);
+          return {
+            ...(anchor ? { anchor } : {}),
+            participants,
+            workspace: {
+              kind: conversation.workspaceKind ?? 'private',
+              ...(conversation.workspaceLabel ? { label: conversation.workspaceLabel } : {}),
+              permissionMode: conversation.permissionMode ?? 'ask',
+              allowedTools: target?.profile?.allowedTools ?? [],
+              blockedTools: target?.profile?.blockedTools ?? [],
+            },
+          };
+        },
         env: () => ({ ZEUS_BOARD_URL: boardBaseUrl }),
       });
       // M10c: repo binding status for a repo-mode conversation — branch/dirty
@@ -1298,28 +1371,7 @@ async function main(): Promise<void> {
         runsRoot: chatRunsRoot,
         workspaceAllowedRepos: () => allowedReposFromEnv(),
         workspaceRepoStatus: chatWorkspaceRepoStatus,
-        resolveTaskAnchor: (kind, objectId) => {
-          if (kind === 'board_card') {
-            const card = boardService?.list().find(task => task.id === objectId);
-            if (!card) return undefined;
-            return {
-              kind,
-              objectId: card.id,
-              title: card.title,
-              status: card.status,
-              organizationId: card.organizationId ?? '',
-            };
-          }
-          const task = orgService?.listTasks().find(item => item.id === objectId);
-          if (!task) return undefined;
-          return {
-            kind,
-            objectId: task.id,
-            title: task.title,
-            status: task.status,
-            organizationId: task.organizationId,
-          };
-        },
+        resolveTaskAnchor: resolveTaskAnchorForChat,
         turnService,
         hub: chatHub,
         ...(skillCatalogStore ? { skills: (id: string) => skillCatalogStore?.get(id) } : {}),

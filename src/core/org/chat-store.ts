@@ -47,6 +47,7 @@ export const SESSION_GENERATION_CLOSED_REASONS = [
   'idle_reclaim',
   'session_lost',
   'runtime_switch',
+  'projection_boundary',
 ] as const;
 export type SessionGenerationClosedReason = (typeof SESSION_GENERATION_CLOSED_REASONS)[number];
 
@@ -112,6 +113,10 @@ export interface ChatTaskAnchor {
   title: string;
   status: string;
   organizationId: string;
+  /** CHAT-TG-05: optional task fields included in the projected anchor summary. */
+  description?: string | undefined;
+  acceptance?: string | undefined;
+  constraints?: string | undefined;
 }
 
 export interface ChatConversationLink {
@@ -169,6 +174,9 @@ export interface ChatTurn {
   clientRequestId?: string | undefined;
   triggerMessageId?: string | undefined;
   triggerPolicy?: ChatAgentPolicy | undefined;
+  /** CHAT-TG-05: context projection version + audit manifest persisted per turn. */
+  projectionVersion?: string | undefined;
+  projectionJson?: string | undefined;
   startedAt?: string | undefined;
   endedAt?: string | undefined;
   durationMs?: number | undefined;
@@ -293,6 +301,8 @@ export interface CreateTurnInput {
   clientRequestId?: string | undefined;
   triggerMessageId?: string | undefined;
   triggerPolicy?: ChatAgentPolicy | undefined;
+  projectionVersion?: string | undefined;
+  projectionJson?: string | undefined;
   skillIdsJson?: string | undefined;
 }
 
@@ -309,6 +319,8 @@ export interface UpdateTurnPatch {
   endedAt?: string | null | undefined;
   durationMs?: number | null | undefined;
   failureKind?: string | null | undefined;
+  projectionVersion?: string | undefined;
+  projectionJson?: string | undefined;
   cancelRequested?: boolean | undefined;
 }
 
@@ -775,6 +787,8 @@ export class MemoryChatStore implements ChatStore {
       ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
       ...(input.triggerMessageId !== undefined ? { triggerMessageId: input.triggerMessageId } : {}),
       ...(input.triggerPolicy !== undefined ? { triggerPolicy: input.triggerPolicy } : {}),
+      ...(input.projectionVersion !== undefined ? { projectionVersion: input.projectionVersion } : {}),
+      ...(input.projectionJson !== undefined ? { projectionJson: input.projectionJson } : {}),
       ...(input.skillIdsJson !== undefined ? { skillIdsJson: input.skillIdsJson } : {}),
     };
     this.turns.set(turn.id, turn);
@@ -820,6 +834,8 @@ export class MemoryChatStore implements ChatStore {
       ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt ?? undefined } : {}),
       ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs ?? undefined } : {}),
       ...(patch.failureKind !== undefined ? { failureKind: patch.failureKind ?? undefined } : {}),
+      ...(patch.projectionVersion !== undefined ? { projectionVersion: patch.projectionVersion } : {}),
+      ...(patch.projectionJson !== undefined ? { projectionJson: patch.projectionJson } : {}),
       ...(patch.cancelRequested !== undefined ? { cancelRequested: patch.cancelRequested } : {}),
     };
     this.turns.set(id, next);

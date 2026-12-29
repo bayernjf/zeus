@@ -59,6 +59,7 @@ import {
   MIGRATION_0047_CHAT_TASK_GROUP,
   MIGRATION_0048_CHAT_REPLY_MENTIONS,
   MIGRATION_0049_CHAT_TURN_TRIGGER,
+  MIGRATION_0050_CHAT_TURN_PROJECTION,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -178,6 +179,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0047_CHAT_TASK_GROUP,
   MIGRATION_0048_CHAT_REPLY_MENTIONS,
   MIGRATION_0049_CHAT_TURN_TRIGGER,
+  MIGRATION_0050_CHAT_TURN_PROJECTION,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -230,6 +232,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0047_CHAT_TASK_GROUP,
   MIGRATION_0048_CHAT_REPLY_MENTIONS,
   MIGRATION_0049_CHAT_TURN_TRIGGER,
+  MIGRATION_0050_CHAT_TURN_PROJECTION,
     ]);
     db.close();
   });
@@ -309,7 +312,8 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       .filter(id => id !== MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM
         && id !== MIGRATION_0047_CHAT_TASK_GROUP
         && id !== MIGRATION_0048_CHAT_REPLY_MENTIONS
-        && id !== MIGRATION_0049_CHAT_TURN_TRIGGER);
+        && id !== MIGRATION_0049_CHAT_TURN_TRIGGER
+        && id !== MIGRATION_0050_CHAT_TURN_PROJECTION);
     baseline.close();
 
     const db = openSqlite(':memory:');
@@ -336,6 +340,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(appliedMigrations(db)).toContain(MIGRATION_0047_CHAT_TASK_GROUP);
     expect(appliedMigrations(db)).toContain(MIGRATION_0048_CHAT_REPLY_MENTIONS);
     expect(appliedMigrations(db)).toContain(MIGRATION_0049_CHAT_TURN_TRIGGER);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0050_CHAT_TURN_PROJECTION);
     expect(db.prepare('SELECT kind FROM conversations WHERE id = ?').get('cv-legacy')).toMatchObject({ kind: 'agent_dm' });
     expect(db.prepare('SELECT id, seq, sender_kind, sender_employee_id FROM messages ORDER BY rowid').all()).toEqual([
       { id: 'msg-user', seq: 1, sender_kind: 'operator', sender_employee_id: null },
@@ -429,6 +434,26 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(columns.filter(column => column.name === 'trigger_message_id' || column.name === 'trigger_policy')).toHaveLength(2);
     expect(db.prepare("SELECT trigger_message_id, trigger_policy FROM chat_turns WHERE id = 'turn-1'").get())
       .toEqual({ trigger_message_id: null, trigger_policy: null });
+    db.close();
+  });
+
+  it('upgrades chat turns through 0050 with projection audit columns', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    db.exec('ALTER TABLE chat_turns DROP COLUMN projection_version');
+    db.exec('ALTER TABLE chat_turns DROP COLUMN projection_json');
+    db.prepare('DELETE FROM schema_migrations WHERE id = ?').run(MIGRATION_0050_CHAT_TURN_PROJECTION);
+    db.prepare(`INSERT INTO conversations (id, employee_id, kind, runtime_id, title, created_at, updated_at)
+      VALUES ('cv-1', 'emp-1', 'task_group', '', '群', ?, ?)`).run(TS, TS);
+    db.prepare(`INSERT INTO chat_turns (id, conversation_id, employee_id, status, attempt_count, cancel_requested, started_at)
+      VALUES ('turn-1', 'cv-1', 'agent-1', 'completed', 1, 0, ?)`).run(TS);
+
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0050_CHAT_TURN_PROJECTION);
+    const columns = db.prepare('PRAGMA table_info(chat_turns)').all() as { name: string }[];
+    expect(columns.filter(column => column.name === 'projection_version' || column.name === 'projection_json')).toHaveLength(2);
+    expect(db.prepare("SELECT projection_version, projection_json FROM chat_turns WHERE id = 'turn-1'").get())
+      .toEqual({ projection_version: null, projection_json: null });
     db.close();
   });
 

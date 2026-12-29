@@ -55,6 +55,8 @@ export interface ChatTurnRuntimeAdapter {
 export interface ChatPromptInput {
   systemPrompt?: string | undefined;
   skills: readonly ChatSkillInput[];
+  /** CHAT-TG-05: task-group projected context block (replaces raw history). */
+  projectionText?: string | undefined;
   history: readonly ChatMessage[];
   userText: string;
 }
@@ -133,7 +135,14 @@ export function buildChatPrompt(input: ChatPromptInput): string {
   const skillsText = buildChatSkillsSection(input.skills);
   if (skillsText) sections.push(skillsText);
 
-  const history = buildChatHistorySection(input.history);
+  const projectionText = (input.projectionText ?? '').trim();
+  if (projectionText) sections.push(projectionText);
+
+  // CHAT-TG-05: task-group projection is the only context boundary; raw
+  // history is never appended alongside it.
+  const history = projectionText
+    ? { text: '', messageCount: 0, truncated: false }
+    : buildChatHistorySection(input.history);
   if (history.text) {
     sections.push(
       `[对话历史]\n${history.text}${history.truncated ? '\n（较早的历史超出预算，已截断）' : ''}`,
@@ -184,6 +193,8 @@ export interface ChatTurnInput {
   conversation: Conversation;
   systemPrompt?: string | undefined;
   skills: readonly ChatSkillInput[];
+  /** CHAT-TG-05: task-group projected context block (replaces raw history). */
+  projectionText?: string | undefined;
   history: readonly ChatMessage[];
   userText: string;
   /** Per-turn override; falls back to the conversation's runtime. */
@@ -214,6 +225,7 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
     const prompt = buildChatPrompt({
       systemPrompt: input.systemPrompt,
       skills: input.skills,
+      ...(input.projectionText ? { projectionText: input.projectionText } : {}),
       history: input.history,
       userText: input.userText,
     });

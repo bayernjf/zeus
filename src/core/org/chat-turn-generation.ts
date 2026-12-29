@@ -176,3 +176,44 @@ export function planAcpGeneration(
     profileSnapshot: currentSnapshot,
   };
 }
+
+/**
+ * CHAT-TG-05: task-group turns never resume a shared ACP session. Each attempt
+ * opens a fresh session generation and receives only the deterministic
+ * projection block, so one agent cannot see another agent's private session
+ * state or raw conversation history through session/load.
+ */
+export function planTaskGroupGeneration(
+  deps: AcpGenerationPlanDeps,
+  input: StartChatTurnInput,
+  turn: ChatTurn,
+  runtime: string,
+  cwd: string,
+): AcpSessionPlan {
+  const conversation = deps.store.getConversation(turn.conversationId) ?? input.conversation;
+  const at = deps.now().toISOString();
+  for (const generation of deps.store.listSessionGenerations(turn.conversationId)) {
+    if (!generation.closedAt) {
+      deps.store.closeSessionGeneration(generation.id, 'projection_boundary', at);
+    }
+  }
+  deps.clearSessionGrants(turn.conversationId);
+  if (conversation.harnessSessionId) {
+    deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
+  }
+  const snapshot = makeTurnProfileSnapshot(input, runtime, deps.now());
+  const generation = deps.store.createSessionGeneration({
+    conversationId: turn.conversationId,
+    runtime,
+    cwd,
+    kind: 'new',
+    ...snapshotFields(snapshot),
+  });
+  return {
+    generation,
+    resume: false,
+    fresh: true,
+    rebuildContext: false,
+    profileSnapshot: snapshot,
+  };
+}

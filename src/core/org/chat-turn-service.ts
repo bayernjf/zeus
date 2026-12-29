@@ -97,8 +97,10 @@ import {
   appendReopenSystemMessage,
   makeTurnProfileSnapshot,
   planAcpGeneration,
+  planTaskGroupGeneration,
   snapshotFields,
 } from './chat-turn-generation.js';
+import { buildTaskGroupContextProjection } from './chat-context-projection.js';
 
 export {
   ChatConcurrencyLimitError,
@@ -719,10 +721,13 @@ export class ChatTurnService {
     }
     this.permissions.clearGrants(turn.conversationId);
 
+    const isTaskGroup = (input.conversation.kind ?? 'agent_dm') === 'task_group';
     const messages = this.deps.store.listMessages(turn.conversationId);
-    const history = messages.filter(message => !(message.turnId === turn.id && message.role === 'user')
-      && message.id !== turn.triggerMessageId);
-    const section = buildChatHistorySection(history);
+    const history = isTaskGroup
+      ? []
+      : messages.filter(message => !(message.turnId === turn.id && message.role === 'user')
+        && message.id !== turn.triggerMessageId);
+    const section = isTaskGroup ? undefined : buildChatHistorySection(history);
     const snapshot = makeTurnProfileSnapshot(input, fallback, this.now());
     const generation = this.deps.store.createSessionGeneration({
       conversationId: turn.conversationId,
@@ -732,8 +737,9 @@ export class ChatTurnService {
       ...snapshotFields(snapshot),
     });
     this.deps.store.updateConversation(turn.conversationId, { harnessSessionId: null });
-    const carried =
-      section.messageCount > 0
+    const carried = isTaskGroup
+      ? '已按任务群上下文投影重建上下文'
+      : section && section.messageCount > 0
         ? `已从本会话最近 ${section.messageCount} 条消息重建上下文${section.truncated ? '（较早部分超出预算，已截断）' : ''}`
         : '此前没有可携带的对话消息';
     this.deps.store.appendMessage({
@@ -774,7 +780,7 @@ export class ChatTurnService {
       generation,
       resume: false,
       fresh: true,
-      rebuildContext: true,
+      rebuildContext: !isTaskGroup,
       profileSnapshot: snapshot,
     };
     try {
@@ -784,7 +790,46 @@ export class ChatTurnService {
     }
   }
 
-  private async runTurn(input: StartChatTurnInput, turn: ChatTurn): Promise<void> {
+  /**
+   * CHAT-TG-05: replace caller-provided raw history with the deterministic
+   * task-group projection and persist its audit manifest on the turn.
+   */
+  private prepareTaskGroupProjection(rawInput: StartChatTurnInput, turn: ChatTurn): StartChatTurnInput {
+    const conversation = rawInput.conversation;
+    const context = this.deps.resolveProjectionContext?.(conversation, turn.employeeId);
+    const triggerMessageId = turn.triggerMessageId ?? rawInput.triggerMessageId;
+    const projection = buildTaskGroupContextProjection({
+      conversation: { id: conversation.id, ...(conversation.kind ? { kind: conversation.kind } : {}) },
+      targetEmployeeId: turn.employeeId,
+      ...(triggerMessageId ? { triggerMessageId } : {}),
+      currentTurnId: turn.id,
+      ...(context?.anchor ? { anchor: context.anchor } : {}),
+      participants: context?.participants ?? [],
+      workspace: context?.workspace ?? {
+        kind: conversation.workspaceKind ?? 'private',
+        ...(conversation.workspaceLabel ? { label: conversation.workspaceLabel } : {}),
+        permissionMode: conversation.permissionMode ?? 'ask',
+      },
+      messages: this.deps.store.listMessages(conversation.id),
+      ...(this.deps.projectionMaxChars !== undefined ? { maxChars: this.deps.projectionMaxChars } : {}),
+      ...(this.deps.projectionWindowLimit !== undefined ? { maxWindowMessages: this.deps.projectionWindowLimit } : {}),
+    });
+    this.deps.store.updateTurn(turn.id, {
+      projectionVersion: projection.projectionVersion,
+      projectionJson: JSON.stringify(projection.manifest),
+    });
+    return {
+      ...rawInput,
+      ...(triggerMessageId ? { triggerMessageId } : {}),
+      history: [],
+      projectionText: projection.contextText,
+    };
+  }
+
+  private async runTurn(rawInput: StartChatTurnInput, turn: ChatTurn): Promise<void> {
+    const input = (rawInput.conversation.kind ?? 'agent_dm') === 'task_group'
+      ? this.prepareTaskGroupProjection(rawInput, turn)
+      : rawInput;
     const runtime = turn.runtime ?? this.resolveRuntime(input);
     const startedAt = this.now();
     const requestedRuntime = input.runtimeId ?? turn.requestedRuntime ?? runtime;
@@ -806,7 +851,10 @@ export class ChatTurnService {
     let plan: AcpSessionPlan | undefined;
     if (isAcpRuntime(runtime)) {
       try {
-        plan = planAcpGeneration({ store: this.deps.store, now: this.now, clearSessionGrants: id => this.permissions.clearGrants(id) }, input, turn, runtime, cwd);
+        const generationDeps = { store: this.deps.store, now: this.now, clearSessionGrants: (id: string) => this.permissions.clearGrants(id) };
+        plan = (input.conversation.kind ?? 'agent_dm') === 'task_group'
+          ? planTaskGroupGeneration(generationDeps, input, turn, runtime, cwd)
+          : planAcpGeneration(generationDeps, input, turn, runtime, cwd);
       } catch (error) {
         const { attempt, agentMessage } = this.lifecycle.beginAttempt({
           turnId: turn.id,
@@ -1034,7 +1082,10 @@ export class ChatTurnService {
       if (freshSession && !capabilities.systemPrompt.supported && identityText) {
         blocks.push({ type: 'text', text: buildIdentityContextBlock(identityText) });
       }
-      if (rebuildContext) {
+      if (input.projectionText) {
+        blocks.push({ type: 'text', text: input.projectionText });
+      }
+      if (rebuildContext && !input.projectionText) {
         const historySection = buildChatHistorySection(input.history);
         if (historySection.text) {
           blocks.push({
@@ -1268,6 +1319,7 @@ export class ChatTurnService {
         conversation: input.conversation,
         systemPrompt: input.systemPrompt,
         skills: input.skills,
+        ...(input.projectionText ? { projectionText: input.projectionText } : {}),
         history: input.history,
         userText: input.userText,
         runtimeId: runtime,
