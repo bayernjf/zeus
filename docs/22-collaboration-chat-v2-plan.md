@@ -127,7 +127,14 @@
 - 监督台已接入账号登录/bootstrap、owner 创建账号与代绑定、Human/Agent 会话分流、未读与自动已读；手机账号入口位于「全部功能」。
 - 自动化与隔离 Playwright 覆盖 bootstrap→创建账号→绑定→发送→重新登录→未读→已读，360/390/1440 通过，0 Agent turn 请求、0 横向溢出、0 小触控目标、0 pageerror。
 - PR #306 的 `wall-clock dependency gate (+2y)` 已定位并修复：chat session 校验与 cookie `Max-Age` 统一使用 HTTP 注入时钟，不再隐式依赖真实墙钟；新增 cookie 生命周期回归断言，clock-skew 聚焦 5/5、全量 384 文件 / 4180 项通过。
-- 真实产品库备份、0046 执行与旧版回滚读取演练已完成：备份 `zeus-pre-0046-20261229-160031.sqlite/.env`，副本演练幂等，真实库 9 会话/47 消息无损，旧版 `af6a5b35` 读取迁移前副本通过。iPhone Safari 真机与屏幕阅读器仍未验证；M2 Task Group 待 owner 授权。
+- 真实产品库备份、0046 执行与旧版回滚读取演练已完成：备份 `zeus-pre-0046-20261229-160031.sqlite/.env`，副本演练幂等，真实库 9 会话/47 消息无损，旧版 `af6a5b35` 读取迁移前副本通过。iPhone Safari 真机与屏幕阅读器仍未验证；M2 Task Group 已获 owner 授权进入实施。
+
+### M2 实施基线（2026-12-29，CHAT-TG-01）
+
+- 已落地 `kind=task_group` 会话与 `chat_conversation_links` 主锚点（Board Card / Org Task，同一锚点仅允许一个 active primary 群）；成员模型支持 human owner/participant 与 agent participant（`manual|mention|reply` 策略）。
+- 新增成员管理 3 条路由：`GET`/`POST /api/v1/chat/conversations/:id/members`、`PATCH /api/v1/chat/conversations/:id/members/:employeeId`；对象级授权限制为 active member 可读、owner 可写，并强制保留至少一名 active human 与 active owner。
+- human 消息落库且仅向 active human principal 成员写 delivery，`clientMessageId` 幂等保持；agent 成员不触发 turn/runtime。0047 迁移支持 0046 成员表无损升级、Agent 成员 `principal_id` 为空、`policy` 与主锚点部分唯一索引。
+- 本轮为代码与隔离测试基线（Memory/SQLite parity），**尚未在真实产品库执行 0047 迁移**；M2 其余任务 CHAT-TG-02–07 待继续。
 
 ## 5. M2：任务型群聊
 
