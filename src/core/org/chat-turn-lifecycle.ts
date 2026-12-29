@@ -123,6 +123,8 @@ export class ChatTurnLifecycle {
     const agentMessage = this.deps.store.appendMessage({
       conversationId: turn.conversationId,
       role: 'agent',
+      senderKind: 'agent',
+      senderEmployeeId: turn.employeeId,
       content: '',
       turnId: turn.id,
       attempt: attemptNumber,

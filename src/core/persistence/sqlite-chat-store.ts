@@ -90,6 +90,8 @@ function rowToTurn(row: Row): ChatTurn {
     attemptCount: Number(row.attempt_count ?? 0),
     ...(optionalText(row.current_attempt_id) ? { currentAttemptId: unknownText(row.current_attempt_id) } : {}),
     ...(optionalText(row.client_request_id) ? { clientRequestId: unknownText(row.client_request_id) } : {}),
+    ...(optionalText(row.trigger_message_id) ? { triggerMessageId: unknownText(row.trigger_message_id) } : {}),
+    ...(optionalText(row.trigger_policy) ? { triggerPolicy: unknownText(row.trigger_policy) as ChatTurn['triggerPolicy'] } : {}),
     ...(optionalText(row.started_at) ? { startedAt: unknownText(row.started_at) } : {}),
     ...(optionalText(row.ended_at) ? { endedAt: unknownText(row.ended_at) } : {}),
     ...(optionalNumber(row.duration_ms) !== undefined ? { durationMs: Number(row.duration_ms) } : {}),
@@ -571,9 +573,9 @@ export class SqliteChatStore implements ChatStore {
       .prepare(
         `INSERT INTO chat_turns (
           id, conversation_id, employee_id, requested_runtime, runtime, status, attempt_count,
-          current_attempt_id, client_request_id, started_at, ended_at, duration_ms, failure_kind,
-          cancel_requested, skill_ids_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          current_attempt_id, client_request_id, trigger_message_id, trigger_policy, started_at, ended_at, duration_ms,
+          failure_kind, cancel_requested, skill_ids_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         turn.id,
@@ -585,6 +587,8 @@ export class SqliteChatStore implements ChatStore {
         turn.attemptCount,
         turn.currentAttemptId ?? null,
         turn.clientRequestId ?? null,
+        turn.triggerMessageId ?? null,
+        turn.triggerPolicy ?? null,
         turn.startedAt ?? null,
         turn.endedAt ?? null,
         turn.durationMs ?? null,

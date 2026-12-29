@@ -60,6 +60,7 @@ export const MIGRATION_0045_SCHEDULED_PROMPT_CRON = '0045_scheduled_prompt_cron'
 export const MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM = '0046_chat_identity_human_dm';
 export const MIGRATION_0047_CHAT_TASK_GROUP = '0047_chat_task_group';
 export const MIGRATION_0048_CHAT_REPLY_MENTIONS = '0048_chat_reply_mentions';
+export const MIGRATION_0049_CHAT_TURN_TRIGGER = '0049_chat_turn_trigger';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1340,6 +1341,16 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_message_mentions_employee
         ON chat_message_mentions(employee_id, message_id);`);
+    },
+  },
+  {
+    // Chat V2 M2 CHAT-TG-03: record which message and policy triggered a turn.
+    id: MIGRATION_0049_CHAT_TURN_TRIGGER,
+    up: (db) => {
+      const hasTurns = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_turns'").get());
+      if (!hasTurns) return;
+      addColumnIfMissing(db, 'chat_turns', 'trigger_message_id', 'TEXT');
+      addColumnIfMissing(db, 'chat_turns', 'trigger_policy', 'TEXT');
     },
   },
 ];
