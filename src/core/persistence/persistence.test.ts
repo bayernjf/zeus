@@ -60,6 +60,7 @@ import {
   MIGRATION_0048_CHAT_REPLY_MENTIONS,
   MIGRATION_0049_CHAT_TURN_TRIGGER,
   MIGRATION_0050_CHAT_TURN_PROJECTION,
+  MIGRATION_0051_CHAT_UPGRADE_REQUESTS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -180,6 +181,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0048_CHAT_REPLY_MENTIONS,
   MIGRATION_0049_CHAT_TURN_TRIGGER,
   MIGRATION_0050_CHAT_TURN_PROJECTION,
+  MIGRATION_0051_CHAT_UPGRADE_REQUESTS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -233,6 +235,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0048_CHAT_REPLY_MENTIONS,
   MIGRATION_0049_CHAT_TURN_TRIGGER,
   MIGRATION_0050_CHAT_TURN_PROJECTION,
+  MIGRATION_0051_CHAT_UPGRADE_REQUESTS,
     ]);
     db.close();
   });
@@ -313,7 +316,8 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
         && id !== MIGRATION_0047_CHAT_TASK_GROUP
         && id !== MIGRATION_0048_CHAT_REPLY_MENTIONS
         && id !== MIGRATION_0049_CHAT_TURN_TRIGGER
-        && id !== MIGRATION_0050_CHAT_TURN_PROJECTION);
+        && id !== MIGRATION_0050_CHAT_TURN_PROJECTION
+        && id !== MIGRATION_0051_CHAT_UPGRADE_REQUESTS);
     baseline.close();
 
     const db = openSqlite(':memory:');
@@ -341,6 +345,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(appliedMigrations(db)).toContain(MIGRATION_0048_CHAT_REPLY_MENTIONS);
     expect(appliedMigrations(db)).toContain(MIGRATION_0049_CHAT_TURN_TRIGGER);
     expect(appliedMigrations(db)).toContain(MIGRATION_0050_CHAT_TURN_PROJECTION);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0051_CHAT_UPGRADE_REQUESTS);
     expect(db.prepare('SELECT kind FROM conversations WHERE id = ?').get('cv-legacy')).toMatchObject({ kind: 'agent_dm' });
     expect(db.prepare('SELECT id, seq, sender_kind, sender_employee_id FROM messages ORDER BY rowid').all()).toEqual([
       { id: 'msg-user', seq: 1, sender_kind: 'operator', sender_employee_id: null },
@@ -434,6 +439,29 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(columns.filter(column => column.name === 'trigger_message_id' || column.name === 'trigger_policy')).toHaveLength(2);
     expect(db.prepare("SELECT trigger_message_id, trigger_policy FROM chat_turns WHERE id = 'turn-1'").get())
       .toEqual({ trigger_message_id: null, trigger_policy: null });
+    db.close();
+  });
+
+  it('creates 0051 upgrade request ledger with per-conversation idempotency', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    db.exec('DROP TABLE chat_upgrade_requests');
+    db.prepare('DELETE FROM schema_migrations WHERE id = ?').run(MIGRATION_0051_CHAT_UPGRADE_REQUESTS);
+    db.prepare(`INSERT INTO conversations (id, employee_id, kind, runtime_id, title, created_at, updated_at)
+      VALUES ('cv-1', 'emp-1', 'task_group', '', '群', ?, ?)`).run(TS, TS);
+
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0051_CHAT_UPGRADE_REQUESTS);
+    const insert = db.prepare(`INSERT INTO chat_upgrade_requests
+      (id, conversation_id, kind, actor_principal_id, idempotency_key, rationale,
+       message_ids_json, source_snapshot_json, status, created_at, updated_at)
+      VALUES (?, 'cv-1', 'meeting', 'prn-owner', ?, 'why', '["msg-1"]', '{"version":1}', 'requested', ?, ?)`);
+    insert.run('upg-1', 'key-1', TS, TS);
+    expect(() => insert.run('upg-2', 'key-1', TS, TS)).toThrow(/UNIQUE/);
+    expect(db.prepare('SELECT id, kind, status FROM chat_upgrade_requests WHERE conversation_id = ?').get('cv-1'))
+      .toEqual({ id: 'upg-1', kind: 'meeting', status: 'requested' });
+    db.prepare('DELETE FROM conversations WHERE id = ?').run('cv-1');
+    expect(db.prepare('SELECT count(*) AS n FROM chat_upgrade_requests').get()).toEqual({ n: 0 });
     db.close();
   });
 

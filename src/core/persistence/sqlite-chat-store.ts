@@ -31,6 +31,11 @@ import {
   type ChatTurnAttempt,
   type ChatConversationLink,
   type ChatTaskAnchorKind,
+  type ChatUpgrade,
+  type ChatUpgradeKind,
+  type ChatUpgradeSourceSnapshot,
+  type ChatUpgradeStatus,
+  type CreateChatUpgradeInput,
   type Conversation,
   type ConversationSummary,
   type CreateConversationInput,
@@ -185,6 +190,48 @@ function rowToConversationLink(row: Row): ChatConversationLink {
   };
 }
 
+function rowToChatUpgrade(row: Row): ChatUpgrade {
+  const conversationId = unknownText(row.conversation_id);
+  const createdAt = unknownText(row.created_at);
+  let messageIds: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(unknownText(row.message_ids_json));
+    if (Array.isArray(parsed)) messageIds = parsed.filter((id): id is string => typeof id === 'string');
+  } catch {
+    messageIds = [];
+  }
+  let sourceSnapshot: ChatUpgradeSourceSnapshot = {
+    version: 1,
+    conversationId,
+    capturedAt: createdAt,
+    messageIds,
+    messages: [],
+  };
+  try {
+    const parsed: unknown = JSON.parse(unknownText(row.source_snapshot_json));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      sourceSnapshot = parsed as ChatUpgradeSourceSnapshot;
+    }
+  } catch {
+    // Keep the fallback snapshot shape for a hand-damaged row.
+  }
+  return {
+    id: unknownText(row.id),
+    conversationId,
+    kind: unknownText(row.kind) as ChatUpgradeKind,
+    actorPrincipalId: unknownText(row.actor_principal_id),
+    idempotencyKey: unknownText(row.idempotency_key),
+    rationale: unknownText(row.rationale),
+    messageIds,
+    sourceSnapshot,
+    status: unknownText(row.status) as ChatUpgradeStatus,
+    ...(optionalText(row.target_object_id) ? { targetObjectId: unknownText(row.target_object_id) } : {}),
+    ...(optionalText(row.error_code) ? { errorCode: unknownText(row.error_code) } : {}),
+    createdAt,
+    updatedAt: unknownText(row.updated_at),
+  };
+}
+
 export class SqliteChatStore implements ChatStore {
   private readonly keepEvents: number;
   private readonly keepMessages: number;
@@ -314,6 +361,54 @@ export class SqliteChatStore implements ChatStore {
     const row = this.db.prepare(`SELECT * FROM chat_conversation_links
       WHERE kind = ? AND object_id = ? AND role = 'primary'`).get(kind, objectId) as Row | undefined;
     return row ? rowToConversationLink(row) : undefined;
+  }
+
+  getConversationUpgradeByKey(conversationId: string, idempotencyKey: string): ChatUpgrade | undefined {
+    const row = this.db.prepare(`SELECT * FROM chat_upgrade_requests
+      WHERE conversation_id = ? AND idempotency_key = ?`).get(conversationId, idempotencyKey) as Row | undefined;
+    return row ? rowToChatUpgrade(row) : undefined;
+  }
+
+  listConversationUpgrades(conversationId: string): ChatUpgrade[] {
+    const rows = this.db.prepare(`SELECT * FROM chat_upgrade_requests
+      WHERE conversation_id = ? ORDER BY created_at, rowid`).all(conversationId) as Row[];
+    return rows.map(rowToChatUpgrade);
+  }
+
+  createConversationUpgrade(input: CreateChatUpgradeInput): ChatUpgrade {
+    const at = this.now().toISOString();
+    const upgrade: ChatUpgrade = {
+      id: `upg_${randomUUID()}`,
+      conversationId: input.conversationId,
+      kind: input.kind,
+      actorPrincipalId: input.actorPrincipalId,
+      idempotencyKey: input.idempotencyKey,
+      rationale: input.rationale,
+      messageIds: [...input.messageIds],
+      sourceSnapshot: input.sourceSnapshot,
+      status: 'requested',
+      createdAt: at,
+      updatedAt: at,
+    };
+    this.db.prepare(`INSERT INTO chat_upgrade_requests (
+      id, conversation_id, kind, actor_principal_id, idempotency_key, rationale,
+      message_ids_json, source_snapshot_json, status, target_object_id, error_code, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      upgrade.id,
+      upgrade.conversationId,
+      upgrade.kind,
+      upgrade.actorPrincipalId,
+      upgrade.idempotencyKey,
+      upgrade.rationale,
+      JSON.stringify(upgrade.messageIds),
+      JSON.stringify(upgrade.sourceSnapshot),
+      upgrade.status,
+      null,
+      null,
+      upgrade.createdAt,
+      upgrade.updatedAt,
+    );
+    return upgrade;
   }
 
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined {
@@ -1013,6 +1108,7 @@ export class SqliteChatStore implements ChatStore {
       this.db.prepare('DELETE FROM chat_turns WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM chat_session_generations WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM chat_conversation_links WHERE conversation_id = ?').run(id);
+      this.db.prepare('DELETE FROM chat_upgrade_requests WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
       this.db.exec('COMMIT');
     } catch (error) {

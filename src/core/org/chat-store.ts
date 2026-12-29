@@ -127,6 +127,59 @@ export interface ChatConversationLink {
   createdAt: string;
 }
 
+/** CHAT-UP-01: structured upgrades a task group can request explicitly. */
+export const CHAT_UPGRADE_KINDS = ['meeting', 'decision', 'execution'] as const;
+export type ChatUpgradeKind = (typeof CHAT_UPGRADE_KINDS)[number];
+export type ChatUpgradeStatus = 'requested' | 'completed' | 'failed';
+
+export interface ChatUpgradeSourceMessage {
+  id: string;
+  seq: number;
+  role: ChatRole;
+  senderKind: ChatSenderKind;
+  senderPrincipalId?: string | undefined;
+  senderEmployeeId?: string | undefined;
+  replyToMessageId?: string | undefined;
+  mentionEmployeeIds?: string[] | undefined;
+  content: string;
+  createdAt: string;
+}
+
+export interface ChatUpgradeSourceSnapshot {
+  version: 1;
+  conversationId: string;
+  capturedAt: string;
+  messageIds: string[];
+  messages: ChatUpgradeSourceMessage[];
+  anchor?: { kind: string; objectId: string } | undefined;
+}
+
+export interface ChatUpgrade {
+  id: string;
+  conversationId: string;
+  kind: ChatUpgradeKind;
+  actorPrincipalId: string;
+  idempotencyKey: string;
+  rationale: string;
+  messageIds: string[];
+  sourceSnapshot: ChatUpgradeSourceSnapshot;
+  status: ChatUpgradeStatus;
+  targetObjectId?: string | undefined;
+  errorCode?: string | undefined;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateChatUpgradeInput {
+  conversationId: string;
+  kind: ChatUpgradeKind;
+  actorPrincipalId: string;
+  idempotencyKey: string;
+  rationale: string;
+  messageIds: string[];
+  sourceSnapshot: ChatUpgradeSourceSnapshot;
+}
+
 /** One-line, whitespace-normalized preview; never exposes the full message body. */
 export function conversationMessagePreview(content: string, maxChars = 140): string {
   const normalized = String(content || '').replace(/\s+/g, ' ').trim();
@@ -419,6 +472,10 @@ export interface ChatStore {
   addConversationLink(input: Omit<ChatConversationLink, 'createdAt'>): ChatConversationLink;
   listConversationLinks(conversationId: string): ChatConversationLink[];
   getPrimaryConversationLink(kind: ChatTaskAnchorKind, objectId: string): ChatConversationLink | undefined;
+  /** CHAT-UP-01: idempotent structured upgrade requests persisted per conversation. */
+  getConversationUpgradeByKey(conversationId: string, idempotencyKey: string): ChatUpgrade | undefined;
+  listConversationUpgrades(conversationId: string): ChatUpgrade[];
+  createConversationUpgrade(input: CreateChatUpgradeInput): ChatUpgrade;
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
   listMessages(conversationId: string): ChatMessage[];
   listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null;
@@ -537,6 +594,7 @@ export class MemoryChatStore implements ChatStore {
   private readonly events = new Map<string, ChatEvent>();
   private readonly generations = new Map<string, ChatSessionGeneration>();
   private readonly links = new Map<string, ChatConversationLink>();
+  private readonly upgrades = new Map<string, ChatUpgrade>();
   private readonly keepEvents: number;
   private readonly keepMessages: number;
   private readonly onTrim: ((trim: ChatTrimEvent) => void) | undefined;
@@ -624,6 +682,37 @@ export class MemoryChatStore implements ChatStore {
 
   getPrimaryConversationLink(kind: ChatTaskAnchorKind, objectId: string): ChatConversationLink | undefined {
     return [...this.links.values()].find(link => link.role === 'primary' && link.kind === kind && link.objectId === objectId);
+  }
+
+  getConversationUpgradeByKey(conversationId: string, idempotencyKey: string): ChatUpgrade | undefined {
+    return this.upgrades.get(this.upgradeKey(conversationId, idempotencyKey));
+  }
+
+  listConversationUpgrades(conversationId: string): ChatUpgrade[] {
+    return [...this.upgrades.values()].filter(upgrade => upgrade.conversationId === conversationId);
+  }
+
+  createConversationUpgrade(input: CreateChatUpgradeInput): ChatUpgrade {
+    const key = this.upgradeKey(input.conversationId, input.idempotencyKey);
+    if (this.upgrades.has(key)) {
+      throw new Error(`chat upgrade already exists for idempotency key ${input.idempotencyKey} in ${input.conversationId}`);
+    }
+    const at = this.now().toISOString();
+    const upgrade: ChatUpgrade = {
+      id: `upg_${randomUUID()}`,
+      conversationId: input.conversationId,
+      kind: input.kind,
+      actorPrincipalId: input.actorPrincipalId,
+      idempotencyKey: input.idempotencyKey,
+      rationale: input.rationale,
+      messageIds: [...input.messageIds],
+      sourceSnapshot: input.sourceSnapshot,
+      status: 'requested',
+      createdAt: at,
+      updatedAt: at,
+    };
+    this.upgrades.set(key, upgrade);
+    return upgrade;
   }
 
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined {
@@ -1025,11 +1114,18 @@ export class MemoryChatStore implements ChatStore {
     for (const [key, link] of this.links) {
       if (link.conversationId === id) this.links.delete(key);
     }
+    for (const [key, upgrade] of this.upgrades) {
+      if (upgrade.conversationId === id) this.upgrades.delete(key);
+    }
     return true;
   }
 
   private linkKey(link: ChatConversationLink): string {
     return `${link.conversationId}:${link.kind}:${link.objectId}:${link.role}`;
+  }
+
+  private upgradeKey(conversationId: string, idempotencyKey: string): string {
+    return JSON.stringify([conversationId, idempotencyKey]);
   }
 
   /** Keep the newest `keepMessages` rows of one conversation; oldest are dropped. */
