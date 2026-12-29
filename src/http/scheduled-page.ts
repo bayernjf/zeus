@@ -230,9 +230,9 @@ ${ZEUS_FAVICON_LINK}
     main { padding: 16px 12px 64px; }
     .lede { font-size: 12px; line-height: 1.55; margin-bottom: 10px; }
     .row { flex-direction: column; gap: 10px; padding: 14px; }
-    .row-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }
-    .row-actions button, .row-more summary { flex: 1 1 auto; min-height: 44px; }
-    .row-more { flex: 1 1 auto; }
+    .row-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: var(--touch-target-gap); width: 100%; }
+    .row-actions button, .row-more summary { width: 100%; min-width: 0; min-height: var(--touch-target-size); white-space: normal; }
+    .row-more { min-width: 0; }
     .row-more summary { width: 100%; }
     .row-more-menu { left: 0; right: 0; min-width: 0; }
     .row-more-menu button { min-height: 44px; }
@@ -249,7 +249,7 @@ ${ZEUS_FAVICON_LINK}
     #editor .editor-head { padding: 16px 16px 0; }
     #editor .editor-scroll { padding: 0 16px 4px; }
     #editor .editor-modal > .actions { padding: 10px 16px 14px; }
-    .days { gap: 4px; }
+    .days { gap: var(--touch-target-gap); }
     .day { min-width: 44px; min-height: 44px; padding: 7px 0; }
     .check { min-height: 44px; align-items: center; }
     .check input[type=checkbox] { width: 18px; height: 18px; min-height: 0; }
@@ -257,7 +257,9 @@ ${ZEUS_FAVICON_LINK}
     textarea { min-height: 96px; }
     input, select, textarea { font-size: 16px; }
     .check input[type=checkbox] { min-height: 0; }
-    .actions .btn, .actions button { flex: 1 1 auto; }
+    .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--touch-target-gap); }
+    .actions > :only-child { grid-column: 1 / -1; }
+    .actions .btn, .actions button { width: 100%; min-width: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
