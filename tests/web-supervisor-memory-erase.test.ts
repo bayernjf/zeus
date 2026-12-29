@@ -81,7 +81,7 @@ describe('supervisor memory erasure form (6.21)', () => {
 
   it('requires a second confirmation and posts to both erasure routes from one call site', () => {
     const begin = HTML.indexOf('// 6.21');
-    const end = HTML.indexOf('// ===== 写操作 =====');
+    const end = HTML.indexOf('// 6.22', begin);
     expect(begin).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(begin);
     const section = HTML.slice(begin, end);
