@@ -33,6 +33,7 @@ import {
   type ChatTaskAnchorKind,
   type ChatUpgrade,
   type ChatUpgradeKind,
+  type ChatUpgradeDecision,
   type ChatUpgradeSourceSnapshot,
   type ChatUpgradeStatus,
   type CreateChatUpgradeInput,
@@ -216,6 +217,21 @@ function rowToChatUpgrade(row: Row): ChatUpgrade {
   } catch {
     // Keep the fallback snapshot shape for a hand-damaged row.
   }
+  let decision: ChatUpgradeDecision | undefined;
+  try {
+    const raw = optionalText(row.decision_json);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        const chosen = Array.isArray(record.chosen) ? record.chosen.filter((v): v is string => typeof v === 'string') : [];
+        const rejected = Array.isArray(record.rejected) ? record.rejected.filter((v): v is string => typeof v === 'string') : [];
+        decision = { chosen, rejected };
+      }
+    }
+  } catch {
+    decision = undefined;
+  }
   return {
     id: unknownText(row.id),
     conversationId,
@@ -225,6 +241,7 @@ function rowToChatUpgrade(row: Row): ChatUpgrade {
     rationale: unknownText(row.rationale),
     messageIds,
     sourceSnapshot,
+    ...(decision ? { decision } : {}),
     status: unknownText(row.status) as ChatUpgradeStatus,
     ...(optionalText(row.target_object_id) ? { targetObjectId: unknownText(row.target_object_id) } : {}),
     ...(optionalText(row.error_code) ? { errorCode: unknownText(row.error_code) } : {}),
@@ -387,14 +404,17 @@ export class SqliteChatStore implements ChatStore {
       rationale: input.rationale,
       messageIds: [...input.messageIds],
       sourceSnapshot: input.sourceSnapshot,
+      ...(input.decision
+        ? { decision: { chosen: [...input.decision.chosen], rejected: [...input.decision.rejected] } }
+        : {}),
       status: 'requested',
       createdAt: at,
       updatedAt: at,
     };
     this.db.prepare(`INSERT INTO chat_upgrade_requests (
       id, conversation_id, kind, actor_principal_id, idempotency_key, rationale,
-      message_ids_json, source_snapshot_json, status, target_object_id, error_code, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      message_ids_json, source_snapshot_json, decision_json, status, target_object_id, error_code, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       upgrade.id,
       upgrade.conversationId,
       upgrade.kind,
@@ -403,6 +423,7 @@ export class SqliteChatStore implements ChatStore {
       upgrade.rationale,
       JSON.stringify(upgrade.messageIds),
       JSON.stringify(upgrade.sourceSnapshot),
+      upgrade.decision ? JSON.stringify(upgrade.decision) : null,
       upgrade.status,
       null,
       null,

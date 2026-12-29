@@ -63,6 +63,7 @@ export const MIGRATION_0048_CHAT_REPLY_MENTIONS = '0048_chat_reply_mentions';
 export const MIGRATION_0049_CHAT_TURN_TRIGGER = '0049_chat_turn_trigger';
 export const MIGRATION_0050_CHAT_TURN_PROJECTION = '0050_chat_turn_projection';
 export const MIGRATION_0051_CHAT_UPGRADE_REQUESTS = '0051_chat_upgrade_requests';
+export const MIGRATION_0052_CHAT_UPGRADE_DECISION = '0052_chat_upgrade_decision';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1387,6 +1388,13 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       );`);
       db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_upgrades_conversation
         ON chat_upgrade_requests(conversation_id, created_at);`);
+    },
+  },
+  {
+    // Chat V2 M3 CHAT-UP-03: durable explicit chosen/rejected payload for decision upgrades.
+    id: MIGRATION_0052_CHAT_UPGRADE_DECISION,
+    up: (db) => {
+      addColumnIfMissing(db, 'chat_upgrade_requests', 'decision_json', 'TEXT');
     },
   },
 ];
