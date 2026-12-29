@@ -24,6 +24,7 @@ import { MemoryPolicyStore } from '../src/core/grading/policy-loader.js';
 import { DEFAULT_POLICY_V1 } from '../src/core/grading/default-policy.js';
 import { DecisionAuditChain } from '../src/core/audit/audit-chain.js';
 import { MemoryStore } from '../src/memory/memory-store.js';
+import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -136,6 +137,17 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     clock: () => NOW.toISOString(),
   });
   const memory = new MemoryStore(() => {}, () => NOW);
+  let orgSeq = 0;
+  const org = new OrgService({
+    store: new MemoryOrgStore(),
+    roster: {
+      getEmployee: id => employees.find(item => item.id === id),
+      listEmployees: organizationId => employees.filter(item => item.organizationId === organizationId),
+    },
+    clock: () => NOW.toISOString(),
+    newId: prefix => `${prefix}-${++orgSeq}`,
+  });
+  org.createOrganization({ id: 'org-1', name: '测试组织' });
   const chat: ChatDeps = {
     store,
     identity,
@@ -145,6 +157,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     meetings,
     decisions,
     memory,
+    org,
     employees: () => employees,
     runtimes: () => ['doubao'],
     resolveTaskAnchor: (kind, objectId) => anchors.get(`${kind}:${objectId}`),
@@ -152,7 +165,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   };
   app = await createHttpServer({
     registry: new ExecutorRegistry(), signer: new Ed25519MemorySigner('zeus-rsk-test'),
-    internalToken: TOKEN, chat, meetingsStore: meetings, decisionService: decisions, now: () => NOW,
+    internalToken: TOKEN, chat, meetingsStore: meetings, decisionService: decisions, orgService: org, now: () => NOW,
   });
   const bootstrap = await app.inject({
     method: 'POST', url: '/api/v1/chat/auth/bootstrap',
@@ -188,7 +201,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   expect(login.statusCode).toBe(200);
   return {
     instance: app, store, identity, startTurn, hasRunningTurn, cancelTurn, retryTurn, answerPermission, switchWorkspace, audit, hub, metrics, meetings,
-    decisions, decisionStore, memory,
+    decisions, decisionStore, memory, org,
     ownerCookie, ownerCsrf, ownerId: owner.id,
     secondCookie: cookieHeader(login),
     secondCsrf: (login.json() as { csrf: string }).csrf,
@@ -1833,6 +1846,423 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     expect(h.store.listConversationLinks(id).filter(link => link.kind === 'decision')).toHaveLength(1);
     expect(h.memory.exportState().events.filter(event => event.eventId.startsWith(`chat-decision:${id}:`)))
       .toHaveLength(1);
+  });
+
+
+  it('CHAT-UP-04 confirms an execution upgrade into one pending Org Task without auto-dispatch', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '执行升级群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '把登录页改版排上日程' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const beforeMessages = h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]);
+
+    const requested = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'execution', messageIds: [messageId], rationale: '需要排期', idempotencyKey: 'exec-confirm-1' },
+    });
+    expect(requested.statusCode).toBe(201);
+    const upgrade = (requested.json() as { upgrade: { id: string; kind: string; status: string; targetObjectId?: string } }).upgrade;
+    expect(upgrade).toMatchObject({ kind: 'execution', status: 'requested', idempotencyKey: 'exec-confirm-1' });
+    expect(upgrade.targetObjectId).toBeUndefined();
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task' && link.role === 'context')).toEqual([]);
+
+    const form = {
+      title: '登录页改版', goal: '完成登录页改版', constraints: '不改后端接口',
+      acceptance: '评审通过并可回滚', assigneeEmployeeId: 'agent-1',
+    };
+    const confirmed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgrade.id}/confirm`, headers, payload: form,
+    });
+    expect(confirmed.statusCode).toBe(201);
+    const body = confirmed.json() as {
+      duplicate: boolean; upgrade: { id: string; status: string; targetObjectId: string; execution: Record<string, unknown> };
+      task: Record<string, unknown>;
+    };
+    expect(body.duplicate).toBe(false);
+    expect(body.upgrade).toMatchObject({
+      id: upgrade.id, status: 'completed', execution: form,
+    });
+    expect(body.upgrade.targetObjectId).toBeTruthy();
+    const task = body.task;
+    expect(task).toMatchObject({
+      organizationId: 'org-1', employeeId: 'agent-1', title: '登录页改版', status: 'pending',
+      idempotencyKey: `chat-upgrade:${upgrade.id}`,
+    });
+    expect(task.transitions).toEqual([
+      expect.objectContaining({ status: 'pending' }),
+    ]);
+    expect(task.payload).toEqual({
+      source: 'chat_task_group', conversationId: id, upgradeId: upgrade.id,
+      conversationTitle: '执行升级群', goal: form.goal, constraints: form.constraints,
+      acceptance: form.acceptance, assigneeEmployeeId: 'agent-1', rationale: '需要排期',
+      actor: { principalId: h.ownerId, employeeId: 'human-a', username: 'owner' },
+      sourceMessageIds: [messageId],
+    });
+    expect(h.org.listTasks()).toHaveLength(1);
+    expect(h.org.getTask(String(task.id))).toMatchObject({ status: 'pending', employeeId: 'agent-1' });
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task')).toEqual([
+      expect.objectContaining({ kind: 'org_task', objectId: task.id, role: 'context' }),
+    ]);
+    expect(h.store.getConversationUpgradeByKey(id, 'exec-confirm-1')).toMatchObject({
+      status: 'completed', targetObjectId: task.id, execution: form,
+    });
+    expect(h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]))
+      .toEqual(beforeMessages);
+    expect(h.store.getConversation(id)).toMatchObject({ kind: 'task_group', title: '执行升级群', organizationId: 'org-1' });
+
+    const entries = h.audit.mock.calls.map(([entry]) => entry as { decision?: string; detail?: string });
+    const confirmedAudit = entries.find(entry => entry.decision === 'chat-upgrade-execution-confirmed');
+    expect(confirmedAudit).toBeDefined();
+    expect(JSON.parse(confirmedAudit!.detail!)).toMatchObject({
+      actorPrincipalId: h.ownerId, conversationId: id, upgradeId: upgrade.id,
+      taskId: task.id, sourceMessageIds: [messageId],
+    });
+
+    const unauthenticated = await h.instance.inject({ method: 'GET', url: `/api/v1/org/tasks/${task.id}` });
+    expect(unauthenticated.statusCode).toBe(401);
+    const viaOrgApi = await h.instance.inject({ method: 'GET', url: `/api/v1/org/tasks/${task.id}`, headers: AUTH });
+    expect(viaOrgApi.statusCode).toBe(200);
+    expect(viaOrgApi.json()).toMatchObject({ id: task.id, status: 'pending' });
+    const cancelled = await h.instance.inject({
+      method: 'POST', url: `/api/v1/org/tasks/${task.id}/cancel`, headers: AUTH, payload: { note: 'owner cancelled' },
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json()).toMatchObject({ task: { id: task.id, status: 'cancelled' } });
+    expect(h.store.getConversationUpgradeByKey(id, 'exec-confirm-1')).toMatchObject({
+      status: 'completed', targetObjectId: task.id, execution: form,
+    });
+    expect(h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]))
+      .toEqual(beforeMessages);
+  });
+
+  it('CHAT-UP-04 cancels a pending execution upgrade without creating a task and blocks later confirmation', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '取消执行群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '这个任务先别做' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const requested = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'execution', messageIds: [messageId], rationale: '待定', idempotencyKey: 'exec-cancel-1' },
+    });
+    expect(requested.statusCode).toBe(201);
+    const upgradeId = (requested.json() as { upgrade: { id: string } }).upgrade.id;
+
+    const cancelled = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/cancel`, headers,
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json()).toMatchObject({
+      duplicate: false, upgrade: { id: upgradeId, kind: 'execution', status: 'cancelled' },
+    });
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task')).toEqual([]);
+    expect(h.store.listConversationUpgrades(id)).toEqual([
+      expect.objectContaining({ id: upgradeId, status: 'cancelled' }),
+    ]);
+
+    const again = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/cancel`, headers,
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ duplicate: true, upgrade: { id: upgradeId, status: 'cancelled' } });
+
+    const confirm = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers,
+      payload: { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' },
+    });
+    expect(confirm.statusCode).toBe(409);
+    expect((confirm.json() as { code: string }).code).toBe('CHAT_UPGRADE_NOT_CONFIRMABLE');
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task')).toEqual([]);
+    expect(h.store.listConversationUpgrades(id)).toEqual([
+      expect.objectContaining({ id: upgradeId, status: 'cancelled' }),
+    ]);
+  });
+
+  it('CHAT-UP-04 duplicate confirmation returns the same single Org Task and rejects form changes', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '重复确认群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '重复提交只能有一个任务' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const requestPayload = {
+      kind: 'execution', messageIds: [messageId], rationale: '排期', idempotencyKey: 'exec-dup-1',
+    };
+    const firstRequest = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload: requestPayload,
+    });
+    expect(firstRequest.statusCode).toBe(201);
+    const upgradeId = (firstRequest.json() as { upgrade: { id: string } }).upgrade.id;
+    const duplicateRequest = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload: requestPayload,
+    });
+    expect(duplicateRequest.statusCode).toBe(200);
+    expect(duplicateRequest.json()).toMatchObject({
+      duplicate: true, upgrade: { id: upgradeId, status: 'requested' },
+    });
+    expect(h.org.listTasks()).toEqual([]);
+
+    const form = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    const firstConfirm = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers, payload: form,
+    });
+    expect(firstConfirm.statusCode).toBe(201);
+    const taskId = String((firstConfirm.json() as { task: { id: string } }).task.id);
+    const secondConfirm = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers, payload: form,
+    });
+    expect(secondConfirm.statusCode).toBe(200);
+    expect(secondConfirm.json()).toMatchObject({
+      duplicate: true, upgrade: { id: upgradeId, status: 'completed', targetObjectId: taskId },
+      task: { id: taskId, status: 'pending' },
+    });
+    expect(h.org.listTasks()).toHaveLength(1);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task' && link.role === 'context'))
+      .toEqual([expect.objectContaining({ objectId: taskId })]);
+
+    const changed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers,
+      payload: { ...form, goal: '偷偷改成另一个目标' },
+    });
+    expect(changed.statusCode).toBe(409);
+    expect((changed.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_CONFLICT');
+    expect(h.org.listTasks()).toHaveLength(1);
+    expect(h.org.getTask(taskId)).toMatchObject({ status: 'pending' });
+
+    const replayRequest = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers, payload: requestPayload,
+    });
+    expect(replayRequest.statusCode).toBe(200);
+    expect(replayRequest.json()).toMatchObject({
+      duplicate: true, upgrade: { id: upgradeId, status: 'completed', targetObjectId: taskId },
+      task: { id: taskId, status: 'pending' },
+    });
+    expect(h.org.listTasks()).toHaveLength(1);
+  });
+
+  it('CHAT-UP-04 rejects agent tokens, non-owners, invalid forms and non-execution upgrades', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '执行权限群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '确认表单必须由 owner 提交' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const requested = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'execution', messageIds: [messageId], rationale: '待确认', idempotencyKey: 'exec-auth-1' },
+    });
+    expect(requested.statusCode).toBe(201);
+    const upgradeId = (requested.json() as { upgrade: { id: string } }).upgrade.id;
+    const validForm = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    const beforeMessages = h.store.listMessages(id).map(message => [message.id, message.content]);
+
+    const byAgentToken = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`,
+      headers: AUTH, payload: validForm,
+    });
+    expect(byAgentToken.statusCode).toBe(401);
+    expect((byAgentToken.json() as { code: string }).code).toBe('CHAT_AUTH_REQUIRED');
+    const cancelByAgentToken = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/cancel`, headers: AUTH,
+    });
+    expect(cancelByAgentToken.statusCode).toBe(401);
+
+    const participantHeaders = { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf };
+    const byParticipant = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`,
+      headers: participantHeaders, payload: validForm,
+    });
+    expect(byParticipant.statusCode).toBe(403);
+    expect((byParticipant.json() as { code: string }).code).toBe('CHAT_TASK_GROUP_OWNER_ONLY');
+    const cancelByParticipant = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/cancel`, headers: participantHeaders,
+    });
+    expect(cancelByParticipant.statusCode).toBe(403);
+
+    const invalidBodies: Array<{ payload: Record<string, unknown>; code: string }> = [
+      { payload: {}, code: 'CHAT_UPGRADE_EXECUTION_INVALID' },
+      { payload: { ...validForm, goal: '  ' }, code: 'CHAT_UPGRADE_EXECUTION_INVALID' },
+      { payload: { ...validForm, acceptance: undefined }, code: 'CHAT_UPGRADE_EXECUTION_INVALID' },
+      { payload: { ...validForm, constraints: 'x'.repeat(2001) }, code: 'CHAT_UPGRADE_EXECUTION_INVALID' },
+      { payload: { ...validForm, assigneeEmployeeId: 'agent-org2' }, code: 'CHAT_UPGRADE_EXECUTION_ASSIGNEE_INVALID' },
+      { payload: { ...validForm, assigneeEmployeeId: 'agent-disabled' }, code: 'CHAT_UPGRADE_EXECUTION_ASSIGNEE_INACTIVE' },
+    ];
+    const statuses: Record<string, number> = {
+      CHAT_UPGRADE_EXECUTION_INVALID: 400,
+      CHAT_UPGRADE_EXECUTION_ASSIGNEE_INVALID: 400,
+      CHAT_UPGRADE_EXECUTION_ASSIGNEE_INACTIVE: 409,
+    };
+    for (const item of invalidBodies) {
+      const res = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`,
+        headers, payload: item.payload,
+      });
+      expect(res.statusCode).toBe(statuses[item.code]);
+      expect((res.json() as { code: string }).code).toBe(item.code);
+    }
+    expect(h.store.listConversationUpgrades(id)).toEqual([
+      expect.objectContaining({ id: upgradeId, status: 'requested' }),
+    ]);
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task')).toEqual([]);
+    expect(h.store.listMessages(id).map(message => [message.id, message.content])).toEqual(beforeMessages);
+
+    const meeting = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'meeting', messageIds: [messageId], rationale: '升级会议', idempotencyKey: 'meeting-not-exec' },
+    });
+    expect(meeting.statusCode).toBe(201);
+    const meetingId = (meeting.json() as { upgrade: { id: string } }).upgrade.id;
+    const confirmMeeting = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${meetingId}/confirm`, headers, payload: validForm,
+    });
+    expect(confirmMeeting.statusCode).toBe(409);
+    expect((confirmMeeting.json() as { code: string }).code).toBe('CHAT_UPGRADE_NOT_EXECUTION');
+    const missing = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/upg-missing/confirm`, headers, payload: validForm,
+    });
+    expect(missing.statusCode).toBe(404);
+    expect((missing.json() as { code: string }).code).toBe('CHAT_UPGRADE_NOT_FOUND');
+  });
+
+  it('CHAT-UP-04 shows task creation failure, recovers on retry and reuses the task after link failure', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '执行失败恢复群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '任务创建失败也要能重试' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const form = { title: '失败恢复任务', goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    const beforeMessages = h.store.listMessages(id).map(message => [message.id, message.content]);
+
+    const firstRequest = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'execution', messageIds: [messageId], rationale: '排期', idempotencyKey: 'exec-fail-1' },
+    });
+    expect(firstRequest.statusCode).toBe(201);
+    const upgradeId = (firstRequest.json() as { upgrade: { id: string } }).upgrade.id;
+
+    const createSpy = vi.spyOn(h.org, 'createTask').mockImplementationOnce(() => {
+      throw new Error('injected org outage');
+    });
+    const failed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers, payload: form,
+    });
+    expect(failed.statusCode).toBe(500);
+    expect((failed.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_FAILED');
+    createSpy.mockRestore();
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task')).toEqual([]);
+    expect(h.store.listConversationUpgrades(id)).toEqual([
+      expect.objectContaining({
+        id: upgradeId, status: 'failed', errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED', execution: form,
+      }),
+    ]);
+    expect(h.store.listMessages(id).map(message => [message.id, message.content])).toEqual(beforeMessages);
+    const conflict = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers,
+      payload: { ...form, constraints: '另一个约束' },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect((conflict.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_CONFLICT');
+
+    const retry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`, headers, payload: form,
+    });
+    expect(retry.statusCode).toBe(201);
+    const retryBody = retry.json() as {
+      duplicate: boolean; upgrade: { status: string; targetObjectId: string; errorCode?: string };
+      task: { id: string; status: string };
+    };
+    expect(retryBody).toMatchObject({
+      duplicate: false,
+      upgrade: { status: 'completed', targetObjectId: retryBody.task.id },
+      task: { status: 'pending' },
+    });
+    expect(retryBody.upgrade.errorCode).toBeUndefined();
+    expect(h.org.listTasks()).toHaveLength(1);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task' && link.role === 'context'))
+      .toEqual([expect.objectContaining({ objectId: retryBody.task.id })]);
+
+    const secondRequest = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'execution', messageIds: [messageId], rationale: '关联失败演练', idempotencyKey: 'exec-link-fail-1' },
+    });
+    expect(secondRequest.statusCode).toBe(201);
+    const secondUpgradeId = (secondRequest.json() as { upgrade: { id: string } }).upgrade.id;
+    const secondForm = { ...form, title: '关联失败任务', goal: '第二个目标' };
+    const linkSpy = vi.spyOn(h.store, 'addConversationLink').mockImplementationOnce(() => {
+      throw new Error('injected link outage');
+    });
+    const linkFailed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${secondUpgradeId}/confirm`,
+      headers, payload: secondForm,
+    });
+    expect(linkFailed.statusCode).toBe(500);
+    expect((linkFailed.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_FAILED');
+    linkSpy.mockRestore();
+    expect(h.store.getConversationUpgradeByKey(id, 'exec-link-fail-1')).toMatchObject({
+      status: 'failed', errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED', execution: secondForm,
+    });
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task' && link.role === 'context'))
+      .toHaveLength(1);
+    expect(h.org.listTasks()).toHaveLength(2);
+
+    const linkRetry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${secondUpgradeId}/confirm`,
+      headers, payload: secondForm,
+    });
+    expect(linkRetry.statusCode).toBe(201);
+    const linkRetryBody = linkRetry.json() as {
+      upgrade: { status: string; targetObjectId: string }; task: { id: string; status: string };
+    };
+    expect(linkRetryBody).toMatchObject({
+      upgrade: { status: 'completed', targetObjectId: linkRetryBody.task.id },
+      task: { status: 'pending' },
+    });
+    expect(h.org.listTasks()).toHaveLength(2);
+    expect(h.org.getTask(linkRetryBody.task.id)).toMatchObject({ title: '关联失败任务', status: 'pending' });
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task' && link.role === 'context'))
+      .toHaveLength(2);
+    expect(h.store.listConversationLinks(id).filter(link => link.objectId === linkRetryBody.task.id && link.role === 'context'))
+      .toHaveLength(1);
+    expect(h.store.listMessages(id).map(message => [message.id, message.content])).toEqual(beforeMessages);
   });
 
 });
