@@ -255,9 +255,10 @@ describe('web supervisor audit-equivalence (§7.8)', () => {
     expect(acts.length).toBeGreaterThan(5);
     for (const act of acts) expect(known.has(act), act).toBe(true);
     // no UI-private action names leaked into the audit path: network access is
-    // confined to the three known consumers - api(), apiText() and the SSE stream
+    // confined to the four known consumers - api(), apiText(), principalApi()
+    // and the SSE stream
     const fetches = HTML.match(/fetch\(/g) || [];
-    expect(fetches.length).toBe(3);
+    expect(fetches.length).toBe(4);
   });
 
   it('gives every button in the markup a handler in the script', () => {
@@ -464,8 +465,8 @@ describe('supervisor read faces (M7 slice 4)', () => {
     for (const read of reads) {
       expect(HTML.includes(`read === '${read}'`), `data-read=${read} has no handler branch`).toBe(true);
     }
-    // Network access stays confined to the three known consumers.
-    expect((HTML.match(/fetch\(/g) || []).length, 'a new fetch call site bypassed api()/apiText()/SSE').toBe(3);
+    // Network access stays confined to the four known consumers.
+    expect((HTML.match(/fetch\(/g) || []).length, 'a new fetch call site bypassed api()/apiText()/principalApi()/SSE').toBe(4);
   });
 });
 
@@ -525,8 +526,8 @@ describe('supervisor memory face (M7 slice 4 second batch)', () => {
     expect(HTML.includes('function memRowNote'), 'the truncation note disappeared').toBe(true);
     expect(Object.hasOwn(zh, 'mem.moreRows')).toBe(true);
     expect(Object.hasOwn(en, 'mem.moreRows')).toBe(true);
-    // Network access stays confined to the three known consumers.
-    expect((HTML.match(/fetch\(/g) || []).length, 'a new fetch call site bypassed api()/apiText()/SSE').toBe(3);
+    // Network access stays confined to the four known consumers.
+    expect((HTML.match(/fetch\(/g) || []).length, 'a new fetch call site bypassed api()/apiText()/principalApi()/SSE').toBe(4);
   });
 });
 

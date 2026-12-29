@@ -47,7 +47,7 @@ describe('supervisor conversation management (T0-M10a a5)', () => {
 
   it('renames via PATCH with a trimmed single-line title and handles the two dialogs', () => {
     const rename = slice('async function renameChatConversation(', 'async function deleteChatConversation(');
-    expect(rename).toContain("api('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`, { title: next })");
+    expect(rename).toContain("chatConversationApi('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`, { title: next }, conv)");
     expect(rename).toContain("t('chat.renameDone')");
     expect(rename).toContain("t('chat.renameFail'");
     const dialog = slice('function chatConversationRenameDialog(', 'async function renameChatConversation(');

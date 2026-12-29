@@ -29,6 +29,7 @@ function loadMessages(): MessageSandbox {
     t: (key: string) => key,
     esc,
     formatChatBody: (content: string) => `<p>${esc(content)}</p>`,
+    chatIsHumanConversation: (conversation?: { kind?: string }) => !!conversation && conversation.kind === 'human_dm',
   } as unknown as MessageSandbox;
   vm.createContext(sandbox);
   vm.runInContext(

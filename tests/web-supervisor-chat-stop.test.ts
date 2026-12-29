@@ -78,6 +78,8 @@ function loadCompose(sending: Record<string, string>, conversationId: string | n
     chatConversationSending: (pending: Record<string, string> | null, id: string | null) =>
       !!id && Object.prototype.hasOwnProperty.call(pending ?? {}, id),
     chatEffectiveRuntime: () => 'doubao',
+    chatIsHumanConversation: (conversation: { kind?: string } | null | undefined) =>
+      conversation?.kind === 'human_dm',
     chatFallbackFor: () => null,
     chatRuntimeOptions: () => {},
     autosizeChatInput: () => {},
