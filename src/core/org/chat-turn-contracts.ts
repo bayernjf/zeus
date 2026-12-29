@@ -23,6 +23,11 @@ import type {
   TurnStatus,
 } from './chat-store.js';
 import type { Employee } from './roster.js';
+import type {
+  ChatProjectionAnchorInput,
+  ChatProjectionParticipantInput,
+  ChatProjectionWorkspaceInput,
+} from './chat-context-projection.js';
 
 /** Body text is flushed to the message row at least this often. */
 export const FLUSH_INTERVAL_MS = 500;
@@ -85,6 +90,18 @@ export interface ChatTurnServiceDeps {
   resolveEmployee?: ((employeeId: string) => Employee | undefined) | undefined;
   /** CHAT-TG-04: rehydrate queued turn skills after restart. */
   resolveSkills?: ((skillIds: readonly string[]) => readonly ChatSkillInput[]) | undefined;
+  /** CHAT-TG-05: task anchor + participant directory + scope snapshot for projection. */
+  resolveProjectionContext?: ((conversation: Conversation, employeeId: string) => ChatProjectionContext | undefined) | undefined;
+  /** CHAT-TG-05: optional task-group projection budget override (tests). */
+  projectionMaxChars?: number | undefined;
+  projectionWindowLimit?: number | undefined;
+}
+
+/** CHAT-TG-05: non-message inputs to the deterministic task-group projection. */
+export interface ChatProjectionContext {
+  anchor?: ChatProjectionAnchorInput | undefined;
+  participants?: readonly ChatProjectionParticipantInput[] | undefined;
+  workspace?: ChatProjectionWorkspaceInput | undefined;
 }
 
 /**
@@ -267,6 +284,8 @@ export interface StartChatTurnInput {
   triggerPolicy?: 'manual' | 'mention' | 'reply' | undefined;
   /** Per-turn runtime override; falls back to the conversation's runtime. */
   runtimeId?: string | undefined;
+  /** CHAT-TG-05: prompt-ready projected context block (task groups only). */
+  projectionText?: string | undefined;
   /**
    * M10b b3: idempotency key, scoped to the conversation. A repeat with the
    * same key answers with the turn the first call created and starts nothing.
