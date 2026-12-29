@@ -291,6 +291,8 @@
       "chat.agentQueuedToast": "{name} 已进入队列",
       "chat.triggerFail": "触发 Agent 失败：{msg}",
       "chat.queueFull": "Agent 队列已满，请等待正在运行的任务结束后再触发",
+      "chat.triggerFailed": "Agent 触发失败，请稍后重试",
+      "chat.triggerFailedFor": "{names} 触发失败，请稍后重试",
       "chat.queueFullFor": "队列已满：{names}",
       "chat.mention": "提及",
       "chat.mentionTitle": "提及参与者",
@@ -892,6 +894,24 @@
       "metrics.failed": "失败",
       "metrics.timeout": "超时",
       "metrics.canceled": "取消",
+      "chatMetrics.title": "协作聊天指标",
+      "chatMetrics.hint": "持久数据投影 · 无消息正文",
+      "chatMetrics.waiting": "等待读取…",
+      "chatMetrics.failed": "聊天指标加载失败：{msg}",
+      "chatMetrics.unread": "未读 inbox",
+      "chatMetrics.principals": "有未读主体",
+      "chatMetrics.queueDepth": "Agent 队列深度",
+      "chatMetrics.running": "运行中",
+      "chatMetrics.triggers": "策略触发",
+      "chatMetrics.triggerBreakdown": "手动 {manual} / 提及 {mention} / 回复 {reply}",
+      "chatMetrics.turnFailure": "Turn 失败率",
+      "chatMetrics.turnBreakdown": "完成 {completed} · 失败 {failed} · 中断 {interrupted}",
+      "chatMetrics.delivery": "投递延迟 p95",
+      "chatMetrics.deliverySub": "{count} 条 · 均值 {avg}ms",
+      "chatMetrics.search": "搜索延迟 p95",
+      "chatMetrics.searchSub": "{count} 次 · p50 {p50}ms",
+      "chatMetrics.upgrades": "升级成功率",
+      "chatMetrics.upgradesOff": "M3 未启用",
       "roster.empty": "名册为空（尚未注册任何执行 Agent）",
       "roster.revoked": "已吊销",
       "roster.revoke": "吊销",
@@ -1523,6 +1543,8 @@
       "chat.agentQueuedToast": "{name} queued",
       "chat.triggerFail": "Failed to trigger agent: {msg}",
       "chat.queueFull": "Agent queue is full; wait for running turns to finish before triggering again",
+      "chat.triggerFailed": "Failed to trigger the agent; try again shortly",
+      "chat.triggerFailedFor": "Failed to trigger {names}; try again shortly",
       "chat.queueFullFor": "Queue full: {names}",
       "chat.mention": "Mention",
       "chat.mentionTitle": "Mention a participant",
@@ -1761,6 +1783,24 @@
       "metrics.failed": "Failed",
       "metrics.timeout": "Timed out",
       "metrics.canceled": "Canceled",
+      "chatMetrics.title": "Chat V2 metrics",
+      "chatMetrics.hint": "Persisted-data projection · no message bodies",
+      "chatMetrics.waiting": "Waiting…",
+      "chatMetrics.failed": "Failed to load chat metrics: {msg}",
+      "chatMetrics.unread": "Unread inbox",
+      "chatMetrics.principals": "Principals with unread",
+      "chatMetrics.queueDepth": "Agent queue depth",
+      "chatMetrics.running": "Running",
+      "chatMetrics.triggers": "Policy triggers",
+      "chatMetrics.triggerBreakdown": "manual {manual} / mention {mention} / reply {reply}",
+      "chatMetrics.turnFailure": "Turn failure rate",
+      "chatMetrics.turnBreakdown": "completed {completed} · failed {failed} · interrupted {interrupted}",
+      "chatMetrics.delivery": "Delivery latency p95",
+      "chatMetrics.deliverySub": "{count} deliveries · avg {avg}ms",
+      "chatMetrics.search": "Search latency p95",
+      "chatMetrics.searchSub": "{count} calls · p50 {p50}ms",
+      "chatMetrics.upgrades": "Upgrade success rate",
+      "chatMetrics.upgradesOff": "not enabled until M3",
       "trend.title": "Concurrency trend",
       "trend.hint": "3s client sampling · last 40 points",
       "trend.waiting": "Waiting for samples…",
@@ -5207,6 +5247,34 @@ function renderDecision(d) {
   /**
    * @param {any} [m]
    */
+function renderChatMetrics(m) {
+    const el = $('chatMetricsBody');
+    if (!el) return;
+    if (!m) { el.innerHTML = emptyRow(); return; }
+    if (m.__error) { el.innerHTML = emptyRow(t('chatMetrics.failed', { msg: (m.__error && m.__error.message) || String(m.__error) })); return; }
+    const cell = /** @param {any} [label] @param {any} [value] @param {any} [cls] @param {any} [sub] */ (label, value, cls, sub) => `<div class="metric"><div class="label">${label}</div><div class="value ${cls || ''}">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+    const pct = /** @param {any} [v] */ v => v == null ? '—' : Math.round(v * 1000) / 10 + '%';
+    const ms = /** @param {any} [v] */ v => v == null ? '—' : Math.round(v * 10) / 10 + 'ms';
+    const inbox = m.inbox || {};
+    const queue = m.queue || {};
+    const triggers = m.triggers || {};
+    const turns = m.turns || {};
+    const delivery = m.humanMessages && m.humanMessages.deliveryLatency;
+    const search = m.search;
+    el.innerHTML = `<div class="grid metrics">
+      ${cell(t('chatMetrics.unread'), inbox.unreadTotal ?? 0, inbox.unreadTotal ? 'warn' : 'ok', t('chatMetrics.principals') + ' ' + (inbox.principalsWithUnread ?? 0))}
+      ${cell(t('chatMetrics.queueDepth'), queue.depth ?? 0, queue.depth ? 'warn' : 'ok', t('chatMetrics.running') + ' ' + (queue.running ?? 0))}
+      ${cell(t('chatMetrics.triggers'), triggers.total ?? 0, '', t('chatMetrics.triggerBreakdown', { manual: triggers.manual ?? 0, mention: triggers.mention ?? 0, reply: triggers.reply ?? 0 }))}
+      ${cell(t('chatMetrics.turnFailure'), pct(turns.failureRate), (turns.failureRate || 0) > 0 ? 'bad' : '', t('chatMetrics.turnBreakdown', { completed: turns.completed ?? 0, failed: turns.failed ?? 0, interrupted: turns.interrupted ?? 0 }))}
+      ${cell(t('chatMetrics.delivery'), ms(delivery && delivery.p95Ms), '', delivery ? t('chatMetrics.deliverySub', { count: delivery.count, avg: delivery.avgMs }) : '—')}
+      ${cell(t('chatMetrics.search'), ms(search && search.p95Ms), '', search ? t('chatMetrics.searchSub', { count: search.count, p50: search.p50Ms }) : '—')}
+      ${cell(t('chatMetrics.upgrades'), '—', '', m.upgrades && m.upgrades.enabled ? pct(m.upgrades.successRate) : t('chatMetrics.upgradesOff'))}
+    </div>`;
+  }
+
+  /**
+   * @param {any} [m]
+   */
 function renderMetrics(m) {
     const el = $('metricsBody');
     if (!m) { el.innerHTML = emptyRow(); return; }
@@ -5873,7 +5941,8 @@ function renderDataDomainSelect(d) {
     // E6.5: the cost account is bearer-mounted whenever an orchestrator is; a
     // read failure is printed, never silently dropped.
     const cost = await api('GET', '/api/cost').catch(e => ({ __error: e }));
-    renderState(s); renderDecision(decision); renderMetrics(m); renderDomains(d);
+    const chatMetrics = await api('GET', '/api/v1/chat/metrics').catch(e => ({ __error: e }));
+    renderState(s); renderDecision(decision); renderMetrics(m); renderChatMetrics(chatMetrics); renderDomains(d);
     renderHistory(history);
     renderCost(cost);
     renderRecent();
@@ -8455,7 +8524,7 @@ async function applyChatWorkspace(target, close) {
     const id = state.chatConversationId;
     if (!id) return;
     try {
-      const res = await api('POST', '/api/v1/chat/conversations/' + encodeURIComponent(id) + '/workspace',
+      const res = await chatConversationApi('POST', '/api/v1/chat/conversations/' + encodeURIComponent(id) + '/workspace',
         target.kind === 'repo' ? { kind: 'repo', repoPath: target.repoPath } : { kind: 'private' });
       if (res && res.conversation) state.chatConversation = res.conversation;
       if (res && res.workspace) state.chatWorkspaceInfo = res.workspace;
@@ -9255,7 +9324,7 @@ async function answerChatPermission(turnId, permissionId, outcome, scope) {
       const body = outcome === 'selected'
         ? { outcome, ...(scope ? { scope } : {}) }
         : { outcome };
-      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, body);
+      await chatConversationApi('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/permissions/${encodeURIComponent(permissionId)}/answer`, body);
       const stream = state.chatStream;
       if (stream && stream.turnId === turnId) {
         const p = stream.permissions.find(/** @param {any} [x] */ x => x.permissionId === permissionId);
@@ -9389,7 +9458,8 @@ function chatConcurrencyLimitMessage(e) {
       for (const err of triggerErrors) {
         const failedEmployee = chatEmployeeById(err && err.employeeId);
         const names = failedEmployee && failedEmployee.name ? failedEmployee.name : (err && err.employeeId ? String(err.employeeId) : '');
-        toast(names ? t('chat.queueFullFor', { names }) : t('chat.queueFull'), 'bad');
+        if (err && err.code === 'AGENT_QUEUE_FULL') toast(names ? t('chat.queueFullFor', { names }) : t('chat.queueFull'), 'bad');
+        else toast(names ? t('chat.triggerFailedFor', { names }) : t('chat.triggerFailed'), 'bad');
       }
       const queuedNames = triggeredTurns
         .filter(/** @param {any} [turn] */ turn => turn && turn.status === 'queued')
@@ -9698,7 +9768,7 @@ function chatInputKeydown(ev) {
     const turnId = stream ? stream.turnId : null;
     if (!turnId) return;
     try {
-      await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/cancel`, {});
+      await chatConversationApi('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/cancel`, {});
     } catch (/** @type {any} */ e) {
       toast(t('chat.stopFail', { msg: e.message }), 'bad');
     }
@@ -9718,7 +9788,7 @@ async function retryChatTurn(turnId) {
     renderChatCompose();
     let res;
     try {
-      res = await api('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/retry`, {});
+      res = await chatConversationApi('POST', `/api/v1/chat/turns/${encodeURIComponent(turnId)}/retry`, {});
     } catch (/** @type {any} */ e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();

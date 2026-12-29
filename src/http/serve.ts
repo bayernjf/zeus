@@ -46,6 +46,7 @@ import { JsonlEvalRunsStore } from '../evals/runs-store.js';
 import { parseRetentionMode } from '../state/archive.js';
 import { loadRskSigner, RskConfigError } from './rsk.js';
 import { DataDomainError } from '../dataDomain/types.js';
+import { ChatLatencyRecorder } from '../core/org/chat-metrics.js';
 import { startServer } from './server.js';
 import { HubAuth } from './hub-auth.js';
 import { createLogger, redactText } from '../util/logger.js';
@@ -1355,9 +1356,11 @@ async function main(): Promise<void> {
           activeRuns,
         };
       };
+      const chatMetrics = new ChatLatencyRecorder();
       chat = {
         store: chatStore,
         identity: chatIdentity,
+        metrics: chatMetrics,
         ...(runtime.auditSink ? { audit: runtime.auditSink } : {}),
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
         teams: () => (orgService?.listOrganizations() ?? []).flatMap(org => rosterStore?.listTeams(org.id) ?? []),

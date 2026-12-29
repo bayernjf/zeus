@@ -13,6 +13,7 @@ import { liveSseStreams, streamIntentProgress } from './sse.js';
 import { streamChatTurnEvents } from '../core/org/chat-stream.js';
 import { isTerminalTurnStatus } from '../core/org/chat-turn-lifecycle.js';
 import { error } from './route-support.js';
+import { canAccessChatConversation } from './chat-v1.js';
 export function createEventStreamRoutes(deps: HttpDeps, ctx: { attachGraceMs: number }) {
   const { attachGraceMs } = ctx;
   const chat = deps.chat!;
@@ -70,6 +71,10 @@ export function createEventStreamRoutes(deps: HttpDeps, ctx: { attachGraceMs: nu
       const { turnId } = request.params as { turnId: string };
       const turn = chat.store.getTurn(turnId);
       if (!turn) return error(reply, 404, 'not_found', `unknown turn: ${turnId}`);
+      const conversation = chat.store.getConversation(turn.conversationId);
+      if (!conversation || !canAccessChatConversation(chat, request, conversation)) {
+        return error(reply, 404, 'not_found', `conversation not found: ${turn.conversationId}`);
+      }
       if (!chat.hub) return error(reply, 503, 'unavailable', 'chat event hub is not assembled');
 
       const terminal = isTerminalTurnStatus(turn.status);

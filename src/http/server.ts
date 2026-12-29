@@ -36,7 +36,7 @@ import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, get
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatTurnRoute, createChatAgentTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
+import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatTurnRoute, createChatAgentTurnRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, getChatMetricsRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { chatCsrfValid, chatSessionFromRequest, createChatAuthRoutes } from './chat-auth-routes.js';
 
@@ -1353,6 +1353,9 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listChatEmployeesRoute(chat, request, reply));
       app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatSkillsRoute(chat, request, reply));
+      // CHAT-TG-07: operator observability snapshot for chat V2 (no message bodies).
+      app.get('/api/v1/chat/metrics', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        getChatMetricsRoute(chat, request, reply));
       app.post('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         createChatConversationRoute(chat, request, reply));
       app.get('/api/v1/chat/conversations', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
@@ -1390,26 +1393,26 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         markChatReadRoute(chat, request, reply));
       // T0-M10c: switch a conversation's workspace (idle only; repos from
       // ZEUS_WORKSPACE_ALLOWED_REPOS; new session generation + cleared grants).
-      app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/conversations/:id/workspace', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         switchChatWorkspaceRoute(chat, request, reply));
       // M10a a5 / M10c: answer a pending permission card on a running turn
       // (first answer wins; scope='session' records a session grant).
-      app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/turns/:turnId/permissions/:permissionId/answer', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         answerChatPermissionRoute(chat, request, reply));
       // M10b b1: stop a running turn (cancel_requested → pending permissions
       // cancelled → session/cancel → process-group kill after a grace period).
-      app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/turns/:turnId/cancel', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         cancelChatTurnRoute(chat, request, reply));
       // M10b b2: run a settled turn again (failed/cancelled/interrupted). The
       // turn keeps its question; the new attempt answers on a fresh agent row.
-      app.post('/api/v1/chat/turns/:turnId/retry', { preHandler: requireServiceScope('zeus:chat:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+      app.post('/api/v1/chat/turns/:turnId/retry', { preHandler: requireServiceScope('zeus:chat:write', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         retryChatTurnRoute(chat, request, reply));
       // M10a a4: SSE for one turn. A terminal turn is replayed inline (snapshot +
       // done/error) and never occupies a live-stream slot; a running turn holds
       // the socket open and counts against `liveSseStreams`. The raw socket is
       // hijacked so the CORS headers are re-applied by hand, matching the intent
       // events endpoint above.
-      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:chat:read') }, eventStreamRoutes.chatTurnEvents);
+      app.get('/api/v1/chat/turns/:turnId/events', { preHandler: requireServiceScope('zeus:chat:read', true) }, eventStreamRoutes.chatTurnEvents);
     }
 
     // Apollo control plane: task/run lifecycle, kernel audit, budget status and
