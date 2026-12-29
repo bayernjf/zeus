@@ -311,6 +311,14 @@
 - 测试：每一步权限、幂等、失败恢复、来源追溯；浏览器与 API 正反例。
 - 验收：形成可审计闭环，且任何一步失败都不伪造后续成功状态。
 
+### CHAT-UP-01 实施基线（2026-12-29）
+
+- 新增 `POST /api/v1/chat/conversations/:id/upgrades`：仅 task_group 的 active human owner 可发起（operator bearer 401，非 owner 403，非成员/非 task_group 404 沿用对象级会话校验）；接受 `kind=meeting|decision|execution`、必填来源 `messageIds`、`rationale` 与 `idempotencyKey`（也接受 `Idempotency-Key` header，两者不一致 400）。
+- 来源校验拒绝空集合、超过 100 条、非字符串、跨会话/不存在消息（400 `CHAT_UPGRADE_SOURCE_INVALID`）；验证通过后生成确定性来源快照（按 seq 正序、含 sender/reply/mention 元数据、完整正文、capturedAt 与任务锚点）并落 `chat_upgrade_requests`（迁移 `0051_chat_upgrade_requests`，`UNIQUE(conversation_id, idempotency_key)`）。
+- 幂等：同 conversation 同 key 且 kind/rationale/消息集合一致返回 200 `duplicate:true` 同对象；同 key 不同请求 409 `CHAT_UPGRADE_IDEMPOTENCY_CONFLICT`；存储瞬间失败 500 `CHAT_UPGRADE_FAILED` 且不产生半成品记录，重试可成功。
+- 审计 `chat-upgrade-created` 仅记录 actor/conversation/upgrade id、kind 与来源 messageIds；不记录 rationale、正文或凭证。初始 status=`requested`，后续 CHAT-UP-02/03/04 负责创建目标对象并回填 `targetObjectId`/状态。
+- 自动化：新增 `src/core/org/chat-upgrades.test.ts`（解析、来源快照、幂等比较与 Memory/SQLite 台账 parity），`tests/http-chat-task-group.test.ts` Memory/SQLite 各新增 3 例（幂等/来源越权/故障恢复），persistence 覆盖 0051 迁移；全量 **391 文件 / 4270 项**、typecheck/lint/build 过；路由 259 → 260（11 公开 + 249 bearer/session），无新 env。
+
 ## 7. M4：通用自由群聊（延后候选）
 
 ### CHAT-GEN-01 重新立项评估
