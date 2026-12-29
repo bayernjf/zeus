@@ -11,6 +11,8 @@ import { openSqlite, migrate } from '../src/core/persistence/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ChatDeps } from '../src/http/chat-v1.js';
 import { ChatQueueFullError, type ChatTurnService } from '../src/core/org/chat-turn-service.js';
+import { ChatLatencyRecorder } from '../src/core/org/chat-metrics.js';
+import { ChatTurnEventHub } from '../src/core/org/chat-stream.js';
 import type { Employee, EmployeeStatus } from '../src/core/org/roster.js';
 
 const TOKEN = 'operator-secret';
@@ -102,13 +104,23 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     };
   });
   const hasRunningTurn = vi.fn(() => false);
+  const cancelTurn = vi.fn(() => ({ ok: false as const, reason: 'not_running' as const }));
+  const retryTurn = vi.fn(() => ({ ok: false as const, reason: 'not_retryable' as const }));
+  const answerPermission = vi.fn(() => false);
+  const switchWorkspace = vi.fn(() => ({ ok: false as const, reason: 'not_found' as const }));
+  const audit = vi.fn();
+  const hub = new ChatTurnEventHub();
+  const metrics = new ChatLatencyRecorder();
   const chat: ChatDeps = {
     store,
     identity,
+    audit,
+    hub,
+    metrics,
     employees: () => employees,
     runtimes: () => ['doubao'],
     resolveTaskAnchor: (kind, objectId) => anchors.get(`${kind}:${objectId}`),
-    turnService: { startTurn, hasRunningTurn } as unknown as ChatTurnService,
+    turnService: { startTurn, hasRunningTurn, cancelTurn, retryTurn, answerPermission, switchWorkspace } as unknown as ChatTurnService,
   };
   app = await createHttpServer({
     registry: new ExecutorRegistry(), signer: new Ed25519MemorySigner('zeus-rsk-test'),
@@ -147,7 +159,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
   });
   expect(login.statusCode).toBe(200);
   return {
-    instance: app, store, identity, startTurn, hasRunningTurn,
+    instance: app, store, identity, startTurn, hasRunningTurn, cancelTurn, retryTurn, answerPermission, switchWorkspace, audit, hub, metrics,
     ownerCookie, ownerCsrf, ownerId: owner.id,
     secondCookie: cookieHeader(login),
     secondCsrf: (login.json() as { csrf: string }).csrf,
@@ -747,5 +759,297 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
       expect.objectContaining({ id: queued.id, employeeId: 'agent-2', status: 'queued', triggerPolicy: 'manual' }),
     ]));
     expect(body.activeTurns).toHaveLength(2);
+  });
+});
+async function createOutsider(h: H, username = 'outsider', employeeId = 'human-unbound') {
+  const created = await h.instance.inject({
+    method: 'POST', url: '/api/v1/chat/principals',
+    headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+    payload: { username, password: 'password123' },
+  });
+  expect(created.statusCode).toBe(201);
+  const principal = (created.json() as { principal: { id: string } }).principal;
+  const bound = await h.instance.inject({
+    method: 'POST', url: '/api/v1/chat/principal-employees',
+    headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+    payload: { employeeId, principalId: principal.id },
+  });
+  expect(bound.statusCode).toBe(201);
+  const login = await h.instance.inject({
+    method: 'POST', url: '/api/v1/chat/auth/login',
+    payload: { username, password: 'password123' },
+  });
+  expect(login.statusCode).toBe(200);
+  return {
+    id: principal.id,
+    cookie: cookieHeader(login),
+    csrf: (login.json() as { csrf: string }).csrf,
+  };
+}
+
+describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observability (%s)', (storeKind) => {
+  it('enforces object-level access on turn control, workspace and SSE', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const outsider = await createOutsider(h);
+    const turn = h.store.createTurn({ conversationId: id, employeeId: 'agent-1', status: 'completed', triggerPolicy: 'manual' });
+
+    const outsiderHeaders = { cookie: outsider.cookie, 'x-zeus-csrf': outsider.csrf };
+    const outsiderRead = await h.instance.inject({ method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: { cookie: outsider.cookie } });
+    expect(outsiderRead.statusCode).toBe(404);
+    const outsiderSend = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`, headers: outsiderHeaders,
+      payload: { content: 'outsider cannot speak' },
+    });
+    expect(outsiderSend.statusCode).toBe(404);
+
+    for (const headers of [outsiderHeaders, AUTH]) {
+      const cancel = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/turns/${turn.id}/cancel`, headers, payload: {},
+      });
+      expect(cancel.statusCode).toBe(404);
+      expect((cancel.json() as { code: string }).code).toBe('CONVERSATION_NOT_FOUND');
+      const retry = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/turns/${turn.id}/retry`, headers, payload: {},
+      });
+      expect(retry.statusCode).toBe(404);
+      expect((retry.json() as { code: string }).code).toBe('CONVERSATION_NOT_FOUND');
+      const answer = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/turns/${turn.id}/permissions/perm-1/answer`, headers,
+        payload: { outcome: 'selected', scope: 'once' },
+      });
+      expect(answer.statusCode).toBe(404);
+      expect((answer.json() as { code: string }).code).toBe('CONVERSATION_NOT_FOUND');
+      const workspace = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/workspace`, headers, payload: { kind: 'private' },
+      });
+      expect(workspace.statusCode).toBe(404);
+      expect((workspace.json() as { code: string }).code).toBe('CONVERSATION_NOT_FOUND');
+      const events = await h.instance.inject({
+        method: 'GET', url: `/api/v1/chat/turns/${turn.id}/events`, headers,
+      });
+      expect(events.statusCode).toBe(404);
+    }
+    expect(h.cancelTurn).not.toHaveBeenCalled();
+    expect(h.retryTurn).not.toHaveBeenCalled();
+    expect(h.answerPermission).not.toHaveBeenCalled();
+    expect(h.switchWorkspace).not.toHaveBeenCalled();
+
+    const ownerHeaders = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const participantHeaders = { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf };
+    for (const headers of [ownerHeaders, participantHeaders]) {
+      const cancel = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/turns/${turn.id}/cancel`, headers, payload: {},
+      });
+      expect(cancel.statusCode).toBe(409);
+      expect((cancel.json() as { code: string }).code).toBe('CHAT_TURN_NOT_RUNNING');
+      const retry = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/turns/${turn.id}/retry`, headers, payload: {},
+      });
+      expect(retry.statusCode).toBe(409);
+      expect((retry.json() as { code: string }).code).toBe('CHAT_TURN_NOT_RETRYABLE');
+      const answer = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/turns/${turn.id}/permissions/perm-1/answer`, headers,
+        payload: { outcome: 'selected' },
+      });
+      expect(answer.statusCode).toBe(404);
+      expect((answer.json() as { code: string }).code).toBe('PERMISSION_NOT_FOUND');
+      const workspace = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/workspace`, headers, payload: { kind: 'bogus' },
+      });
+      expect(workspace.statusCode).toBe(400);
+      const events = await h.instance.inject({
+        method: 'GET', url: `/api/v1/chat/turns/${turn.id}/events`, headers: { cookie: headers.cookie },
+      });
+      expect(events.statusCode).toBe(200);
+      expect(events.headers['content-type']).toMatch(/text\/event-stream/);
+      expect(events.body).toContain(turn.id);
+    }
+    expect(h.cancelTurn).toHaveBeenCalledTimes(2);
+    expect(h.retryTurn).toHaveBeenCalledTimes(2);
+    expect(h.answerPermission).toHaveBeenCalledTimes(2);
+    expect(h.switchWorkspace).not.toHaveBeenCalled();
+
+    const unknown = await h.instance.inject({
+      method: 'POST', url: '/api/v1/chat/turns/turn_missing/cancel', headers: ownerHeaders, payload: {},
+    });
+    expect(unknown.statusCode).toBe(404);
+    expect((unknown.json() as { code: string }).code).toBe('CHAT_TURN_NOT_FOUND');
+  });
+
+  it('derives the sender from the session and rejects non-members and automation tokens', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const participantSend = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { content: 'participant speaks' },
+    });
+    expect(participantSend.statusCode).toBe(201);
+    expect((participantSend.json() as { message: Record<string, unknown> }).message).toMatchObject({
+      senderKind: 'human', senderPrincipalId: h.secondId, senderEmployeeId: 'human-b',
+    });
+
+    const spoof = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: {
+        content: 'spoofed sender fields are ignored', senderKind: 'agent',
+        senderEmployeeId: 'agent-1', senderPrincipalId: h.secondId,
+      },
+    });
+    expect(spoof.statusCode).toBe(201);
+    expect((spoof.json() as { message: Record<string, unknown> }).message).toMatchObject({
+      senderKind: 'human', senderPrincipalId: h.ownerId, senderEmployeeId: 'human-a',
+    });
+
+    const operatorSend = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`, headers: AUTH,
+      payload: { content: 'automation token cannot send human messages' },
+    });
+    expect(operatorSend.statusCode).toBe(404);
+  });
+
+  it('heals a failed notification on duplicate clientMessageId retry without duplicates', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const deliverSpy = vi.spyOn(h.identity, 'deliverMessage');
+    deliverSpy.mockImplementationOnce(() => { throw new Error('injected delivery outage'); });
+    const first = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: 'delivery outage retry', clientMessageId: 'client-retry-1' },
+    });
+    expect(first.statusCode).toBe(500);
+    const stored = h.store.listMessages(id).filter(message => message.senderKind === 'human');
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.clientMessageId).toBe('client-retry-1');
+    expect(h.identity.listDeliveries(h.secondId)).toHaveLength(0);
+
+    deliverSpy.mockRestore();
+    const retry = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: 'delivery outage retry', clientMessageId: 'client-retry-1' },
+    });
+    expect(retry.statusCode).toBe(200);
+    expect((retry.json() as { duplicate?: boolean }).duplicate).toBe(true);
+    expect(h.identity.listDeliveries(h.secondId)).toHaveLength(1);
+    expect(h.store.listMessages(id).filter(message => message.senderKind === 'human')).toHaveLength(1);
+
+    const again = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: 'delivery outage retry', clientMessageId: 'client-retry-1' },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(h.identity.listDeliveries(h.secondId)).toHaveLength(1);
+  });
+
+  it('keeps the human message and reports AGENT_TRIGGER_FAILED when a trigger crashes', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ agentPolicies: { 'agent-1': 'mention' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    h.startTurn.mockImplementationOnce(() => { throw new Error('runtime trigger exploded'); });
+
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '@agent-1 请回答' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const body = sent.json() as {
+      message: { id: string; content: string };
+      triggeredTurns?: unknown[];
+      triggerErrors?: Array<{ employeeId: string; code: string }>;
+    };
+    expect(body.message.content).toBe('@agent-1 请回答');
+    expect(body.triggeredTurns).toBeUndefined();
+    expect(body.triggerErrors).toEqual([{ employeeId: 'agent-1', code: 'AGENT_TRIGGER_FAILED' }]);
+    expect(h.store.getMessage(body.message.id)?.content).toBe('@agent-1 请回答');
+  });
+
+  it('keeps audit details to JSON ids and never logs message bodies or credentials', async () => {
+    const h = await harness(storeKind);
+    const secretBody = '机密正文 password123 sk-live-secret-token';
+    const created = await createGroup(h, groupPayload({ title: 'audit group' }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: secretBody },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = (sent.json() as { message: { id: string } }).message.id;
+
+    const entries = h.audit.mock.calls.map(call => call[0] as { decision: string; detail: string });
+    expect(entries.map(entry => entry.decision)).toEqual(expect.arrayContaining([
+      'chat-task-group-created', 'chat-human-message-sent',
+    ]));
+    for (const entry of entries) {
+      expect(() => { JSON.parse(entry.detail); }).not.toThrow();
+      expect(entry.detail).not.toContain(secretBody);
+      expect(entry.detail).not.toContain('password123');
+      expect(entry.detail).not.toContain('sk-live-secret-token');
+      expect(entry.detail).not.toContain(h.ownerCookie);
+    }
+    const sentAudit = entries.find(entry => entry.decision === 'chat-human-message-sent');
+    expect(JSON.parse(sentAudit!.detail)).toMatchObject({ conversationId: id, messageId });
+  });
+
+  it('serves the operator chat metrics snapshot with delivery, inbox and search latency', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload());
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const initial = await h.instance.inject({ method: 'GET', url: '/api/v1/chat/metrics', headers: AUTH });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toMatchObject({
+      humanMessages: { total: 0, delivered: 0 },
+      inbox: { unreadTotal: 0, principalsWithUnread: 0 },
+      upgrades: { enabled: false, successRate: null }, search: null,
+    });
+    const unauthenticated = await h.instance.inject({ method: 'GET', url: '/api/v1/chat/metrics' });
+    expect(unauthenticated.statusCode).toBe(401);
+
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: 'hello metrics keyword' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const searchIn = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}/messages/search?q=keyword`,
+      headers: { cookie: h.ownerCookie },
+    });
+    expect(searchIn.statusCode).toBe(200);
+    const searchAll = await h.instance.inject({
+      method: 'GET', url: '/api/v1/chat/messages/search?q=keyword', headers: { cookie: h.ownerCookie },
+    });
+    expect(searchAll.statusCode).toBe(200);
+
+    const after = await h.instance.inject({ method: 'GET', url: '/api/v1/chat/metrics', headers: AUTH });
+    expect(after.statusCode).toBe(200);
+    const snapshot = after.json() as {
+      humanMessages: { total: number; delivered: number; deliveryLatency: { count: number } | null };
+      inbox: { unreadTotal: number; principalsWithUnread: number };
+      search: { count: number } | null;
+      upgrades: { enabled: boolean; successRate: number | null };
+    };
+    expect(snapshot.humanMessages).toMatchObject({ total: 1, delivered: 1, deliveryLatency: { count: 1 } });
+    expect(snapshot.inbox).toEqual({ unreadTotal: 1, principalsWithUnread: 1 });
+    expect(snapshot.search).toMatchObject({ count: 2 });
+    expect(snapshot.upgrades).toEqual({ enabled: false, successRate: null });
   });
 });

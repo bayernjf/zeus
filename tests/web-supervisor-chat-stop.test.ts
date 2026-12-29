@@ -103,6 +103,7 @@ function loadStop(stream: { turnId: string } | null, api: (method: string, path:
   const sandbox = {
     state: { chatStream: stream },
     api,
+    chatConversationApi: api,
     toast: (message: string, kind: string) => toasts.push([message, kind]),
     t: (key: string) => key,
   } as unknown as StopSandbox;
