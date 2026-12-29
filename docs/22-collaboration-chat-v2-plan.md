@@ -318,6 +318,7 @@
 - 幂等：同 conversation 同 key 且 kind/rationale/消息集合一致返回 200 `duplicate:true` 同对象；同 key 不同请求 409 `CHAT_UPGRADE_IDEMPOTENCY_CONFLICT`；存储瞬间失败 500 `CHAT_UPGRADE_FAILED` 且不产生半成品记录，重试可成功。
 - 审计 `chat-upgrade-created` 仅记录 actor/conversation/upgrade id、kind 与来源 messageIds；不记录 rationale、正文或凭证。初始 status=`requested`，后续 CHAT-UP-02/03/04 负责创建目标对象并回填 `targetObjectId`/状态。
 - 自动化：新增 `src/core/org/chat-upgrades.test.ts`（解析、来源快照、幂等比较与 Memory/SQLite 台账 parity），`tests/http-chat-task-group.test.ts` Memory/SQLite 各新增 3 例（幂等/来源越权/故障恢复），persistence 覆盖 0051 迁移；全量 **391 文件 / 4270 项**、typecheck/lint/build 过；路由 259 → 260（11 公开 + 249 bearer/session），无新 env。
+- **真实库落库（2026-12-29 19:50）**：备份 `~/000mycodes-backups/zeus/zeus-pre-0051-20261229-195017.sqlite/.env`（integrity ok）后重启 launchd，服务自动应用 `0051_chat_upgrade_requests`，新 PID 91842、`/healthz` 与 `/` `/supervisor` `/board` `/scheduled` 均 200，匿名 POST upgrades 返回 401 `CHAT_AUTH_REQUIRED`，真实库 9 会话 / 47 消息无损、upgrade_requests=0。
 
 ## 7. M4：通用自由群聊（延后候选）
 
