@@ -46,6 +46,8 @@ import type { AuditSink } from '../dispatch/dispatcher.js';
 import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
 import type { ChatPrincipalSession } from './chat-auth.js';
 import { auditChat } from './chat-audit.js';
+import type { ChatLatencyRecorder } from '../core/org/chat-metrics.js';
+import { computeChatMetrics } from '../core/org/chat-metrics.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
 /** 6.16: bounded message pages; legacy calls without query still get full history. */
@@ -142,6 +144,11 @@ function conversationAccess(deps: ChatDeps, request: FastifyRequest, conversatio
     return member ? member.state === 'active' : conversation.createdByPrincipalId === session.principal.id;
   }
   return (conversation.kind ?? 'agent_dm') === 'agent_dm';
+}
+
+/** CHAT-TG-07: shared object-level access check for turn-scoped routes and SSE. */
+export function canAccessChatConversation(deps: ChatDeps, request: FastifyRequest, conversation: Conversation): boolean {
+  return conversationAccess(deps, request, conversation);
 }
 
 function readableConversationIds(deps: ChatDeps, request: FastifyRequest): string[] {
@@ -338,6 +345,8 @@ export interface ChatDeps {
   workspaceRepoStatus?: ((repoPath: string) => Promise<ChatRepoStatus>) | undefined;
   /** Chat V2 M2: resolve a Board Card or Org Task task anchor for task groups. */
   resolveTaskAnchor?: ((kind: ChatTaskAnchorKind, objectId: string) => ChatTaskAnchor | undefined) | undefined;
+  /** CHAT-TG-07: bounded in-memory search-latency window for the metrics face. */
+  metrics?: ChatLatencyRecorder | undefined;
 }
 
 /** M9c: active employee skills for the chat input's `/` popup. */
@@ -596,6 +605,26 @@ function startTaskGroupAgentTurn(
     ...(runtimeId ? { runtimeId } : {}),
     ...(params.clientRequestId ? { clientRequestId: params.clientRequestId } : {}),
   });
+}
+
+/** CHAT-TG-07: idempotent human-delivery fan-out used on send and duplicate retry. */
+function deliverHumanMessageToMembers(
+  deps: ChatDeps,
+  conversation: Conversation,
+  message: ChatMessage,
+  senderPrincipalId: string,
+): void {
+  const identity = deps.identity;
+  if (!identity) return;
+  for (const recipient of identity.listMembers(conversation.id)) {
+    if (!recipient.principalId || recipient.principalId === senderPrincipalId || recipient.state !== 'active') continue;
+    const binding = identity.getBindingForEmployee(recipient.employeeId);
+    const employee = deps.employees().find(candidate => candidate.id === recipient.employeeId);
+    if (!binding || binding.principalId !== recipient.principalId || binding.organizationId !== conversation.organizationId
+      || !employee || employee.type !== 'human' || employee.status !== 'active'
+      || identity.getPrincipal(recipient.principalId)?.status !== 'active') continue;
+    identity.deliverMessage(message.id, recipient.principalId);
+  }
 }
 
 function createTaskGroupConversation(deps: ChatDeps, request: FastifyRequest, reply: FastifyReply): unknown {
@@ -1002,7 +1031,9 @@ export function searchChatMessagesRoute(
       message: `q must be a non-empty string of at most ${CHAT_MESSAGE_SEARCH_QUERY_MAX} characters; limit must be an integer between 1 and ${CHAT_MESSAGE_SEARCH_MAX}`,
     });
   }
+  const searchStartedAt = Date.now();
   const found = deps.store.searchMessages(id, { query: text, limit });
+  deps.metrics?.recordSearch(Date.now() - searchStartedAt);
   return reply.send({
     query: text,
     results: found.hits.map(message => {
@@ -1057,6 +1088,7 @@ export function searchAllChatMessagesRoute(
   if (from !== undefined && to !== undefined && from > to) {
     return reply.code(400).send({ code: 'CHAT_MESSAGE_SEARCH_INVALID', message: 'from must not be after to' });
   }
+  const searchStartedAt = Date.now();
   const found = deps.store.searchAllMessages({
     query: text,
     limit,
@@ -1066,6 +1098,7 @@ export function searchAllChatMessagesRoute(
     from,
     to,
   });
+  deps.metrics?.recordSearch(Date.now() - searchStartedAt);
   const conversations = new Map(deps.store.listConversations().map(conversation => [conversation.id, conversation]));
   const employees = new Map(deps.employees().map(employee => [employee.id, employee]));
   return reply.send({
@@ -1238,7 +1271,12 @@ export async function postChatMessageRoute(
       return reply.code(400).send({ code: 'VALIDATION_FAILED', message: `clientMessageId must be at most ${CHAT_CLIENT_REQUEST_ID_MAX_CHARS} characters` });
     }
     const existing = clientMessageId ? deps.store.getMessageByClientMessageId(id, clientMessageId) : undefined;
-    if (existing) return reply.send({ message: existing, duplicate: true });
+    if (existing) {
+      // CHAT-TG-07: a retry after a failed delivery heals missing deliveries;
+      // deliverMessage is keyed by (messageId, principalId), so it never duplicates.
+      deliverHumanMessageToMembers(deps, conversation, existing, auth.session.principal.id);
+      return reply.send({ message: existing, duplicate: true });
+    }
     const senderBinding = identity.listBindings(auth.session.principal.id)
       .find(binding => !binding.revokedAt && binding.employeeId === member.employeeId);
     if (!senderBinding) return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'sender employee is no longer bound' });
@@ -1297,15 +1335,7 @@ export async function postChatMessageRoute(
       conversationId: id,
       messageId: message.id,
     });
-    for (const recipient of identity.listMembers(id)) {
-      if (!recipient.principalId || recipient.principalId === auth.session.principal.id || recipient.state !== 'active') continue;
-      const binding = identity.getBindingForEmployee(recipient.employeeId);
-      const employee = deps.employees().find(candidate => candidate.id === recipient.employeeId);
-      if (!binding || binding.principalId !== recipient.principalId || binding.organizationId !== conversation.organizationId
-        || !employee || employee.type !== 'human' || employee.status !== 'active'
-        || identity.getPrincipal(recipient.principalId)?.status !== 'active') continue;
-      identity.deliverMessage(message.id, recipient.principalId);
-    }
+    deliverHumanMessageToMembers(deps, conversation, message, auth.session.principal.id);
     if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
       deps.store.updateConversation(id, { title: content.replace(/\s+/g, ' ').slice(0, 30) });
     }
@@ -1341,6 +1371,8 @@ export async function postChatMessageRoute(
           // Human messages stay accepted even when runtime/trigger is unavailable.
           if (error instanceof ChatQueueFullError) {
             triggerErrors.push({ employeeId: trigger.employeeId, code: error.code });
+          } else {
+            triggerErrors.push({ employeeId: trigger.employeeId, code: 'AGENT_TRIGGER_FAILED' });
           }
         }
       }
@@ -1775,6 +1807,10 @@ export function answerChatPermissionRoute(
   reply: FastifyReply,
 ): unknown {
   const { turnId, permissionId } = request.params as { turnId: string; permissionId: string };
+  const turn = deps.store.getTurn(turnId);
+  if (!turn) return reply.code(404).send({ code: 'CHAT_TURN_NOT_FOUND', message: `unknown turn: ${turnId}` });
+  const conversation = deps.store.getConversation(turn.conversationId);
+  if (!conversation || !conversationAccess(deps, request, conversation)) return notFound(reply, turn.conversationId);
   const turnService = deps.turnService;
   if (!turnService) {
     return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
@@ -1839,6 +1875,10 @@ export function cancelChatTurnRoute(
   reply: FastifyReply,
 ): unknown {
   const { turnId } = request.params as { turnId: string };
+  const existing = deps.store.getTurn(turnId);
+  if (!existing) return reply.code(404).send({ code: 'CHAT_TURN_NOT_FOUND', message: `unknown turn: ${turnId}` });
+  const conversation = deps.store.getConversation(existing.conversationId);
+  if (!conversation || !conversationAccess(deps, request, conversation)) return notFound(reply, existing.conversationId);
   const turnService = deps.turnService;
   if (!turnService) {
     return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
@@ -1875,15 +1915,20 @@ export function retryChatTurnRoute(
   }
   const conversation = deps.store.getConversation(turn.conversationId);
   if (!conversation) return notFound(reply, turn.conversationId);
+  if (!conversationAccess(deps, request, conversation)) return notFound(reply, turn.conversationId);
 
   const conversationRuntime = (conversation.runtimeId ?? '').trim();
   if (conversationRuntime && runtimeNotAllowed(deps, conversationRuntime)) {
     return runtimeNotAllowedReply(reply, conversationRuntime);
   }
 
-  const employee = resolveChatEmployee(deps, conversation.employeeId);
+  // CHAT-TG-07: task-group conversations are not bound to one agent employee;
+  // the retried turn names its agent, so resolve that instead of the empty
+  // conversation-level employeeId.
+  const retryEmployeeId = conversation.kind === 'task_group' ? turn.employeeId : conversation.employeeId;
+  const employee = resolveChatEmployee(deps, retryEmployeeId);
   if (!employee) {
-    return employeeInactiveReply(reply, conversation.employeeId);
+    return employeeInactiveReply(reply, retryEmployeeId);
   }
   let result;
   try {
@@ -1932,6 +1977,7 @@ export function switchChatWorkspaceRoute(
   const id = (request.params as { id: string }).id;
   const existing = deps.store.getConversation(id);
   if (!existing) return notFound(reply, id);
+  if (!conversationAccess(deps, request, existing)) return notFound(reply, id);
   const turnService = deps.turnService;
   if (!turnService) {
     return reply.code(503).send({ code: 'CHAT_TURN_UNAVAILABLE', message: 'chat turn service is not assembled' });
@@ -1965,4 +2011,18 @@ export function switchChatWorkspaceRoute(
     ...(result.generation ? { generation: result.generation } : {}),
     ...(result.message ? { message: result.message } : {}),
   });
+}
+
+/** CHAT-TG-07: operator-facing chat V2 observability snapshot. */
+export function getChatMetricsRoute(
+  deps: ChatDeps,
+  _request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  return reply.send(computeChatMetrics({
+    store: deps.store,
+    ...(deps.identity ? { identity: deps.identity } : {}),
+    ...(deps.metrics ? { metrics: deps.metrics } : {}),
+    ...(deps.now ? { now: deps.now } : {}),
+  }));
 }

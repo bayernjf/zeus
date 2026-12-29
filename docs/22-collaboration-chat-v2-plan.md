@@ -171,6 +171,50 @@
 - 自动化：新增 `tests/web-supervisor-chat-task-group.test.ts` 13 例；`tests/http-chat-task-group.test.ts` 增补 `staffId/organizationId` 与 `activeTurns` 读写断言（Memory/SQLite 各 +1）；`tests/operator-surface-coverage.test.ts` 将 GET/POST/PATCH 成员与手动触发 4 条路由移出 API-only 表（均已由 web 驱动）。全量 **389 文件 / 4239 项**通过，路由 258 不变，无新增迁移/新 env。
 - 隔离 Playwright（临时 SQLite + 临时 serve 8799，不动真实产品库）：360×780 / 390×844 / 1440×900 验证任务群列表→头部/banner→mention（含重名 staffId）→发送并即时显示→回复条→群信息策略切换/添加/移除参与者→移动端新建任务群（Board/Org Task 锚点选择）→rail 与搜索定位，0 横向溢出、0 小触控目标、0 pageerror；真实产品库 0047–0050 仍待 M2 门禁后执行。
 
+### CHAT-TG-07 实施基线（2026-12-29）
+
+- 观测面：新增 `GET /api/v1/chat/metrics`（`zeus:chat:read`，汇总持久化 chat store/identity delivery 与有界搜索延迟窗口；不新增事件日志，不返回消息正文）。指标含 `humanMessages`（total/delivered/deliveryLatency p50/p95/max）、`inbox`（unreadTotal/principalsWithUnread）、`queue`（running/queued/depth）、`triggers`（manual/mention/reply/total）、`turns`（completed/failed/cancelled/interrupted/failureRate）、`search`（最近 200 次搜索 p50/p95/max）与 `upgrades`（M3 未实现，固定 `{enabled:false,successRate:null}`，不伪造 0）。监督台监控视图新增「协作聊天指标」面板并接入该端点；zh/en 文案对齐，路由 258 → 259（11 公开 + 248 bearer/session）。
+- 对象级授权：`workspace`、`permissions/:permissionId/answer`、`turns/:turnId/cancel`、`turns/:turnId/retry` 与 `turns/:turnId/events` 统一校验 turn 所属会话访问权；未知 turn 返回 404 `CHAT_TURN_NOT_FOUND`，非参与者或 operator bearer 访问 task_group turn 返回 404 `CONVERSATION_NOT_FOUND`，owner/participant 可通过。`turns/:turnId/events` 支持 chat principal cookie 且仍保留 operator/hub 路径；task_group retry 按 turn.employeeId 解析 agent（不再误用 task_group 为空的 conversation.employeeId）。
+- 可靠性：human 投递 fan-out 抽出幂等 helper；消息已落库但投递失败时，客户端以同一 `clientMessageId` 重试会补投且不重复消息/不重复 delivery；触发链路非队列异常不再丢弃已落库 human 消息，改为 201 + `triggerErrors: [{employeeId, code:'AGENT_TRIGGER_FAILED'}]`，队列满仍为 `AGENT_QUEUE_FULL`。监督台 turn 控制改走 `chatConversationApi`（task_group/human_dm 用 principal cookie+CSRF，agent_dm 用 operator bearer）；新增 triggerFailed zh/en 文案。
+- 测试：新增 `tests/chat-metrics.test.ts`（纯函数 + 空快照 + 持久数据投影 + 搜索窗口上限）；`tests/http-chat-task-group.test.ts` 新增 Memory/SQLite parity 的安全矩阵、turn 控制/SSE 对象级授权、发送者字段伪造、投递故障注入重试、`AGENT_TRIGGER_FAILED`、审计不含正文/凭证、metrics HTTP 快照 7 类用例；`tests/web-supervisor-chat-task-group.test.ts` 补监控面板静态断言。全量 **390 文件 / 4257 项**通过，typecheck/lint/build 与 doc gates 通过。
+- 已知限制：真实产品库仍只到迁移 0046，0047–0050 尚未在真实库执行，真实 8787 未切换到新构建；本批验收均在隔离 Memory/SQLite 测试完成。升级指标待 M3 实现后接线。
+
+### M2 安全与可靠性审计清单（CHAT-TG-07，2026-12-29）
+
+#### 越权矩阵
+
+| 操作面 | active human owner | active human participant | 非成员 human principal | 组织 owner/admin 但非成员 | operator/automation token | agent 员工 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 读取 task_group 会话/消息/成员、发送 human 消息、标记已读 | 允许 | 允许（仅参与会话） | 404 `CONVERSATION_NOT_FOUND` | 不自动视为参与者，404 | task_group 404（agent_dm 仍按原鉴权） | 无本地 principal，不能登录/发送 |
+| 管理成员/切换策略/手动触发 agent turn | 允许（owner only） | 403/仅只读 | 404 | 不自动授权 | task_group 404 | 不可调用 |
+| turn 控制（cancel/retry/permission answer/workspace）与 SSE | 允许（对象级校验） | 允许（对象级校验） | 404 `CONVERSATION_NOT_FOUND` | 404 | task_group 404，需显式 scope 且非 task_group 主体 | 不可调用 |
+| `GET /api/v1/chat/metrics` | 不适用（仅 operator/hub/service `zeus:chat:read`） | 不适用 | 401 | 需 operator/hub 身份 | 允许（只读快照，不含正文） | 不可调用 |
+| turn/agent 输入投影 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 仅作为投影输入，不接收跨会话/Human DM/其他 agent 未发布推理 |
+
+- 发送者身份由服务端 session 推导，body 伪造 `senderKind/senderEmployeeId/senderPrincipalId` 被忽略；人工消息与 Agent 触发解耦，人工消息先落库，runtime 失败不回滚消息。
+
+#### 审计事件清单（封闭枚举，detail 仅 JSON ids，无正文/密码/token/cookie）
+
+- 身份：`chat-principal-bootstrapped`、`chat-principal-created`、`chat-session-created`、`chat-employee-bound`、`chat-employee-unbound`。
+- 会话与消息：`chat-human-message-sent`、`chat-human-message-read`、`chat-task-group-created`、`chat-task-group-member-added`、`chat-task-group-member-updated`、`chat-task-group-policy-updated`。
+- 触发：`chat-agent-turn-requested`。自动化测试断言所有 chat 审计 `detail` 可 JSON.parse、包含 `conversationId`/`messageId` 等 id，且不含消息正文、密码、CSRF cookie 或 `sk-` 密钥。
+
+#### 指标定义
+
+- `humanMessages.total`：`senderKind='human'` 消息数；`delivered`：identity delivery 行数；`deliveryLatency`：delivery.deliveredAt - message.createdAt 的 count/avg/p50/p95/max（无样本返回 null）。
+- `inbox.unreadTotal`：未读 delivery 行数；`principalsWithUnread`：存在未读 delivery 的 principal 数。
+- `queue`：turn status `running`/`queued` 计数，`depth=queued`；`triggers`：turn.triggerPolicy `manual`/`mention`/`reply` 计数，`total` 为三者之和。
+- `turns`：按状态计数；`failureRate=(failed+interrupted)/(completed+failed+interrupted)`，无 terminal 时为 null（cancelled 不计入分母）；`search`：进程内有界窗口最近 200 次搜索延迟；`upgrades`：M3 未实现返回 `{enabled:false, successRate:null}`。
+
+#### 故障注入与恢复场景
+
+- 通知投递故障：已落库 human 消息投递首个 recipient 时抛错 → 请求 500，消息与 `clientMessageId` 保留、delivery 为 0；同一 `clientMessageId` 重试返回 duplicate 且补投成功；再次重试不新增消息或 delivery（`tests/http-chat-task-group.test.ts`）。
+- 触发失败：`startTurn` 抛非队列异常 → human 消息仍 201 且持久化，响应 `triggerErrors` 为 `AGENT_TRIGGER_FAILED`；`ChatQueueFullError` 保持 `AGENT_QUEUE_FULL`（`tests/http-chat-task-group.test.ts`）。
+- turn 崩溃/重启恢复：running 启动 reconcile 为 interrupted、queued 保留并按 FIFO 恢复、取消后迟到回答不覆盖新 turn、restart 后 retry 经 session/load 续跑（`src/core/org/chat-turn-service.test.ts`、`src/core/org/chat-turn-service-session.test.ts`）。
+- 投影敏感面：跨会话/Human DM/系统事件/其他 agent 未发布推理排除，敏感 key 脱敏计数，12k 预算与 30 条窗口裁剪，manifest 溯源（`src/core/org/chat-context-projection.test.ts`）。
+- 迟发/重复 SSE：terminal 状态由事件流收口，取消后迟到回答不写新 turn 行（上述 core 测试）。
+- 已知待办：真实产品库 0047–0050 迁移与 M2 门禁后的真实库演练/重启仍需 owner 安排；在此之前不把真实库当测试库，不重启真实 8787。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点

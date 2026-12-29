@@ -86,6 +86,12 @@ function makeDeps(overrides: Partial<ChatDeps> = {}): ChatDeps {
   };
 }
 
+function seedTurn(deps: ChatDeps) {
+  const conversation = deps.store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+  const turn = deps.store.createTurn({ conversationId: conversation.id, employeeId: 'doubao', runtime: 'doubao' });
+  return { conversation, turn };
+}
+
 describe('chat-v1 routes (T0-M9a)', () => {
   it('lists active employees, runtime availability and fallback config', () => {
     const deps = makeDeps({
@@ -472,10 +478,11 @@ describe('answer chat permission (M10a a5)', () => {
     const deps = makeDeps({
       turnService: { startTurn: vi.fn(), hasRunningTurn: vi.fn(), answerPermission } as never,
     });
+    const { turn } = seedTurn(deps);
     const { r, f } = reply();
     answerChatPermissionRoute(
       deps,
-      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'selected', optionId: 'allow-once' } }),
+      request({ params: { turnId: turn.id, permissionId: 'perm-1' }, body: { outcome: 'selected', optionId: 'allow-once' } }),
       f,
     );
     expect(r.statusCode).toBe(200);
@@ -484,15 +491,16 @@ describe('answer chat permission (M10a a5)', () => {
       permissionId: 'perm-1',
       outcome: 'selected',
     });
-    expect(answerPermission).toHaveBeenCalledWith('turn_1', 'perm-1', 'selected', 'allow-once');
+    expect(answerPermission).toHaveBeenCalledWith(turn.id, 'perm-1', 'selected', 'allow-once');
   });
 
   it('rejects an invalid outcome', () => {
     const deps = makeDeps({ turnService: { answerPermission: vi.fn() } as never });
+    const { turn } = seedTurn(deps);
     const { r, f } = reply();
     answerChatPermissionRoute(
       deps,
-      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'maybe' } }),
+      request({ params: { turnId: turn.id, permissionId: 'perm-1' }, body: { outcome: 'maybe' } }),
       f,
     );
     expect(r.statusCode).toBe(400);
@@ -501,10 +509,11 @@ describe('answer chat permission (M10a a5)', () => {
 
   it('answers 404 when the permission is unknown', () => {
     const deps = makeDeps({ turnService: { answerPermission: vi.fn(() => false) } as never });
+    const { turn } = seedTurn(deps);
     const { r, f } = reply();
     answerChatPermissionRoute(
       deps,
-      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'cancelled' } }),
+      request({ params: { turnId: turn.id, permissionId: 'perm-1' }, body: { outcome: 'cancelled' } }),
       f,
     );
     expect(r.statusCode).toBe(404);
@@ -513,10 +522,11 @@ describe('answer chat permission (M10a a5)', () => {
 
   it('answers 503 when the turn service is not assembled', () => {
     const offline = makeDeps();
+    const { turn } = seedTurn(offline);
     const { r, f } = reply();
     answerChatPermissionRoute(
       offline,
-      request({ params: { turnId: 'turn_1', permissionId: 'perm-1' }, body: { outcome: 'selected' } }),
+      request({ params: { turnId: turn.id, permissionId: 'perm-1' }, body: { outcome: 'selected' } }),
       f,
     );
     expect(r.statusCode).toBe(503);
@@ -525,13 +535,14 @@ describe('answer chat permission (M10a a5)', () => {
 
 describe('cancel chat turn (M10b b1)', () => {
   it('stops a running turn and answers 202', () => {
-    const cancelTurn = vi.fn(() => ({ ok: true, turn: { id: 'turn_1', status: 'running' } }));
+    const cancelTurn = vi.fn((turnId: string) => ({ ok: true, turn: { id: turnId, status: 'running' } }));
     const deps = makeDeps({ turnService: { cancelTurn } as never });
+    const { turn } = seedTurn(deps);
     const { r, f } = reply();
-    cancelChatTurnRoute(deps, request({ params: { turnId: 'turn_1' } }), f);
+    cancelChatTurnRoute(deps, request({ params: { turnId: turn.id } }), f);
     expect(r.statusCode).toBe(202);
     expect(r.body).toMatchObject({ cancelRequested: true });
-    expect(cancelTurn).toHaveBeenCalledWith('turn_1');
+    expect(cancelTurn).toHaveBeenCalledWith(turn.id);
   });
 
   it('answers 404 for an unknown turn and 409 for one that is not running', () => {
@@ -542,15 +553,18 @@ describe('cancel chat turn (M10b b1)', () => {
     expect((a.r.body as { code: string }).code).toBe('CHAT_TURN_NOT_FOUND');
 
     const settled = makeDeps({ turnService: { cancelTurn: () => ({ ok: false, reason: 'not_running' }) } as never });
+    const { turn } = seedTurn(settled);
     const b = reply();
-    cancelChatTurnRoute(settled, request({ params: { turnId: 'turn_1' } }), b.f);
+    cancelChatTurnRoute(settled, request({ params: { turnId: turn.id } }), b.f);
     expect(b.r.statusCode).toBe(409);
     expect((b.r.body as { code: string }).code).toBe('CHAT_TURN_NOT_RUNNING');
   });
 
   it('answers 503 when the turn service is not assembled', () => {
+    const offline = makeDeps();
+    const { turn } = seedTurn(offline);
     const { r, f } = reply();
-    cancelChatTurnRoute(makeDeps(), request({ params: { turnId: 'turn_1' } }), f);
+    cancelChatTurnRoute(offline, request({ params: { turnId: turn.id } }), f);
     expect(r.statusCode).toBe(503);
   });
 });
@@ -889,19 +903,20 @@ describe('chat workspace binding and permission card routes (T0-M10c)', () => {
       .mockReturnValueOnce({ ok: true, outcome: 'selected', optionId: 'allow_always' })
       .mockReturnValueOnce({ ok: false, reason: 'already_resolved', status: 'answered' });
     const deps = makeDeps({ turnService: { answerPermissionDetailed } as never });
+    const { turn } = seedTurn(deps);
 
     const first = reply();
     answerChatPermissionRoute(deps, request({
-      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      params: { turnId: turn.id, permissionId: 'perm-1' },
       body: { outcome: 'selected', scope: 'session' },
     }), first.f);
     expect(first.r.statusCode).toBe(200);
     expect(first.r.body).toMatchObject({ answered: true, outcome: 'selected', scope: 'session', optionId: 'allow_always' });
-    expect(answerPermissionDetailed).toHaveBeenCalledWith('turn_1', 'perm-1', 'selected', undefined, 'session');
+    expect(answerPermissionDetailed).toHaveBeenCalledWith(turn.id, 'perm-1', 'selected', undefined, 'session');
 
     const second = reply();
     answerChatPermissionRoute(deps, request({
-      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      params: { turnId: turn.id, permissionId: 'perm-1' },
       body: { outcome: 'selected', scope: 'session' },
     }), second.f);
     expect(second.r.statusCode).toBe(409);
@@ -909,7 +924,7 @@ describe('chat workspace binding and permission card routes (T0-M10c)', () => {
 
     const invalidScope = reply();
     answerChatPermissionRoute(deps, request({
-      params: { turnId: 'turn_1', permissionId: 'perm-1' },
+      params: { turnId: turn.id, permissionId: 'perm-1' },
       body: { outcome: 'selected', scope: 'forever' },
     }), invalidScope.f);
     expect(invalidScope.r.statusCode).toBe(400);

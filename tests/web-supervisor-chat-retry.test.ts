@@ -67,6 +67,7 @@ function loadRetry(options: {
       chatSendingByConversation: options.sending ?? {},
     },
     api: options.api,
+    chatConversationApi: options.api,
     toast: (message: string, kind: string) => toasts.push([message, kind]),
     t: (key: string) => key,
     chatConversationSending: (pending: Record<string, string> | null, id: string | null) =>

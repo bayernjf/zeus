@@ -356,3 +356,20 @@ describe('CHAT-TG-06 task-group VM behavior', () => {
     expect(els.chatInput.disabled).toBe(true);
   });
 });
+
+describe('CHAT-TG-07 chat metrics monitor panel', () => {
+  it('ships a monitor panel and loads the chat metrics snapshot', () => {
+    expect(HTML).toContain('id="chatMetricsBody"');
+    expect(HTML).toContain('GET /api/v1/chat/metrics');
+    expect(SCRIPT).toContain("api('GET', '/api/v1/chat/metrics')");
+    expect(SCRIPT).toContain('renderChatMetrics(chatMetrics)');
+    expect(SCRIPT).toContain("t('chatMetrics.upgradesOff')");
+    expect(SCRIPT).toContain('chatMetrics.failed');
+  });
+
+  it('renders upgrade rate as unavailable instead of faking zero', () => {
+    const render = slice('function renderChatMetrics(m)', 'function renderMetrics(m)');
+    expect(render).toContain("m.upgrades && m.upgrades.enabled ? pct(m.upgrades.successRate) : t('chatMetrics.upgradesOff')");
+    expect(render).toContain("pct = /** @param {any} [v] */ v => v == null ? '—'");
+  });
+});
