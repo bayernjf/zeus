@@ -404,9 +404,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
   const inboundA2aRoutes = createInboundA2aRoutes(deps, { now, maxAge, attestationTtl });
   const executorRoutes = createExecutorRoutes(deps);
   const auditRoutes = createAuditRoutes(deps, { log, now, maxAge });
-  const eventStreamRoutes = createEventStreamRoutes(deps, {
-    attachGraceMs: deps.sseAttachGraceMs ?? DEFAULT_SSE_ATTACH_GRACE_MS,
-  });
+  const eventStreamRoutes = createEventStreamRoutes(
+    { ...deps, ...(chatDeps ? { chat: chatDeps } : {}) },
+    { attachGraceMs: deps.sseAttachGraceMs ?? DEFAULT_SSE_ATTACH_GRACE_MS },
+  );
   const pageRoutes = createPageRoutes(deps);
 
   // Liveness: version + time only, never executor/DataDomain information.

@@ -863,7 +863,7 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
       const events = await h.instance.inject({
         method: 'GET', url: `/api/v1/chat/turns/${turn.id}/events`, headers: { cookie: headers.cookie },
       });
-      expect(events.statusCode).toBe(200);
+      expect(events.statusCode, events.body).toBe(200);
       expect(events.headers['content-type']).toMatch(/text\/event-stream/);
       expect(events.body).toContain(turn.id);
     }
