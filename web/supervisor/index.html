@@ -980,6 +980,32 @@
   .chat-upgrade-readonly { color: var(--text-2); font-size: 12px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
   .chat-upgrade-link { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
   .chat-group-badge { padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 12px/18px var(--mono); white-space: nowrap; }
+  .chat-upgrade-link-task { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .chat-upgrade-link-task-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .chat-org-task-detail-host { width: 100%; min-width: 0; }
+  .chat-org-task-detail { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+  .chat-org-task-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .chat-org-task-meta { color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+  .chat-org-task-hint { color: var(--text-2); font-size: 12px; }
+  .chat-org-task-error { color: var(--bad); font-size: 12px; overflow-wrap: anywhere; }
+  .chat-org-task-result { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+  .chat-org-task-result-wrap summary { cursor: pointer; font-size: 12px; color: var(--text-2); }
+  .meeting-create, .meeting-action-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 12px; margin-bottom: 12px; min-width: 0; }
+  .meeting-create h3, .meeting-action-card h3 { margin: 0 0 8px; font-size: 14px; }
+  .meeting-grid { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 10px; align-items: end; }
+  .meeting-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .meeting-grid-3 { display: grid; grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .meeting-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--text-2); }
+  .meeting-field input, .meeting-field select, .meeting-field textarea { font: inherit; font-size: 13px; width: 100%; min-width: 0; background: var(--panel); color: var(--text); border: 1px solid var(--control-border); border-radius: 6px; padding: 6px 8px; }
+  .meeting-field textarea { min-height: 64px; resize: vertical; }
+  .meeting-field input:focus, .meeting-field select:focus, .meeting-field textarea:focus { border-color: var(--accent); }
+  .meeting-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .meeting-claims { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+  .meeting-claim-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 120px; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .meeting-claim-row select { width: 100%; min-width: 0; font: inherit; font-size: 12.5px; background: var(--panel-2); color: var(--text); border: 1px solid var(--control-border); border-radius: 6px; padding: 4px 6px; }
+  .meeting-error { color: var(--bad); font-size: 12px; min-height: 18px; margin-top: 6px; }
+  .meeting-closed-hint { padding: 10px 12px; margin-bottom: 12px; border: 1px dashed var(--line); border-radius: 10px; color: var(--text-2); font-size: 12.5px; }
+  .meeting-detail-table { overflow-x: auto; }
   .chat-group-badge.running, .chat-group-badge.queued { color: var(--warn); border-color: var(--warn); }
   .chat-group-error { color: var(--bad); font-size: 12px; min-height: 18px; }
   .chat-new-group-dlg .chat-participant-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
@@ -1001,6 +1027,13 @@
     .chat-group-member-side { grid-column: 2; justify-content: flex-start; }
     .chat-group-add { grid-template-columns: minmax(0, 1fr); }
     .chat-new-group .chat-new-label { display: none; }
+    .chat-org-task-row .btn, .chat-upgrade-link-task .btn { min-height: 44px; }
+    .meeting-grid, .meeting-grid-2, .meeting-grid-3 { grid-template-columns: minmax(0, 1fr); }
+    .meeting-field input, .meeting-field select, .meeting-field textarea { min-height: 44px; font-size: 16px; }
+    .meeting-field textarea { min-height: 84px; }
+    .meeting-claim-row { grid-template-columns: 40px minmax(0, 1fr); }
+    .meeting-claim-row select { grid-column: 2; min-height: 44px; }
+    .meeting-action-card .btn { min-height: 44px; }
   }
 
 </style>
@@ -1681,15 +1714,26 @@
       </div>
     </section>
 
-    <!-- ===== 视图：会议（6.22 只读：列表 + 详情 + 纪要 .md 下载；开会/发言/裁决仍走 bearer API 或 CLI） ===== -->
+    <!-- ===== 视图：会议（新建 + 列表 + 详情 + 发言/推进/决策 + 纪要 .md 下载） ===== -->
     <section id="view-meetings" hidden>
       <div class="panel" style="margin-bottom:14px">
-        <h2><span data-i18n="meet.title">会议</span> <span class="panel-desc" data-i18n="meet.hint">只读视图：会议列表 / 详情 / 纪要下载；开会、发言、推进轮次、提案、表决仍走 bearer API 或 npm run meeting</span></h2>
+        <h2><span data-i18n="meet.title">会议</span> <span class="panel-desc" data-i18n="meet.hint">支持新建会议、发言/提案、推进轮次、形成决策与纪要下载；已裁决记录不可修改</span></h2>
         <div class="audit-filter">
           <button class="btn small" id="btnMeetingsRefresh" data-i18n="top.refresh">刷新</button>
           <span class="af-count" id="meetCount"></span>
         </div>
-        <div class="body" id="meetingsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+        <div class="body">
+          <div class="meeting-create" id="meetingCreatePanel">
+            <h3 data-i18n="meet.createTitle">新建会议</h3>
+            <div class="meeting-grid">
+              <label class="meeting-field"><span data-i18n="meet.topicLabel">议题</span><input id="meetingCreateTopic" type="text" maxlength="200" data-i18n-ph="meet.topicPh" data-i18n-aria="meet.topicLabel"></label>
+              <label class="meeting-field"><span data-i18n="meet.maxRoundsLabel">最大轮次（1–5）</span><input id="meetingCreateMaxRounds" type="number" min="1" max="5" step="1" value="2" data-i18n-aria="meet.maxRoundsLabel"></label>
+              <div class="meeting-form-actions"><button class="btn primary" id="btnMeetingCreate" data-i18n="meet.create">新建会议</button></div>
+            </div>
+            <div class="meeting-error" id="meetingCreateError" role="alert"></div>
+          </div>
+          <div id="meetingsBody"><div class="empty" data-i18n="common.loading">加载中…</div></div>
+        </div>
       </div>
       <div class="panel" id="meetingDetailPanel" hidden>
         <h2><span data-i18n="meet.detailTitle">会议详情</span> <span class="panel-meta" id="meetingDetailHint"></span></h2>
