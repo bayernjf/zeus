@@ -32,9 +32,12 @@ describe('supervisor conversation management (T0-M10a a5)', () => {
   it('renders each conversation as a main button plus hover rename/delete actions', () => {
     const list = slice('function renderChatConversations()', '// ===== T0-M10a a5: conversation rename / delete =====');
     expect(list).toContain('class="chat-conv-main"');
-    expect(list).toContain('data-conv-id="${esc(c.id)}"');
-    expect(list).toContain('data-conv-rename="${esc(c.id)}"');
-    expect(list).toContain('data-conv-delete="${esc(c.id)}"');
+    expect(list).toContain('data-conv-id="${esc(conversation.id)}"');
+    expect(list).toContain('data-conv-rename="${esc(conversation.id)}"');
+    expect(list).toContain('data-conv-delete="${esc(conversation.id)}"');
+    expect(list).toContain('chat-conv-avatar');
+    expect(list).toContain('conversation.lastMessage.preview');
+    expect(list).toContain('chatConversationState(conversation)');
     expect(list).toContain("t('chat.rename')");
     expect(list).toContain("t('chat.delete')");
     expect(HTML).toContain('.chat-conv:hover .chat-conv-actions');
@@ -98,7 +101,8 @@ describe('supervisor conversation management (T0-M10a a5)', () => {
     expect(empty).toContain('data-open-workspace');
     expect(empty).toContain('chat-empty-avatar');
     expect(empty).toContain('chat-empty-role');
-    expect(empty).toContain("t('chat.pickEmployee')");
+    expect(empty).toContain("t('chat.welcomeTitle')");
+    expect(empty).toContain('data-chat-new');
 
     const thread = slice('function renderChatThread()', 'function renderChatChips()');
     expect(thread).toContain('renderChatEmptyState()');

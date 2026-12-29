@@ -24,6 +24,32 @@ describe('SqliteChatStore message pagination', () => {
 });
 
 describe('SqliteChatStore', () => {
+  it('builds conversation summaries in one query shape with previews and active turns', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    let now = new Date('2026-12-29T08:00:00.000Z');
+    const store = new SqliteChatStore(db, () => now);
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao', title: 'First' });
+    const second = store.createConversation({ employeeId: 'emp-2', runtimeId: 'codebuddy', title: 'Second' });
+    now = new Date('2026-12-29T08:01:00.000Z');
+    store.appendMessage({ conversationId: first.id, role: 'user', content: 'old' });
+    now = new Date('2026-12-29T08:02:00.000Z');
+    const last = store.appendMessage({ conversationId: second.id, role: 'agent', content: `line one\nline two ${'x'.repeat(200)}` });
+    store.createTurn({ conversationId: second.id, employeeId: 'emp-2', runtime: 'codebuddy' });
+
+    const summaries = store.listConversationSummaries();
+    expect(summaries.map(item => item.id)).toEqual([second.id, first.id]);
+    expect(summaries[0]).toMatchObject({
+      title: 'Second',
+      activeTurn: true,
+      lastMessage: { id: last.id, role: 'agent', createdAt: last.createdAt },
+    });
+    expect(summaries[0]?.lastMessage?.preview).toContain('line one line two');
+    expect(summaries[0]?.lastMessage?.preview.length).toBeLessThanOrEqual(140);
+    expect(store.listConversationSummaries({ employeeId: 'emp-1' }).map(item => item.id)).toEqual([first.id]);
+    db.close();
+  });
+
   it('creates conversations and messages through migration 0031', () => {
     const db = openSqlite(':memory:');
     migrate(db);
@@ -552,6 +578,32 @@ describe('SqliteChatStore message search (6.17)', () => {
     expect(store.searchMessages(conversation.id, { query: 'ärger', limit: 10 }).hits).toEqual([]);
     expect(store.searchMessages(conversation.id, { query: 'Ärger', limit: 10 }).hits.map(m => m.id)).toEqual([umlaut.id]);
     expect(store.listMessages(conversation.id)).toHaveLength(5);
+    db.close();
+  });
+
+  it('matches the memory cross-conversation search contract', () => {
+    let now = new Date('2026-12-26T08:00:00.000Z');
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => now);
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const second = store.createConversation({ employeeId: 'emp-2', runtimeId: 'doubao' });
+    const firstHit = store.appendMessage({ conversationId: first.id, role: 'user', content: '部署 AUTH 失败' });
+    now = new Date('2026-12-27T08:00:00.000Z');
+    const agentHit = store.appendMessage({ conversationId: first.id, role: 'agent', content: 'Auth 已恢复' });
+    now = new Date('2026-12-28T08:00:00.000Z');
+    const otherHit = store.appendMessage({ conversationId: second.id, role: 'user', content: '另一个会话的 auth' });
+
+    expect(store.searchAllMessages({ query: 'auth', limit: 10 }).hits.map(message => message.id))
+      .toEqual([otherHit.id, agentHit.id, firstHit.id]);
+    expect(store.searchAllMessages({ query: 'auth', limit: 1 })).toMatchObject({ hasMore: true });
+    expect(store.searchAllMessages({ query: 'auth', limit: 10, role: 'agent' }).hits.map(message => message.id))
+      .toEqual([agentHit.id]);
+    expect(store.searchAllMessages({ query: 'auth', limit: 10, conversationId: first.id }).hits.map(message => message.id))
+      .toEqual([agentHit.id, firstHit.id]);
+    expect(store.searchAllMessages({ query: 'auth', limit: 10, from: '2026-12-27T00:00:00.000Z', to: '2026-12-27T23:59:59.999Z' }).hits.map(message => message.id))
+      .toEqual([agentHit.id]);
+    expect(store.searchAllMessages({ query: '%', limit: 10 }).hits).toEqual([]);
     db.close();
   });
 });
