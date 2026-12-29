@@ -57,6 +57,7 @@ import {
   MIGRATION_0045_SCHEDULED_PROMPT_CRON,
   MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
   MIGRATION_0047_CHAT_TASK_GROUP,
+  MIGRATION_0048_CHAT_REPLY_MENTIONS,
 } from './schema.js';
 import { SqlitePolicyStore, SqliteDecisionStore } from './sqlite-decision-store.js';
 import { SqliteOrgStore } from './sqlite-org-store.js';
@@ -174,6 +175,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0045_SCHEDULED_PROMPT_CRON,
   MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
   MIGRATION_0047_CHAT_TASK_GROUP,
+  MIGRATION_0048_CHAT_REPLY_MENTIONS,
     ]);
     expect(migrate(db)).toBe(false);
     expect(appliedMigrations(db)).toEqual([
@@ -224,6 +226,7 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
   MIGRATION_0045_SCHEDULED_PROMPT_CRON,
   MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
   MIGRATION_0047_CHAT_TASK_GROUP,
+  MIGRATION_0048_CHAT_REPLY_MENTIONS,
     ]);
     db.close();
   });
@@ -300,7 +303,9 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     const baseline = openSqlite(':memory:');
     migrate(baseline);
     const priorMigrations = appliedMigrations(baseline)
-      .filter(id => id !== MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM && id !== MIGRATION_0047_CHAT_TASK_GROUP);
+      .filter(id => id !== MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM
+        && id !== MIGRATION_0047_CHAT_TASK_GROUP
+        && id !== MIGRATION_0048_CHAT_REPLY_MENTIONS);
     baseline.close();
 
     const db = openSqlite(':memory:');
@@ -325,13 +330,14 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
     expect(migrate(db)).toBe(true);
     expect(appliedMigrations(db)).toContain(MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM);
     expect(appliedMigrations(db)).toContain(MIGRATION_0047_CHAT_TASK_GROUP);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0048_CHAT_REPLY_MENTIONS);
     expect(db.prepare('SELECT kind FROM conversations WHERE id = ?').get('cv-legacy')).toMatchObject({ kind: 'agent_dm' });
     expect(db.prepare('SELECT id, seq, sender_kind, sender_employee_id FROM messages ORDER BY rowid').all()).toEqual([
       { id: 'msg-user', seq: 1, sender_kind: 'operator', sender_employee_id: null },
       { id: 'msg-agent', seq: 2, sender_kind: 'agent', sender_employee_id: 'emp-1' },
     ]);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('chat_principals','chat_sessions','chat_principal_employees','chat_conversation_members','chat_message_deliveries','chat_conversation_links')").all())
-      .toHaveLength(6);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('chat_principals','chat_sessions','chat_principal_employees','chat_conversation_members','chat_message_deliveries','chat_conversation_links','chat_message_mentions')").all())
+      .toHaveLength(7);
     db.close();
   });
 
@@ -376,6 +382,28 @@ describe('zeus SQLite persistence (T-M6-01)', () => {
       (conversation_id, kind, object_id, role, created_at) VALUES (?, 'board_card', 'b-1', 'primary', ?)`);
     insertLink.run('cv-1', TS);
     expect(() => insertLink.run('cv-2', TS)).toThrow(/UNIQUE/);
+    db.close();
+  });
+
+  it('upgrades 0047 messages through 0048 and enforces mention uniqueness', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    db.exec('DROP TABLE chat_message_mentions');
+    db.exec('ALTER TABLE messages DROP COLUMN reply_to_message_id');
+    db.prepare('DELETE FROM schema_migrations WHERE id = ?').run(MIGRATION_0048_CHAT_REPLY_MENTIONS);
+    db.prepare(`INSERT INTO conversations (id, employee_id, kind, runtime_id, title, created_at, updated_at)
+      VALUES ('cv-1', 'emp-1', 'task_group', '', '群', ?, ?)`).run(TS, TS);
+    db.prepare(`INSERT INTO messages (id, conversation_id, role, seq, content, created_at)
+      VALUES ('msg-1', 'cv-1', 'user', 1, 'legacy', ?)`).run(TS);
+
+    expect(migrate(db)).toBe(true);
+    expect(appliedMigrations(db)).toContain(MIGRATION_0048_CHAT_REPLY_MENTIONS);
+    const columns = db.prepare('PRAGMA table_info(messages)').all() as { name: string }[];
+    expect(columns.some(column => column.name === 'reply_to_message_id')).toBe(true);
+    expect(db.prepare("SELECT content FROM messages WHERE id = 'msg-1'").get()).toEqual({ content: 'legacy' });
+    const insertMention = db.prepare('INSERT INTO chat_message_mentions (message_id, employee_id) VALUES (?, ?)');
+    expect(() => insertMention.run('msg-1', 'emp-1')).not.toThrow();
+    expect(() => insertMention.run('msg-1', 'emp-1')).toThrow(/UNIQUE/);
     db.close();
   });
 

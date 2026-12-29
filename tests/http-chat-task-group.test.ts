@@ -17,10 +17,17 @@ const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
 const NOW = new Date('2026-12-29T08:00:00.000Z');
 
-function employee(id: string, type: 'agent' | 'human', organizationId = 'org-1', status: EmployeeStatus = 'active'): Employee {
+function employee(
+  id: string,
+  type: 'agent' | 'human',
+  organizationId = 'org-1',
+  status: EmployeeStatus = 'active',
+  names: { name?: string; staffId?: string } = {},
+): Employee {
+  const name = names.name ?? id;
   return {
-    format: 'zeus-employee', version: 1, id, organizationId, staffId: id,
-    name: id, nameNorm: id, type, status,
+    format: 'zeus-employee', version: 1, id, organizationId, staffId: names.staffId ?? id,
+    name, nameNorm: name.toLocaleLowerCase(), type, status,
     profile: type === 'agent' ? { runtimeId: 'doubao', skills: [] } : { role: '同事', skills: [] },
     createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
   };
@@ -62,6 +69,8 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     employee('human-disabled', 'human', 'org-1', 'disabled'),
     employee('agent-1', 'agent'),
     employee('agent-2', 'agent'),
+    employee('agent-dup-a', 'agent', 'org-1', 'active', { name: '重名助手', staffId: 'dup-staff-a' }),
+    employee('agent-dup-b', 'agent', 'org-1', 'active', { name: '重名助手', staffId: 'dup-staff-b' }),
     employee('agent-disabled', 'agent', 'org-1', 'disabled'),
     employee('agent-org2', 'agent', 'org-2'),
     employee('human-org2', 'human', 'org-2'),
@@ -422,5 +431,84 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
     expect(h.identity.listDeliveries(h.ownerId)).toHaveLength(1);
     expect(h.startTurn).not.toHaveBeenCalled();
     expect(h.store.listTurns(id)).toEqual([]);
+  });
+
+  it('parses replyTo and mentions deterministically and rejects invalid targets', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({
+      participantEmployeeIds: ['human-b', 'agent-1', 'agent-dup-a', 'agent-dup-b'],
+    }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const root = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '根消息' },
+    });
+    expect(root.statusCode).toBe(201);
+    const rootId = String((root.json() as { message: { id: string } }).message.id);
+
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: {
+        content: '@agent-1，@human-a! 邮箱 foo@bar.com 重复 @agent-1 以及 @dup-staff-a',
+        replyToMessageId: rootId,
+      },
+    });
+    expect(sent.statusCode).toBe(201);
+    const message = (sent.json() as { message: Record<string, unknown> }).message;
+    expect(message).toMatchObject({
+      replyToMessageId: rootId,
+      mentionEmployeeIds: ['agent-1', 'human-a', 'agent-dup-a'],
+    });
+    expect(h.startTurn).not.toHaveBeenCalled();
+
+    const detail = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}`, headers: { cookie: h.ownerCookie },
+    });
+    expect(detail.statusCode).toBe(200);
+    const stored = (detail.json() as { messages: Array<Record<string, unknown>> }).messages.find(item => item.id === message.id);
+    expect(stored).toMatchObject({
+      replyToMessageId: rootId,
+      mentionEmployeeIds: ['agent-1', 'human-a', 'agent-dup-a'],
+    });
+    const search = h.store.searchMessages(id, { query: '邮箱', limit: 10 });
+    expect(search.hits[0]).toMatchObject({ mentionEmployeeIds: ['agent-1', 'human-a', 'agent-dup-a'] });
+
+    const second = await createGroup(h, {
+      kind: 'task_group', organizationId: 'org-1',
+      anchor: { kind: 'org_task', objectId: 'task-1' }, participantEmployeeIds: ['agent-1'],
+    });
+    expect(second.statusCode).toBe(201);
+    const secondId = String((second.json() as { conversation: { id: string } }).conversation.id);
+    const secondMessage = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${secondId}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '另一个群的消息' },
+    });
+    expect(secondMessage.statusCode).toBe(201);
+    const secondMessageId = String((secondMessage.json() as { message: { id: string } }).message.id);
+
+    const invalid: Array<{ payload: Record<string, unknown>; status: number; code: string }> = [
+      { payload: { content: 'x', replyToMessageId: 'msg_missing' }, status: 400, code: 'CHAT_REPLY_TARGET_NOT_FOUND' },
+      { payload: { content: 'x', replyToMessageId: secondMessageId }, status: 400, code: 'CHAT_REPLY_TARGET_NOT_FOUND' },
+      { payload: { content: '@nobody 看一下' }, status: 400, code: 'CHAT_MENTION_UNKNOWN' },
+      { payload: { content: '@重名助手 看一下' }, status: 400, code: 'CHAT_MENTION_AMBIGUOUS' },
+      { payload: { content: '@agent-org2 看一下' }, status: 400, code: 'CHAT_MENTION_CROSS_ORG' },
+      { payload: { content: '@agent-2 看一下' }, status: 400, code: 'CHAT_MENTION_TARGET_INVALID' },
+    ];
+    const countBefore = h.store.listMessages(id).length;
+    for (const item of invalid) {
+      const res = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+        headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+        payload: item.payload,
+      });
+      expect(res.statusCode, item.code).toBe(item.status);
+      expect((res.json() as { code: string }).code, item.code).toBe(item.code);
+    }
+    expect(h.store.listMessages(id)).toHaveLength(countBefore);
   });
 });
