@@ -715,4 +715,37 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
     expect(manual.statusCode).toBe(409);
     expect((manual.json() as { code: string }).code).toBe('AGENT_QUEUE_FULL');
   });
+
+  it('exposes staffId/organizationId on chat employees and running/queued activeTurns on task-group reads', async () => {
+    const h = await harness(storeKind);
+    const directory = await h.instance.inject({
+      method: 'GET', url: '/api/v1/chat/employees', headers: { cookie: h.ownerCookie },
+    });
+    expect(directory.statusCode).toBe(200);
+    const employees = (directory.json() as { employees: Array<Record<string, unknown>> }).employees;
+    expect(employees.find(item => item.id === 'human-a')).toMatchObject({
+      type: 'human', staffId: 'human-a', organizationId: 'org-1',
+    });
+    expect(employees.find(item => item.id === 'agent-dup-b')).toMatchObject({
+      type: 'agent', staffId: 'dup-staff-b', organizationId: 'org-1',
+    });
+
+    const created = await createGroup(h, groupPayload());
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const running = h.store.createTurn({ conversationId: id, employeeId: 'agent-1', status: 'running', triggerPolicy: 'mention' });
+    const queued = h.store.createTurn({ conversationId: id, employeeId: 'agent-2', status: 'queued', triggerPolicy: 'manual' });
+    h.store.createTurn({ conversationId: id, employeeId: 'agent-1', status: 'completed' });
+
+    const fetched = await h.instance.inject({
+      method: 'GET', url: `/api/v1/chat/conversations/${id}?limit=50`, headers: { cookie: h.ownerCookie },
+    });
+    expect(fetched.statusCode).toBe(200);
+    const body = fetched.json() as { activeTurns?: Array<Record<string, unknown>> };
+    expect(body.activeTurns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: running.id, employeeId: 'agent-1', status: 'running', triggerPolicy: 'mention', attemptCount: 0 }),
+      expect.objectContaining({ id: queued.id, employeeId: 'agent-2', status: 'queued', triggerPolicy: 'manual' }),
+    ]));
+    expect(body.activeTurns).toHaveLength(2);
+  });
 });
