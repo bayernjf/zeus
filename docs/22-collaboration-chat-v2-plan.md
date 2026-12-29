@@ -177,7 +177,15 @@
 - 对象级授权：`workspace`、`permissions/:permissionId/answer`、`turns/:turnId/cancel`、`turns/:turnId/retry` 与 `turns/:turnId/events` 统一校验 turn 所属会话访问权；未知 turn 返回 404 `CHAT_TURN_NOT_FOUND`，非参与者或 operator bearer 访问 task_group turn 返回 404 `CONVERSATION_NOT_FOUND`，owner/participant 可通过。`turns/:turnId/events` 支持 chat principal cookie 且仍保留 operator/hub 路径；task_group retry 按 turn.employeeId 解析 agent（不再误用 task_group 为空的 conversation.employeeId）。
 - 可靠性：human 投递 fan-out 抽出幂等 helper；消息已落库但投递失败时，客户端以同一 `clientMessageId` 重试会补投且不重复消息/不重复 delivery；触发链路非队列异常不再丢弃已落库 human 消息，改为 201 + `triggerErrors: [{employeeId, code:'AGENT_TRIGGER_FAILED'}]`，队列满仍为 `AGENT_QUEUE_FULL`。监督台 turn 控制改走 `chatConversationApi`（task_group/human_dm 用 principal cookie+CSRF，agent_dm 用 operator bearer）；新增 triggerFailed zh/en 文案。
 - 测试：新增 `tests/chat-metrics.test.ts`（纯函数 + 空快照 + 持久数据投影 + 搜索窗口上限）；`tests/http-chat-task-group.test.ts` 新增 Memory/SQLite parity 的安全矩阵、turn 控制/SSE 对象级授权、发送者字段伪造、投递故障注入重试、`AGENT_TRIGGER_FAILED`、审计不含正文/凭证、metrics HTTP 快照 7 类用例；`tests/web-supervisor-chat-task-group.test.ts` 补监控面板静态断言。全量 **390 文件 / 4257 项**通过，typecheck/lint/build 与 doc gates 通过。
-- 已知限制：真实产品库仍只到迁移 0046，0047–0050 尚未在真实库执行，真实 8787 未切换到新构建；本批验收均在隔离 Memory/SQLite 测试完成。升级指标待 M3 实现后接线。
+- 已知限制：升级指标待 M3 实现后接线；M2 真实库迁移与重启演练已于 2026-12-29 完成（见下节）。
+
+### M2 真实库迁移与重启演练（2026-12-29）
+
+- 真实库在执行前先以 `sqlite3 .backup` 备份到 `~/000mycodes-backups/zeus/zeus-pre-0047-0050-20261229-193112.sqlite` 与 `zeus-pre-0047-0050-20261229-193112.env`（0600），确认 `integrity_check=ok`、`schema_migrations` 共 46 项且末项为 `0046_chat_identity_human_dm`。
+- 副本演练：在备份副本上执行 0047–0050，`applied=true`、迁移后 50 项、`integrity_check=ok`、`foreign_key_check` 为空、第二次执行幂等（`applied=false`）；逐表行数除新增 `chat_conversation_links`/`chat_message_mentions` 和 `schema_migrations` 46→50 外全部一致，9 会话 / 47 消息 / 18 turns 无损。
+- 停服最终备份：停常驻 launchd `com.bayjf.zeus.tier0.serve` 后再次 `sqlite3 .backup` 到 `~/000mycodes-backups/zeus/zeus-pre-0047-0050-final-20261229-193445.sqlite` 与同名 `.env`（0600），对真实 `data/zeus.sqlite` 执行迁移；结果 `schema_migrations=50`、末项 `0050_chat_turn_projection`、`integrity_check=ok`、`foreign_key_check` 为空，9 会话 / 47 消息 / 18 turns 及全部既有业务表行数无损（仅新增两张表与 4 条迁移记录）。
+- 回滚读取：以旧版 `af6a5b35` 在迁移前备份副本上隔离启动（临时端口 8798、临时 SQLite 与工作区），HTTP 读取到 9 个旧会话（`kind` 为空按 legacy）与 47 条消息，证明迁移前数据与旧版读取兼容。
+- 重启演练：用 Node v22.23.4 重新构建 `dist`，`launchctl bootstrap` 启动后 PID 69157 监听 `127.0.0.1:8787`；`/healthz` `/` `/supervisor` `/board` `/scheduled` 均 200，监督台下发的 HTML 含 `chatMetricsBody` 面板；匿名读 `/api/v1/chat/conversations` 为 401，operator bearer 读到 9 个 `agent_dm` 会话，`GET /api/v1/chat/metrics` 返回完整快照（`upgrades={enabled:false,successRate:null}`）。真实库演练未写入任何测试会话/账号/任务群，保持 0 principals / 0 links / 0 mentions。
 
 ### M2 安全与可靠性审计清单（CHAT-TG-07，2026-12-29）
 
@@ -213,7 +221,7 @@
 - turn 崩溃/重启恢复：running 启动 reconcile 为 interrupted、queued 保留并按 FIFO 恢复、取消后迟到回答不覆盖新 turn、restart 后 retry 经 session/load 续跑（`src/core/org/chat-turn-service.test.ts`、`src/core/org/chat-turn-service-session.test.ts`）。
 - 投影敏感面：跨会话/Human DM/系统事件/其他 agent 未发布推理排除，敏感 key 脱敏计数，12k 预算与 30 条窗口裁剪，manifest 溯源（`src/core/org/chat-context-projection.test.ts`）。
 - 迟发/重复 SSE：terminal 状态由事件流收口，取消后迟到回答不写新 turn 行（上述 core 测试）。
-- 已知待办：真实产品库 0047–0050 迁移与 M2 门禁后的真实库演练/重启仍需 owner 安排；在此之前不把真实库当测试库，不重启真实 8787。
+- M2 门禁后的真实库迁移、回滚读取与重启演练已于 2026-12-29 完成，证据见下节；M3 结构化升级待进入。
 
 ## 5. M2：任务型群聊
 
