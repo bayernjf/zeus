@@ -12,6 +12,7 @@ import {
   type ChatStore,
   type ChatTurn,
   type ChatMessage,
+  type ChatUpgrade,
   type ChatTaskAnchor,
   type ChatTaskAnchorKind,
   type Conversation,
@@ -41,6 +42,7 @@ import type { Employee, Team } from '../core/org/roster.js';
 import type { ChatAgentPolicy, ChatConversationMember, ChatIdentityStore } from '../core/org/chat-identity-store.js';
 import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
 import { resolveChatMentions } from '../core/org/chat-mentions.js';
+import { buildChatUpgradeSourceSnapshot, parseChatUpgradeRequest, sameChatUpgradeRequest, type ParsedChatUpgradeRequest } from '../core/org/chat-upgrades.js';
 import { evaluateAgentTriggers, findReplyAgentEmployeeId } from '../core/org/chat-agent-triggers.js';
 import type { AuditSink } from '../dispatch/dispatcher.js';
 import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
@@ -1686,6 +1688,90 @@ export function updateChatTaskGroupMemberRoute(
     });
   }
   return reply.send({ member: updated });
+}
+
+function replyExistingUpgrade(
+  existing: ReturnType<ChatStore['getConversationUpgradeByKey']>,
+  request: ParsedChatUpgradeRequest,
+  reply: FastifyReply,
+): unknown {
+  if (!existing) return reply.code(500).send({ code: 'CHAT_UPGRADE_FAILED', message: 'failed to record upgrade request' });
+  if (!sameChatUpgradeRequest(existing, request)) {
+    return reply.code(409).send({
+      code: 'CHAT_UPGRADE_IDEMPOTENCY_CONFLICT',
+      message: 'idempotencyKey was already used for a different upgrade request',
+    });
+  }
+  return reply.code(200).send({ upgrade: existing, duplicate: true });
+}
+
+/** CHAT-UP-01: record an explicit structured upgrade request with source snapshot. */
+export function createChatUpgradeRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const owner = requireTaskGroupOwner(deps, request, reply, conversation);
+  if ('error' in owner) return owner.error;
+
+  const headerRaw = request.headers['idempotency-key'];
+  const headerKey = Array.isArray(headerRaw) ? headerRaw[0] : headerRaw;
+  const parsed = parseChatUpgradeRequest(bodyOf(request), headerKey);
+  if (!parsed.ok) return reply.code(400).send({ code: parsed.code, message: parsed.message });
+
+  const existing = deps.store.getConversationUpgradeByKey(conversation.id, parsed.value.idempotencyKey);
+  if (existing) return replyExistingUpgrade(existing, parsed.value, reply);
+
+  const selectedMessages: ChatMessage[] = [];
+  for (const messageId of parsed.value.messageIds) {
+    const message = deps.store.getMessage(messageId);
+    if (!message || message.conversationId !== conversation.id) {
+      return reply.code(400).send({
+        code: 'CHAT_UPGRADE_SOURCE_INVALID',
+        message: 'messageIds must all reference existing messages in this conversation',
+      });
+    }
+    selectedMessages.push(message);
+  }
+
+  const at = deps.now?.() ?? new Date();
+  const primaryLink = deps.store.listConversationLinks(conversation.id)
+    .find(link => link.role === 'primary' && (link.kind === 'board_card' || link.kind === 'org_task'));
+  const sourceSnapshot = buildChatUpgradeSourceSnapshot({
+    conversationId: conversation.id,
+    messages: selectedMessages,
+    capturedAt: at.toISOString(),
+    ...(primaryLink ? { anchor: { kind: primaryLink.kind, objectId: primaryLink.objectId } } : {}),
+  });
+  let upgrade: ChatUpgrade;
+  try {
+    upgrade = deps.store.createConversationUpgrade({
+      conversationId: conversation.id,
+      kind: parsed.value.kind,
+      actorPrincipalId: owner.session.principal.id,
+      idempotencyKey: parsed.value.idempotencyKey,
+      rationale: parsed.value.rationale,
+      messageIds: sourceSnapshot.messageIds,
+      sourceSnapshot,
+    });
+  } catch {
+    const raced = deps.store.getConversationUpgradeByKey(conversation.id, parsed.value.idempotencyKey);
+    if (raced) return replyExistingUpgrade(raced, parsed.value, reply);
+    return reply.code(500).send({
+      code: 'CHAT_UPGRADE_FAILED',
+      message: 'failed to record upgrade request',
+    });
+  }
+  auditChat(deps.audit, 'chat-upgrade-created', {
+    actorPrincipalId: owner.session.principal.id,
+    conversationId: conversation.id,
+    upgradeId: upgrade.id,
+    upgradeKind: upgrade.kind,
+    sourceMessageIds: upgrade.messageIds,
+  });
+  return reply.code(201).send({ upgrade, duplicate: false });
 }
 
 /** CHAT-TG-03: explicitly trigger one agent member without sending another message. */

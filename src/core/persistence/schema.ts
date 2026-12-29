@@ -62,6 +62,7 @@ export const MIGRATION_0047_CHAT_TASK_GROUP = '0047_chat_task_group';
 export const MIGRATION_0048_CHAT_REPLY_MENTIONS = '0048_chat_reply_mentions';
 export const MIGRATION_0049_CHAT_TURN_TRIGGER = '0049_chat_turn_trigger';
 export const MIGRATION_0050_CHAT_TURN_PROJECTION = '0050_chat_turn_projection';
+export const MIGRATION_0051_CHAT_UPGRADE_REQUESTS = '0051_chat_upgrade_requests';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1362,6 +1363,30 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       if (!hasTurns) return;
       addColumnIfMissing(db, 'chat_turns', 'projection_version', 'TEXT');
       addColumnIfMissing(db, 'chat_turns', 'projection_json', 'TEXT');
+    },
+  },
+  {
+    // Chat V2 M3 CHAT-UP-01: durable structured upgrade requests with source snapshots and idempotency.
+    id: MIGRATION_0051_CHAT_UPGRADE_REQUESTS,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_upgrade_requests (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        actor_principal_id TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        rationale TEXT NOT NULL,
+        message_ids_json TEXT NOT NULL,
+        source_snapshot_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'requested',
+        target_object_id TEXT,
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(conversation_id, idempotency_key)
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_upgrades_conversation
+        ON chat_upgrade_requests(conversation_id, created_at);`);
     },
   },
 ];

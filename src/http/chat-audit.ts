@@ -12,7 +12,8 @@ export type ChatAuditAction = Extract<AuditDecision,
   | 'chat-task-group-member-added'
   | 'chat-task-group-member-updated'
   | 'chat-task-group-policy-updated'
-  | 'chat-agent-turn-requested'>;
+  | 'chat-agent-turn-requested'
+  | 'chat-upgrade-created'>;
 
 export function auditChat(
   sink: AuditSink | undefined,
@@ -28,6 +29,9 @@ export function auditChat(
     role?: string;
     state?: string;
     policy?: string;
+    upgradeId?: string;
+    upgradeKind?: string;
+    sourceMessageIds?: string[];
   },
 ): void {
   if (!sink) return;

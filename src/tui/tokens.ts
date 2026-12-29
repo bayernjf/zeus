@@ -70,6 +70,7 @@ const AUDIT_TOKEN: Record<string, SemanticColor> = {
   'chat-task-group-member-updated': 'info',
   'chat-task-group-policy-updated': 'warning',
   'chat-agent-turn-requested': 'info',
+  'chat-upgrade-created': 'info',
   // The lifecycle counterpart of `dispatched`: a branch ending on purpose.
   'cancel-requested': 'accent',
   'dispatch-failed': 'danger',
