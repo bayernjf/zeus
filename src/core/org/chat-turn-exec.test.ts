@@ -90,6 +90,19 @@ describe('buildChatPrompt', () => {
     expect(clipped).toContain('z'.repeat(100));
   });
 
+  it('uses the task-group projection block and never appends raw history beside it', () => {
+    const prompt = buildChatPrompt({
+      skills: [],
+      projectionText: '[任务群上下文投影 chat-context-projection-v1]\n[参与人] Agent One',
+      history: [message('user', 'RAW_HISTORY_MUST_NOT_APPEAR')],
+      userText: '当前问题',
+    });
+    expect(prompt).toContain('[任务群上下文投影 chat-context-projection-v1]');
+    expect(prompt).toContain('[本轮]\n当前问题');
+    expect(prompt).not.toContain('RAW_HISTORY_MUST_NOT_APPEAR');
+    expect(prompt).not.toContain('[对话历史]');
+  });
+
   it('reports how much history was kept / truncated and skips empty agent rows (M10d rebuild)', () => {
     const history = Array.from({ length: 16 }, (_, i) => message(i % 2 === 0 ? 'user' : 'agent', `line-${i}`));
     const section = buildChatHistorySection(history);
