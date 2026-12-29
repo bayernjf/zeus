@@ -101,7 +101,7 @@ describe('CHAT-UP-05 task-group upgrade UI markup and contracts', () => {
     const thread = slice('async function loadChatThread()', 'async function loadEarlierChatMessages()');
     expect(thread).toContain('...(data && Array.isArray(data.upgrades) ? { upgrades: data.upgrades } : {}),');
     const dialog = slice('async function openChatGroupDialog()', 'async function openChatTaskGroupDialog()');
-    expect(dialog).toContain('renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers })');
+    expect(dialog).toContain('renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers, orgTasks })');
     expect(dialog).toContain("principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades`, payload)");
     expect(dialog).toContain("principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(created.upgrade.id)}/confirm`, executionForm)");
     expect(dialog).toContain("principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/confirm`, form)");

@@ -368,7 +368,14 @@
 - 任务群：`cv_545774be-cd59-4964-8a8d-f5f10ffa925a`「M3 任务群真实使用验收」，锚点 `board_card:b-051`「办公室对话验收卡」；Michael（owner，human）与 doubao（agent，manual）。
 - 真实链路：4 条讨论消息（seq 1–4）→ Meeting 升级 `upg_4dbf1df6-324f-49cb-938a-f7e0c33f06d5` → `mtg-upg-4dbf1df6-324f-49cb-938a-f7e0c33f06d5`（proposing → challenging → converging → decided）→ Decision 升级 `upg_11843da2-a2a6-482d-9aef-aae41d413fbb` → `dec_my8ztv09_1` → Execution 升级 `upg_24e416d9-910e-4f2d-9270-e33047d5754f` → pending 组织任务 `task-my8zv9r4-0wt2p`（assignee doubao，未自动派发）。群信息「结果回链」显示 board_card/meeting/decision/org_task。
 - 体验走查：桌面 1280×960 与手机 390×844 的会话列表、任务群头部、消息流、底部导航与输入区正常；发现并修复升级面板空态竞态（`loadChat()` 列表 summary 不含 `upgrades`，弹层打开依赖已加载状态）。修复后新增 3 例回归测试，真实浏览器手机视口 reload 后立即打开升级面板可直接看到 3 条升级记录。
-- 已知限制：监督台 Meeting 页面为只读视图，Meeting 的 advance/utterance/decision 仍走 bearer API 或 `npm run meeting`；Execution 组织任务创建后为 `pending`，需后续显式派发。
+- 已知限制（2026-12-30 已补齐 UI 写面与显式派发，见下节）：监督台 Meeting 曾为只读视图；Execution 组织任务创建后为 `pending`，需操作者显式派发。
+
+### M3 体验闭环补齐：Meeting 全流程写面 + 组织任务派发回链（2026-12-30）
+
+- 监督台 Meeting（`#view-meetings`）从只读升级为写面：新增新建会议表单（topic + maxRounds 1–5），open/proposing/challenging 阶段可提交发言（speakerId、kind、stance、claim、evidenceKind/ref/note；第 2 轮起含 challenge 与 rebuts），按轮次推进；converging 阶段展示全部 claims 并逐项选择 chosen/rejected、填写人类 `by` 与 rationale 形成决策；decided/archived/abandoned 仅展示已关闭提示；协议错误码映射为可读文案；纪要 .md 下载保留。`POST /api/v1/meetings/:id/proposals` 仍为 HTTP-only/CLI。
+- 任务群升级结果回链（Execution → org_task）：群信息中的 `org_task` 链接展示任务状态徽标、负责人、更新时间、运行进度或结果（JSON 折叠）；`pending` 状态提供手动「派发」按钮（`POST /api/v1/org/tasks/:id/dispatch`，成功后进入 running 并开始轮询），`running/dispatched/claimed` 每 1.5s 轮询到终态，失败/未配置执行器（`ORG_EXECUTOR_UNCONFIGURED`）展示可读错误与重试入口；不改变「确认后默认只创建 pending、不自动派发」契约。
+- 已知限制：chat-origin 任务 payload 无 `templateRef` / 受支持 `system` / `workflow` 等执行臂声明时，真实派发可能进入 `failed` 并由上述错误/结果回链如实展示；本轮未改后端执行臂映射。
+- 验证与记录：全量 **393 文件 / 4318 项**、typecheck/lint（0 error / 1424 warning 基线）/build 过；隔离 serve:8789 + Playwright 390×844 走通新建→提案发言→推进→第 2 轮反驳→推进→收敛决策全流程，0 pageerror、无横向溢出；迭代记录 `docs/iteration/2026-12-30-meeting-write-and-org-task-dispatch.md`。
 
 ## 7. M4：通用自由群聊（延后候选）
 

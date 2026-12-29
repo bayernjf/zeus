@@ -1,0 +1,146 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
+import vm from 'node:vm';
+import { describe, expect, it } from 'vitest';
+import { readSupervisorHtml } from '../src/http/supervisor-page.js';
+
+const HTML = readSupervisorHtml();
+const SCRIPT = HTML.slice(HTML.indexOf('// I18N-RES-END'));
+
+function slice(start: string, end: string): string {
+  const from = SCRIPT.indexOf(start);
+  const to = SCRIPT.indexOf(end, from + start.length);
+  if (from < 0 || to < 0) throw new Error(`missing slice: ${start} -> ${end}`);
+  return SCRIPT.slice(from, to);
+}
+
+const esc = (value: unknown): string => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+function sandboxForOrgTasks(): Record<string, any> {
+  const sandbox: Record<string, any> = {
+    esc,
+    t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
+    tl: (key: string, raw: string) => `${key}(${raw})`,
+    chatMemberInfo: (member: any) => ({
+      id: String(member && member.employeeId || ''),
+      name: String(member && member.employeeId || ''),
+      staffId: String(member && member.employeeId || ''),
+      state: String(member && member.state || 'active'),
+      role: String(member && member.role || 'participant'),
+    }),
+    chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText;`, sandbox);
+  return sandbox;
+}
+
+const CONVERSATION = {
+  id: 'g1',
+  kind: 'task_group',
+  links: [
+    { kind: 'org_task', objectId: 'task-1', role: 'context' },
+    { kind: 'meeting', objectId: 'mtg-1', role: 'context' },
+  ],
+  upgrades: [],
+};
+
+describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
+  it('renders org task status, dispatch button, result and error inside the group backlinks', () => {
+    const sandbox = sandboxForOrgTasks();
+    const pending = sandbox.renderChatUpgradeSection(CONVERSATION, {
+      isOwner: true, messages: [], members: [],
+      orgTasks: { 'task-1': { id: 'task-1', status: 'pending', employeeId: 'emp-agent', updatedAt: '2026-12-30T01:00:00.000Z' } },
+    });
+    expect(pending).toContain('data-upgrade-link-kind="org_task" data-upgrade-link-id="task-1" data-upgrade-link-role="context"');
+    expect(pending).toContain('data-org-task-host="task-1"');
+    expect(pending).toContain('data-org-task-detail="task-1"');
+    expect(pending).toContain('data-org-task-status="pending"');
+    expect(pending).toContain('data-org-task-dispatch="task-1"');
+    expect(pending).toContain('data-org-task-refresh="task-1"');
+    expect(pending).toContain('chat.orgTask.status.pending(pending)');
+    expect(pending).toContain('chat.orgTask.dispatch');
+
+    const running = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'running', progress: [{ stage: 'apollo:execute', percent: 40, at: '2026-12-30T01:01:00.000Z' }],
+    }, 'task-1');
+    expect(running).toContain('data-org-task-status="running"');
+    expect(running).toContain('chat.orgTask.progress:{}: apollo:execute (40%)');
+    expect(running).not.toContain('data-org-task-dispatch=');
+
+    const done = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'done', result: { summary: '已输出问题清单', count: 3 },
+    }, 'task-1');
+    expect(done).toContain('data-org-task-status="done"');
+    expect(done).toContain('<summary>chat.orgTask.result:{}</summary>');
+    expect(done).toContain('&quot;summary&quot;: &quot;已输出问题清单&quot;');
+    expect(done).not.toContain('data-org-task-dispatch=');
+
+    const failed = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'failed', error: 'org task payload does not declare <b>a supported arm</b>',
+    }, 'task-1');
+    expect(failed).toContain('data-org-task-status="failed"');
+    expect(failed).toContain('chat.orgTask.error:{}: org task payload does not declare &lt;b&gt;a supported arm&lt;/b&gt;');
+    expect(failed).not.toContain('<b>a supported arm</b>');
+    expect(failed).not.toContain('data-org-task-dispatch=');
+
+    const empty = sandbox.renderChatOrgTaskDetail(null, 'task-1');
+    expect(empty).toContain('chat.orgTask.loading');
+    expect(empty).toContain('data-org-task-refresh="task-1"');
+    const emptyError = sandbox.renderChatOrgTaskDetail(null, 'task-1', 'load <script>x</script>');
+    expect(emptyError).toContain('load &lt;script&gt;x&lt;/script&gt;');
+    expect(emptyError).not.toContain('<script>x</script>');
+
+    const dispatchError = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'pending' }, 'task-1', '派发失败 <x>');
+    expect(dispatchError).toContain('data-org-task-dispatch="task-1"');
+    expect(dispatchError).toContain('派发失败 &lt;x&gt;');
+  });
+
+  it('maps executor errors and keeps dispatch/get call sites, polling and host updates wired', () => {
+    const sandbox = sandboxForOrgTasks();
+    expect(sandbox.chatOrgTaskErrorText({ code: 'ORG_EXECUTOR_UNCONFIGURED', message: 'no executor' })).toContain('chat.orgTask.executorUnconfigured');
+    const failed = sandbox.chatOrgTaskErrorText({ code: 'CONFLICT', body: { message: 'task not pending' }, message: '409 task not pending' });
+    expect(failed).toContain('chat.orgTask.failed:{"msg":"task not pending"}');
+    const loadFailed = sandbox.chatOrgTaskErrorText({ message: '404 gone' }, 'chat.orgTask.loadFailed');
+    expect(loadFailed).toContain('chat.orgTask.loadFailed:{"msg":"404 gone"}');
+
+    expect(HTML).toContain("api('GET', '/api/v1/org/tasks/' + encodeURIComponent(taskId))");
+    expect(HTML).toContain("api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', {})");
+    expect(HTML).toContain('renderChatOrgTaskDetail(task, taskId)');
+    expect(HTML).toContain("target.closest('[data-org-task-dispatch]')");
+    expect(HTML).toContain("target.closest('[data-org-task-refresh]')");
+    expect(HTML).toContain('scheduleChatOrgTaskPoll(task)');
+    expect(HTML).toContain('}, 1500);');
+    expect(HTML).toContain('renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers, orgTasks })');
+    expect(HTML).toContain('loadChatOrgTaskLinks();');
+    expect(HTML).toContain('.chat-upgrade-link-task');
+    expect(HTML).toContain('.chat-org-task-result');
+    expect(HTML).toMatch(/@media \(max-width: 760px\)[\s\S]*\.chat-org-task-row \.btn, \.chat-upgrade-link-task \.btn \{ min-height: 44px; \}/);
+  });
+
+  it('has all chat.orgTask keys in both i18n tables', () => {
+    const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
+    const match = block.match(/const RES = (\{[\s\S]*\});/);
+    expect(match).toBeTruthy();
+    const sandbox: { RES?: Record<string, Record<string, string>> } = {};
+    vm.createContext(sandbox);
+    vm.runInContext(`RES = ${match![1]!};`, sandbox);
+    const zh = sandbox.RES!['zh-CN']!;
+    const en = sandbox.RES!.en!;
+    const keys = [
+      'chat.orgTask.loading', 'chat.orgTask.refresh', 'chat.orgTask.dispatch', 'chat.orgTask.assignee',
+      'chat.orgTask.updated', 'chat.orgTask.progress', 'chat.orgTask.result', 'chat.orgTask.error',
+      'chat.orgTask.runningHint', 'chat.orgTask.dispatched', 'chat.orgTask.failed', 'chat.orgTask.loadFailed',
+      'chat.orgTask.executorUnconfigured', 'chat.orgTask.status.pending', 'chat.orgTask.status.dispatched',
+      'chat.orgTask.status.running', 'chat.orgTask.status.review', 'chat.orgTask.status.awaiting_decision',
+      'chat.orgTask.status.done', 'chat.orgTask.status.failed', 'chat.orgTask.status.cancelled',
+    ];
+    for (const key of keys) {
+      expect(Object.hasOwn(zh, key), `zh ${key}`).toBe(true);
+      expect(Object.hasOwn(en, key), `en ${key}`).toBe(true);
+    }
+  });
+});

@@ -168,16 +168,8 @@ const INBOUND_SERVICE_FACES = new Set([
 // Every entry must cite the PRD line that settled the shape; an endpoint that
 // later gains a TUI/Web/script operator must leave this table.
 const HTTP_ONLY: Record<string, string> = {
-  'POST /api/v1/meetings':
-    'PRD F1 / design-meeting S4: the console opens meetings over the bearer API; the CLI `npm run meeting` is the offline operator face',
-  'POST /api/v1/meetings/:id/utterances':
-    'PRD F1 / design-meeting S4: speaking into a meeting is the same protocol call the CLI makes; console drives it over the bearer API',
-  'POST /api/v1/meetings/:id/advance':
-    'PRD F1 / design-meeting S4: round advancement is an operator action (the console button and the CLI `advance`)',
   'POST /api/v1/meetings/:id/proposals':
     'PRD F1 / design-meeting S4: the console convenes round 1 from operator-written drafts; a model-backed proposal source feeds the same route later',
-  'POST /api/v1/meetings/:id/decision':
-    'PRD F1 / design-meeting S4: the decision is the one action only a human can take; console posts it, CLI `decide` is the offline twin',
   'POST /api/diary/generate':
     'PRD E8.3: diary generation over the bearer API; the daily CLI path assembles the runtime in-process',
   'POST /api/dataDomains/:id/disconnect':
@@ -192,8 +184,6 @@ const HTTP_ONLY: Record<string, string> = {
     'Tier0 PRD §6.2 / T-M1-06: approval verdicts over the cross-system decision API; the calling system surfaces the human verdict, zeus only records it',
   'POST /api/v1/decisions':
     'Tier0 PRD §6.2 / T-M1-06: cross-system decision intake; the calling agent system opens the decision and zeus records it, no local operator face planned',
-  'POST /api/v1/org/tasks/:id/dispatch':
-    'Tier0 PRD §4.4 / design-org-model-phase3: operator dispatch of a queued org task over the bearer API; the board drives cards, not org tasks directly',
   'POST /api/v1/org/tasks/:id/resume':
     'Tier0 PRD §4.4 / design-org-model-phase3: operator resume after a decision settles; same bearer-only face as dispatch',
   'PUT /api/v1/policy':

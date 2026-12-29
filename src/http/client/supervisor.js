@@ -306,6 +306,27 @@
       "chat.upgrade.link.decision": "决策",
       "chat.upgrade.link.org_task": "组织任务",
       "chat.upgrade.link.board_card": "看板卡片",
+      "chat.orgTask.loading": "加载任务状态…",
+      "chat.orgTask.refresh": "刷新",
+      "chat.orgTask.dispatch": "派发",
+      "chat.orgTask.assignee": "负责人",
+      "chat.orgTask.updated": "更新时间",
+      "chat.orgTask.progress": "当前阶段",
+      "chat.orgTask.result": "执行结果",
+      "chat.orgTask.error": "执行失败",
+      "chat.orgTask.runningHint": "任务正在执行，状态会自动刷新",
+      "chat.orgTask.dispatched": "已派发任务",
+      "chat.orgTask.failed": "派发失败：{msg}",
+      "chat.orgTask.loadFailed": "加载任务失败：{msg}",
+      "chat.orgTask.executorUnconfigured": "当前进程未配置任务执行器，无法派发（需配置执行臂）",
+      "chat.orgTask.status.pending": "待派发",
+      "chat.orgTask.status.dispatched": "已派发",
+      "chat.orgTask.status.running": "执行中",
+      "chat.orgTask.status.review": "待复核",
+      "chat.orgTask.status.awaiting_decision": "待裁决",
+      "chat.orgTask.status.done": "已完成",
+      "chat.orgTask.status.failed": "失败",
+      "chat.orgTask.status.cancelled": "已取消",
       "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "成员",
@@ -1198,7 +1219,7 @@
       "mem.eraseResult": "本次返回 {n} 条撤回记录（0 表示事实 ID 未命中或已撤回）",
       "mem.eraseFailed": "擦除失败：{msg}",
       "meet.title": "会议",
-      "meet.hint": "只读视图：会议列表 / 详情 / 纪要下载；开会、发言、推进轮次、提案、表决仍走 bearer API 或 npm run meeting",
+      "meet.hint": "支持新建会议、发言/提案、推进轮次、形成决策与纪要下载；已裁决记录不可修改",
       "meet.colTopic": "议题",
       "meet.colStatus": "状态",
       "meet.colRound": "轮次",
@@ -1229,6 +1250,67 @@
       "meet.export": "下载纪要 .md",
       "meet.exportDone": "已下载 {name}",
       "meet.exportFail": "下载纪要失败：{msg}",
+      "meet.createTitle": "新建会议",
+      "meet.topicLabel": "议题",
+      "meet.topicPh": "例：确定下周发布范围",
+      "meet.maxRoundsLabel": "最大轮次（1–5）",
+      "meet.create": "新建会议",
+      "meet.topicRequired": "请输入会议议题",
+      "meet.maxRoundsInvalid": "最大轮次须为 1–5 的整数",
+      "meet.createDone": "已新建会议",
+      "meet.actSpeak": "添加发言",
+      "meet.actSpeaker": "发言人 ID",
+      "meet.actSpeakerPh": "如 human:michael 或 agent-a",
+      "meet.actKind": "发言人类别",
+      "meet.kindHuman": "人类",
+      "meet.kindAgent": "Agent",
+      "meet.actStance": "立场",
+      "meet.stance.propose": "提案",
+      "meet.stance.support": "附议",
+      "meet.stance.challenge": "反驳",
+      "meet.stance.note": "补充事实",
+      "meet.claimText": "主张",
+      "meet.claimPh": "一句可验证的主张（提案/反驳必填）",
+      "meet.evidenceKind": "证据类型",
+      "meet.evidence.fact": "事实",
+      "meet.evidence.observation": "观察",
+      "meet.evidence.reference": "参考",
+      "meet.evidence.counterexample": "反例",
+      "meet.evidenceRef": "证据引用",
+      "meet.evidenceRefPh": "文件路径 / URL / 事实 ID（反驳必填）",
+      "meet.evidenceNote": "证据说明（可选）",
+      "meet.rebutsLabel": "反驳的主张 ID",
+      "meet.rebutsPh": "逗号分隔，如 c1,c2（反驳必填）",
+      "meet.submitUtterance": "提交发言",
+      "meet.speakDone": "发言已记录",
+      "meet.advance": "推进轮次",
+      "meet.advanceDisabled": "本轮至少有一条发言后才能推进轮次",
+      "meet.advanceDone": "已推进轮次",
+      "meet.commitDecision": "形成决策",
+      "meet.decisionClaims": "主张处置",
+      "meet.decisionClaimHint": "选择采纳或否决的主张，并填写裁决依据",
+      "meet.decisionNone": "不处理",
+      "meet.decisionChosen": "采纳",
+      "meet.decisionRejected": "否决",
+      "meet.byPh": "裁决人（人类）",
+      "meet.rationalePh": "裁决依据（必填）",
+      "meet.needSpeaker": "请输入发言人 ID",
+      "meet.needClaim": "请填写主张文本",
+      "meet.needChallengeFields": "反驳需填写主张、要反驳的主张 ID 与证据引用",
+      "meet.needDecisionBy": "请填写裁决人与裁决依据",
+      "meet.needDecisionClaims": "请至少采纳或否决一个主张",
+      "meet.decisionDone": "决策已记录",
+      "meet.closedHint": "会议已裁决或关闭，记录不可修改",
+      "meet.err.invalidState": "当前状态不允许该操作（会议可能已推进或已裁决）",
+      "meet.err.invalidRound": "轮次不合法或超出 1–5 范围",
+      "meet.err.claimRequired": "缺少必要的议题或主张文本",
+      "meet.err.evidenceRequired": "反驳主张必须提供证据",
+      "meet.err.rebuttalRequired": "反驳必须指明要反驳的主张 ID",
+      "meet.err.unknownClaim": "引用了不存在的主张 ID",
+      "meet.err.duplicateId": "发言、主张或裁决 ID 已重复",
+      "meet.err.humanDecisionRequired": "裁决需要人类裁决人和依据",
+      "meet.err.emptyDecision": "至少采纳或否决一个主张，且不能同时采纳和否决",
+      "meet.err.notFound": "会议不存在或已被删除",
       "eval.title": "评测运行",
       "eval.hint": "只读视图：读取离线评测 runner 写入的运行存储；未配置评测存储时查询面不会挂载",
       "eval.colRanAt": "运行时间",
@@ -1604,6 +1686,27 @@
       "chat.upgrade.link.decision": "Decision",
       "chat.upgrade.link.org_task": "Org task",
       "chat.upgrade.link.board_card": "Board card",
+      "chat.orgTask.loading": "Loading task status…",
+      "chat.orgTask.refresh": "Refresh",
+      "chat.orgTask.dispatch": "Dispatch",
+      "chat.orgTask.assignee": "Assignee",
+      "chat.orgTask.updated": "Updated",
+      "chat.orgTask.progress": "Stage",
+      "chat.orgTask.result": "Result",
+      "chat.orgTask.error": "Failed",
+      "chat.orgTask.runningHint": "Task is running; status refreshes automatically",
+      "chat.orgTask.dispatched": "Task dispatched",
+      "chat.orgTask.failed": "Dispatch failed: {msg}",
+      "chat.orgTask.loadFailed": "Failed to load task: {msg}",
+      "chat.orgTask.executorUnconfigured": "No task executor is assembled in this process; dispatch is unavailable",
+      "chat.orgTask.status.pending": "Pending",
+      "chat.orgTask.status.dispatched": "Dispatched",
+      "chat.orgTask.status.running": "Running",
+      "chat.orgTask.status.review": "Needs review",
+      "chat.orgTask.status.awaiting_decision": "Awaiting decision",
+      "chat.orgTask.status.done": "Done",
+      "chat.orgTask.status.failed": "Failed",
+      "chat.orgTask.status.cancelled": "Cancelled",
       "chat.groupParticipantsSummary": "{n} participants · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "Member",
@@ -2494,7 +2597,7 @@
       "mem.eraseResult": "{n} retraction record(s) returned (0 means the fact ids missed or were already retracted)",
       "mem.eraseFailed": "Erasure failed: {msg}",
       "meet.title": "Meetings",
-      "meet.hint": "Read-only view: meeting list / detail / minutes download; open, speak, advance, propose and decide still go through the bearer API or npm run meeting",
+      "meet.hint": "Create meetings, speak/propose, advance rounds, record decisions and download minutes; decided records are immutable",
       "meet.colTopic": "Topic",
       "meet.colStatus": "Status",
       "meet.colRound": "Round",
@@ -2525,6 +2628,67 @@
       "meet.export": "Download minutes .md",
       "meet.exportDone": "Downloaded {name}",
       "meet.exportFail": "Failed to download minutes: {msg}",
+      "meet.createTitle": "New meeting",
+      "meet.topicLabel": "Topic",
+      "meet.topicPh": "e.g. Decide next release scope",
+      "meet.maxRoundsLabel": "Max rounds (1–5)",
+      "meet.create": "Create meeting",
+      "meet.topicRequired": "Enter a meeting topic",
+      "meet.maxRoundsInvalid": "Max rounds must be an integer from 1 to 5",
+      "meet.createDone": "Meeting created",
+      "meet.actSpeak": "Add utterance",
+      "meet.actSpeaker": "Speaker ID",
+      "meet.actSpeakerPh": "e.g. human:michael or agent-a",
+      "meet.actKind": "Speaker kind",
+      "meet.kindHuman": "Human",
+      "meet.kindAgent": "Agent",
+      "meet.actStance": "Stance",
+      "meet.stance.propose": "Propose",
+      "meet.stance.support": "Support",
+      "meet.stance.challenge": "Challenge",
+      "meet.stance.note": "Note",
+      "meet.claimText": "Claim",
+      "meet.claimPh": "One testable claim (required for propose/challenge)",
+      "meet.evidenceKind": "Evidence kind",
+      "meet.evidence.fact": "Fact",
+      "meet.evidence.observation": "Observation",
+      "meet.evidence.reference": "Reference",
+      "meet.evidence.counterexample": "Counterexample",
+      "meet.evidenceRef": "Evidence ref",
+      "meet.evidenceRefPh": "File path / URL / fact ID (required for challenge)",
+      "meet.evidenceNote": "Evidence note (optional)",
+      "meet.rebutsLabel": "Claim IDs to rebut",
+      "meet.rebutsPh": "Comma-separated, e.g. c1,c2 (required for challenge)",
+      "meet.submitUtterance": "Submit utterance",
+      "meet.speakDone": "Utterance saved",
+      "meet.advance": "Advance round",
+      "meet.advanceDisabled": "Add at least one utterance in this round before advancing",
+      "meet.advanceDone": "Round advanced",
+      "meet.commitDecision": "Record decision",
+      "meet.decisionClaims": "Claim dispositions",
+      "meet.decisionClaimHint": "Choose claims to adopt or reject, then add a rationale",
+      "meet.decisionNone": "Leave",
+      "meet.decisionChosen": "Adopt",
+      "meet.decisionRejected": "Reject",
+      "meet.byPh": "Decision maker (human)",
+      "meet.rationalePh": "Decision rationale (required)",
+      "meet.needSpeaker": "Enter a speaker ID",
+      "meet.needClaim": "Enter the claim text",
+      "meet.needChallengeFields": "A challenge needs a claim, rebut targets and an evidence ref",
+      "meet.needDecisionBy": "Enter the decision maker and rationale",
+      "meet.needDecisionClaims": "Choose or reject at least one claim",
+      "meet.decisionDone": "Decision recorded",
+      "meet.closedHint": "Meeting is decided or closed; records are immutable",
+      "meet.err.invalidState": "The current state does not allow this action (the meeting may have advanced or been decided)",
+      "meet.err.invalidRound": "Invalid round or outside the 1–5 range",
+      "meet.err.claimRequired": "Required topic or claim text is missing",
+      "meet.err.evidenceRequired": "Challenge claims require evidence",
+      "meet.err.rebuttalRequired": "A challenge must name claim IDs to rebut",
+      "meet.err.unknownClaim": "Unknown claim ID",
+      "meet.err.duplicateId": "Duplicate utterance, claim or decision ID",
+      "meet.err.humanDecisionRequired": "A decision needs a human owner and a rationale",
+      "meet.err.emptyDecision": "Choose or reject at least one claim; a claim cannot be both adopted and rejected",
+      "meet.err.notFound": "Meeting not found",
       "eval.title": "Eval runs",
       "eval.hint": "Read-only view over runs written by the offline eval runner; the query face is not mounted when no eval store is configured",
       "eval.colRanAt": "Ran at",
@@ -2839,6 +3003,7 @@ const state = {
     chatConversations: [],
     chatConversationId: null,
     chatConversation: null,
+    chatOrgTaskDetails: {},
     // T0-M10c: workspace view for the open conversation (kind/dir/label + repo status).
     chatWorkspaceInfo: null,
     chatMessages: [],
@@ -6427,8 +6592,8 @@ function setConn(ok) {
     }
   });
 
-  // 6.22 会议只读视图：列表 → 详情（发言 / 主张 / 证据 / 裁决）→ 纪要 .md 下载；
-  // 开会、发言、推进轮次、提案、裁决这些写动作仍走 bearer API 或 CLI。
+  // 6.22 会议视图：新建会议、列表 → 详情（发言 / 主张 / 证据 / 裁决）→ 纪要 .md 下载；
+  // 写动作（新建、发言、推进轮次、形成决策）复用现有 meeting bearer API。
   let currentMeetingId = '';
 
   async function loadMeetings() {
@@ -6495,6 +6660,243 @@ function setConn(ok) {
 
   $('btnMeetingsRefresh').addEventListener('click', loadMeetings);
 
+  /** @param {any} [e] */
+  function meetingErrorText(e) {
+    const code = e && e.code ? String(e.code) : '';
+    /** @type {Record<string,string>} */
+    const keys = {
+      'invalid-state': 'meet.err.invalidState',
+      'invalid-round': 'meet.err.invalidRound',
+      'claim-required': 'meet.err.claimRequired',
+      'evidence-required': 'meet.err.evidenceRequired',
+      'rebuttal-required': 'meet.err.rebuttalRequired',
+      'unknown-claim': 'meet.err.unknownClaim',
+      'duplicate-id': 'meet.err.duplicateId',
+      'human-decision-required': 'meet.err.humanDecisionRequired',
+      'empty-decision': 'meet.err.emptyDecision',
+      'MEETING_NOT_FOUND': 'meet.err.notFound',
+    };
+    if (code && keys[code]) return t(keys[code]);
+    return e && e.message ? String(e.message) : String(e);
+  }
+
+  /** @param {any} [m] */
+  function meetingClaims(m) {
+    const utterances = m && Array.isArray(m.utterances) ? m.utterances : [];
+    /** @type {Array<{ id: string, text: string, speakerId: string }>} */
+    const out = [];
+    /** @type {Set<string>} */
+    const seen = new Set();
+    for (const u of utterances) {
+      const claims = u && Array.isArray(u.claims) ? u.claims : [];
+      for (const c of claims) {
+        if (!c || !c.id || seen.has(c.id)) continue;
+        seen.add(String(c.id));
+        out.push({ id: String(c.id), text: String(c.text || ''), speakerId: String(u.speakerId || '') });
+      }
+    }
+    return out;
+  }
+
+  /** @param {any} [m] */
+  function renderMeetingActionPanel(m) {
+    const status = m && m.status ? String(m.status) : '';
+    const utterances = m && Array.isArray(m.utterances) ? m.utterances : [];
+    const round = Number(m && m.round) || 1;
+    const openForSpeech = status === 'open' || status === 'proposing' || status === 'challenging';
+    let html = '';
+    if (openForSpeech) {
+      const stances = round >= 2 ? ['propose', 'support', 'challenge', 'note'] : ['propose', 'support', 'note'];
+      const hasRoundUtterance = utterances.some(/** @param {any} [u] */ u => Number(u.round) === round);
+      const canAdvance = (status === 'proposing' || status === 'challenging') && hasRoundUtterance;
+      html += '<div class="meeting-action-card" data-meeting-action="speak">'
+        + `<h3>${esc(t('meet.actSpeak'))}</h3>`
+        + '<div class="meeting-grid-3">'
+        + `<label class="meeting-field"><span>${esc(t('meet.actSpeaker'))}</span><input type="text" data-meeting-field="speakerId" placeholder="${esc(t('meet.actSpeakerPh'))}" aria-label="${esc(t('meet.actSpeaker'))}"></label>`
+        + `<label class="meeting-field"><span>${esc(t('meet.actKind'))}</span><select data-meeting-field="kind" aria-label="${esc(t('meet.actKind'))}">`
+        + `<option value="human">${esc(t('meet.kindHuman'))}</option><option value="agent">${esc(t('meet.kindAgent'))}</option></select></label>`
+        + `<label class="meeting-field"><span>${esc(t('meet.actStance'))}</span><select data-meeting-field="stance" aria-label="${esc(t('meet.actStance'))}">`
+        + stances.map(/** @param {string} [stance] */ stance => `<option value="${esc(stance)}">${esc(t('meet.stance.' + stance))}</option>`).join('')
+        + '</select></label></div>'
+        + `<label class="meeting-field" style="margin-top:8px"><span>${esc(t('meet.claimText'))}</span><input type="text" data-meeting-field="claim" placeholder="${esc(t('meet.claimPh'))}" aria-label="${esc(t('meet.claimText'))}"></label>`
+        + '<div class="meeting-grid-3" style="margin-top:8px">'
+        + `<label class="meeting-field"><span>${esc(t('meet.evidenceKind'))}</span><select data-meeting-field="evidenceKind" aria-label="${esc(t('meet.evidenceKind'))}">`
+        + ['fact', 'observation', 'reference', 'counterexample'].map(/** @param {string} [kind] */ kind => `<option value="${esc(kind)}">${esc(t('meet.evidence.' + kind))}</option>`).join('')
+        + '</select></label>'
+        + `<label class="meeting-field"><span>${esc(t('meet.evidenceRef'))}</span><input type="text" data-meeting-field="evidenceRef" placeholder="${esc(t('meet.evidenceRefPh'))}" aria-label="${esc(t('meet.evidenceRef'))}"></label>`
+        + `<label class="meeting-field"><span>${esc(t('meet.evidenceNote'))}</span><input type="text" data-meeting-field="evidenceNote" aria-label="${esc(t('meet.evidenceNote'))}"></label>`
+        + '</div>'
+        + (round >= 2
+          ? `<label class="meeting-field" style="margin-top:8px"><span>${esc(t('meet.rebutsLabel'))}</span><input type="text" data-meeting-field="rebuts" placeholder="${esc(t('meet.rebutsPh'))}" aria-label="${esc(t('meet.rebutsLabel'))}"></label>`
+          : '')
+        + `<div class="meeting-form-actions" style="margin-top:10px"><button type="button" class="btn primary" data-meeting-submit="utterance">${esc(t('meet.submitUtterance'))}</button></div>`
+        + '</div>';
+      html += '<div class="meeting-action-card" data-meeting-action="advance">'
+        + `<div class="meeting-form-actions"><button type="button" class="btn" data-meeting-advance${canAdvance ? '' : ' disabled'}>${esc(t('meet.advance'))}</button>`
+        + (!hasRoundUtterance ? `<span class="meeting-field">${esc(t('meet.advanceDisabled'))}</span>` : '')
+        + '</div></div>';
+    } else if (status === 'converging') {
+      const claims = meetingClaims(m);
+      html += `<div class="meeting-action-card" data-meeting-action="decide"><h3>${esc(t('meet.commitDecision'))}</h3>`;
+      if (!claims.length) {
+        html += `<div class="meeting-field">${esc(t('meet.noUtterances'))}</div>`;
+      } else {
+        html += `<div class="meeting-field">${esc(t('meet.decisionClaimHint'))}</div><div class="meeting-claims">`
+          + claims.map(/** @param {any} [c] */ c => `<div class="meeting-claim-row"><span class="mono">${esc(c.id)}</span>`
+            + `<span>${esc(c.text)}${c.speakerId ? ` <span class="hint">(${esc(c.speakerId)})</span>` : ''}</span>`
+            + `<select data-meeting-decision-claim="${esc(c.id)}" aria-label="${esc(t('meet.decisionClaims') + ' ' + c.id)}">`
+            + `<option value="">${esc(t('meet.decisionNone'))}</option>`
+            + `<option value="chosen">${esc(t('meet.decisionChosen'))}</option>`
+            + `<option value="rejected">${esc(t('meet.decisionRejected'))}</option></select></div>`).join('')
+          + '</div>'
+          + '<div class="meeting-grid-2">'
+          + `<label class="meeting-field"><span>${esc(t('meet.by'))}</span><input type="text" data-meeting-decision-field="by" placeholder="${esc(t('meet.byPh'))}" aria-label="${esc(t('meet.by'))}"></label>`
+          + `<label class="meeting-field"><span>${esc(t('meet.rationale'))}</span><input type="text" data-meeting-decision-field="rationale" placeholder="${esc(t('meet.rationalePh'))}" aria-label="${esc(t('meet.rationale'))}"></label>`
+          + '</div>'
+          + `<div class="meeting-form-actions" style="margin-top:10px"><button type="button" class="btn primary" data-meeting-submit="decision">${esc(t('meet.commitDecision'))}</button></div>`;
+      }
+      html += '</div>';
+    } else if (status === 'decided' || status === 'archived' || status === 'abandoned') {
+      html += `<div class="meeting-closed-hint">${esc(t('meet.closedHint'))}</div>`;
+    }
+    html += '<div class="meeting-error" data-meeting-error role="alert"></div>';
+    return html;
+  }
+
+  async function createMeetingFromForm() {
+    const topicEl = /** @type {any} */ ($('meetingCreateTopic'));
+    const maxEl = /** @type {any} */ ($('meetingCreateMaxRounds'));
+    const btn = /** @type {any} */ ($('btnMeetingCreate'));
+    const errEl = $('meetingCreateError');
+    const topic = topicEl ? String(topicEl.value || '').trim() : '';
+    const maxRounds = Number(maxEl && String(maxEl.value || '').trim() !== '' ? String(maxEl.value).trim() : '2');
+    if (errEl) errEl.textContent = '';
+    if (!topic) {
+      const msg = t('meet.topicRequired');
+      if (errEl) errEl.textContent = msg;
+      toast(msg, 'bad');
+      return;
+    }
+    if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 5) {
+      const msg = t('meet.maxRoundsInvalid');
+      if (errEl) errEl.textContent = msg;
+      toast(msg, 'bad');
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const created = await api('POST', '/api/v1/meetings', { topic, maxRounds });
+      if (topicEl) topicEl.value = '';
+      if (maxEl) maxEl.value = '2';
+      toast(t('meet.createDone'), 'ok');
+      await loadMeetings();
+      if (created && created.id) await loadMeetingDetail(created.id);
+    } catch (/** @type {any} */ e) {
+      const msg = meetingErrorText(e);
+      if (errEl) errEl.textContent = msg;
+      toast(msg, 'bad');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  $('btnMeetingCreate').addEventListener('click', createMeetingFromForm);
+
+  $('meetingDetailBody').addEventListener('click', async function (/** @type {any} */ ev) {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    const body = $('meetingDetailBody');
+    const errEl = body ? body.querySelector('[data-meeting-error]') : null;
+    /** @param {string} msg */
+    const showError = (msg) => { if (errEl) errEl.textContent = msg; toast(msg, 'bad'); };
+    const advanceBtn = /** @type {any} */ (target.closest('[data-meeting-advance]'));
+    if (advanceBtn) {
+      if (!currentMeetingId || advanceBtn.disabled) return;
+      advanceBtn.disabled = true;
+      try {
+        const next = await api('POST', '/api/v1/meetings/' + encodeURIComponent(currentMeetingId) + '/advance');
+        renderMeetingDetail(next);
+        await loadMeetings();
+        toast(t('meet.advanceDone'), 'ok');
+      } catch (/** @type {any} */ e) {
+        showError(meetingErrorText(e));
+        if (advanceBtn.isConnected) advanceBtn.disabled = false;
+      }
+      return;
+    }
+    const utteranceBtn = /** @type {any} */ (target.closest('[data-meeting-submit="utterance"]'));
+    if (utteranceBtn) {
+      if (!currentMeetingId || utteranceBtn.disabled) return;
+      const card = /** @type {any} */ (utteranceBtn.closest('[data-meeting-action="speak"]'));
+      /** @param {string} name */
+      const field = (name) => {
+        const el = card ? /** @type {any} */ (card.querySelector('[data-meeting-field="' + name + '"]')) : null;
+        return el ? String(el.value || '').trim() : '';
+      };
+      const speakerId = field('speakerId');
+      const kind = field('kind') || 'human';
+      const stance = field('stance') || 'propose';
+      const claimText = field('claim');
+      const evidenceKind = field('evidenceKind') || 'reference';
+      const evidenceRef = field('evidenceRef');
+      const evidenceNote = field('evidenceNote');
+      const rebutsRaw = field('rebuts');
+      if (!speakerId) { showError(t('meet.needSpeaker')); return; }
+      if ((stance === 'propose' || stance === 'challenge') && !claimText) { showError(t('meet.needClaim')); return; }
+      const rebuts = stance === 'challenge' ? rebutsRaw.split(/[,\s]+/).map(/** @param {string} [v] */ v => String(v || '').trim()).filter(Boolean) : [];
+      if (stance === 'challenge' && (!claimText || !rebuts.length || !evidenceRef)) { showError(t('meet.needChallengeFields')); return; }
+      const evidence = evidenceRef ? [{ kind: evidenceKind, ref: evidenceRef, note: evidenceNote }] : [];
+      const claims = claimText ? [{ text: claimText, evidence }] : [];
+      /** @type {Record<string, any>} */
+      const payload = { speakerId, kind, stance, claims };
+      if (stance === 'challenge') payload.rebuts = rebuts;
+      utteranceBtn.disabled = true;
+      try {
+        const next = await api('POST', '/api/v1/meetings/' + encodeURIComponent(currentMeetingId) + '/utterances', payload);
+        renderMeetingDetail(next);
+        await loadMeetings();
+        toast(t('meet.speakDone'), 'ok');
+      } catch (/** @type {any} */ e) {
+        showError(meetingErrorText(e));
+        if (utteranceBtn.isConnected) utteranceBtn.disabled = false;
+      }
+      return;
+    }
+    const decisionBtn = /** @type {any} */ (target.closest('[data-meeting-submit="decision"]'));
+    if (decisionBtn) {
+      if (!currentMeetingId || decisionBtn.disabled) return;
+      const card = /** @type {any} */ (decisionBtn.closest('[data-meeting-action="decide"]'));
+      if (!card) return;
+      const byEl = /** @type {any} */ (card.querySelector('[data-meeting-decision-field="by"]'));
+      const rationaleEl = /** @type {any} */ (card.querySelector('[data-meeting-decision-field="rationale"]'));
+      const by = byEl ? String(byEl.value || '').trim() : '';
+      const rationale = rationaleEl ? String(rationaleEl.value || '').trim() : '';
+      /** @type {string[]} */
+      const chosen = [];
+      /** @type {string[]} */
+      const rejected = [];
+      card.querySelectorAll('[data-meeting-decision-claim]').forEach(/** @param {any} [sel] */ sel => {
+        const id = sel.getAttribute('data-meeting-decision-claim');
+        if (!id) return;
+        if (sel.value === 'chosen') chosen.push(id);
+        else if (sel.value === 'rejected') rejected.push(id);
+      });
+      if (!by || !rationale) { showError(t('meet.needDecisionBy')); return; }
+      if (!chosen.length && !rejected.length) { showError(t('meet.needDecisionClaims')); return; }
+      decisionBtn.disabled = true;
+      try {
+        const next = await api('POST', '/api/v1/meetings/' + encodeURIComponent(currentMeetingId) + '/decision', { by, rationale, chosenClaimIds: chosen, rejectedClaimIds: rejected });
+        renderMeetingDetail(next);
+        await loadMeetings();
+        toast(t('meet.decisionDone'), 'ok');
+      } catch (/** @type {any} */ e) {
+        showError(meetingErrorText(e));
+        if (decisionBtn.isConnected) decisionBtn.disabled = false;
+      }
+      return;
+    }
+  });
+
   /** @param {string} id */
   async function loadMeetingDetail(id) {
     currentMeetingId = id;
@@ -6520,6 +6922,7 @@ function setConn(ok) {
       <span class="af-count">${esc(m.id)} · ${esc(t('meet.roundValue', { round: m.round, max: m.maxRounds }))}</span>
       <button class="btn small" id="btnMeetingExport">${esc(t('meet.export'))}</button>
     </div>`;
+    html += renderMeetingActionPanel(m);
     html += `<h3>${esc(t('meet.utterancesTitle'))} (${utterances.length})</h3>`;
     if (!utterances.length) {
       html += emptyRow(t('meet.noUtterances'));
@@ -10227,14 +10630,83 @@ async function retryChatTurn(turnId) {
     }
     html += '</div>';
     if (links.length) {
+      const orgTaskDetails = opts && opts.orgTasks && typeof opts.orgTasks === 'object' ? opts.orgTasks : {};
       html += `<div class="chat-upgrade-links"><h4>${esc(t('chat.upgrade.results'))}</h4>`
-        + links.map(/** @param {any} [link] */ link => `<div class="chat-upgrade-link" data-upgrade-link-kind="${esc(link.kind || '')}" data-upgrade-link-id="${esc(link.objectId || '')}" data-upgrade-link-role="${esc(link.role || '')}">`
-          + `<span class="chat-upgrade-badge">${esc(tl('chat.upgrade.link.' + String(link.kind || ''), String(link.kind || '')))}</span>`
-          + `<code>${esc(link.objectId || '')}</code>`
-          + `<span class="chat-group-field">${esc(link.role || '')}</span></div>`).join('')
+        + links.map(/** @param {any} [link] */ link => {
+          const linkKind = String(link && link.kind || '');
+          const objectId = String(link && link.objectId || '');
+          const isOrgTask = linkKind === 'org_task';
+          const task = isOrgTask ? orgTaskDetails[objectId] : null;
+          return `<div class="chat-upgrade-link${isOrgTask ? ' chat-upgrade-link-task' : ''}" data-upgrade-link-kind="${esc(linkKind)}" data-upgrade-link-id="${esc(objectId)}" data-upgrade-link-role="${esc(link && link.role || '')}">`
+            + `<div class="chat-upgrade-link-head"><span class="chat-upgrade-badge">${esc(tl('chat.upgrade.link.' + linkKind, linkKind))}</span>`
+            + `<code>${esc(objectId)}</code>`
+            + `<span class="chat-group-field">${esc(link && link.role || '')}</span></div>`
+            + (isOrgTask ? `<div class="chat-org-task-detail-host" data-org-task-host="${esc(objectId)}">${renderChatOrgTaskDetail(task, objectId)}</div>` : '')
+            + '</div>';
+        }).join('')
         + '</div>';
     }
     html += '</section>';
+    return html;
+  }
+
+  /** @param {string} status */
+  function chatOrgTaskStatusLabel(status) {
+    return tl('chat.orgTask.status.' + String(status || ''), String(status || '—'));
+  }
+
+  /** @param {string} status */
+  function chatOrgTaskStatusClass(status) {
+    if (status === 'done') return 'ok';
+    if (status === 'failed' || status === 'cancelled') return 'bad';
+    if (status === 'pending' || status === 'review' || status === 'awaiting_decision') return 'warn';
+    return 'info';
+  }
+
+  /** @param {any} [e] @param {string} [prefixKey] */
+  function chatOrgTaskErrorText(e, prefixKey) {
+    const code = e && e.code ? String(e.code) : '';
+    if (code === 'ORG_EXECUTOR_UNCONFIGURED') return t('chat.orgTask.executorUnconfigured');
+    const bodyMsg = e && e.body && typeof e.body === 'object' && e.body.message ? String(e.body.message) : '';
+    const raw = bodyMsg || (e && e.message ? String(e.message) : String(e));
+    return t(prefixKey || 'chat.orgTask.failed', { msg: raw });
+  }
+
+  /** @param {any} task @param {string} id @param {string} [errorMessage] */
+  function renderChatOrgTaskDetail(task, id, errorMessage) {
+    const taskId = task && task.id ? String(task.id) : String(id || '');
+    if (!task) {
+      let emptyHtml = `<div class="chat-org-task-detail" data-org-task-detail="${esc(taskId)}">`;
+      if (errorMessage) emptyHtml += `<div class="chat-org-task-error" role="alert">${esc(errorMessage)}</div>`;
+      else emptyHtml += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.loading'))}</div>`;
+      emptyHtml += `<div class="chat-org-task-row"><button type="button" class="btn small" data-org-task-refresh="${esc(taskId)}">${esc(t('chat.orgTask.refresh'))}</button></div></div>`;
+      return emptyHtml;
+    }
+    const status = task.status ? String(task.status) : 'pending';
+    const cls = chatOrgTaskStatusClass(status);
+    const progress = Array.isArray(task.progress) && task.progress.length ? task.progress[task.progress.length - 1] : null;
+    let resultText = '';
+    if (task.result !== undefined && task.result !== null) {
+      try { resultText = typeof task.result === 'string' ? task.result : JSON.stringify(task.result, null, 2); }
+      catch { resultText = String(task.result); }
+    }
+    let html = `<div class="chat-org-task-detail" data-org-task-detail="${esc(taskId)}" data-org-task-status="${esc(status)}">`
+      + '<div class="chat-org-task-row">'
+      + `<span class="st ${esc(cls)}">${esc(chatOrgTaskStatusLabel(status))}</span>`
+      + (task.employeeId ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.assignee'))}: <code>${esc(task.employeeId)}</code></span>` : '')
+      + (task.updatedAt ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.updated'))}: ${esc(String(task.updatedAt))}</span>` : '')
+      + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button>` : '')
+      + `<button type="button" class="btn small" data-org-task-refresh="${esc(taskId)}">${esc(t('chat.orgTask.refresh'))}</button>`
+      + '</div>';
+    if ((status === 'running' || status === 'dispatched') && progress && progress.stage) {
+      html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.progress'))}: ${esc(String(progress.stage))}${progress.percent !== undefined && progress.percent !== null ? ' (' + esc(String(progress.percent)) + '%)' : ''}</div>`;
+    } else if (status === 'running' || status === 'dispatched') {
+      html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.runningHint'))}</div>`;
+    }
+    if (task.error) html += `<div class="chat-org-task-error" role="alert">${esc(t('chat.orgTask.error'))}: ${esc(String(task.error))}</div>`;
+    if (resultText) html += `<details class="chat-org-task-result-wrap" open><summary>${esc(t('chat.orgTask.result'))}</summary><pre class="chat-org-task-result">${esc(resultText)}</pre></details>`;
+    if (errorMessage) html += `<div class="chat-org-task-error" role="alert">${esc(errorMessage)}</div>`;
+    html += '</div>';
     return html;
   }
 
@@ -10251,10 +10723,81 @@ async function retryChatTurn(turnId) {
       + '<div class="dlg-actions"><button type="button" class="btn" data-group-close></button></div>'
       + '</div>';
     document.body.appendChild(mask);
-    const close = () => { if (mask.parentNode) mask.parentNode.removeChild(mask); };
+    /** @type {Map<string, any>} */
+    const chatOrgTaskTimers = new Map();
+    const close = () => {
+      for (const timer of chatOrgTaskTimers.values()) clearTimeout(timer);
+      chatOrgTaskTimers.clear();
+      if (mask.parentNode) mask.parentNode.removeChild(mask);
+    };
     const body = mask.querySelector('.dlg-body');
     const closeBtn = mask.querySelector('[data-group-close]');
     if (closeBtn) closeBtn.textContent = t('common.close');
+    /** @param {any} task */
+    const updateChatOrgTaskHost = (task) => {
+      if (!task || !task.id || !mask.isConnected) return;
+      const taskId = String(task.id);
+      state.chatOrgTaskDetails = state.chatOrgTaskDetails || {};
+      state.chatOrgTaskDetails[taskId] = task;
+      const hosts = mask.querySelectorAll('[data-org-task-host]');
+      for (const host of hosts) {
+        if (host.getAttribute('data-org-task-host') === taskId) host.innerHTML = renderChatOrgTaskDetail(task, taskId);
+      }
+    };
+    /** @param {string} taskId @param {string} message */
+    const updateChatOrgTaskHostError = (taskId, message) => {
+      if (!taskId || !mask.isConnected) return;
+      const hosts = mask.querySelectorAll('[data-org-task-host]');
+      const cached = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[taskId] : null;
+      for (const host of hosts) {
+        if (host.getAttribute('data-org-task-host') === taskId) host.innerHTML = renderChatOrgTaskDetail(cached || null, taskId, message);
+      }
+    };
+    /** @param {string} taskId @param {boolean} [silent] */
+    const loadChatOrgTaskIntoDialog = async (taskId, silent) => {
+      if (!taskId) return null;
+      try {
+        const task = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(taskId));
+        if (task && task.id) {
+          if (state.chatOrgTaskDetails) state.chatOrgTaskDetails[String(task.id)] = task;
+          updateChatOrgTaskHost(task);
+        }
+        return task || null;
+      } catch (/** @type {any} */ e) {
+        if (!silent) {
+          const message = chatOrgTaskErrorText(e, 'chat.orgTask.loadFailed');
+          updateChatOrgTaskHostError(taskId, message);
+          toast(message, 'bad');
+        }
+        return null;
+      }
+    };
+    /** @param {any} task */
+    const scheduleChatOrgTaskPoll = (task) => {
+      if (!task || !task.id) return;
+      const taskId = String(task.id);
+      const status = task.status ? String(task.status) : '';
+      if (status !== 'running' && status !== 'dispatched' && status !== 'claimed') return;
+      if (chatOrgTaskTimers.has(taskId)) clearTimeout(chatOrgTaskTimers.get(taskId));
+      const timer = setTimeout(async () => {
+        chatOrgTaskTimers.delete(taskId);
+        if (!mask.isConnected) return;
+        const next = await loadChatOrgTaskIntoDialog(taskId, true);
+        if (next) scheduleChatOrgTaskPoll(next);
+      }, 1500);
+      chatOrgTaskTimers.set(taskId, timer);
+    };
+    const loadChatOrgTaskLinks = () => {
+      const conv = state.chatConversation;
+      const links = conv && Array.isArray(conv.links) ? conv.links : [];
+      for (const link of links) {
+        if (!link || link.kind !== 'org_task' || !link.objectId) continue;
+        const taskId = String(link.objectId);
+        const cached = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[taskId] : null;
+        if (cached) scheduleChatOrgTaskPoll(cached);
+        void loadChatOrgTaskIntoDialog(taskId, true);
+      }
+    };
     const renderInfo = () => {
       if (!mask.isConnected) return;
       const conv = state.chatConversation;
@@ -10336,8 +10879,17 @@ async function retryChatTurn(turnId) {
         }
       }
       html += '<div class="chat-group-error" role="alert" data-group-error></div></section>';
-      html += renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers });
+      /** @type {Record<string, any>} */
+      const orgTasks = {};
+      const dialogLinks = Array.isArray(conv.links) ? conv.links : [];
+      for (const link of dialogLinks) {
+        if (!link || link.kind !== 'org_task' || !link.objectId) continue;
+        const cached = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[String(link.objectId)] : null;
+        if (cached) orgTasks[String(link.objectId)] = cached;
+      }
+      html += renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers, orgTasks });
       body.innerHTML = html;
+      loadChatOrgTaskLinks();
       const addSel = body.querySelector('[data-group-add-employee]');
       const addPolicy = body.querySelector('[data-group-add-policy]');
       if (addSel && addPolicy) {
@@ -10359,6 +10911,39 @@ async function retryChatTurn(turnId) {
       if (target.closest('[data-group-close]')) { close(); return; }
       const errorEl = mask.querySelector('[data-group-error]');
       const setError = /** @param {string} message */ (message) => { if (errorEl) errorEl.textContent = message || ''; };
+      const taskDispatchBtn = /** @type {any} */ (target.closest('[data-org-task-dispatch]'));
+      if (taskDispatchBtn) {
+        const taskId = taskDispatchBtn.getAttribute('data-org-task-dispatch') || '';
+        if (!taskId) return;
+        taskDispatchBtn.disabled = true;
+        try {
+          const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', {});
+          const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+          if (task) {
+            updateChatOrgTaskHost(task);
+            toast(t('chat.orgTask.dispatched'), 'ok');
+            scheduleChatOrgTaskPoll(task);
+          } else {
+            toast(t('chat.orgTask.dispatched'), 'ok');
+            const loaded = await loadChatOrgTaskIntoDialog(taskId, false);
+            if (loaded) scheduleChatOrgTaskPoll(loaded);
+          }
+        } catch (/** @type {any} */ e) {
+          const message = chatOrgTaskErrorText(e);
+          toast(message, 'bad');
+          updateChatOrgTaskHostError(taskId, message);
+        }
+        return;
+      }
+      const taskRefreshBtn = /** @type {any} */ (target.closest('[data-org-task-refresh]'));
+      if (taskRefreshBtn) {
+        const taskId = taskRefreshBtn.getAttribute('data-org-task-refresh') || '';
+        if (!taskId) return;
+        taskRefreshBtn.disabled = true;
+        const task = await loadChatOrgTaskIntoDialog(taskId, false);
+        if (task) scheduleChatOrgTaskPoll(task);
+        return;
+      }
       const sourceJump = target.closest('[data-upgrade-source-id]');
       if (sourceJump) {
         const messageId = sourceJump.getAttribute('data-upgrade-source-id');
