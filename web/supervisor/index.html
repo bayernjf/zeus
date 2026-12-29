@@ -920,7 +920,8 @@
   .chat-group-banner-sub { grid-area: sub; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text-3); font-size: 12px; }
   .chat-group-participants-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-group-agent-status { min-width: 0; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
-  .chat-group-banner .btn { grid-area: action; min-height: 44px; justify-self: end; }
+  .chat-group-banner-actions { grid-area: action; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .chat-group-banner .btn { min-height: 44px; }
   .chat-compose-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
   .chat-compose-toolbar[hidden] { display: none; }
   .chat-mention-toggle { min-height: 44px; padding: 0 12px; }
@@ -958,6 +959,26 @@
   .chat-group-member select, .chat-group-add select, .chat-group-dlg .btn, .chat-group-dlg input, .chat-group-dlg select { min-height: 44px; }
   .chat-group-add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
   .chat-group-add select { min-width: 0; width: 100%; }
+  .chat-upgrade-section h4 { margin: 0; }
+  .chat-upgrade-create, .chat-upgrade-confirm-form { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-width: 0; }
+  .chat-upgrade-field { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 12px; min-width: 0; }
+  .chat-upgrade-field b { color: var(--text); font-weight: 600; }
+  .chat-upgrade-field input, .chat-upgrade-field select, .chat-upgrade-field textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+  .chat-upgrade-field textarea { min-height: 72px; resize: vertical; }
+  .chat-upgrade-sources { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; padding-right: 2px; }
+  .chat-upgrade-source-option { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+  .chat-upgrade-source-option input[type="checkbox"] { min-height: 18px; width: 18px; height: 18px; flex: 0 0 auto; margin-top: 2px; }
+  .chat-upgrade-list, .chat-upgrade-links { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .chat-upgrade-links h4 { margin: 0; font-size: 13px; color: var(--text); }
+  .chat-upgrade-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-width: 0; overflow-wrap: anywhere; }
+  .chat-upgrade-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .chat-upgrade-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: 12px; }
+  .chat-upgrade-badge.status-completed { border-color: var(--ok, var(--line)); }
+  .chat-upgrade-badge.status-failed, .chat-upgrade-badge.bad { border-color: var(--bad, var(--line)); }
+  .chat-upgrade-meta { color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+  .chat-upgrade-sources-jump, .chat-upgrade-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .chat-upgrade-readonly { color: var(--text-2); font-size: 12px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
+  .chat-upgrade-link { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
   .chat-group-badge { padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 12px/18px var(--mono); white-space: nowrap; }
   .chat-group-badge.running, .chat-group-badge.queued { color: var(--warn); border-color: var(--warn); }
   .chat-group-error { color: var(--bad); font-size: 12px; min-height: 18px; }
@@ -968,7 +989,8 @@
   .chat-participant-option select { min-width: 108px; }
   @media (max-width: 760px) {
     .chat-group-banner { padding: 9px 12px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "sub" "action"; }
-    .chat-group-banner .btn { justify-self: start; }
+    .chat-group-banner-actions { justify-content: flex-start; }
+    .chat-upgrade-card-head { align-items: flex-start; }
     .chat-group-anchor-title { max-width: calc(100vw - 150px); }
     .chat-group-mask { align-items: flex-end; padding: 0; }
     .chat-group-dlg { width: 100vw; max-width: 100vw; max-height: 88dvh; border-radius: 16px 16px 0 0; }
@@ -1266,7 +1288,10 @@
               <span class="chat-group-participants-summary" id="chatGroupParticipantsSummary"></span>
               <span class="chat-group-agent-status" id="chatGroupAgentStatus" role="status" aria-live="polite"></span>
             </div>
-            <button type="button" class="btn small" id="chatGroupInfoToggle" aria-haspopup="dialog" data-i18n="chat.groupInfo">群信息</button>
+            <div class="chat-group-banner-actions">
+              <button type="button" class="btn small" id="chatGroupUpgradeToggle" aria-haspopup="dialog" data-i18n="chat.upgrades">升级</button>
+              <button type="button" class="btn small" id="chatGroupInfoToggle" aria-haspopup="dialog" data-i18n="chat.groupInfo">群信息</button>
+            </div>
           </div>
           <div class="chat-search-bar" id="chatSearchBar">
             <form class="chat-search" id="chatSearchForm" role="search">

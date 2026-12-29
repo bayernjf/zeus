@@ -168,12 +168,6 @@ const INBOUND_SERVICE_FACES = new Set([
 // Every entry must cite the PRD line that settled the shape; an endpoint that
 // later gains a TUI/Web/script operator must leave this table.
 const HTTP_ONLY: Record<string, string> = {
-  'POST /api/v1/chat/conversations/:id/upgrades':
-    'CHAT-UP-01 / docs/22-collaboration-chat-v2-plan.md §6: explicit structured upgrade request ledger over the principal API; the task-group upgrade UI ships with CHAT-UP-02–04',
-  'POST /api/v1/chat/conversations/:id/upgrades/:upgradeId/confirm':
-    'CHAT-UP-04 / docs/22-collaboration-chat-v2-plan.md §6: explicit human confirmation form creating one Org Task over the principal API; the task-group confirm UI is a follow-up surface slice',
-  'POST /api/v1/chat/conversations/:id/upgrades/:upgradeId/cancel':
-    'CHAT-UP-04 / docs/22-collaboration-chat-v2-plan.md §6: owner cancellation of a pending execution upgrade over the principal API; same follow-up task-group surface slice',
   'POST /api/v1/meetings':
     'PRD F1 / design-meeting S4: the console opens meetings over the bearer API; the CLI `npm run meeting` is the offline operator face',
   'POST /api/v1/meetings/:id/utterances':
