@@ -51,13 +51,13 @@ export function newChatSession(now = Date.now()): { token: string; csrf: string;
   };
 }
 
-export function setChatSessionCookie(reply: FastifyReply, token: string, expiresAt: string): void {
-  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
+export function setChatSessionCookie(reply: FastifyReply, token: string, expiresAt: string, now = Date.now()): void {
+  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - now) / 1000));
   reply.header('set-cookie', `${CHAT_SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`);
 }
 
-export function setChatCsrfCookie(reply: FastifyReply, token: string, csrf: string, expiresAt: string): void {
-  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
+export function setChatCsrfCookie(reply: FastifyReply, token: string, csrf: string, expiresAt: string, now = Date.now()): void {
+  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - now) / 1000));
   reply.header('set-cookie', [
     `${CHAT_SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`,
     `${CHAT_CSRF_COOKIE}=${csrf}; Path=/; SameSite=Strict; Max-Age=${maxAge}`,

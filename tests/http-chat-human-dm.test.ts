@@ -53,6 +53,7 @@ async function harness() {
     payload: { username: 'owner', password: 'password123' },
   });
   expect(bootstrap.statusCode).toBe(201);
+  expect(String(bootstrap.headers['set-cookie'])).toContain('Max-Age=604800');
   const ownerCookie = cookieHeader(bootstrap);
   const ownerCsrf = (bootstrap.json() as { csrf: string }).csrf;
   const createdSecond = await app.inject({

@@ -395,6 +395,7 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
     });
   }
   const now = deps.now ?? (() => new Date());
+  const chatDeps = deps.chat ? { ...deps.chat, now } : undefined;
   const maxAge = deps.sealMaxAgeSeconds ?? DEFAULT_SEAL_MAX_AGE_SECONDS;
   const attestationTtl = deps.attestationTtlSeconds ?? DEFAULT_ATTESTATION_TTL_SECONDS;
   // Route handler factories (structural debt 6.2 fourth slice): each binds the
@@ -460,11 +461,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       receiveScheduledWebhookRoute(webhookDeps, request, reply));
   }
 
-  const chatAuthDeps = deps.chat?.identity
+  const chatAuthDeps = chatDeps?.identity
     ? {
-        identity: deps.chat.identity,
-        employees: deps.chat.employees,
-        now: () => (deps.now?.() ?? new Date()).getTime(),
+        identity: chatDeps.identity,
+        employees: chatDeps.employees,
+        now: () => now().getTime(),
         audit: deps.chatAudit,
       }
     : undefined;
@@ -1346,8 +1347,8 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
 
     // T0-M9a: office chat windows (employee × runtime). Same bearer face and
     // scopes as the board; mounted when the chat store is assembled.
-    if (deps.chat) {
-      const chat = deps.chat;
+    if (chatDeps) {
+      const chat = chatDeps;
       app.get('/api/v1/chat/employees', { preHandler: requireServiceScope('zeus:chat:read', true) }, (request: FastifyRequest, reply: FastifyReply) =>
         listChatEmployeesRoute(chat, request, reply));
       app.get('/api/v1/chat/skills', { preHandler: requireServiceScope('zeus:chat:read') }, (request: FastifyRequest, reply: FastifyReply) =>

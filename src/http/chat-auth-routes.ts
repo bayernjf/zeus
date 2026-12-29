@@ -63,7 +63,7 @@ function credentialsFrom(body: Record<string, unknown>): { username: string; pas
 function issueSession(deps: ChatAuthDeps, reply: FastifyReply, principalId: string) {
   const created = newChatSession(deps.now?.());
   deps.identity.createSession({ idHash: created.idHash, principalId, csrfHash: created.csrfHash, expiresAt: created.expiresAt });
-  setChatCsrfCookie(reply, created.token, created.csrf, created.expiresAt);
+  setChatCsrfCookie(reply, created.token, created.csrf, created.expiresAt, deps.now?.());
   return created;
 }
 

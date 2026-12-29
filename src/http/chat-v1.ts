@@ -98,11 +98,19 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
   return (request.body ?? {}) as Record<string, unknown>;
 }
 
+function chatAuthDeps(deps: ChatDeps) {
+  return {
+    identity: deps.identity!,
+    employees: deps.employees,
+    now: () => (deps.now?.() ?? new Date()).getTime(),
+  };
+}
+
 function requirePrincipal(deps: ChatDeps, request: FastifyRequest, reply: FastifyReply) {
   if (hasOperatorBearer(request)) {
     return { error: reply.code(401).send({ code: 'CHAT_AUTH_REQUIRED', message: 'human messages require a principal session' }) };
   }
-  const session = deps.identity ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request) : null;
+  const session = deps.identity ? chatSessionFromRequest(chatAuthDeps(deps), request) : null;
   if (!session) return { error: reply.code(401).send({ code: 'CHAT_AUTH_REQUIRED', message: 'login is required' }) };
   if (!chatCsrfValid({ identity: deps.identity!, employees: deps.employees }, request, session)) {
     return { error: reply.code(403).send({ code: 'CHAT_CSRF_REQUIRED', message: 'write requests need x-zeus-csrf' }) };
@@ -114,7 +122,7 @@ function conversationAccess(deps: ChatDeps, request: FastifyRequest, conversatio
   if (hasOperatorBearer(request)) {
     return (conversation.kind ?? 'agent_dm') === 'agent_dm';
   }
-  const session = deps.identity ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request) : null;
+  const session = deps.identity ? chatSessionFromRequest(chatAuthDeps(deps), request) : null;
   if (session) return !!deps.identity?.getMember(conversation.id, session.principal.id) || conversation.createdByPrincipalId === session.principal.id;
   return (conversation.kind ?? 'agent_dm') === 'agent_dm';
 }
@@ -122,7 +130,7 @@ function conversationAccess(deps: ChatDeps, request: FastifyRequest, conversatio
 function readableConversationIds(deps: ChatDeps, request: FastifyRequest): string[] {
   const operator = hasOperatorBearer(request);
   const session = !operator && deps.identity
-    ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)
+    ? chatSessionFromRequest(chatAuthDeps(deps), request)
     : null;
   return deps.store.listConversations()
     .filter(conversation => session
@@ -269,6 +277,8 @@ export interface ChatDeps {
   store: ChatStore;
   identity?: ChatIdentityStore | undefined;
   audit?: AuditSink | undefined;
+  /** Clock used for session expiry and other time-sensitive chat state. */
+  now?: (() => Date) | undefined;
   /** Every roster employee; the route filters to active agents. */
   employees: () => readonly Employee[];
   /** Optional team lookup for human-readable employee metadata. */
@@ -341,7 +351,7 @@ export function listChatEmployeesRoute(
   reply: FastifyReply,
 ): unknown {
   const session = !hasOperatorBearer(request) && deps.identity
-    ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)
+    ? chatSessionFromRequest(chatAuthDeps(deps), request)
     : null;
   const view = chatEmployeeDirectory(deps, session?.principal.id);
   return reply.send({
@@ -424,7 +434,7 @@ export function createChatConversationRoute(
   }
   const employee = resolveActiveEmployee(deps, employeeId);
   if (employee?.type === 'agent' && !hasOperatorBearer(request)
-    && deps.identity && chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)) {
+    && deps.identity && chatSessionFromRequest(chatAuthDeps(deps), request)) {
     return reply.code(403).send({ code: 'CHAT_AGENT_DM_OPERATOR_ONLY', message: 'agent conversations require the operator credential' });
   }
   if (employee?.type === 'human') {
@@ -527,7 +537,7 @@ export function listChatConversationsRoute(
   // is a meaningful filter (an array would silently match nothing in the store).
   const employeeId = ((request.query ?? {}) as { employeeId?: unknown }).employeeId;
   const session = !hasOperatorBearer(request) && deps.identity
-    ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)
+    ? chatSessionFromRequest(chatAuthDeps(deps), request)
     : null;
   const summaries = deps.store.listConversationSummaries(typeof employeeId === 'string' ? { employeeId } : {})
     .filter(summary => session
@@ -855,7 +865,7 @@ export function deleteChatConversationRoute(
     });
   }
   if (deps.identity && (existing.kind ?? 'agent_dm') !== 'agent_dm') {
-    const session = chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request);
+    const session = chatSessionFromRequest(chatAuthDeps(deps), request);
     if (session) return reply.code(403).send({ code: 'CHAT_HISTORY_RETAINED', message: 'principal conversations are retained; use an operator cleanup flow' });
   }
   if (deps.identity) deps.identity.deleteConversationData(id);
