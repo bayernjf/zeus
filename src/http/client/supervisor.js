@@ -59,6 +59,33 @@
       "cmd.refresh": "刷新当前视图",
       "cmd.hint": "<kbd>↑</kbd><kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 执行 · <kbd>Esc</kbd> 关闭",
       "chat.title": "对话",
+      "chat.account": "本地账号",
+      "chat.login": "登录",
+      "chat.logout": "退出登录",
+      "chat.bootstrap": "初始化本地账号",
+      "chat.bootstrapHint": "仅当本机还没有任何本地账号时可用。密码至少 10 位。",
+      "chat.username": "用户名",
+      "chat.password": "密码",
+      "chat.loggedInAs": "已登录：{name}",
+      "chat.notLoggedIn": "尚未登录本地账号。Agent 对话仍可使用；Human DM 需要登录并绑定 human 员工。",
+      "chat.bindings": "Human 员工绑定",
+      "chat.localUsers": "本地账号",
+      "chat.createUser": "新建本地账号",
+      "chat.userCreated": "本地账号已创建",
+      "chat.principal": "绑定到账号",
+      "org.chatBound": "已绑定登录账号",
+      "org.chatUnbound": "未绑定登录账号",
+      "org.chatBindingUnknown": "登录本地账号后查看",
+      "chat.bindEmployee": "绑定员工",
+      "chat.unbind": "解绑",
+      "chat.noBindings": "尚未绑定 human 员工",
+      "chat.human": "Human",
+      "chat.agent": "Agent",
+      "chat.humanHint": "Human DM 只投递给对方账号，不调用 Agent runtime。",
+      "chat.sending": "发送中…",
+      "chat.unread": "{n} 条未读",
+      "chat.accountFail": "账号操作失败：{msg}",
+      "chat.bindFail": "绑定操作失败：{msg}",
       "chat.back": "返回对话列表",
       "chat.hint": "选一名 agent 员工，一对一对话；输入 / 调出技能",
       "chat.search": "搜索会话…",
@@ -1193,6 +1220,33 @@
       "cmd.refresh": "Refresh current view",
       "cmd.hint": "<kbd>↑</kbd><kbd>↓</kbd> select · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close",
       "chat.title": "Chat",
+      "chat.account": "Local account",
+      "chat.login": "Sign in",
+      "chat.logout": "Sign out",
+      "chat.bootstrap": "Initialize local account",
+      "chat.bootstrapHint": "Available only when this machine has no local account yet. Password must be at least 10 characters.",
+      "chat.username": "Username",
+      "chat.password": "Password",
+      "chat.loggedInAs": "Signed in as {name}",
+      "chat.notLoggedIn": "No local account signed in. Agent chat still works; Human DM requires signing in and binding a human employee.",
+      "chat.bindings": "Human employee bindings",
+      "chat.localUsers": "Local accounts",
+      "chat.createUser": "Create local account",
+      "chat.userCreated": "Local account created",
+      "chat.principal": "Bind to account",
+      "org.chatBound": "Bound to a local account",
+      "org.chatUnbound": "No local account bound",
+      "org.chatBindingUnknown": "Sign in to view binding",
+      "chat.bindEmployee": "Bind employee",
+      "chat.unbind": "Unbind",
+      "chat.noBindings": "No human employees bound",
+      "chat.human": "Human",
+      "chat.agent": "Agent",
+      "chat.humanHint": "Human DM is delivered to the other account only and never invokes the Agent runtime.",
+      "chat.sending": "Sending…",
+      "chat.unread": "{n} unread",
+      "chat.accountFail": "Account action failed: {msg}",
+      "chat.bindFail": "Binding action failed: {msg}",
       "chat.back": "Back to conversations",
       "chat.hint": "Pick an agent employee and talk one-to-one; type / for skills",
       "chat.search": "Search conversations…",
@@ -2502,6 +2556,8 @@ const state = {
     connectorsCache: [],
     mtList: [],
     chatEmployees: [],
+    chatPrincipal: null,
+    chatBindings: [],
     chatRuntimes: [],
     chatDefaultRuntime: '',
     chatFallbackRuntime: '',
@@ -2643,36 +2699,85 @@ async function api(method, path, body) {
     return json;
   }
 
+  /**
+   * Principal-only chat request. Never sends the operator bearer token: the
+   * server deliberately gives explicit bearer credentials precedence, and a
+   * human message must be authenticated by the local session cookie instead.
+   * @param {string} method
+   * @param {string} path
+   * @param {any} [body]
+   * @return {Promise<any>}
+   */
+  async function principalApi(method, path, body) {
+    const { base } = state.conn;
+    const url = base.replace(/\/+$/, '') + path;
+    /** @type {Record<string, string>} */
+    const headers = {};
+    if (method !== 'GET' && state.chatPrincipal && state.chatPrincipal.csrf) headers['x-zeus-csrf'] = state.chatPrincipal.csrf;
+    const opts = /** @type {RequestInit} */ ({ method, headers, credentials: 'include' });
+    if (body !== undefined) { headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    let res;
+    try { res = await fetch(url, opts); }
+    catch (/** @type {any} */ e) { throw new Error(t('common.netFail', { msg: e && e.message ? e.message : e })); }
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch { /* non-json */ }
+    if (!res.ok) {
+      if (res.status === 401 && path !== '/api/v1/chat/auth/me') {
+        state.chatPrincipal = null;
+        state.chatBindings = [];
+      }
+      const detail = json && typeof json === 'object' && (json.detail || json.message) ? (json.detail || json.message) : (text || res.status);
+      const err = /** @type {any} */ (new Error(`${res.status} ${detail}`));
+      err.status = res.status;
+      err.body = json;
+      if (json && json.code !== undefined) err.code = json.code;
+      throw err;
+    }
+    return json;
+  }
+
+  async function refreshChatPrincipal() {
+    try {
+      const data = await principalApi('GET', '/api/v1/chat/auth/me');
+      state.chatPrincipal = data && data.principal ? data : null;
+    } catch (/** @type {any} */ e) {
+      state.chatPrincipal = null;
+    }
+    return state.chatPrincipal;
+  }
+
   // 文本面（如决策回放 format=text 返回 text/plain）：同样鉴权，404/500 带 status 抛出。
   /**
    * @overload
    * @param {string} method
    * @param {string} path
-   * @param {{ withHeaders: true }} options
+    * @param {{ withHeaders: true, principal?: boolean }} options
    * @return {Promise<{ text: string, headers: Headers }>}
    */
   /**
    * @overload
    * @param {string} method
    * @param {string} path
-   * @param {{ withHeaders?: false }} [options]
+    * @param {{ withHeaders?: false, principal?: boolean }} [options]
    * @return {Promise<string>}
    */
   /**
    * @param {string} method
    * @param {string} path
-   * @param {{ withHeaders?: boolean }} [options]
+    * @param {{ withHeaders?: boolean, principal?: boolean }} [options]
    * @return {Promise<string | { text: string, headers: Headers }>}
    */
 async function apiText(method, path, options) {
     const { base, token } = state.conn;
+    const principal = !!(options && options.principal);
     const url = base.replace(/\/+$/, '') + path;
     /** @type {Record<string, string>} */
     const headers = {};
-    if (token) headers['authorization'] = 'Bearer ' + token;
+    if (!principal && token) headers['authorization'] = 'Bearer ' + token;
     let res;
     try {
-      res = await fetch(url, { method, headers });
+      res = await fetch(url, { method, headers, credentials: principal ? 'include' : 'same-origin' });
     } catch (/** @type {any} */ e) {
       const err = /** @type {any} */ (new Error(t('common.netFail', { msg: e && e.message ? e.message : e })));
       err.cors = true;
@@ -2824,6 +2929,7 @@ function closeFeatureMenu(restoreFocus) {
     closeFeatureMenu(false);
     if (action === 'theme') toggleTheme();
     else if (action === 'lang') setLang(lang === 'en' ? 'zh-CN' : 'en');
+    else if (action === 'account') openChatAccountDialog();
   }));
   document.addEventListener('keydown', event => {
     if ($('featureMenu').hidden) return;
@@ -3060,7 +3166,190 @@ const items = [$('commandInput'), $('commandClose')].concat([...$('commandList')
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   });
-  $('btnAccount').addEventListener('click', () => { location.hash = '#/connect'; });
+  $('btnAccount').addEventListener('click', openChatAccountDialog);
+
+  async function openChatAccountDialog() {
+    await refreshChatPrincipal();
+    const mask = document.createElement('div');
+    mask.className = 'dlg-mask';
+    mask.innerHTML = '<div class="dlg chat-account-dlg" role="dialog" aria-modal="true" aria-labelledby="chatAccountTitle">'
+      + '<div class="dlg-title" id="chatAccountTitle"></div>'
+      + '<div class="dlg-body chat-account-body"></div>'
+      + '<div class="dlg-actions"><button class="btn" type="button" data-account-close></button></div></div>';
+    mask.querySelector('.dlg-title').textContent = t('chat.account');
+    mask.querySelector('[data-account-close]').textContent = t('common.close');
+    const body = mask.querySelector('.chat-account-body');
+    const previousFocus = document.activeElement;
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      window.removeEventListener('keydown', onKey, true);
+      mask.remove();
+      if (previousFocus && previousFocus.focus) previousFocus.focus();
+    };
+    const onKey = /** @param {any} event */ event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [...mask.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+        .filter(/** @param {any} element */ element => element.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const renderBindings = async () => {
+      const list = body.querySelector('[data-account-bindings]');
+      const select = body.querySelector('[data-account-employee]');
+      const principalSelect = body.querySelector('[data-account-principal]');
+      if (!list || !select) return;
+      try {
+        const principalId = principalSelect && principalSelect.value
+          ? principalSelect.value
+          : state.chatPrincipal.principal.id;
+        if (principalSelect && state.chatPrincipal.principal.kind === 'local_owner' && !principalSelect.options.length) {
+          const principalData = await principalApi('GET', '/api/v1/chat/principals');
+          principalSelect.innerHTML = ((principalData && principalData.principals) || []).map(/** @param {any} principal */ principal =>
+            `<option value="${esc(principal.id)}">${esc(principal.username)}</option>`).join('');
+          principalSelect.value = principalId;
+        }
+        const [bindingData, employeeData] = await Promise.all([
+          principalApi('GET', `/api/v1/chat/principal-employees?principalId=${encodeURIComponent(principalId)}`),
+          principalApi('GET', '/api/v1/chat/employees'),
+        ]);
+        state.chatBindings = (bindingData && bindingData.bindings) || [];
+        const humans = ((employeeData && employeeData.employees) || []).filter(/** @param {any} employee */ employee => employee.type === 'human');
+        select.innerHTML = humans.map(/** @param {any} employee */ employee => `<option value="${esc(employee.id)}">${esc(employee.name)}</option>`).join('');
+        list.innerHTML = state.chatBindings.length
+          ? state.chatBindings.map(/** @param {any} binding */ binding => {
+              const employee = humans.find(/** @param {any} item */ item => item.id === binding.employeeId);
+              return `<div class="chat-account-binding"><span>${esc(employee ? employee.name : binding.employeeId)}</span><button class="btn small" type="button" data-account-unbind="${esc(binding.employeeId)}">${esc(t('chat.unbind'))}</button></div>`;
+            }).join('')
+          : `<div class="hint">${esc(t('chat.noBindings'))}</div>`;
+      } catch (/** @type {any} */ e) {
+        list.innerHTML = `<div class="chat-account-error">${esc(t('chat.bindFail', { msg: e.message }))}</div>`;
+      }
+    };
+
+    const render = () => {
+      if (state.chatPrincipal) {
+        const owner = state.chatPrincipal.principal.kind === 'local_owner';
+        body.innerHTML = `<div class="chat-account-status">${esc(t('chat.loggedInAs', { name: state.chatPrincipal.principal.username }))}</div>`
+          + (owner ? '<details class="chat-account-bootstrap"><summary>' + esc(t('chat.localUsers')) + '</summary>'
+            + '<form class="chat-account-form" data-account-create-principal>'
+            + '<label>' + esc(t('chat.username')) + '<input name="username" autocomplete="username" required minlength="3" maxlength="64"></label>'
+            + '<label>' + esc(t('chat.password')) + '<input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="256"></label>'
+            + '<button class="btn primary" type="submit">' + esc(t('chat.createUser')) + '</button></form></details>' : '')
+          + '<h3 class="chat-account-heading"></h3><div data-account-bindings></div>'
+          + '<div class="chat-account-bind-form">'
+          + (owner ? '<select data-account-principal aria-label="' + esc(t('chat.principal')) + '"></select>' : '')
+          + '<select data-account-employee aria-label="' + esc(t('chat.bindEmployee')) + '"></select>'
+          + '<button class="btn primary" type="button" data-account-bind>' + esc(t('chat.bindEmployee')) + '</button></div>'
+          + '<div class="chat-account-actions"><button class="btn" type="button" data-account-logout>' + esc(t('chat.logout')) + '</button></div>';
+        body.querySelector('.chat-account-heading').textContent = t('chat.bindings');
+        renderBindings();
+      } else {
+        body.innerHTML = `<div class="hint chat-account-note">${esc(t('chat.notLoggedIn'))}</div>`
+          + '<form class="chat-account-form" data-account-login>'
+          + '<label>' + esc(t('chat.username')) + '<input name="username" autocomplete="username" required minlength="3" maxlength="64"></label>'
+          + '<label>' + esc(t('chat.password')) + '<input name="password" type="password" autocomplete="current-password" required minlength="10" maxlength="256"></label>'
+          + '<button class="btn primary" type="submit">' + esc(t('chat.login')) + '</button></form>'
+          + '<details class="chat-account-bootstrap"><summary>' + esc(t('chat.bootstrap')) + '</summary>'
+          + '<div class="hint">' + esc(t('chat.bootstrapHint')) + '</div>'
+          + '<form class="chat-account-form" data-account-bootstrap>'
+          + '<label>' + esc(t('chat.username')) + '<input name="username" autocomplete="username" required minlength="3" maxlength="64"></label>'
+          + '<label>' + esc(t('chat.password')) + '<input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="256"></label>'
+          + '<button class="btn primary" type="submit">' + esc(t('chat.bootstrap')) + '</button></form></details>';
+      }
+    };
+
+    body.addEventListener('submit', async event => {
+      const eventTarget = /** @type {any} */ (event.target);
+      const form = eventTarget && eventTarget.closest ? /** @type {HTMLFormElement} */ (eventTarget.closest('form')) : null;
+      if (!form) return;
+      event.preventDefault();
+      const bootstrap = form.hasAttribute('data-account-bootstrap');
+      const createPrincipal = form.hasAttribute('data-account-create-principal');
+      const data = new FormData(form);
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) submit.disabled = true;
+      try {
+        const result = await principalApi('POST', createPrincipal ? '/api/v1/chat/principals' : (bootstrap ? '/api/v1/chat/auth/bootstrap' : '/api/v1/chat/auth/login'), {
+          username: String(data.get('username') || '').trim(),
+          password: String(data.get('password') || ''),
+        });
+        if (createPrincipal) {
+          form.reset();
+          toast(t('chat.userCreated'), 'ok');
+        } else {
+          state.chatPrincipal = result && result.principal ? result : null;
+        }
+        render();
+        if (!createPrincipal && state.view === 'chat') await loadChat();
+      } catch (/** @type {any} */ e) {
+        toast(t('chat.accountFail', { msg: e.message }), 'bad');
+      } finally {
+        if (submit && submit.isConnected) submit.disabled = false;
+      }
+    });
+
+    body.addEventListener('click', async event => {
+      const eventTarget = /** @type {any} */ (event.target);
+      const target = eventTarget && eventTarget.closest ? eventTarget.closest('[data-account-unbind], [data-account-bind], [data-account-logout]') : null;
+      if (!target) return;
+      try {
+        if (target.hasAttribute('data-account-unbind')) {
+          const principalSelect = body.querySelector('[data-account-principal]');
+          const principalId = principalSelect && principalSelect.value ? principalSelect.value : state.chatPrincipal.principal.id;
+          await principalApi('DELETE', `/api/v1/chat/principal-employees/${encodeURIComponent(target.getAttribute('data-account-unbind'))}?principalId=${encodeURIComponent(principalId)}`);
+          await renderBindings();
+          if (state.view === 'chat') await loadChat();
+        } else if (target.hasAttribute('data-account-bind')) {
+          const select = body.querySelector('[data-account-employee]');
+          if (!select || !select.value) return;
+          const principalSelect = body.querySelector('[data-account-principal]');
+          const principalId = principalSelect && principalSelect.value ? principalSelect.value : state.chatPrincipal.principal.id;
+          await principalApi('POST', '/api/v1/chat/principal-employees', { employeeId: select.value, principalId });
+          await renderBindings();
+          if (state.view === 'chat') await loadChat();
+        } else {
+          await principalApi('POST', '/api/v1/chat/auth/logout', {});
+          state.chatPrincipal = null;
+          state.chatBindings = [];
+          render();
+          if (state.view === 'chat') await loadChat();
+        }
+      } catch (/** @type {any} */ e) {
+        toast(t(e.message && e.message.indexOf('bind') >= 0 ? 'chat.bindFail' : 'chat.accountFail', { msg: e.message }), 'bad');
+      }
+    });
+
+    body.addEventListener('change', async event => {
+      const eventTarget = /** @type {any} */ (event.target);
+      if (eventTarget && eventTarget.matches && eventTarget.matches('[data-account-principal]')) await renderBindings();
+    });
+
+    mask.addEventListener('click', event => {
+      if (event.target === mask || (event.target && event.target.closest && event.target.closest('[data-account-close]'))) close();
+    });
+    window.addEventListener('keydown', onKey, true);
+    $('dlgRoot').appendChild(mask);
+    render();
+    const first = body.querySelector('input, button, select');
+    if (first && first.focus) first.focus();
+  }
 
   // ===== 派发意图 =====
   async function loadSkills() {
@@ -3638,6 +3927,9 @@ const employeeTable = members => {
         const authLabel = authRole ? tl('org.role.' + authRole, authRole) : '';
         const statusLabel = tl('org.status.' + (e.status || ''), e.status || '—');
         const statusCls = e.status === 'active' ? 'ok' : (e.status ? 'warn' : '');
+        const chatBindingLabel = e.type === 'human'
+          ? t(e.chatBinding === 'bound' ? 'org.chatBound' : (e.chatBinding === 'unbound' ? 'org.chatUnbound' : 'org.chatBindingUnknown'))
+          : '';
         const skills = Array.isArray(p.skills)
           ? p.skills.filter(Boolean)
           : String(p.skills || '').split(',').map(/** @param {string} s */ s => s.trim()).filter(Boolean);
@@ -3646,7 +3938,7 @@ const employeeTable = members => {
           : '—';
         rows += `<tr class="org-employee-row">`
           + `<td class="cell-person" data-label="${esc(t('col.name'))}"><div class="org-person"><span class="org-person-name">${esc(e.name)}</span><span class="org-person-sub mono">${esc(e.staffId)}</span></div></td>`
-          + `<td class="cell-type" data-label="${esc(t('col.type'))}"><span class="org-cell-main">${esc(typeLabel)}</span>${authLabel ? `<span class="org-cell-sub">${esc(authLabel)}</span>` : ''}</td>`
+          + `<td class="cell-type" data-label="${esc(t('col.type'))}"><span class="org-cell-main">${esc(typeLabel)}</span>${authLabel ? `<span class="org-cell-sub">${esc(authLabel)}</span>` : ''}${chatBindingLabel ? `<span class="org-cell-sub">${esc(chatBindingLabel)}</span>` : ''}</td>`
           + `<td class="mono cell-runtime" data-label="${esc(t('col.runtime'))}">${p.runtimeId ? esc(p.runtimeId) : '—'}</td>`
           + `<td class="cell-skill${skills.length ? '' : ' is-empty'}" data-label="${esc(t('col.skill'))}">${skillsHtml}</td>`
           + `<td class="cell-status" data-label="${esc(t('col.status'))}">${badge(statusLabel, statusCls)}</td>`
@@ -3702,10 +3994,12 @@ const teams = (data.teams || []).filter(/** @param {any} [x] */ x => x.organizat
   async function loadOrg() {
     const el = $('orgBody');
     try {
-      const [o, rtRes, skillRes] = await Promise.all([
+      await refreshChatPrincipal();
+      const [o, rtRes, skillRes, chatEmployees] = await Promise.all([
         api('GET', '/api/v1/org/organizations'),
         api('GET', '/api/v1/apollo/runtimes').catch(() => null),
         api('GET', '/api/v1/org/skill-catalog').catch(() => null),
+        state.chatPrincipal ? principalApi('GET', '/api/v1/chat/employees').catch(() => null) : Promise.resolve(null),
       ]);
       const organizations = o.organizations || [];
       /**
@@ -3724,6 +4018,12 @@ const employees = [];
         ]);
         teams.push(...((tRes && tRes.teams) || []));
         employees.push(...((eRes && eRes.employees) || []));
+      }
+      const chatEmployeeMap = new Map((((chatEmployees && chatEmployees.employees) || [])).map(/** @param {any} employee */ employee => [employee.id, employee]));
+      for (const employee of employees) {
+        if (employee.type !== 'human') continue;
+        const chatEmployee = chatEmployeeMap.get(employee.id);
+        employee.chatBinding = chatEmployee ? (chatEmployee.bindingPrincipalId ? 'bound' : 'unbound') : 'unknown';
       }
       state.orgOrgs = organizations;
       state.orgTeams = teams;
@@ -6718,6 +7018,21 @@ function chatEffectiveRuntime(conversation, employee) {
       || '';
   }
 
+  /** @param {any} conversation */
+  function chatIsHumanConversation(conversation) {
+    return !!(conversation && conversation.kind === 'human_dm');
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {any} [body]
+   * @param {any} [conversation]
+   */
+  function chatConversationApi(method, path, body, conversation) {
+    return chatIsHumanConversation(conversation) ? principalApi(method, path, body) : api(method, path, body);
+  }
+
   /**
    * @param {any} [primaryRuntime]
    * @param {any} [configuredFallback]
@@ -6765,12 +7080,14 @@ function chatStreamStatusText(stream, nowMs) {
     const sel = $('chatRuntimeSel');
     if (!sel) return;
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
+    const human = chatIsHumanConversation(state.chatConversation) || (emp && emp.type === 'human');
     const current = chatEffectiveRuntime(state.chatConversation, emp);
     const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
     sel.innerHTML = (state.chatRuntimes || []).map(/** @param {any} [id] */ id =>
       `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(id)}</option>`
     ).join('');
     sel.disabled = !state.chatConversation || activeSending;
+    sel.hidden = !!human;
   }
 
   /**
@@ -6816,7 +7133,8 @@ function chatEmployeeRunning(employeeId) {
   function chatConversationState(conversation) {
     const employee = chatConversationEmployee(conversation);
     const running = !!(conversation && conversation.activeTurn) || (employee ? chatEmployeeRunning(employee.id) : false);
-    const disabled = !employee || employee.chatEnabled === false || !employee.runtimeAvailable;
+    const human = chatIsHumanConversation(conversation) || (employee && employee.type === 'human');
+    const disabled = !employee || employee.chatEnabled === false || (!human && !employee.runtimeAvailable);
     return { employee, running, disabled };
   }
 
@@ -6841,11 +7159,12 @@ function chatEmployeeRunning(employeeId) {
       return;
     }
     container.innerHTML = visible.map(/** @param {any} employee */ employee => {
-      const disabled = employee.chatEnabled === false || !employee.runtimeAvailable;
+      const disabled = employee.chatEnabled === false || (employee.type !== 'human' && !employee.runtimeAvailable);
       const reason = employee.chatDisabledReason || (employee.runtimeAvailable ? '' : t('chat.runtimeUnavailable'));
       const role = employee.role || t('chat.noRole');
       const team = employee.teamName || employee.teamId || t('chat.noTeam');
-      const runtimeBadge = employee.runtimeId && employee.runtimeId !== employee.name
+      const typeBadge = `<span class="chat-runtime-badge">${esc(t(employee.type === 'human' ? 'chat.human' : 'chat.agent'))}</span>`;
+      const runtimeBadge = employee.type !== 'human' && employee.runtimeId && employee.runtimeId !== employee.name
         ? `<span class="chat-runtime-badge" title="${esc(t('chat.runtime'))}: ${esc(employee.runtimeId)}">${esc(employee.runtimeId)}</span>`
         : '';
       const status = disabled
@@ -6854,7 +7173,7 @@ function chatEmployeeRunning(employeeId) {
       return `<button type="button" class="chat-person" data-pick-employee="${esc(employee.id)}"${disabled ? ' disabled' : ''}>`
         + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(employee.name))}</span>`
         + `<span class="chat-person-main"><span class="chat-person-name">${esc(employee.name)}</span><span class="chat-person-meta">${esc(role)} · ${esc(team)}</span>${status}</span>`
-        + `<span class="chat-person-side">${runtimeBadge}</span></button>`;
+        + `<span class="chat-person-side">${typeBadge}${runtimeBadge}</span></button>`;
     }).join('');
   }
 
@@ -6967,6 +7286,13 @@ const blocks = [];
     const all = state.chatConversations || [];
     const countEl = $('chatConversationCount');
     if (countEl) countEl.textContent = t('chat.conversationCount', { n: all.length });
+    const accountBadge = $('accountChatBadge');
+    if (accountBadge) {
+      const unread = all.reduce((/** @type {number} */ sum, /** @type {any} */ conversation) => sum + (Number(conversation.unreadCount) || 0), 0);
+      accountBadge.hidden = unread <= 0;
+      accountBadge.textContent = unread > 99 ? '99+' : String(unread);
+      accountBadge.setAttribute('aria-label', t('chat.unread', { n: unread }));
+    }
     const list = all.filter(/** @param {any} [conversation] */ conversation => {
       if (!query) return true;
       const employee = chatConversationEmployee(conversation);
@@ -6995,14 +7321,19 @@ const blocks = [];
       const statusHtml = status.running
         ? `<span class="chat-conv-status running"><span class="chat-presence running"></span>${esc(t('chat.running'))}</span>`
         : (status.disabled ? `<span class="chat-conv-status offline"><span class="chat-presence offline"></span>${esc(t('chat.employeeUnavailable'))}</span>` : '');
+      const human = chatIsHumanConversation(conversation);
+      const kindHtml = human ? `<span class="chat-conv-kind">${esc(t('chat.human'))}</span>` : '';
+      const unreadHtml = conversation.unreadCount > 0
+        ? `<span class="chat-conv-unread" aria-label="${esc(t('chat.unread', { n: conversation.unreadCount }))}">${esc(conversation.unreadCount)}</span>`
+        : '';
       return `<div class="chat-conv${active}" data-conv-row="${esc(conversation.id)}">`
         + `<button type="button" class="chat-conv-main" data-conv-id="${esc(conversation.id)}" title="${esc([employeeName, title, preview].join(' · '))}">`
         + `<span class="chat-conv-avatar" aria-hidden="true">${esc(chatEmployeeInitial(employeeName))}</span>`
-        + `<span class="chat-conv-content"><span class="chat-conv-top"><span class="chat-conv-employee">${esc(employeeName)}</span><span class="chat-conv-time">${esc(when)}</span></span>`
+        + `<span class="chat-conv-content"><span class="chat-conv-top"><span class="chat-conv-employee">${esc(employeeName)}</span>${kindHtml}${unreadHtml}<span class="chat-conv-time">${esc(when)}</span></span>`
         + `<span class="chat-conv-title">${esc(title)}</span><span class="chat-conv-preview">${esc(preview)}</span>${statusHtml}</span></button>`
         + `<span class="chat-conv-actions">`
         + `<button type="button" class="chat-conv-act" data-conv-rename="${esc(conversation.id)}" title="${esc(t('chat.rename'))}" aria-label="${esc(t('chat.rename'))}">${esc(t('chat.renameShort'))}</button>`
-        + `<button type="button" class="chat-conv-act danger" data-conv-delete="${esc(conversation.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`
+        + (human ? '' : `<button type="button" class="chat-conv-act danger" data-conv-delete="${esc(conversation.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`)
         + `</span></div>`;
     }).join('');
   }
@@ -7059,7 +7390,7 @@ async function renameChatConversation(conversationId) {
     const next = await chatConversationRenameDialog(chatConversationTitle(conv));
     if (!next) return;
     try {
-      const res = await api('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`, { title: next });
+      const res = await chatConversationApi('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`, { title: next }, conv);
       const updated = res && res.conversation;
       const idx = state.chatConversations.findIndex(/** @param {any} [c] */ c => c.id === conversationId);
       if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...(updated || { title: next }) };
@@ -7119,29 +7450,32 @@ async function deleteChatConversation(conversationId) {
 
   function renderChatWho() {
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
+    const human = chatIsHumanConversation(state.chatConversation) || (emp && emp.type === 'human');
     const runtimeId = chatEffectiveRuntime(state.chatConversation, emp);
     const fallback = chatFallbackFor(runtimeId, state.chatFallbackRuntime);
     const running = emp ? chatEmployeeRunning(emp.id) : false;
-    const disabled = emp ? (emp.chatEnabled === false || !emp.runtimeAvailable) : false;
-    const disabledReason = emp ? (emp.chatDisabledReason || (!emp.runtimeAvailable ? t('chat.runtimeUnavailable') : '')) : '';
+    const disabled = emp ? (emp.chatEnabled === false || (!human && !emp.runtimeAvailable)) : false;
+    const disabledReason = emp ? (emp.chatDisabledReason || (!human && !emp.runtimeAvailable ? t('chat.runtimeUnavailable') : '')) : '';
     $('chatWho').textContent = emp ? emp.name : '—';
     $('chatAvatar').textContent = emp ? chatEmployeeInitial(emp.name) : '—';
     $('chatEmployeeRole').textContent = emp ? (emp.role || t('chat.noRole')) : '';
     $('chatEmployeeTeam').textContent = emp ? (emp.teamName || emp.teamId || t('chat.noTeam')) : '';
     const stateText = $('chatEmployeeStateText');
     if (stateText) {
-      stateText.textContent = running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : '');
+      stateText.textContent = human
+        ? (disabled ? (disabledReason || t('chat.employeeUnavailable')) : t('chat.human'))
+        : (running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : ''));
       stateText.className = 'chat-state-text' + (running ? ' running' : '');
     }
     const actions = document.querySelector('.chat-head-actions');
-    if (actions) actions.hidden = !emp;
+    if (actions) actions.hidden = !emp || !!human;
     const head = document.querySelector('.chat-head');
     if (head) head.hidden = !emp;
-    $('chatRuntime').textContent = emp && runtimeId ? t('chat.runtimeValue', { id: runtimeId }) : '';
-    $('chatFallback').textContent = emp && fallback ? t('chat.fallbackValue', { id: fallback }) : '';
+    $('chatRuntime').textContent = !human && emp && runtimeId ? t('chat.runtimeValue', { id: runtimeId }) : '';
+    $('chatFallback').textContent = !human && emp && fallback ? t('chat.fallbackValue', { id: fallback }) : '';
     const presence = $('chatEmployeeState');
     presence.className = 'chat-presence' + (emp ? (running ? ' running' : (disabled ? ' offline' : ' online')) : '');
-    presence.title = running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : t('chat.offline'));
+    presence.title = human ? t('chat.human') : (running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : t('chat.offline')));
     presence.setAttribute('aria-label', presence.title);
     chatRuntimeOptions();
     const exportBtn = $('chatExport');
@@ -7156,7 +7490,7 @@ async function deleteChatConversation(conversationId) {
       const result = /** @type {{ text: string, headers: Headers }} */ (await apiText(
         'GET',
         `/api/v1/chat/conversations/${encodeURIComponent(id)}/export?format=markdown`,
-        { withHeaders: true },
+        { withHeaders: true, principal: chatIsHumanConversation(state.chatConversation) },
       ));
       let name = 'chat-export.md';
       const disposition = result.headers.get('content-disposition') || '';
@@ -7250,6 +7584,18 @@ function renderChatFailureCard(m, agent) {
    */
 function renderChatMessage(m, failedAgent) {
     if (m.role === 'system' && failedAgent) return renderChatFailureCard(m, failedAgent);
+    const humanConversation = chatIsHumanConversation(state.chatConversation);
+    const ownPrincipalId = state.chatPrincipal && state.chatPrincipal.principal ? state.chatPrincipal.principal.id : null;
+    if (humanConversation && m.role === 'user' && (!m.senderPrincipalId || m.senderPrincipalId !== ownPrincipalId)) {
+      const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === state.chatEmployeeId);
+      const name = employee ? employee.name : t('chat.human');
+      const initial = String(name || 'H').trim().slice(0, 1).toUpperCase() || 'H';
+      const jump = state.chatSearchHighlightId === m.id ? ' jump-target' : '';
+      return `<div class="chat-msg human${jump}" data-chat-msg-id="${esc(m.id)}">`
+        + `<span class="chat-agent-avatar" aria-hidden="true">${esc(initial)}</span>`
+        + `<div class="chat-agent-content"><div class="chat-agent-name">${esc(name)}</div>`
+        + `<div class="chat-agent-body">${formatChatBody(m.content)}</div></div></div>`;
+    }
     const cls = m.role === 'user' ? 'user' : m.role === 'agent' ? 'agent' : 'system';
     let meta = '';
     if (m.role === 'agent') {
@@ -7350,6 +7696,13 @@ function chatSuggestionText(idx) {
         + `<button type="button" class="btn primary" data-chat-new>${esc(t('chat.startConversation'))}</button>`
         + `</div>`;
     }
+    if (chatIsHumanConversation(state.chatConversation) || emp.type === 'human') {
+      const roleLine = [emp.role || t('chat.human'), emp.teamName || emp.teamId || t('chat.noTeam')].filter(Boolean).join(' · ');
+      return `<div class="empty chat-empty-state">`
+        + `<div class="chat-empty-head"><span class="chat-empty-avatar" aria-hidden="true">${esc(chatEmployeeInitial(emp.name))}</span>`
+        + `<div><div class="chat-empty-name">${esc(emp.name)}</div><div class="chat-empty-role">${esc(roleLine)}</div></div></div>`
+        + `<div class="chat-empty-role">${esc(t('chat.humanHint'))}</div></div>`;
+    }
     const skills = Array.isArray(emp.skills)
       ? emp.skills.filter(/** @param {any} [id] */ id => typeof id === 'string' && id.trim() !== '')
       : [];
@@ -7425,8 +7778,10 @@ const msgs = state.chatMessages || [];
     const rail = $('chatUserRail');
     const toggle = $('chatUserNavToggle');
     const scrim = $('chatUserNavScrim');
+    const ownPrincipalId = state.chatPrincipal && state.chatPrincipal.principal ? state.chatPrincipal.principal.id : null;
     const messages = state.chatConversationId
-      ? (state.chatMessages || []).filter(/** @param {any} [m] */ m => m.role === 'user')
+      ? (state.chatMessages || []).filter(/** @param {any} [m] */ m => m.role === 'user'
+        && (!chatIsHumanConversation(state.chatConversation) || !m.senderPrincipalId || m.senderPrincipalId === ownPrincipalId))
       : [];
     if (!rail || !toggle) return;
     if (!messages.length) {
@@ -7735,23 +8090,26 @@ async function newConversationInWorkspace(target, close) {
 
   function renderChatCompose() {
     const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
+    const human = chatIsHumanConversation(state.chatConversation);
     const input = $('chatInput');
     const send = $('chatSend');
     if (input) input.disabled = activeSending || !state.chatConversationId;
     // b1: while a turn runs the same button becomes "stop" - it stays enabled and
     // routes to the cancel endpoint instead of the send path.
     if (send) {
-      send.disabled = !state.chatConversationId;
-      send.textContent = t(activeSending ? 'chat.stop' : 'chat.send');
-      send.setAttribute('data-i18n', activeSending ? 'chat.stop' : 'chat.send');
+      send.disabled = !state.chatConversationId || (human && activeSending);
+      send.textContent = t(human && activeSending ? 'chat.sending' : (activeSending ? 'chat.stop' : 'chat.send'));
+      send.setAttribute('data-i18n', human && activeSending ? 'chat.sending' : (activeSending ? 'chat.stop' : 'chat.send'));
       send.classList.toggle('primary', !activeSending);
-      send.classList.toggle('danger', activeSending);
-      send.setAttribute('data-mode', activeSending ? 'stop' : 'send');
+      send.classList.toggle('danger', !human && activeSending);
+      send.setAttribute('data-mode', !human && activeSending ? 'stop' : 'send');
     }
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
     const status = $('chatStatus');
     if (status) {
-      if (activeSending && emp) {
+      if (activeSending && emp && human) {
+        status.textContent = t('chat.sending');
+      } else if (activeSending && emp) {
         const runtime = chatEffectiveRuntime(state.chatConversation, emp);
         const fallback = chatFallbackFor(runtime, state.chatFallbackRuntime);
         status.textContent = fallback
@@ -7762,21 +8120,32 @@ async function newConversationInWorkspace(target, close) {
         status.textContent = '';
       }
     }
+    const skills = $('chatSkills');
+    if (skills) skills.hidden = !!human;
     chatRuntimeOptions();
     autosizeChatInput();
     if (typeof renderChatWorkspace === 'function') renderChatWorkspace();
   }
 
   async function loadChat() {
-    const [employeeData, conversationData] = await Promise.all([
-      api('GET', '/api/v1/chat/employees'),
-      api('GET', '/api/v1/chat/conversations'),
-    ]);
+    await refreshChatPrincipal();
+    const employeeRequest = state.chatPrincipal
+      ? principalApi('GET', '/api/v1/chat/employees')
+      : api('GET', '/api/v1/chat/employees');
+    const conversationRequests = state.chatPrincipal
+      ? [api('GET', '/api/v1/chat/conversations'), principalApi('GET', '/api/v1/chat/conversations')]
+      : [api('GET', '/api/v1/chat/conversations')];
+    const [employeeData, ...conversationResults] = await Promise.all([employeeRequest, ...conversationRequests]);
     state.chatEmployees = (employeeData && employeeData.employees) || [];
     state.chatRuntimes = (employeeData && employeeData.runtimes) || [];
     state.chatDefaultRuntime = (employeeData && employeeData.defaultRuntime) || '';
     state.chatFallbackRuntime = (employeeData && employeeData.fallbackRuntime) || '';
-    state.chatConversations = (conversationData && conversationData.conversations) || [];
+    const conversationMap = new Map();
+    for (const data of conversationResults) {
+      for (const conversation of ((data && data.conversations) || [])) conversationMap.set(conversation.id, conversation);
+    }
+    state.chatConversations = Array.from(conversationMap.values())
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
     pruneChatPendingSkills();
     renderChatWho();
     renderChatConversations();
@@ -7797,7 +8166,11 @@ async function newConversationInWorkspace(target, close) {
       }
     } else {
       const current = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === state.chatConversationId);
-      if (current) state.chatEmployeeId = current.employeeId;
+      if (current) {
+        state.chatEmployeeId = current.employeeId;
+        state.chatConversation = current;
+        if (chatIsHumanConversation(current)) await loadChatThread();
+      }
       renderChatWho();
       renderChatConversations();
     }
@@ -7807,8 +8180,16 @@ async function newConversationInWorkspace(target, close) {
    * @param {any} [selectId]
    */
 async function refreshChatConversations(selectId) {
-    const data = await api('GET', '/api/v1/chat/conversations');
-    state.chatConversations = (data && data.conversations) || [];
+    const requests = state.chatPrincipal
+      ? [api('GET', '/api/v1/chat/conversations'), principalApi('GET', '/api/v1/chat/conversations')]
+      : [api('GET', '/api/v1/chat/conversations')];
+    const results = await Promise.all(requests);
+    const conversationMap = new Map();
+    for (const data of results) {
+      for (const conversation of ((data && data.conversations) || [])) conversationMap.set(conversation.id, conversation);
+    }
+    state.chatConversations = Array.from(conversationMap.values())
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
     if (selectId) {
       const selected = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === selectId);
       state.chatConversationId = selectId;
@@ -7845,13 +8226,17 @@ function setChatThreadOpen(open) {
    * @param {any} [conversationId]
    */
 async function selectChatConversation(conversationId) {
-    if (!conversationId || conversationId === state.chatConversationId) {
-      if (conversationId) setChatThreadOpen(true);
+    if (!conversationId) return;
+    if (conversationId === state.chatConversationId) {
+      setChatThreadOpen(true);
+      await loadChatThread();
       return;
     }
     stopChatStream();
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
     if (selected) state.chatEmployeeId = selected.employeeId;
+    state.chatConversation = selected || null;
+    state.chatWorkspaceInfo = null;
     try { localStorage.setItem('zeus_chat_last_conversation', conversationId); } catch { /* private mode */ }
     state.chatConversationId = conversationId;
     resetChatSearch();
@@ -7878,7 +8263,9 @@ async function openChatEmployee(employeeId) {
     pruneChatPendingSkills();
     closeChatSkillMenu();
     try {
-      const created = await api('POST', '/api/v1/chat/conversations', { employeeId });
+      const created = emp.type === 'human'
+        ? await principalApi('POST', '/api/v1/chat/conversations', { employeeId })
+        : await api('POST', '/api/v1/chat/conversations', { employeeId });
       const conv = chatConversationSummary(created && created.conversation, emp);
       if (!conv || !conv.id) return;
       state.chatConversationId = conv.id;
@@ -7907,9 +8294,14 @@ async function openChatEmployee(employeeId) {
       return;
     }
     const seq = ++state.chatMessageLoadSeq;
-    const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}?limit=50`);
+    const conversation = (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === id)
+      || (state.chatConversation && state.chatConversation.id === id ? state.chatConversation : null);
+    const data = await chatConversationApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}?limit=50`, undefined, conversation);
     if (seq !== state.chatMessageLoadSeq || state.chatConversationId !== id) return;
-    state.chatConversation = (data && data.conversation) || state.chatConversation;
+    state.chatConversation = {
+      ...(state.chatConversation || {}),
+      ...((data && data.conversation) || {}),
+    };
     state.chatWorkspaceInfo = (data && data.workspace) || null;
     state.chatMessages = (data && data.messages) || [];
     state.chatMessageLoadingOlder = false;
@@ -7923,6 +8315,16 @@ async function openChatEmployee(employeeId) {
     renderChatThread();
     renderChatWho();
     renderChatCompose();
+    const threadVisible = document.body.classList.contains('chat-thread-open') || window.matchMedia('(min-width: 761px)').matches;
+    if (threadVisible && chatIsHumanConversation(state.chatConversation) && state.chatConversation.unreadCount > 0 && state.chatPrincipal) {
+      try {
+        await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/read`, {});
+        state.chatConversation.unreadCount = 0;
+        const summary = (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === id);
+        if (summary) summary.unreadCount = 0;
+        renderChatConversations();
+      } catch { /* read state is retried on the next refresh */ }
+    }
   }
 
   async function loadEarlierChatMessages() {
@@ -7937,7 +8339,7 @@ async function openChatEmployee(employeeId) {
     renderChatThread();
     if (log) log.scrollTop = previousTop;
     try {
-      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&before=${encodeURIComponent(before)}`);
+      const data = await chatConversationApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&before=${encodeURIComponent(before)}`, undefined, state.chatConversation);
       if (seq !== state.chatMessageLoadSeq || state.chatConversationId !== id || state.chatMessageNextBefore !== before) return;
       const older = /** @type {any[]} */ ((data && data.messages) || []);
       // Older rows go into the map first so stable sorting keeps tied timestamps in server order.
@@ -8082,9 +8484,25 @@ async function openChatEmployee(employeeId) {
         if (state.chatSearchFrom) params.set('from', state.chatSearchFrom);
         if (state.chatSearchTo) params.set('to', state.chatSearchTo);
       }
-      const data = state.chatSearchScope === 'current' && !state.chatSearchRole && !state.chatSearchFrom && !state.chatSearchTo
-        ? await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages/search?q=${encodeURIComponent(query)}&limit=20`)
-        : await api('GET', `/api/v1/chat/messages/search?${params.toString()}`);
+      const currentConversation = state.chatConversation
+        || (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === id);
+      let data;
+      if (state.chatSearchScope === 'current' && !state.chatSearchRole && !state.chatSearchFrom && !state.chatSearchTo) {
+        data = await chatConversationApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages/search?q=${encodeURIComponent(query)}&limit=20`, undefined, currentConversation);
+      } else if (state.chatSearchScope === 'all' && state.chatPrincipal) {
+        const results = await Promise.all([
+          api('GET', `/api/v1/chat/messages/search?${params.toString()}`),
+          principalApi('GET', `/api/v1/chat/messages/search?${params.toString()}`),
+        ]);
+        const hits = new Map();
+        for (const result of results) for (const hit of ((result && result.results) || [])) hits.set(hit.id, hit);
+        data = {
+          results: Array.from(hits.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 20),
+          hasMore: results.some(result => !!(result && result.hasMore)),
+        };
+      } else {
+        data = await api('GET', `/api/v1/chat/messages/search?${params.toString()}`);
+      }
       if (seq !== state.chatSearchSeq) return;
       if (state.chatSearchScope === 'current' && state.chatConversationId !== id) return;
       state.chatSearchResults = (data && data.results) || [];
@@ -8115,7 +8533,7 @@ async function openChatEmployee(employeeId) {
     while (!state.chatMessages.some(/** @param {any} [m] */ m => m.id === messageId) && state.chatMessageNextBefore && pages < 20) {
       pages += 1;
       const before = state.chatMessageNextBefore;
-      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&before=${encodeURIComponent(before)}`);
+      const data = await chatConversationApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?limit=50&before=${encodeURIComponent(before)}`, undefined, state.chatConversation);
       if (seq !== state.chatMessageLoadSeq || state.chatConversationId !== id) return;
       const older = /** @type {any[]} */ ((data && data.messages) || []);
       const merged = new Map(older.map(/** @param {any} [m] */ m => [m.id, m]));
@@ -8148,10 +8566,10 @@ async function openChatEmployee(employeeId) {
     if (conversationId !== state.chatConversationId) {
       stopChatStream();
       state.chatMessageLoadSeq += 1;
-      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}?limit=50`);
+      const existing = (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === conversationId);
+      const data = await chatConversationApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}?limit=50`, undefined, existing);
       const conversation = data && data.conversation;
       if (!conversation) return;
-      const existing = (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === conversationId);
       const summary = chatConversationSummary(conversation, existing && existing.employee);
       state.chatEmployeeId = conversation.employeeId;
       state.chatConversationId = conversation.id;
@@ -8473,11 +8891,37 @@ function chatConcurrencyLimitMessage(e) {
     renderChatCompose();
     let res;
     try {
-      res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills, clientRequestId: chatClientRequestId(content) });
+      if (chatIsHumanConversation(state.chatConversation)) {
+        res = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, {
+          content,
+          clientMessageId: chatClientRequestId(content),
+        });
+      } else {
+        res = await api('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, { content, skillIds: skills, clientRequestId: chatClientRequestId(content) });
+      }
     } catch (/** @type {any} */ e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
       toast(chatConcurrencyLimitMessage(e) || t('chat.sendFail', { msg: e.message }), 'bad');
+      return;
+    }
+    if (chatIsHumanConversation(state.chatConversation)) {
+      state.chatDraftRequest = null;
+      if (chatTurnIsCurrent(state, employeeId, conversationId)) {
+        el.value = '';
+        autosizeChatInput();
+        state.chatPendingSkills = [];
+        renderChatChips();
+        const message = res && res.message;
+        if (message && message.id) {
+          const messages = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+          if (!messages.some(/** @param {any} [m] */ m => m.id === message.id)) state.chatMessages = [...messages, message];
+        }
+        clearChatSending(conversationId);
+        renderChatThread();
+        renderChatCompose();
+      }
+      await refreshChatConversations(chatTurnIsCurrent(state, employeeId, conversationId) ? conversationId : undefined);
       return;
     }
     const turn = res && res.turn;

@@ -312,6 +312,20 @@
   .dlg.org-dlg { width: 560px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
   .dlg .org-dlg-body { flex: 1 1 auto; min-height: 0; padding: 10px 16px 4px; overflow-y: auto; color: var(--text); }
   .dlg .dlg-actions { flex: 0 0 auto; }
+  .chat-account-dlg { width: 480px; }
+  .chat-account-body { display: flex; flex-direction: column; gap: 12px; white-space: normal; }
+  .chat-account-status { color: var(--text); font-weight: 650; }
+  .chat-account-heading { margin: 4px 0 0; font-size: 13px; color: var(--text); }
+  .chat-account-form { display: flex; flex-direction: column; gap: 10px; }
+  .chat-account-form label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 12.5px; }
+  .chat-account-form input, .chat-account-bind-form select { width: 100%; min-height: 44px; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+  .chat-account-bind-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .chat-account-bind-form .btn, .chat-account-form .btn, .chat-account-actions .btn { min-height: 44px; }
+  .chat-account-binding { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .chat-account-binding .btn { min-height: 44px; }
+  .chat-account-bootstrap summary { cursor: pointer; color: var(--text-2); }
+  .chat-account-bootstrap[open] { display: flex; flex-direction: column; gap: 10px; }
+  .chat-account-error { color: var(--bad); }
   .org-form { display: flex; flex-direction: column; gap: 10px; }
   .org-form-row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-2); }
   .org-form-row[hidden] { display: none; }
@@ -430,6 +444,8 @@
   .chat-conv-status.running { color: var(--warn); }
   .chat-conv-status.offline { color: var(--text-3); }
   .chat-conv-status .chat-presence { width: 6px; height: 6px; }
+  .chat-conv-kind { flex: none; padding: 0 5px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-3); font: 11px/16px var(--mono); }
+  .chat-conv-unread { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--warn); color: var(--bg); font: 11px/18px var(--mono); text-align: center; }
   .chat-conv-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; padding: 1px; border-radius: 5px; background: var(--panel-2); opacity: 0; pointer-events: none; }
   .chat-conv:hover .chat-conv-actions, .chat-conv:focus-within .chat-conv-actions { opacity: 1; pointer-events: auto; }
   .chat-conv-act { border: 0; background: none; color: var(--text-3); font-size: 12px; line-height: 1.4; padding: 3px 5px; border-radius: 4px; cursor: pointer; }
@@ -515,6 +531,7 @@
   .chat-msg { max-width: 82%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.7; }
   .chat-msg.user { align-self: flex-end; max-width: min(72%, 640px); background: var(--panel-2); border: 1px solid var(--line); }
   .chat-msg.agent { align-self: stretch; width: 100%; max-width: 820px; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 0; border: 0; background: none; }
+  .chat-msg.human { align-self: stretch; width: 100%; max-width: 820px; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 0; border: 0; background: none; }
   .chat-agent-avatar { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--line); background: var(--code-bg); color: var(--accent); font-size: 13px; font-weight: 650; }
   .chat-agent-content { min-width: 0; padding: 10px 14px 8px; border: 1px solid var(--line-soft); border-radius: 12px; background: color-mix(in srgb, var(--panel) 72%, transparent); }
   .chat-agent-name { margin-bottom: 6px; color: var(--text); font-size: 13px; font-weight: 650; }
@@ -932,6 +949,7 @@
     <button class="rail-item" id="btnAccount" type="button" data-i18n-title="nav.account" data-i18n-aria="nav.account" aria-label="账号">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
       <span class="rail-label" data-i18n="nav.account">账号</span>
+      <span class="badge" id="accountChatBadge" hidden></span>
     </button>
     <div class="side-foot">v1.23 · <span data-i18n="app.tagline">对话 · 看板 · 定时任务 · 监控 · 裁决 · 组织 · 审计</span></div>
   </nav>
@@ -967,6 +985,7 @@
       <div class="feature-menu-mobile-actions">
         <button type="button" class="btn" data-menu-action="theme" data-i18n="nav.theme">主题</button>
         <button type="button" class="btn" data-menu-action="lang" data-i18n="nav.language">语言</button>
+        <button type="button" class="btn" data-menu-action="account" data-i18n="nav.account">账号</button>
       </div>
     </div>
   </div>
