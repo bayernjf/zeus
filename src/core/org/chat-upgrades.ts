@@ -11,16 +11,20 @@ import {
   type ChatMessage,
   type ChatUpgrade,
   type ChatUpgradeDecision,
+  type ChatUpgradeExecutionForm,
   type ChatUpgradeKind,
   type ChatUpgradeSourceSnapshot,
 } from './chat-store.js';
 import type { MemoryEvent } from '../../memory/types.js';
+import type { Json } from './types.js';
 
 export const CHAT_UPGRADE_IDEMPOTENCY_MAX_CHARS = 200;
 export const CHAT_UPGRADE_RATIONALE_MAX_CHARS = 2_000;
 export const CHAT_UPGRADE_SOURCE_MAX_MESSAGES = 100;
 export const CHAT_UPGRADE_DECISION_MAX_ITEMS = 20;
 export const CHAT_UPGRADE_DECISION_ITEM_MAX_CHARS = 500;
+export const CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS = 2000;
+export const CHAT_UPGRADE_EXECUTION_TITLE_MAX_CHARS = 200;
 
 export interface ChatUpgradeDecisionActor {
   principalId: string;
@@ -382,5 +386,112 @@ export function chatDecisionMemoryEvent(input: {
     ],
     confidence: 1,
     occurredAt: input.upgrade.createdAt,
+  };
+}
+
+function parseExecutionTextField(
+  record: Record<string, unknown>,
+  fields: string[],
+  label: string,
+  maxChars: number,
+  required: boolean,
+): { ok: true; value: string | undefined } | { ok: false; message: string } {
+  let present: unknown;
+  let usedField: string | undefined;
+  for (const field of fields) {
+    if (record[field] !== undefined && record[field] !== null) {
+      if (present !== undefined && record[field] !== present) {
+        return { ok: false, message: `${fields.join(' / ')} conflict for ${label}` };
+      }
+      present = record[field];
+      usedField = field;
+    }
+  }
+  if (present === undefined) {
+    if (!required) return { ok: true, value: undefined };
+    return { ok: false, message: `${usedField ?? fields[0]} is required for execution confirmation (${label})` };
+  }
+  if (typeof present !== 'string') {
+    return { ok: false, message: `${fields[0]} must be a non-empty string` };
+  }
+  const trimmed = present.trim();
+  if (!trimmed) {
+    if (!required) return { ok: true, value: undefined };
+    return { ok: false, message: `${fields[0]} must be a non-empty string` };
+  }
+  if (trimmed.length > maxChars) {
+    return { ok: false, message: `${fields[0]} must be at most ${maxChars} characters` };
+  }
+  return { ok: true, value: trimmed };
+}
+
+/** CHAT-UP-04: parse the explicit human confirmation form for an execution upgrade. */
+export function parseChatExecutionConfirmation(
+  raw: unknown,
+): { ok: true; value: ChatUpgradeExecutionForm } | { ok: false; message: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, message: 'execution confirmation must be a JSON object' };
+  }
+  const record = raw as Record<string, unknown>;
+  const title = parseExecutionTextField(record, ['title'], 'title', CHAT_UPGRADE_EXECUTION_TITLE_MAX_CHARS, false);
+  if (!title.ok) return title;
+  const goal = parseExecutionTextField(record, ['goal'], 'goal', CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS, true);
+  if (!goal.ok) return goal;
+  const constraints = parseExecutionTextField(record, ['constraints'], 'constraints', CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS, true);
+  if (!constraints.ok) return constraints;
+  const acceptance = parseExecutionTextField(
+    record, ['acceptance', 'acceptanceCriteria'], 'acceptance', CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS, true,
+  );
+  if (!acceptance.ok) return acceptance;
+  const assignee = parseExecutionTextField(
+    record, ['assigneeEmployeeId', 'employeeId'], 'assigneeEmployeeId', 200, true,
+  );
+  if (!assignee.ok) return assignee;
+  return {
+    ok: true,
+    value: {
+      ...(title.value ? { title: title.value } : {}),
+      goal: goal.value!,
+      constraints: constraints.value!,
+      acceptance: acceptance.value!,
+      assigneeEmployeeId: assignee.value!,
+    },
+  };
+}
+
+export function sameChatExecutionForm(a: ChatUpgradeExecutionForm, b: ChatUpgradeExecutionForm): boolean {
+  return (a.title ?? '') === (b.title ?? '')
+    && a.goal === b.goal
+    && a.constraints === b.constraints
+    && a.acceptance === b.acceptance
+    && a.assigneeEmployeeId === b.assigneeEmployeeId;
+}
+
+/**
+ * CHAT-UP-04: build the OrgTask payload. The chat upgrade only records the
+ * human-confirmed form and provenance; task state stays owned by OrgService.
+ */
+export function buildChatExecutionTaskPayload(input: {
+  upgrade: ChatUpgrade;
+  form: ChatUpgradeExecutionForm;
+  conversationTitle: string;
+  actor: ChatUpgradeDecisionActor;
+}): Json {
+  return {
+    source: 'chat_task_group',
+    conversationId: input.upgrade.conversationId,
+    upgradeId: input.upgrade.id,
+    conversationTitle: input.conversationTitle,
+    goal: input.form.goal,
+    constraints: input.form.constraints,
+    acceptance: input.form.acceptance,
+    assigneeEmployeeId: input.form.assigneeEmployeeId,
+    rationale: input.upgrade.rationale,
+    actor: {
+      principalId: input.actor.principalId,
+      employeeId: input.actor.employeeId,
+      username: input.actor.username,
+    },
+    sourceMessageIds: [...input.upgrade.messageIds],
   };
 }

@@ -1365,6 +1365,7 @@ async function main(): Promise<void> {
         meetings: meetingsStore,
         ...(decisionService ? { decisions: decisionService } : {}),
         ...(runtime.memoryStore ? { memory: runtime.memoryStore } : {}),
+        ...(orgService ? { org: orgService } : {}),
         metrics: chatMetrics,
         ...(runtime.auditSink ? { audit: runtime.auditSink } : {}),
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
