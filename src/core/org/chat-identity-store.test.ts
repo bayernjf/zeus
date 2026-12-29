@@ -44,6 +44,16 @@ function exercise(identity: MemoryChatIdentityStore | SqliteChatIdentityStore, s
   expect(identity.markRead(conversation.id, guest.id, 2)?.lastReadSeq).toBe(2);
   expect(identity.unreadCount(conversation.id, guest.id)).toBe(0);
   expect(identity.inboxUnreadCounts(guest.id).size).toBe(0);
+  const agentMember = identity.addMember({ conversationId: conversation.id, employeeId: 'agent-a', role: 'agent', policy: 'mention' });
+  expect(agentMember.principalId).toBeUndefined();
+  expect(identity.getMemberByEmployee(conversation.id, 'agent-a')).toMatchObject({ role: 'agent', policy: 'mention' });
+  expect(identity.updateMember(conversation.id, 'agent-a', { policy: 'manual' })?.policy).toBe('manual');
+  expect(identity.getMember(conversation.id, guest.id)?.employeeId).toBe('human-b');
+  const link = store.addConversationLink({ conversationId: conversation.id, kind: 'board_card', objectId: 'b-1', role: 'primary' });
+  expect(link).toMatchObject({ conversationId: conversation.id, kind: 'board_card', objectId: 'b-1', role: 'primary' });
+  expect(store.listConversationLinks(conversation.id)).toHaveLength(1);
+  expect(store.getPrimaryConversationLink('board_card', 'b-1')?.conversationId).toBe(conversation.id);
+  expect(() => store.addConversationLink({ conversationId: conversation.id, kind: 'board_card', objectId: 'b-1', role: 'primary' })).toThrow();
   identity.deleteConversationData(conversation.id);
   expect(identity.listMembers(conversation.id)).toEqual([]);
 }

@@ -224,6 +224,10 @@ const HTTP_ONLY: Record<string, string> = {
     'G6 (design-observability §5): read-only runtime tool face over MCP JSON-RPC; the calling MCP client is the operator, memory.recall is token-namespace-bound and traces.query is operator-token only, no write tool exists on this face',
   'POST /auth/model-hub/logout':
     'Tier0 统一身份（docs/25-tier0-sso-runtime-2026-12-07）: the board page clears its own session cookie; there is no other operator to log out, so the page itself is the caller',
+  'POST /api/v1/chat/conversations/:id/members':
+    'CHAT-V2 M2 CHAT-TG-01 (PRD F1 / docs/22-collaboration-chat-v2-plan.md): task group member management is a principal-only API; the member management UI lands with CHAT-TG-06',
+  'PATCH /api/v1/chat/conversations/:id/members/:employeeId':
+    'CHAT-V2 M2 CHAT-TG-01 (PRD F1 / docs/22-collaboration-chat-v2-plan.md): task group member role/state/policy updates are a principal-only API; the member management UI lands with CHAT-TG-06',
 };
 
 // Apollo is migrated as an API-first self-use slice (Tier0 apollo→zeus 迁移方案
@@ -444,6 +448,10 @@ const READ_API_ONLY: Record<string, string> = {
   // browser lands here with a code and leaves with a cookie.
   'GET /auth/model-hub/callback':
     'tracked: deferred #统一身份 - the model-hub authorize redirect lands here; the browser is the caller and the answer is a 302, never a body an operator reads',
+  // CHAT-V2 M2 CHAT-TG-01: task group membership read API ships before the
+  // task group UI (CHAT-TG-06); the read becomes web-driven when that lands.
+  'GET /api/v1/chat/conversations/:id/members':
+    'tracked: PRD F1 / CHAT-V2 M2 CHAT-TG-01 - task group membership read API; the task group UI lands with CHAT-TG-06',
 };
 
 // Apollo control-plane reads: the API is the operator face in the self-use

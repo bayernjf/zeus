@@ -11,6 +11,8 @@ import {
   DEFAULT_CONVERSATION_TITLE,
   type ChatStore,
   type ChatTurn,
+  type ChatTaskAnchor,
+  type ChatTaskAnchorKind,
   type Conversation,
   type ConversationSummary,
 } from '../core/org/chat-store.js';
@@ -34,9 +36,11 @@ import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import { exportChatFilename, exportChatMarkdown } from '../core/org/chat-export.js';
 import { contentDisposition } from '../core/org/scheduled-run-export.js';
 import type { Employee, Team } from '../core/org/roster.js';
-import type { ChatIdentityStore } from '../core/org/chat-identity-store.js';
+import type { ChatAgentPolicy, ChatConversationMember, ChatIdentityStore } from '../core/org/chat-identity-store.js';
+import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
 import type { AuditSink } from '../dispatch/dispatcher.js';
 import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
+import type { ChatPrincipalSession } from './chat-auth.js';
 import { auditChat } from './chat-audit.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
@@ -81,6 +85,8 @@ export interface ChatEmployeeView {
 export interface ChatConversationView extends ConversationSummary {
   employee: ChatEmployeeView;
   unreadCount?: number;
+  members?: ChatConversationMember[];
+  anchor?: ChatTaskAnchor;
 }
 
 const DEFAULT_RUNTIME = 'doubao';
@@ -123,7 +129,10 @@ function conversationAccess(deps: ChatDeps, request: FastifyRequest, conversatio
     return (conversation.kind ?? 'agent_dm') === 'agent_dm';
   }
   const session = deps.identity ? chatSessionFromRequest(chatAuthDeps(deps), request) : null;
-  if (session) return !!deps.identity?.getMember(conversation.id, session.principal.id) || conversation.createdByPrincipalId === session.principal.id;
+  if (session) {
+    const member = deps.identity?.getMember(conversation.id, session.principal.id);
+    return member ? member.state === 'active' : conversation.createdByPrincipalId === session.principal.id;
+  }
   return (conversation.kind ?? 'agent_dm') === 'agent_dm';
 }
 
@@ -134,8 +143,10 @@ function readableConversationIds(deps: ChatDeps, request: FastifyRequest): strin
     : null;
   return deps.store.listConversations()
     .filter(conversation => session
-      ? !!deps.identity?.getMember(conversation.id, session.principal.id)
-        || conversation.createdByPrincipalId === session.principal.id
+      ? (() => {
+          const member = deps.identity?.getMember(conversation.id, session.principal.id);
+          return member ? member.state === 'active' : conversation.createdByPrincipalId === session.principal.id;
+        })()
       : (conversation.kind ?? 'agent_dm') === 'agent_dm')
     .map(conversation => conversation.id);
 }
@@ -317,6 +328,8 @@ export interface ChatDeps {
   workspaceAllowedRepos?: (() => readonly string[]) | undefined;
   /** M10c: branch/dirty + active-run warning for a repo-bound conversation. */
   workspaceRepoStatus?: ((repoPath: string) => Promise<ChatRepoStatus>) | undefined;
+  /** Chat V2 M2: resolve a Board Card or Org Task task anchor for task groups. */
+  resolveTaskAnchor?: ((kind: ChatTaskAnchorKind, objectId: string) => ChatTaskAnchor | undefined) | undefined;
 }
 
 /** M9c: active employee skills for the chat input's `/` popup. */
@@ -422,12 +435,245 @@ function chatEmployeeDirectory(deps: ChatDeps, principalId?: string): {
   return { employees, runtimes: [...runtimes], acpRuntimes, defaultRuntime, fallbackRuntime };
 }
 
+const CHAT_AGENT_POLICIES: readonly ChatAgentPolicy[] = ['manual', 'mention', 'reply'];
+
+function parseChatAgentPolicy(value: unknown): ChatAgentPolicy | undefined {
+  return typeof value === 'string' && (CHAT_AGENT_POLICIES as readonly string[]).includes(value)
+    ? value as ChatAgentPolicy
+    : undefined;
+}
+
+function parseTaskAnchorInput(raw: unknown): { ok: true; kind: ChatTaskAnchorKind; objectId: string } | { ok: false; message: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, message: 'anchor must be an object with kind and objectId' };
+  }
+  const record = raw as Record<string, unknown>;
+  const kind = record.kind;
+  const objectId = typeof record.objectId === 'string' ? record.objectId.trim() : '';
+  if ((kind !== 'board_card' && kind !== 'org_task') || !objectId) {
+    return { ok: false, message: 'anchor.kind must be board_card or org_task and anchor.objectId is required' };
+  }
+  return { ok: true, kind, objectId };
+}
+
+function parseTaskGroupParticipants(body: Record<string, unknown>):
+  | { ok: true; entries: Array<{ employeeId: string; policy?: ChatAgentPolicy | undefined }> }
+  | { ok: false; message: string } {
+  const collected = new Map<string, ChatAgentPolicy | undefined>();
+  const add = (employeeIdRaw: unknown, policyRaw: unknown): string | null => {
+    if (typeof employeeIdRaw !== 'string' || !employeeIdRaw.trim()) return 'participant employeeId must be a non-empty string';
+    if (policyRaw !== undefined && policyRaw !== null && policyRaw !== '' && !parseChatAgentPolicy(policyRaw)) {
+      return `invalid agent policy: ${String(policyRaw)}`;
+    }
+    const employeeId = employeeIdRaw.trim();
+    const policy = parseChatAgentPolicy(policyRaw);
+    if (!collected.has(employeeId) || policy !== undefined) collected.set(employeeId, policy);
+    return null;
+  };
+  if (body.participantEmployeeIds !== undefined) {
+    if (!Array.isArray(body.participantEmployeeIds)) return { ok: false, message: 'participantEmployeeIds must be an array' };
+    for (const item of body.participantEmployeeIds) {
+      const error = add(item, undefined);
+      if (error) return { ok: false, message: error };
+    }
+  }
+  if (body.participants !== undefined) {
+    if (!Array.isArray(body.participants)) return { ok: false, message: 'participants must be an array' };
+    for (const item of body.participants) {
+      if (typeof item === 'string') {
+        const error = add(item, undefined);
+        if (error) return { ok: false, message: error };
+      } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        const error = add(record.employeeId, record.policy);
+        if (error) return { ok: false, message: error };
+      } else {
+        return { ok: false, message: 'participants entries must be employee ids or { employeeId, policy }' };
+      }
+    }
+  }
+  const policiesRaw = body.agentPolicies ?? body.participantPolicies;
+  if (policiesRaw !== undefined) {
+    if (!policiesRaw || typeof policiesRaw !== 'object' || Array.isArray(policiesRaw)) {
+      return { ok: false, message: 'agentPolicies must be an object keyed by employeeId' };
+    }
+    for (const [employeeId, policyRaw] of Object.entries(policiesRaw as Record<string, unknown>)) {
+      const error = add(employeeId, policyRaw);
+      if (error) return { ok: false, message: error };
+    }
+  }
+  return {
+    ok: true,
+    entries: [...collected.entries()].map(([employeeId, policy]) => ({
+      employeeId,
+      ...(policy !== undefined ? { policy } : {}),
+    })),
+  };
+}
+
+function taskGroupMembers(deps: ChatDeps, conversationId: string): ChatConversationMember[] {
+  return deps.identity?.listMembers(conversationId) ?? [];
+}
+
+function taskGroupAnchor(deps: ChatDeps, conversationId: string): ChatTaskAnchor | undefined {
+  const link = deps.store.listConversationLinks(conversationId)
+    .find(item => item.role === 'primary' && (item.kind === 'board_card' || item.kind === 'org_task'));
+  if (!link) return undefined;
+  return deps.resolveTaskAnchor?.(link.kind as ChatTaskAnchorKind, link.objectId);
+}
+
+function withTaskGroupDetails<T extends { id: string; kind?: Conversation['kind'] }>(deps: ChatDeps, conversation: T): T & { members?: ChatConversationMember[]; anchor?: ChatTaskAnchor } {
+  if ((conversation.kind ?? 'agent_dm') !== 'task_group') return conversation;
+  const members = taskGroupMembers(deps, conversation.id);
+  const anchor = taskGroupAnchor(deps, conversation.id);
+  return { ...conversation, members, ...(anchor ? { anchor } : {}) };
+}
+
+function requireTaskGroupOwner(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  conversation: Conversation,
+): { session: ChatPrincipalSession; member: ChatConversationMember } | { error: unknown } {
+  if (hasOperatorBearer(request)) {
+    return { error: reply.code(401).send({ code: 'CHAT_AUTH_REQUIRED', message: 'human task groups require a principal session' }) };
+  }
+  const auth = requirePrincipal(deps, request, reply);
+  if (auth.error) return { error: auth.error };
+  const identity = deps.identity!;
+  const member = identity.getMember(conversation.id, auth.session.principal.id);
+  if (!member || member.state !== 'active' || member.role !== 'owner') {
+    return { error: reply.code(403).send({ code: 'CHAT_TASK_GROUP_OWNER_ONLY', message: 'only an active task group owner can manage members' }) };
+  }
+  const binding = identity.listBindings(auth.session.principal.id)
+    .find(item => !item.revokedAt && item.employeeId === member.employeeId && item.organizationId === (conversation.organizationId ?? ''));
+  const employee = deps.employees().find(candidate => candidate.id === member.employeeId);
+  if (!binding || !employee || employee.type !== 'human' || employee.status !== 'active'
+    || employee.organizationId !== conversation.organizationId) {
+    return { error: reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'task group owner binding is no longer active' }) };
+  }
+  return { session: auth.session, member };
+}
+
+function createTaskGroupConversation(deps: ChatDeps, request: FastifyRequest, reply: FastifyReply): unknown {
+  const auth = requirePrincipal(deps, request, reply);
+  if (auth.error) return auth.error;
+  const identity = deps.identity!;
+  const body = bodyOf(request);
+  const organizationId = typeof body.organizationId === 'string' ? body.organizationId.trim() : '';
+  if (!organizationId) return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'organizationId is required' });
+  const anchorInput = parseTaskAnchorInput(body.anchor);
+  if (!anchorInput.ok) return reply.code(400).send({ code: 'CHAT_TASK_ANCHOR_INVALID', message: anchorInput.message });
+  const senderBinding = identity.listBindings(auth.session.principal.id)
+    .find(binding => !binding.revokedAt && binding.organizationId === organizationId);
+  const senderEmployee = senderBinding
+    ? deps.employees().find(candidate => candidate.id === senderBinding.employeeId)
+    : undefined;
+  if (!senderBinding || !senderEmployee || senderEmployee.type !== 'human' || senderEmployee.status !== 'active'
+    || senderEmployee.organizationId !== organizationId) {
+    return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'bind an active human employee in this organization before creating a task group' });
+  }
+  const anchor = deps.resolveTaskAnchor?.(anchorInput.kind, anchorInput.objectId);
+  if (!anchor) {
+    return reply.code(404).send({ code: 'CHAT_TASK_ANCHOR_NOT_FOUND', message: `task anchor not found: ${anchorInput.kind}:${anchorInput.objectId}` });
+  }
+  if (anchor.organizationId !== organizationId) {
+    return reply.code(409).send({ code: 'CHAT_TASK_ANCHOR_ORG_MISMATCH', message: 'task anchor belongs to another organization' });
+  }
+  if (deps.store.getPrimaryConversationLink(anchorInput.kind, anchorInput.objectId)) {
+    return reply.code(409).send({ code: 'CHAT_TASK_ANCHOR_OCCUPIED', message: 'a primary task group already exists for this anchor' });
+  }
+  if (typeof body.title === 'string' && body.title.trim().length > CHAT_TITLE_MAX_CHARS) {
+    return reply.code(400).send({ code: 'CHAT_TITLE_INVALID', message: `title must be at most ${CHAT_TITLE_MAX_CHARS} characters` });
+  }
+  const parsed = parseTaskGroupParticipants(body);
+  if (!parsed.ok) return reply.code(400).send({ code: 'VALIDATION_FAILED', message: parsed.message });
+  const plans: AddChatMemberInput[] = [];
+  const seen = new Set<string>([senderBinding.employeeId]);
+  for (const entry of parsed.entries) {
+    if (seen.has(entry.employeeId)) continue;
+    seen.add(entry.employeeId);
+    const employee = deps.employees().find(candidate => candidate.id === entry.employeeId);
+    if (!employee || employee.organizationId !== organizationId) {
+      return reply.code(400).send({ code: 'CHAT_MEMBER_INVALID', message: `employee is not in this organization: ${entry.employeeId}` });
+    }
+    if (employee.status !== 'active') {
+      return reply.code(409).send({ code: 'CHAT_MEMBER_INACTIVE', message: `employee is not active: ${entry.employeeId}` });
+    }
+    if (employee.type === 'human') {
+      const binding = identity.getBindingForEmployee(employee.id);
+      if (!binding || binding.organizationId !== organizationId
+        || identity.getPrincipal(binding.principalId)?.status !== 'active') {
+        return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: `human participant is not bound to an active principal: ${employee.id}` });
+      }
+      plans.push({ conversationId: '', principalId: binding.principalId, employeeId: employee.id, role: 'participant' });
+    } else {
+      const policy = entry.policy ?? 'mention';
+      if (!parseChatAgentPolicy(policy)) {
+        return reply.code(400).send({ code: 'CHAT_AGENT_POLICY_INVALID', message: `invalid agent policy for ${employee.id}` });
+      }
+      plans.push({ conversationId: '', employeeId: employee.id, role: 'agent', policy });
+    }
+  }
+  if (1 + plans.filter(plan => plan.role === 'participant').length < 1) {
+    return reply.code(400).send({ code: 'CHAT_HUMAN_PARTICIPANT_REQUIRED', message: 'a task group needs at least one active human participant' });
+  }
+  const title = typeof body.title === 'string' && body.title.trim()
+    ? body.title.trim().replace(/\s+/g, ' ')
+    : anchor.title.trim().slice(0, CHAT_TITLE_MAX_CHARS);
+  const created = deps.store.createConversation({
+    employeeId: '',
+    kind: 'task_group',
+    organizationId,
+    runtimeId: '',
+    createdByPrincipalId: auth.session.principal.id,
+    title: title || undefined,
+  });
+  try {
+    identity.addMember({
+      conversationId: created.id,
+      principalId: auth.session.principal.id,
+      employeeId: senderBinding.employeeId,
+      role: 'owner',
+    });
+    for (const plan of plans) identity.addMember({ ...plan, conversationId: created.id });
+    deps.store.addConversationLink({
+      conversationId: created.id,
+      kind: anchorInput.kind,
+      objectId: anchorInput.objectId,
+      role: 'primary',
+    });
+  } catch (error) {
+    identity.deleteConversationData(created.id);
+    deps.store.deleteConversation(created.id);
+    if (error instanceof Error && /primary task group/i.test(error.message)) {
+      return reply.code(409).send({ code: 'CHAT_TASK_ANCHOR_OCCUPIED', message: 'a primary task group already exists for this anchor' });
+    }
+    throw error;
+  }
+  auditChat(deps.audit, 'chat-task-group-created', {
+    actorPrincipalId: auth.session.principal.id,
+    conversationId: created.id,
+    anchorKind: anchorInput.kind,
+    objectId: anchorInput.objectId,
+    employeeId: senderBinding.employeeId,
+  });
+  const members = identity.listMembers(created.id);
+  return reply.code(201).send({
+    conversation: { ...created, members, anchor },
+  });
+}
+
 export function createChatConversationRoute(
   deps: ChatDeps,
   request: FastifyRequest,
   reply: FastifyReply,
 ): unknown {
   const body = bodyOf(request);
+  if (body.kind === 'task_group') return createTaskGroupConversation(deps, request, reply);
+  if (body.kind !== undefined && body.kind !== 'agent_dm' && body.kind !== 'human_dm') {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'kind must be agent_dm, human_dm or task_group' });
+  }
   const employeeId = typeof body.employeeId === 'string' ? body.employeeId.trim() : '';
   if (!employeeId) {
     return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'employeeId is required' });
@@ -540,23 +786,41 @@ export function listChatConversationsRoute(
     ? chatSessionFromRequest(chatAuthDeps(deps), request)
     : null;
   const summaries = deps.store.listConversationSummaries(typeof employeeId === 'string' ? { employeeId } : {})
-    .filter(summary => session
-      ? !!deps.identity?.getMember(summary.id, session.principal.id) || summary.createdByPrincipalId === session.principal.id
-      : (summary.kind ?? 'agent_dm') === 'agent_dm');
+    .filter(summary => {
+      if (!session) return (summary.kind ?? 'agent_dm') === 'agent_dm';
+      const member = deps.identity?.getMember(summary.id, session.principal.id);
+      return member ? member.state === 'active' : summary.createdByPrincipalId === session.principal.id;
+    });
   const employees = new Map(chatEmployeeDirectory(deps, session?.principal.id).employees.map(employee => [employee.id, employee]));
   const unread = session && deps.identity ? deps.identity.inboxUnreadCounts(session.principal.id) : new Map<string, number>();
-  const conversations: ChatConversationView[] = summaries.map(summary => ({
-    ...summary,
-    unreadCount: unread.get(summary.id) ?? 0,
-    employee: employees.get(summary.employeeId) ?? {
-      id: summary.employeeId,
-      name: summary.employeeId,
-      runtimeId: summary.runtimeId,
-      runtimeAvailable: false,
-      chatEnabled: false,
-      type: (summary.kind ?? 'agent_dm') === 'human_dm' ? 'human' : 'agent',
-    },
-  }));
+  const conversations: ChatConversationView[] = summaries.map(summary => {
+    const isTaskGroup = (summary.kind ?? 'agent_dm') === 'task_group';
+    const anchor = isTaskGroup ? taskGroupAnchor(deps, summary.id) : undefined;
+    const employee = employees.get(summary.employeeId) ?? (isTaskGroup
+      ? {
+          id: '',
+          name: summary.title,
+          type: 'human' as const,
+          runtimeId: '',
+          runtimeAvailable: false,
+          chatEnabled: false,
+        }
+      : {
+          id: summary.employeeId,
+          name: summary.employeeId,
+          runtimeId: summary.runtimeId,
+          runtimeAvailable: false,
+          chatEnabled: false,
+          type: (summary.kind ?? 'agent_dm') === 'human_dm' ? 'human' as const : 'agent' as const,
+        });
+    return {
+      ...summary,
+      unreadCount: unread.get(summary.id) ?? 0,
+      employee,
+      ...(isTaskGroup ? { members: taskGroupMembers(deps, summary.id) } : {}),
+      ...(anchor ? { anchor } : {}),
+    };
+  });
   return reply.send({ conversations });
 }
 
@@ -592,6 +856,7 @@ export function getChatConversationRoute(
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
   if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
+  const conversationView = withTaskGroupDetails(deps, conversation);
   const pageQuery = chatMessagePageQuery(request);
   if (pageQuery === null) return invalidChatPage(reply);
   const page = pageQuery.paged
@@ -608,10 +873,10 @@ export function getChatConversationRoute(
   // stays synchronous for unit tests.
   if (workspace.kind === 'repo' && deps.workspaceRepoStatus && conversation.workspaceDir) {
     return deps.workspaceRepoStatus(conversation.workspaceDir)
-      .then(repo => reply.send({ conversation, messages, ...pageMeta, workspace: { ...workspace, repo } }))
-      .catch(() => reply.send({ conversation, messages, ...pageMeta, workspace }));
+      .then(repo => reply.send({ conversation: conversationView, messages, ...pageMeta, workspace: { ...workspace, repo } }))
+      .catch(() => reply.send({ conversation: conversationView, messages, ...pageMeta, workspace }));
   }
-  return reply.send({ conversation, messages, ...pageMeta, workspace });
+  return reply.send({ conversation: conversationView, messages, ...pageMeta, workspace });
 }
 
 export function listChatMessagesRoute(
@@ -899,7 +1164,9 @@ export async function postChatMessageRoute(
   if (!conversation) return notFound(reply, id);
   if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
 
-  if ((conversation.kind ?? 'agent_dm') === 'human_dm') {
+  const conversationKind = conversation.kind ?? 'agent_dm';
+  if (conversationKind === 'human_dm' || conversationKind === 'task_group') {
+    const isTaskGroup = conversationKind === 'task_group';
     const auth = requirePrincipal(deps, request, reply);
     if (auth.error) return auth.error;
     const identity = deps.identity!;
@@ -924,12 +1191,13 @@ export async function postChatMessageRoute(
       return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'sender employee is no longer active in this organization' });
     }
     for (const recipient of identity.listMembers(id)) {
-      if (recipient.principalId === auth.session.principal.id || recipient.state !== 'active') continue;
+      if (recipient.state !== 'active' || !recipient.principalId || recipient.principalId === auth.session.principal.id) continue;
       const binding = identity.getBindingForEmployee(recipient.employeeId);
       const employee = deps.employees().find(candidate => candidate.id === recipient.employeeId);
-      if (!binding || binding.principalId !== recipient.principalId || binding.organizationId !== conversation.organizationId
+      if (employee?.type === 'agent') continue;
+      if (!isTaskGroup && (!binding || binding.principalId !== recipient.principalId || binding.organizationId !== conversation.organizationId
         || !employee || employee.type !== 'human' || employee.status !== 'active'
-        || identity.getPrincipal(recipient.principalId)?.status !== 'active') {
+        || identity.getPrincipal(recipient.principalId)?.status !== 'active')) {
         return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: 'recipient is no longer bound to an active human employee' });
       }
     }
@@ -949,9 +1217,13 @@ export async function postChatMessageRoute(
       messageId: message.id,
     });
     for (const recipient of identity.listMembers(id)) {
-      if (recipient.principalId !== auth.session.principal.id && recipient.state === 'active') {
-        identity.deliverMessage(message.id, recipient.principalId);
-      }
+      if (!recipient.principalId || recipient.principalId === auth.session.principal.id || recipient.state !== 'active') continue;
+      const binding = identity.getBindingForEmployee(recipient.employeeId);
+      const employee = deps.employees().find(candidate => candidate.id === recipient.employeeId);
+      if (!binding || binding.principalId !== recipient.principalId || binding.organizationId !== conversation.organizationId
+        || !employee || employee.type !== 'human' || employee.status !== 'active'
+        || identity.getPrincipal(recipient.principalId)?.status !== 'active') continue;
+      identity.deliverMessage(message.id, recipient.principalId);
     }
     if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
       deps.store.updateConversation(id, { title: content.replace(/\s+/g, ' ').slice(0, 30) });
@@ -1041,7 +1313,8 @@ export function markChatReadRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
-  if ((conversation.kind ?? 'agent_dm') !== 'human_dm') return notFound(reply, id);
+  const kind = conversation.kind ?? 'agent_dm';
+  if (kind !== 'human_dm' && kind !== 'task_group') return notFound(reply, id);
   const auth = requirePrincipal(deps, request, reply);
   if (auth.error) return auth.error;
   const identity = deps.identity!;
@@ -1051,6 +1324,215 @@ export function markChatReadRoute(
   const member = identity.markRead(id, auth.session.principal.id, messages[messages.length - 1]?.seq ?? 0);
   if (member) auditChat(deps.audit, 'chat-human-message-read', { principalId: auth.session.principal.id, conversationId: id });
   return reply.send({ member, unreadCount: identity.unreadCount(id, auth.session.principal.id) });
+}
+
+function taskGroupConversationForAccess(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Conversation | undefined {
+  const id = (request.params as { id: string }).id;
+  const conversation = deps.store.getConversation(id);
+  if (!conversation || (conversation.kind ?? 'agent_dm') !== 'task_group') {
+    notFound(reply, id);
+    return undefined;
+  }
+  if (!conversationAccess(deps, request, conversation)) {
+    notFound(reply, id);
+    return undefined;
+  }
+  return conversation;
+}
+
+/** CHAT-TG-01: list task group members and its primary task anchor. */
+export function listChatTaskGroupMembersRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const session = deps.identity ? chatSessionFromRequest(chatAuthDeps(deps), request) : null;
+  if (!deps.identity || !session) return reply.code(401).send({ code: 'CHAT_AUTH_REQUIRED', message: 'login is required' });
+  const member = deps.identity.getMember(conversation.id, session.principal.id);
+  if (!member || member.state !== 'active') return notFound(reply, conversation.id);
+  const anchor = taskGroupAnchor(deps, conversation.id);
+  return reply.send({
+    members: deps.identity.listMembers(conversation.id),
+    ...(anchor ? { anchor } : {}),
+  });
+}
+
+/** CHAT-TG-01: add a human participant or an agent member (owner only). */
+export function addChatTaskGroupMemberRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const owner = requireTaskGroupOwner(deps, request, reply, conversation);
+  if ('error' in owner) return owner.error;
+  const identity = deps.identity!;
+  const body = bodyOf(request);
+  const employeeId = typeof body.employeeId === 'string' ? body.employeeId.trim() : '';
+  if (!employeeId) return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'employeeId is required' });
+  const employee = deps.employees().find(candidate => candidate.id === employeeId);
+  if (!employee || employee.organizationId !== conversation.organizationId) {
+    return reply.code(400).send({ code: 'CHAT_MEMBER_INVALID', message: `employee is not in this organization: ${employeeId}` });
+  }
+  if (employee.status !== 'active') {
+    return reply.code(409).send({ code: 'CHAT_MEMBER_INACTIVE', message: `employee is not active: ${employeeId}` });
+  }
+  const existing = identity.getMemberByEmployee(conversation.id, employeeId);
+  if (existing && existing.state === 'active') {
+    return reply.code(409).send({ code: 'CHAT_MEMBER_EXISTS', message: `employee is already an active member: ${employeeId}` });
+  }
+  if (employee.type === 'human') {
+    if (body.policy !== undefined) {
+      return reply.code(400).send({ code: 'CHAT_AGENT_POLICY_INVALID', message: 'policy applies only to agent members' });
+    }
+    const binding = identity.getBindingForEmployee(employee.id);
+    if (!binding || binding.organizationId !== conversation.organizationId
+      || identity.getPrincipal(binding.principalId)?.status !== 'active') {
+      return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: `human participant is not bound to an active principal: ${employee.id}` });
+    }
+    const member = identity.addMember({
+      conversationId: conversation.id,
+      principalId: binding.principalId,
+      employeeId: employee.id,
+      role: 'participant',
+    });
+    auditChat(deps.audit, 'chat-task-group-member-added', {
+      actorPrincipalId: owner.session.principal.id,
+      conversationId: conversation.id,
+      employeeId: employee.id,
+      role: 'participant',
+    });
+    return reply.code(201).send({ member });
+  }
+  const policyRaw = body.policy ?? body.agentPolicy;
+  const policy = policyRaw === undefined ? (existing?.policy ?? 'mention') : parseChatAgentPolicy(policyRaw);
+  if (!policy) {
+    return reply.code(400).send({ code: 'CHAT_AGENT_POLICY_INVALID', message: 'policy must be manual, mention or reply' });
+  }
+  const member = identity.addMember({
+    conversationId: conversation.id,
+    employeeId: employee.id,
+    role: 'agent',
+    policy,
+  });
+  auditChat(deps.audit, 'chat-task-group-member-added', {
+    actorPrincipalId: owner.session.principal.id,
+    conversationId: conversation.id,
+    employeeId: employee.id,
+    role: 'agent',
+    policy,
+  });
+  return reply.code(201).send({ member });
+}
+
+/** CHAT-TG-01: update a member's role/state/policy (owner only). */
+export function updateChatTaskGroupMemberRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const owner = requireTaskGroupOwner(deps, request, reply, conversation);
+  if ('error' in owner) return owner.error;
+  const identity = deps.identity!;
+  const { employeeId } = request.params as { id: string; employeeId: string };
+  const target = identity.getMemberByEmployee(conversation.id, employeeId);
+  if (!target) return reply.code(404).send({ code: 'CHAT_MEMBER_NOT_FOUND', message: `member not found: ${employeeId}` });
+  const body = bodyOf(request);
+  const patch: { role?: ChatConversationMember['role']; state?: ChatConversationMember['state']; policy?: ChatAgentPolicy } = {};
+  if (body.role !== undefined) {
+    if (body.role !== 'owner' && body.role !== 'participant' && body.role !== 'agent') {
+      return reply.code(400).send({ code: 'CHAT_MEMBER_ROLE_INVALID', message: 'role must be owner, participant or agent' });
+    }
+    patch.role = body.role;
+  }
+  if (body.state !== undefined) {
+    if (body.state !== 'active' && body.state !== 'left') {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'state must be active or left' });
+    }
+    patch.state = body.state;
+  }
+  if (body.policy !== undefined) {
+    const policy = parseChatAgentPolicy(body.policy);
+    if (!policy) {
+      return reply.code(400).send({ code: 'CHAT_AGENT_POLICY_INVALID', message: 'policy must be manual, mention or reply' });
+    }
+    patch.policy = policy;
+  }
+  if (patch.role === undefined && patch.state === undefined && patch.policy === undefined) {
+    return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'role, state or policy is required' });
+  }
+  const employee = deps.employees().find(candidate => candidate.id === employeeId);
+  const targetIsAgent = employee ? employee.type === 'agent' : target.role === 'agent';
+  const nextRole = patch.role ?? target.role;
+  const nextState = patch.state ?? target.state;
+  if (patch.role !== undefined) {
+    if (targetIsAgent && patch.role !== 'agent') {
+      return reply.code(400).send({ code: 'CHAT_MEMBER_ROLE_INVALID', message: 'agent members must keep the agent role' });
+    }
+    if (!targetIsAgent && patch.role === 'agent') {
+      return reply.code(400).send({ code: 'CHAT_MEMBER_ROLE_INVALID', message: 'human members cannot take the agent role' });
+    }
+  }
+  if (patch.policy !== undefined && !targetIsAgent) {
+    return reply.code(400).send({ code: 'CHAT_AGENT_POLICY_INVALID', message: 'policy applies only to agent members' });
+  }
+  if (nextState === 'active') {
+    if (!employee || employee.organizationId !== conversation.organizationId) {
+      return reply.code(400).send({ code: 'CHAT_MEMBER_INVALID', message: `employee is not in this organization: ${employeeId}` });
+    }
+    if (employee.status !== 'active') {
+      return reply.code(409).send({ code: 'CHAT_MEMBER_INACTIVE', message: `employee is not active: ${employeeId}` });
+    }
+    if (employee.type === 'human') {
+      const binding = identity.getBindingForEmployee(employee.id);
+      if (!binding || binding.organizationId !== conversation.organizationId
+        || identity.getPrincipal(binding.principalId)?.status !== 'active') {
+        return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: `human participant is not bound to an active principal: ${employee.id}` });
+      }
+    }
+  }
+  const activeMembers = identity.listMembers(conversation.id).filter(member => member.state === 'active');
+  const targetIsActiveHuman = target.state === 'active' && target.role !== 'agent';
+  const nextIsActiveHuman = nextState === 'active' && nextRole !== 'agent';
+  if (targetIsActiveHuman && !nextIsActiveHuman && activeMembers.filter(member => member.role !== 'agent').length <= 1) {
+    return reply.code(409).send({ code: 'CHAT_LAST_HUMAN_REQUIRED', message: 'a task group must keep at least one active human member' });
+  }
+  const targetIsActiveOwner = target.state === 'active' && target.role === 'owner';
+  const nextIsActiveOwner = nextState === 'active' && nextRole === 'owner';
+  if (targetIsActiveOwner && !nextIsActiveOwner && activeMembers.filter(member => member.role === 'owner').length <= 1) {
+    return reply.code(409).send({ code: 'CHAT_LAST_OWNER_REQUIRED', message: 'a task group must keep at least one active owner' });
+  }
+  const updated = identity.updateMember(conversation.id, employeeId, patch);
+  if (!updated) return reply.code(404).send({ code: 'CHAT_MEMBER_NOT_FOUND', message: `member not found: ${employeeId}` });
+  const memberChanged = (patch.role !== undefined && patch.role !== target.role)
+    || (patch.state !== undefined && patch.state !== target.state);
+  if (memberChanged) {
+    auditChat(deps.audit, 'chat-task-group-member-updated', {
+      actorPrincipalId: owner.session.principal.id,
+      conversationId: conversation.id,
+      employeeId,
+      role: updated.role,
+      state: updated.state,
+    });
+  }
+  if (patch.policy !== undefined && patch.policy !== target.policy) {
+    auditChat(deps.audit, 'chat-task-group-policy-updated', {
+      actorPrincipalId: owner.session.principal.id,
+      conversationId: conversation.id,
+      employeeId,
+      policy: patch.policy,
+    });
+  }
+  return reply.send({ member: updated });
 }
 
 /**

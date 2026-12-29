@@ -4,8 +4,9 @@ import { unknownText } from '../../util/unknown-text.js';
 
 export type ChatPrincipalKind = 'local_owner' | 'local';
 export type ChatPrincipalStatus = 'active' | 'disabled';
-export type ChatMemberRole = 'owner' | 'participant';
+export type ChatMemberRole = 'owner' | 'participant' | 'agent';
 export type ChatMemberState = 'active' | 'left';
+export type ChatAgentPolicy = 'manual' | 'mention' | 'reply';
 
 export interface ChatPrincipal {
   id: string;
@@ -35,10 +36,11 @@ export interface ChatPrincipalEmployee {
 
 export interface ChatConversationMember {
   conversationId: string;
-  principalId: string;
+  principalId?: string;
   employeeId: string;
   role: ChatMemberRole;
   state: ChatMemberState;
+  policy?: ChatAgentPolicy;
   lastReadSeq: number;
   joinedAt: string;
 }
@@ -71,9 +73,16 @@ export interface BindChatEmployeeInput {
 
 export interface AddChatMemberInput {
   conversationId: string;
-  principalId: string;
+  principalId?: string;
   employeeId: string;
   role?: ChatMemberRole;
+  policy?: ChatAgentPolicy;
+}
+
+export interface UpdateChatMemberInput {
+  role?: ChatMemberRole;
+  state?: ChatMemberState;
+  policy?: ChatAgentPolicy;
 }
 
 export interface ChatIdentityStore {
@@ -90,8 +99,10 @@ export interface ChatIdentityStore {
   listBindings(principalId?: string): ChatPrincipalEmployee[];
   getBindingForEmployee(employeeId: string): ChatPrincipalEmployee | undefined;
   addMember(input: AddChatMemberInput): ChatConversationMember;
+  updateMember(conversationId: string, employeeId: string, patch: UpdateChatMemberInput): ChatConversationMember | undefined;
   listMembers(conversationId: string): ChatConversationMember[];
   getMember(conversationId: string, principalId: string): ChatConversationMember | undefined;
+  getMemberByEmployee(conversationId: string, employeeId: string): ChatConversationMember | undefined;
   markRead(conversationId: string, principalId: string, seq: number, readAt?: string): ChatConversationMember | undefined;
   deliverMessage(messageId: string, principalId: string, deliveredAt?: string): ChatMessageDelivery;
   listDeliveries(principalId: string): ChatMessageDelivery[];
@@ -110,6 +121,7 @@ export class MemoryChatIdentityStore implements ChatIdentityStore {
   private readonly bindings = new Map<string, ChatPrincipalEmployee>();
   private readonly members = new Map<string, ChatConversationMember>();
   private readonly deliveries = new Map<string, ChatMessageDelivery>();
+  private readonly memberPrincipals = new Map<string, string>();
 
   constructor(
     private readonly now: () => Date = () => new Date(),
@@ -182,32 +194,57 @@ export class MemoryChatIdentityStore implements ChatIdentityStore {
   }
 
   addMember(input: AddChatMemberInput): ChatConversationMember {
-    const key = this.memberKey(input.conversationId, input.principalId);
+    const key = this.memberKey(input.conversationId, input.employeeId);
     const existing = this.members.get(key);
     const member: ChatConversationMember = {
       conversationId: input.conversationId,
-      principalId: input.principalId,
+      ...(input.principalId ? { principalId: input.principalId } : {}),
       employeeId: input.employeeId,
       role: input.role ?? 'participant',
       state: 'active',
+      ...(input.policy ? { policy: input.policy } : {}),
       lastReadSeq: existing?.lastReadSeq ?? 0,
       joinedAt: existing?.joinedAt ?? this.now().toISOString(),
     };
     this.members.set(key, member);
+    if (existing?.principalId && existing.principalId !== member.principalId) {
+      this.memberPrincipals.delete(this.principalMemberKey(member.conversationId, existing.principalId));
+    }
+    if (member.principalId) this.memberPrincipals.set(this.principalMemberKey(member.conversationId, member.principalId), key);
     return member;
+  }
+
+  updateMember(conversationId: string, employeeId: string, patch: UpdateChatMemberInput): ChatConversationMember | undefined {
+    const key = this.memberKey(conversationId, employeeId);
+    const existing = this.members.get(key);
+    if (!existing) return undefined;
+    const next: ChatConversationMember = {
+      ...existing,
+      ...(patch.role !== undefined ? { role: patch.role } : {}),
+      ...(patch.state !== undefined ? { state: patch.state } : {}),
+      ...(patch.policy !== undefined ? { policy: patch.policy } : {}),
+    };
+    this.members.set(key, next);
+    if (existing.principalId && !next.principalId) this.memberPrincipals.delete(this.principalMemberKey(conversationId, existing.principalId));
+    if (next.principalId) this.memberPrincipals.set(this.principalMemberKey(conversationId, next.principalId), key);
+    return next;
   }
 
   listMembers(conversationId: string): ChatConversationMember[] {
     return [...this.members.values()].filter(member => member.conversationId === conversationId);
   }
   getMember(conversationId: string, principalId: string): ChatConversationMember | undefined {
-    return this.members.get(this.memberKey(conversationId, principalId));
+    const key = this.memberPrincipals.get(this.principalMemberKey(conversationId, principalId));
+    return key ? this.members.get(key) : undefined;
+  }
+  getMemberByEmployee(conversationId: string, employeeId: string): ChatConversationMember | undefined {
+    return this.members.get(this.memberKey(conversationId, employeeId));
   }
   markRead(conversationId: string, principalId: string, seq: number, readAt = this.now().toISOString()): ChatConversationMember | undefined {
     const existing = this.getMember(conversationId, principalId);
     if (!existing) return undefined;
     const member = { ...existing, lastReadSeq: Math.max(existing.lastReadSeq, seq) };
-    this.members.set(this.memberKey(conversationId, principalId), member);
+    this.members.set(this.memberKey(conversationId, existing.employeeId), member);
     for (const delivery of this.deliveries.values()) {
       if (delivery.principalId === principalId && !delivery.readAt) {
         const messageSeq = this.messageSeq(delivery.messageId);
@@ -246,14 +283,19 @@ export class MemoryChatIdentityStore implements ChatIdentityStore {
     return counts;
   }
   deleteConversationData(conversationId: string): void {
-    for (const [key, member] of this.members) if (member.conversationId === conversationId) this.members.delete(key);
+    for (const [key, member] of this.members) {
+      if (member.conversationId !== conversationId) continue;
+      this.members.delete(key);
+      if (member.principalId) this.memberPrincipals.delete(this.principalMemberKey(conversationId, member.principalId));
+    }
     for (const [key, delivery] of this.deliveries) if (this.messageConversation(delivery.messageId) === conversationId) this.deliveries.delete(key);
   }
 
   private messageSeq(messageId: string): number { return this.messageLookup(messageId)?.seq ?? 0; }
   private messageConversation(messageId: string): string | undefined { return this.messageLookup(messageId)?.conversationId; }
   private bindingKey(principalId: string, employeeId: string): string { return `${principalId}:${employeeId}`; }
-  private memberKey(conversationId: string, principalId: string): string { return `${conversationId}:${principalId}`; }
+  private memberKey(conversationId: string, employeeId: string): string { return `${conversationId}:${employeeId}`; }
+  private principalMemberKey(conversationId: string, principalId: string): string { return `${conversationId}:${principalId}`; }
 }
 
 type Row = Record<string, unknown>;
@@ -294,10 +336,11 @@ function rowToBinding(row: Row): ChatPrincipalEmployee {
 function rowToMember(row: Row): ChatConversationMember {
   return {
     conversationId: unknownText(row.conversation_id),
-    principalId: unknownText(row.principal_id),
+    ...(text(row.principal_id) ? { principalId: unknownText(row.principal_id) } : {}),
     employeeId: unknownText(row.employee_id),
-    role: row.role === 'owner' ? 'owner' : 'participant',
+    role: row.role === 'owner' || row.role === 'agent' ? row.role : 'participant',
     state: row.state === 'left' ? 'left' : 'active',
+    ...(row.policy === 'manual' || row.policy === 'mention' || row.policy === 'reply' ? { policy: row.policy } : {}),
     lastReadSeq: Number(row.last_read_seq ?? 0),
     joinedAt: unknownText(row.joined_at),
   };
@@ -388,19 +431,37 @@ export class SqliteChatIdentityStore implements ChatIdentityStore {
   addMember(input: AddChatMemberInput): ChatConversationMember {
     const at = this.now().toISOString();
     this.db.prepare(`INSERT INTO chat_conversation_members
-      (conversation_id, principal_id, employee_id, role, state, last_read_seq, joined_at)
-      VALUES (?, ?, ?, ?, 'active', 0, ?)
-      ON CONFLICT(conversation_id, principal_id) DO UPDATE SET
-        employee_id = excluded.employee_id, role = excluded.role, state = 'active'`).run(
-      input.conversationId, input.principalId, input.employeeId, input.role ?? 'participant', at,
+      (conversation_id, principal_id, employee_id, role, state, policy, last_read_seq, joined_at)
+      VALUES (?, ?, ?, ?, 'active', ?, 0, ?)
+      ON CONFLICT(conversation_id, employee_id) DO UPDATE SET
+        principal_id = excluded.principal_id, role = excluded.role, state = 'active', policy = excluded.policy`).run(
+      input.conversationId, input.principalId ?? null, input.employeeId, input.role ?? 'participant', input.policy ?? null, at,
     );
-    return this.getMember(input.conversationId, input.principalId)!;
+    return this.getMemberByEmployee(input.conversationId, input.employeeId)!;
+  }
+
+  updateMember(conversationId: string, employeeId: string, patch: UpdateChatMemberInput): ChatConversationMember | undefined {
+    const existing = this.getMemberByEmployee(conversationId, employeeId);
+    if (!existing) return undefined;
+    this.db.prepare(`UPDATE chat_conversation_members
+      SET role = ?, state = ?, policy = ? WHERE conversation_id = ? AND employee_id = ?`).run(
+      patch.role ?? existing.role,
+      patch.state ?? existing.state,
+      patch.policy ?? existing.policy ?? null,
+      conversationId,
+      employeeId,
+    );
+    return this.getMemberByEmployee(conversationId, employeeId);
   }
   listMembers(conversationId: string): ChatConversationMember[] {
     return (this.db.prepare('SELECT * FROM chat_conversation_members WHERE conversation_id = ? ORDER BY joined_at, rowid').all(conversationId) as Row[]).map(rowToMember);
   }
   getMember(conversationId: string, principalId: string): ChatConversationMember | undefined {
     const row = this.db.prepare('SELECT * FROM chat_conversation_members WHERE conversation_id = ? AND principal_id = ?').get(conversationId, principalId) as Row | undefined;
+    return row ? rowToMember(row) : undefined;
+  }
+  getMemberByEmployee(conversationId: string, employeeId: string): ChatConversationMember | undefined {
+    const row = this.db.prepare('SELECT * FROM chat_conversation_members WHERE conversation_id = ? AND employee_id = ?').get(conversationId, employeeId) as Row | undefined;
     return row ? rowToMember(row) : undefined;
   }
   markRead(conversationId: string, principalId: string, seq: number, readAt = this.now().toISOString()): ChatConversationMember | undefined {

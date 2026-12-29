@@ -58,6 +58,7 @@ export const MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH = '0043_scheduled_prom
 export const MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL = '0044_scheduled_prompt_interval';
 export const MIGRATION_0045_SCHEDULED_PROMPT_CRON = '0045_scheduled_prompt_cron';
 export const MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM = '0046_chat_identity_human_dm';
+export const MIGRATION_0047_CHAT_TASK_GROUP = '0047_chat_task_group';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1281,6 +1282,46 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
       db.prepare(`UPDATE messages SET sender_employee_id = (
         SELECT employee_id FROM conversations c WHERE c.id = messages.conversation_id
       ) WHERE role = 'agent' AND sender_employee_id IS NULL`).run();
+    },
+  },
+  {
+    // Chat V2 M2: task groups add agent participants, participation policies,
+    // and a single primary Board/OrgTask anchor per group.
+    id: MIGRATION_0047_CHAT_TASK_GROUP,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_conversation_links (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        object_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, kind, object_id, role)
+      );`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_primary_task_anchor
+        ON chat_conversation_links(kind, object_id) WHERE role = 'primary';`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_conversation_members_0047 (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        principal_id TEXT REFERENCES chat_principals(id),
+        employee_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'active',
+        policy TEXT,
+        last_read_seq INTEGER NOT NULL DEFAULT 0,
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, employee_id)
+      );`);
+      db.exec(`INSERT INTO chat_conversation_members_0047
+        (conversation_id, principal_id, employee_id, role, state, policy, last_read_seq, joined_at)
+        SELECT conversation_id, principal_id, employee_id, role, state, NULL, last_read_seq, joined_at
+        FROM chat_conversation_members`);
+      db.exec('DROP TABLE chat_conversation_members');
+      db.exec('ALTER TABLE chat_conversation_members_0047 RENAME TO chat_conversation_members');
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_member_principal
+        ON chat_conversation_members(conversation_id, principal_id) WHERE principal_id IS NOT NULL`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_members_principal
+        ON chat_conversation_members(principal_id, state)`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_members_employee
+        ON chat_conversation_members(conversation_id, employee_id, state)`);
     },
   },
 ];
