@@ -201,3 +201,78 @@ describe('CHAT-UP-05 task-group upgrade UI markup and contracts', () => {
     expect(evil).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 });
+
+function sandboxForConversationDetail(): Record<string, any> {
+  const sandbox: Record<string, any> = {
+    state: {
+      chatConversationId: '',
+      chatConversation: null,
+      chatConversations: [],
+    },
+    chatConversationApi: () => Promise.resolve(null),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${slice('function chatConversationWithDetail(', 'function chatEmployeeById(')} this.chatConversationWithDetail = chatConversationWithDetail; this.fetchChatConversationDetail = fetchChatConversationDetail;`, sandbox);
+  return sandbox;
+}
+
+describe('CHAT-UP-05 upgrade detail refresh race regression', () => {
+  it('preserves detail upgrades/links when a list summary replaces the current conversation', () => {
+    const sandbox = sandboxForConversationDetail();
+    const detail = {
+      id: 'g1', kind: 'task_group', title: 'old', members: [{ employeeId: 'm1' }],
+      upgrades: [{ id: 'u1', kind: 'meeting', status: 'completed' }],
+      links: [{ kind: 'meeting', objectId: 'mtg-1', role: 'context' }],
+    };
+    const summary = { id: 'g1', kind: 'task_group', title: 'new', unreadCount: 2 };
+    const merged = sandbox.chatConversationWithDetail(summary, detail);
+    expect(merged.title).toBe('new');
+    expect(merged.unreadCount).toBe(2);
+    expect(merged.upgrades).toEqual(detail.upgrades);
+    expect(merged.links).toEqual(detail.links);
+    expect(merged.members).toEqual(detail.members);
+    // A different conversation must not inherit stale detail.
+    const other = sandbox.chatConversationWithDetail({ id: 'g2', kind: 'task_group' }, detail);
+    expect(other.upgrades).toBeUndefined();
+    expect(other.links).toBeUndefined();
+  });
+
+  it('fetches fresh upgrades for an open task-group dialog and ignores stale responses after switching', async () => {
+    const sandbox = sandboxForConversationDetail();
+    sandbox.state.chatConversationId = 'g1';
+    sandbox.state.chatConversation = { id: 'g1', kind: 'task_group', title: 'summary', links: [{ kind: 'board_card', objectId: 'b-1', role: 'primary' }] };
+    sandbox.state.chatConversations = [{ id: 'g1', kind: 'task_group', title: 'summary' }];
+    sandbox.chatConversationApi = () => Promise.resolve({
+      conversation: { id: 'g1', kind: 'task_group', title: 'fresh' },
+      upgrades: [{ id: 'u2', kind: 'decision', status: 'completed' }],
+    });
+    const data = await sandbox.fetchChatConversationDetail('g1');
+    expect(data.upgrades).toHaveLength(1);
+    expect(sandbox.state.chatConversation.title).toBe('fresh');
+    expect(sandbox.state.chatConversation.upgrades).toEqual([{ id: 'u2', kind: 'decision', status: 'completed' }]);
+    expect(sandbox.state.chatConversation.links).toEqual([{ kind: 'board_card', objectId: 'b-1', role: 'primary' }]);
+    expect(sandbox.state.chatConversations[0].upgrades).toHaveLength(1);
+
+    // A response for a conversation the user already left must not overwrite state.
+    let resolveSlow: (value: any) => void = () => {};
+    const slow = new Promise(resolve => { resolveSlow = resolve; });
+    sandbox.chatConversationApi = () => slow;
+    const pending = sandbox.fetchChatConversationDetail('g1');
+    sandbox.state.chatConversationId = 'g2';
+    sandbox.state.chatConversation = { id: 'g2', kind: 'task_group', upgrades: [] };
+    resolveSlow({ conversation: { id: 'g1', kind: 'task_group' }, upgrades: [{ id: 'late' }] });
+    const late = await pending;
+    expect(late).toBeNull();
+    expect(sandbox.state.chatConversation).toEqual({ id: 'g2', kind: 'task_group', upgrades: [] });
+  });
+
+  it('wires the detail refresh into dialog opening and upgrade mutations', () => {
+    const loadChat = slice('async function loadChat()', 'async function refreshChatConversations(');
+    expect(loadChat).toContain('state.chatConversation = chatConversationWithDetail(current, state.chatConversation);');
+    const dialog = slice('async function openChatGroupDialog()', 'async function openChatTaskGroupDialog()');
+    expect(dialog).toContain('fetchChatConversationDetail(conversationId).catch(() => null),');
+    expect(dialog.match(/await fetchChatConversationDetail\(conversationId\);/g)).toHaveLength(3);
+    const searchHit = slice('async function openChatSearchHit(', 'async function newChatConversation()');
+    expect(searchHit).toContain('if (data && Array.isArray(data.upgrades)) summary.upgrades = data.upgrades;');
+  });
+});

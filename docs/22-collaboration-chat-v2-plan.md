@@ -363,6 +363,13 @@
 - **真实 8787 重启（2026-12-29 23:08）**：备份 `~/000mycodes-backups/zeus/zeus-pre-obs01-20261229-230832.sqlite/.env`（integrity ok，53 迁移/9 会话/47 消息）后 `launchctl kickstart -k` 重启（PID 11131 → 44436）；`/healthz` `/` `/supervisor` `/board` `/scheduled` 均 200，`/supervisor` 含 `chatMetrics.upgradeBreakdown`，带令牌 `GET /api/v1/chat/metrics` 返回 `upgrades={enabled:true,total:0,completed:0,failed:0,cancelled:0,requested:0,successRate:null}`；真实库保持 53 迁移/9 会话/47 消息/0 principals/0 links/0 upgrades。
 
 
+### CHAT-UP-05 真实 8787 使用验收（2026-12-30）
+
+- 任务群：`cv_545774be-cd59-4964-8a8d-f5f10ffa925a`「M3 任务群真实使用验收」，锚点 `board_card:b-051`「办公室对话验收卡」；Michael（owner，human）与 doubao（agent，manual）。
+- 真实链路：4 条讨论消息（seq 1–4）→ Meeting 升级 `upg_4dbf1df6-324f-49cb-938a-f7e0c33f06d5` → `mtg-upg-4dbf1df6-324f-49cb-938a-f7e0c33f06d5`（proposing → challenging → converging → decided）→ Decision 升级 `upg_11843da2-a2a6-482d-9aef-aae41d413fbb` → `dec_my8ztv09_1` → Execution 升级 `upg_24e416d9-910e-4f2d-9270-e33047d5754f` → pending 组织任务 `task-my8zv9r4-0wt2p`（assignee doubao，未自动派发）。群信息「结果回链」显示 board_card/meeting/decision/org_task。
+- 体验走查：桌面 1280×960 与手机 390×844 的会话列表、任务群头部、消息流、底部导航与输入区正常；发现并修复升级面板空态竞态（`loadChat()` 列表 summary 不含 `upgrades`，弹层打开依赖已加载状态）。修复后新增 3 例回归测试，真实浏览器手机视口 reload 后立即打开升级面板可直接看到 3 条升级记录。
+- 已知限制：监督台 Meeting 页面为只读视图，Meeting 的 advance/utterance/decision 仍走 bearer API 或 `npm run meeting`；Execution 组织任务创建后为 `pending`，需后续显式派发。
+
 ## 7. M4：通用自由群聊（延后候选）
 
 ### CHAT-GEN-01 重新立项评估

@@ -7367,6 +7367,47 @@ function chatEffectiveRuntime(conversation, employee) {
     return principalConversation ? principalApi(method, path, body) : api(method, path, body);
   }
 
+  /**
+   * Conversation list summaries do not carry task-group detail collections such as
+   * upgrades/links. Keep those from the already-loaded detail when a summary refresh
+   * (loadChat, concurrent polling) replaces state.chatConversation.
+   * @param {any} summary
+   * @param {any} detail
+   */
+  function chatConversationWithDetail(summary, detail) {
+    const next = { ...(summary || {}) };
+    if (!next.id || !detail || detail.id !== next.id) return next;
+    if (!Array.isArray(next.upgrades) && Array.isArray(detail.upgrades)) next.upgrades = detail.upgrades;
+    if (!Array.isArray(next.links) && Array.isArray(detail.links)) next.links = detail.links;
+    if (!Array.isArray(next.members) && Array.isArray(detail.members)) next.members = detail.members;
+    if (!next.anchor && detail.anchor) next.anchor = detail.anchor;
+    return next;
+  }
+
+  /**
+   * Fetch the detail payload for a task-group conversation and merge upgrades/links
+   * into state without touching messages or the message-load sequence guard. Used by
+   * group-info/upgrade dialogs so they never render from a list summary that lacks
+   * upgrade records while a thread refresh is still in flight.
+   * @param {any} conversationId
+   */
+  async function fetchChatConversationDetail(conversationId) {
+    if (!conversationId) return null;
+    const conversation = (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === conversationId)
+      || (state.chatConversation && state.chatConversation.id === conversationId ? state.chatConversation : null);
+    const data = await chatConversationApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}?limit=50`, undefined, conversation);
+    if (!data || state.chatConversationId !== conversationId || !state.chatConversation || state.chatConversation.id !== conversationId) return null;
+    const merged = {
+      ...state.chatConversation,
+      ...((data && data.conversation) || {}),
+      ...(data && Array.isArray(data.upgrades) ? { upgrades: data.upgrades } : {}),
+    };
+    state.chatConversation = merged;
+    const idx = (state.chatConversations || []).findIndex(/** @param {any} [c] */ c => c.id === conversationId);
+    if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...merged };
+    return data;
+  }
+
   /** @param {any} [employeeId] */
   function chatEmployeeById(employeeId) {
     return (state.chatEmployees || []).find(/** @param {any} [employee] */ employee => employee.id === employeeId);
@@ -8759,7 +8800,7 @@ async function newConversationInWorkspace(target, close) {
       const current = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === state.chatConversationId);
       if (current) {
         state.chatEmployeeId = current.employeeId || '';
-        state.chatConversation = current;
+        state.chatConversation = chatConversationWithDetail(current, state.chatConversation);
         if (chatIsPrincipalConversation(current)) await loadChatThread();
       }
       renderChatWho();
@@ -9175,6 +9216,7 @@ async function openChatEmployee(employeeId) {
       const conversation = data && data.conversation;
       if (!conversation) return;
       const summary = chatConversationSummary(conversation, existing && existing.employee);
+      if (data && Array.isArray(data.upgrades)) summary.upgrades = data.upgrades;
       state.chatEmployeeId = conversation.employeeId;
       state.chatConversationId = conversation.id;
       state.chatConversation = summary;
@@ -10384,7 +10426,7 @@ async function retryChatTurn(turnId) {
           if (executionForm && created && created.upgrade && created.upgrade.id) {
             await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(created.upgrade.id)}/confirm`, executionForm);
           }
-          await loadChatThread();
+          await fetchChatConversationDetail(conversationId);
           renderInfo();
           toast(kind === 'execution' ? t('chat.upgrade.confirmed') : t('chat.upgrade.created'), 'ok');
         } catch (/** @type {any} */ e) {
@@ -10417,7 +10459,7 @@ async function retryChatTurn(turnId) {
         upgradeConfirm.disabled = true;
         try {
           await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/confirm`, form);
-          await loadChatThread();
+          await fetchChatConversationDetail(conversationId);
           renderInfo();
           toast(t('chat.upgrade.confirmed'), 'ok');
         } catch (/** @type {any} */ e) {
@@ -10434,7 +10476,7 @@ async function retryChatTurn(turnId) {
         upgradeCancel.disabled = true;
         try {
           await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/cancel`, {});
-          await loadChatThread();
+          await fetchChatConversationDetail(conversationId);
           renderInfo();
           toast(t('chat.upgrade.cancelled'), 'ok');
         } catch (/** @type {any} */ e) {
@@ -10574,13 +10616,19 @@ async function retryChatTurn(turnId) {
       close();
     });
     body.innerHTML = `<div class="chat-group-field">${esc(t('common.loading'))}</div>`;
+    /** @type {any} */
+    let membersData = null;
     try {
-      const data = await principalApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members`);
-      if (!mask.isConnected) return;
-      if (data) applyChatGroupMembers(conversationId, data.members, data.anchor);
+      const [data] = await Promise.all([
+        principalApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members`),
+        fetchChatConversationDetail(conversationId).catch(() => null),
+      ]);
+      membersData = data;
     } catch (/** @type {any} */ e) {
       if (mask.isConnected) toast(t('chat.loadFail', { msg: e.message }), 'bad');
     }
+    if (!mask.isConnected) return;
+    if (membersData) applyChatGroupMembers(conversationId, membersData.members, membersData.anchor);
     renderInfo();
     if (focusUpgrades) {
       const upgradesSection = mask.querySelector('[data-group-section="upgrades"]');
