@@ -136,6 +136,13 @@
 - human 消息落库且仅向 active human principal 成员写 delivery，`clientMessageId` 幂等保持；agent 成员不触发 turn/runtime。0047 迁移支持 0046 成员表无损升级、Agent 成员 `principal_id` 为空、`policy` 与主锚点部分唯一索引。
 - 本轮为代码与隔离测试基线（Memory/SQLite parity），**尚未在真实产品库执行 0047 迁移**；M2 其余任务 CHAT-TG-02–07 待继续。
 
+### CHAT-TG-02 实施基线（2026-12-29）
+
+- 消息新增 `replyToMessageId`：仅在当前会话内解析，目标不存在或跨会话返回 400 `CHAT_REPLY_TARGET_NOT_FOUND`。
+- 任务群 human 消息按确定性语法解析 `@员工名` / `@staffId`：`staffId` 优先、重名返回 `CHAT_MENTION_AMBIGUOUS`、未知返回 `CHAT_MENTION_UNKNOWN`、跨组织返回 `CHAT_MENTION_CROSS_ORG`、非 active 群成员返回 `CHAT_MENTION_TARGET_INVALID`；重复提及按首次出现去重，邮箱 local-part 中的 `@` 不解析。
+- 新增 `chat_message_mentions` 表与迁移 `0048_chat_reply_mentions`（`messages.reply_to_message_id` 列 + mention 表），Memory/SQLite 读写、分页、搜索、trim 与删除清理对齐；无新增路由。
+- 自动化新增 `src/core/org/chat-mentions.test.ts` 与 HTTP Memory/SQLite parity 用例，全量 386 文件 / 4202 项通过；尚未在真实产品库执行 0048 迁移。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点
