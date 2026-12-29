@@ -136,6 +136,8 @@ export interface ChatMessage {
   senderPrincipalId?: string | undefined;
   senderEmployeeId?: string | undefined;
   clientMessageId?: string | undefined;
+  replyToMessageId?: string | undefined;
+  mentionEmployeeIds?: string[] | undefined;
   content: string;
   /** Which runtime actually answered this turn (after a fallback, the backup). */
   runtime?: string | undefined;
@@ -267,6 +269,8 @@ export interface AppendMessageInput {
   senderPrincipalId?: string | undefined;
   senderEmployeeId?: string | undefined;
   clientMessageId?: string | undefined;
+  replyToMessageId?: string | undefined;
+  mentionEmployeeIds?: string[] | undefined;
   content: string;
   runtime?: string | undefined;
   requestedRuntime?: string | undefined;
@@ -502,6 +506,7 @@ export class MemoryChatStore implements ChatStore {
   private readonly conversationOrder = new Map<string, number>();
   private nextConversationOrder = 0;
   private readonly messages = new Map<string, ChatMessage[]>();
+  private readonly messageMentions = new Map<string, string[]>();
   private readonly messageOrder = new Map<string, number>();
   private readonly messageSeqByConversation = new Map<string, number>();
   private nextMessageOrder = 0;
@@ -714,6 +719,10 @@ export class MemoryChatStore implements ChatStore {
         ? { senderEmployeeId: input.senderEmployeeId }
         : (input.role === 'agent' ? { senderEmployeeId: conversation.employeeId } : {})),
       ...(input.clientMessageId !== undefined ? { clientMessageId: input.clientMessageId } : {}),
+      ...(input.replyToMessageId !== undefined ? { replyToMessageId: input.replyToMessageId } : {}),
+      ...(input.mentionEmployeeIds && input.mentionEmployeeIds.length > 0
+        ? { mentionEmployeeIds: [...new Set(input.mentionEmployeeIds)] }
+        : {}),
       content: input.content,
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
@@ -726,6 +735,7 @@ export class MemoryChatStore implements ChatStore {
     };
     const list = this.messages.get(input.conversationId) ?? [];
     list.push(message);
+    if (message.mentionEmployeeIds) this.messageMentions.set(message.id, message.mentionEmployeeIds);
     this.messageOrder.set(message.id, ++this.nextMessageOrder);
     this.messages.set(input.conversationId, list);
     this.trimMessages(input.conversationId);
@@ -956,7 +966,10 @@ export class MemoryChatStore implements ChatStore {
     this.conversations.delete(id);
     this.conversationOrder.delete(id);
     this.messageSeqByConversation.delete(id);
-    for (const message of this.messages.get(id) ?? []) this.messageOrder.delete(message.id);
+    for (const message of this.messages.get(id) ?? []) {
+      this.messageOrder.delete(message.id);
+      this.messageMentions.delete(message.id);
+    }
     this.messages.delete(id);
     for (const [turnId, turn] of this.turns) {
       if (turn.conversationId === id) {
@@ -987,7 +1000,10 @@ export class MemoryChatStore implements ChatStore {
     const list = this.messages.get(conversationId);
     if (!list || list.length <= this.keepMessages) return;
     const dropped = list.length - this.keepMessages;
-    for (const message of list.splice(0, dropped)) this.messageOrder.delete(message.id);
+    for (const message of list.splice(0, dropped)) {
+      this.messageOrder.delete(message.id);
+      this.messageMentions.delete(message.id);
+    }
     this.onTrim?.({ conversationId, kind: 'messages', dropped, keep: this.keepMessages });
   }
 

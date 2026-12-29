@@ -38,6 +38,7 @@ import { contentDisposition } from '../core/org/scheduled-run-export.js';
 import type { Employee, Team } from '../core/org/roster.js';
 import type { ChatAgentPolicy, ChatConversationMember, ChatIdentityStore } from '../core/org/chat-identity-store.js';
 import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
+import { resolveChatMentions } from '../core/org/chat-mentions.js';
 import type { AuditSink } from '../dispatch/dispatcher.js';
 import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
 import type { ChatPrincipalSession } from './chat-auth.js';
@@ -1190,6 +1191,28 @@ export async function postChatMessageRoute(
       || senderEmployee.organizationId !== conversation.organizationId) {
       return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'sender employee is no longer active in this organization' });
     }
+    let replyToMessageId: string | undefined;
+    if (body.replyToMessageId !== undefined && body.replyToMessageId !== null && body.replyToMessageId !== '') {
+      if (typeof body.replyToMessageId !== 'string' || !body.replyToMessageId.trim()) {
+        return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'replyToMessageId must be a non-empty string' });
+      }
+      const replyTarget = deps.store.getMessage(body.replyToMessageId.trim());
+      if (!replyTarget || replyTarget.conversationId !== id) {
+        return reply.code(400).send({ code: 'CHAT_REPLY_TARGET_NOT_FOUND', message: 'reply target message was not found in this conversation' });
+      }
+      replyToMessageId = replyTarget.id;
+    }
+    let mentionEmployeeIds: string[] | undefined;
+    if (isTaskGroup) {
+      const mentions = resolveChatMentions({
+        content,
+        members: identity.listMembers(id),
+        employees: deps.employees(),
+        organizationId: conversation.organizationId ?? '',
+      });
+      if (!mentions.ok) return reply.code(400).send({ code: mentions.code, message: mentions.message });
+      if (mentions.employeeIds.length > 0) mentionEmployeeIds = mentions.employeeIds;
+    }
     for (const recipient of identity.listMembers(id)) {
       if (recipient.state !== 'active' || !recipient.principalId || recipient.principalId === auth.session.principal.id) continue;
       const binding = identity.getBindingForEmployee(recipient.employeeId);
@@ -1208,6 +1231,8 @@ export async function postChatMessageRoute(
       senderPrincipalId: auth.session.principal.id,
       senderEmployeeId: member.employeeId,
       ...(clientMessageId ? { clientMessageId } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+      ...(mentionEmployeeIds ? { mentionEmployeeIds } : {}),
       content,
     });
     auditChat(deps.audit, 'chat-human-message-sent', {
