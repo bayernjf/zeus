@@ -18,6 +18,41 @@ export const CHAT_UPGRADE_IDEMPOTENCY_MAX_CHARS = 200;
 export const CHAT_UPGRADE_RATIONALE_MAX_CHARS = 2_000;
 export const CHAT_UPGRADE_SOURCE_MAX_MESSAGES = 100;
 
+export interface ChatUpgradeMeetingDraft {
+  speakerId: string;
+  kind: 'human' | 'agent';
+  claims: Array<{
+    text: string;
+    evidence: Array<{ kind: 'reference'; ref: string; note: string }>;
+  }>;
+}
+
+/** Deterministic Meeting id derived from the upgrade id so retries reuse it. */
+export function meetingIdForChatUpgrade(upgradeId: string): string {
+  const normalized = upgradeId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  return `mtg-${normalized || 'upgrade'}`.slice(0, 64);
+}
+
+/**
+ * Map frozen chat source messages to Meeting round-1 proposal drafts. The
+ * Meeting protocol remains the only writer of utterances/claims; each claim's
+ * evidence ref points back to the originating chat conversation and message.
+ */
+export function meetingDraftsFromChatUpgrade(upgrade: ChatUpgrade): ChatUpgradeMeetingDraft[] {
+  return upgrade.sourceSnapshot.messages.map(message => ({
+    speakerId: message.senderEmployeeId ?? message.senderPrincipalId ?? `chat-${message.id}`,
+    kind: message.senderKind === 'agent' ? 'agent' : 'human',
+    claims: [{
+      text: message.content,
+      evidence: [{
+        kind: 'reference',
+        ref: `chat:${upgrade.conversationId}:message:${message.id}`,
+        note: `seq ${message.seq}`,
+      }],
+    }],
+  }));
+}
+
 export interface ParsedChatUpgradeRequest {
   kind: ChatUpgradeKind;
   messageIds: string[];

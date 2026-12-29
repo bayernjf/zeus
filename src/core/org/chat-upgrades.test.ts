@@ -5,7 +5,7 @@ import {
   type ChatStore,
   type ChatUpgradeSourceSnapshot,
 } from './chat-store.js';
-import { buildChatUpgradeSourceSnapshot, parseChatUpgradeRequest, sameChatUpgradeRequest } from './chat-upgrades.js';
+import { buildChatUpgradeSourceSnapshot, meetingDraftsFromChatUpgrade, meetingIdForChatUpgrade, parseChatUpgradeRequest, sameChatUpgradeRequest } from './chat-upgrades.js';
 import { openSqlite, migrate } from '../persistence/index.js';
 import { SqliteChatStore } from '../persistence/sqlite-chat-store.js';
 
@@ -117,6 +117,47 @@ describe('CHAT-UP-01 source snapshot and idempotency comparison', () => {
   });
 });
 
+describe('CHAT-UP-02 Meeting materialization helpers', () => {
+  it('derives a deterministic protocol-safe Meeting id from the upgrade id', () => {
+    expect(meetingIdForChatUpgrade('upg_ABC-123')).toBe('mtg-upg-abc-123');
+    expect(meetingIdForChatUpgrade('upg_ABC-123')).toBe(meetingIdForChatUpgrade('upg_ABC-123'));
+    expect(meetingIdForChatUpgrade('upg_ABC-123')).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
+    expect(meetingIdForChatUpgrade('***')).toBe('mtg-upgrade');
+  });
+
+  it('maps frozen source messages to proposals whose evidence points back to chat messages', () => {
+    const upgrade = {
+      id: 'upg-1', conversationId: 'cv-1', kind: 'meeting' as const, actorPrincipalId: 'prn-owner',
+      idempotencyKey: 'key-1', rationale: 'why', messageIds: ['msg-1', 'msg-2'],
+      sourceSnapshot: {
+        version: 1 as const, conversationId: 'cv-1', capturedAt: NOW.toISOString(),
+        messageIds: ['msg-1', 'msg-2'],
+        messages: [
+          {
+            id: 'msg-1', seq: 1, role: 'user' as const, senderKind: 'human' as const,
+            senderPrincipalId: 'prn-owner', senderEmployeeId: 'human-a', content: '问题', createdAt: NOW.toISOString(),
+          },
+          {
+            id: 'msg-2', seq: 2, role: 'agent' as const, senderKind: 'agent' as const,
+            senderEmployeeId: 'agent-1', content: '建议', createdAt: NOW.toISOString(),
+          },
+        ],
+      },
+      status: 'requested' as const, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+    };
+    expect(meetingDraftsFromChatUpgrade(upgrade)).toEqual([
+      {
+        speakerId: 'human-a', kind: 'human',
+        claims: [{ text: '问题', evidence: [{ kind: 'reference', ref: 'chat:cv-1:message:msg-1', note: 'seq 1' }] }],
+      },
+      {
+        speakerId: 'agent-1', kind: 'agent',
+        claims: [{ text: '建议', evidence: [{ kind: 'reference', ref: 'chat:cv-1:message:msg-2', note: 'seq 2' }] }],
+      },
+    ]);
+  });
+});
+
 describe.each(['memory', 'sqlite'] as const)('CHAT-UP-01 upgrade ledger (%s)', (storeKind) => {
   it('persists idempotent upgrade requests per conversation and cascades on delete', () => {
     const db = storeKind === 'sqlite' ? openSqlite(':memory:') : undefined;
@@ -144,6 +185,11 @@ describe.each(['memory', 'sqlite'] as const)('CHAT-UP-01 upgrade ledger (%s)', (
     });
     expect(store.getConversationUpgradeByKey(conversation.id, 'key-1')).toEqual(upgrade);
     expect(store.listConversationUpgrades(conversation.id)).toEqual([upgrade]);
+    const updated = store.updateConversationUpgrade(upgrade.id, { status: 'completed', targetObjectId: 'mtg-1' });
+    expect(updated).toMatchObject({ id: upgrade.id, status: 'completed', targetObjectId: 'mtg-1' });
+    expect(store.getConversationUpgradeByKey(conversation.id, 'key-1')).toMatchObject({
+      status: 'completed', targetObjectId: 'mtg-1',
+    });
     expect(() => store.createConversationUpgrade({
       conversationId: conversation.id,
       kind: 'meeting',

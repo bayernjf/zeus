@@ -12,6 +12,7 @@ import {
   type ChatStore,
   type ChatTurn,
   type ChatMessage,
+  type ChatConversationLink,
   type ChatUpgrade,
   type ChatTaskAnchor,
   type ChatTaskAnchorKind,
@@ -42,7 +43,18 @@ import type { Employee, Team } from '../core/org/roster.js';
 import type { ChatAgentPolicy, ChatConversationMember, ChatIdentityStore } from '../core/org/chat-identity-store.js';
 import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
 import { resolveChatMentions } from '../core/org/chat-mentions.js';
-import { buildChatUpgradeSourceSnapshot, parseChatUpgradeRequest, sameChatUpgradeRequest, type ParsedChatUpgradeRequest } from '../core/org/chat-upgrades.js';
+import {
+  buildChatUpgradeSourceSnapshot,
+  meetingDraftsFromChatUpgrade,
+  meetingIdForChatUpgrade,
+  parseChatUpgradeRequest,
+  sameChatUpgradeRequest,
+  type ParsedChatUpgradeRequest,
+} from '../core/org/chat-upgrades.js';
+import type { MeetingStore } from '../meeting/store.js';
+import type { Meeting } from '../meeting/types.js';
+import { createMeeting } from '../meeting/protocol.js';
+import { convene } from '../meeting/convene.js';
 import { evaluateAgentTriggers, findReplyAgentEmployeeId } from '../core/org/chat-agent-triggers.js';
 import type { AuditSink } from '../dispatch/dispatcher.js';
 import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
@@ -99,6 +111,8 @@ export interface ChatConversationView extends ConversationSummary {
   unreadCount?: number;
   members?: ChatConversationMember[];
   anchor?: ChatTaskAnchor;
+  links?: ChatConversationLink[];
+  upgrades?: ChatUpgrade[];
 }
 
 const DEFAULT_RUNTIME = 'doubao';
@@ -347,6 +361,8 @@ export interface ChatDeps {
   workspaceRepoStatus?: ((repoPath: string) => Promise<ChatRepoStatus>) | undefined;
   /** Chat V2 M2: resolve a Board Card or Org Task task anchor for task groups. */
   resolveTaskAnchor?: ((kind: ChatTaskAnchorKind, objectId: string) => ChatTaskAnchor | undefined) | undefined;
+  /** CHAT-UP-02: existing Meeting store used when a task group upgrades to a Meeting. */
+  meetings?: MeetingStore | undefined;
   /** CHAT-TG-07: bounded in-memory search-latency window for the metrics face. */
   metrics?: ChatLatencyRecorder | undefined;
 }
@@ -545,11 +561,15 @@ function taskGroupAnchor(deps: ChatDeps, conversationId: string): ChatTaskAnchor
   return deps.resolveTaskAnchor?.(link.kind as ChatTaskAnchorKind, link.objectId);
 }
 
-function withTaskGroupDetails<T extends { id: string; kind?: Conversation['kind'] }>(deps: ChatDeps, conversation: T): T & { members?: ChatConversationMember[]; anchor?: ChatTaskAnchor } {
+function withTaskGroupDetails<T extends { id: string; kind?: Conversation['kind'] }>(
+  deps: ChatDeps,
+  conversation: T,
+): T & { members?: ChatConversationMember[]; anchor?: ChatTaskAnchor; links?: ChatConversationLink[] } {
   if ((conversation.kind ?? 'agent_dm') !== 'task_group') return conversation;
   const members = taskGroupMembers(deps, conversation.id);
   const anchor = taskGroupAnchor(deps, conversation.id);
-  return { ...conversation, members, ...(anchor ? { anchor } : {}) };
+  const links = deps.store.listConversationLinks(conversation.id);
+  return { ...conversation, members, links, ...(anchor ? { anchor } : {}) };
 }
 
 function requireTaskGroupOwner(
@@ -941,6 +961,9 @@ export function getChatConversationRoute(
   }
   const messages = page.messages;
   const pageMeta = pageQuery.paged ? { nextBefore: page.nextBefore, hasMore: page.hasMore } : {};
+  const upgradeMeta = (conversation.kind ?? 'agent_dm') === 'task_group'
+    ? { upgrades: deps.store.listConversationUpgrades(id) }
+    : {};
   const workspace = workspaceViewOf(conversation);
   // CHAT-TG-06: task-group UI renders per-agent running/queued state from the
   // durable turn rows instead of guessing from a single conversation flag.
@@ -961,10 +984,10 @@ export function getChatConversationRoute(
   // stays synchronous for unit tests.
   if (workspace.kind === 'repo' && deps.workspaceRepoStatus && conversation.workspaceDir) {
     return deps.workspaceRepoStatus(conversation.workspaceDir)
-      .then(repo => reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, workspace: { ...workspace, repo } }))
-      .catch(() => reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, workspace }));
+      .then(repo => reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, ...upgradeMeta, workspace: { ...workspace, repo } }))
+      .catch(() => reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, ...upgradeMeta, workspace }));
   }
-  return reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, workspace });
+  return reply.send({ conversation: conversationView, messages, ...pageMeta, ...turnMeta, ...upgradeMeta, workspace });
 }
 
 export function listChatMessagesRoute(
@@ -1690,11 +1713,79 @@ export function updateChatTaskGroupMemberRoute(
   return reply.send({ member: updated });
 }
 
-function replyExistingUpgrade(
-  existing: ReturnType<ChatStore['getConversationUpgradeByKey']>,
+async function materializeMeetingUpgrade(
+  deps: ChatDeps,
+  conversation: Conversation,
+  upgrade: ChatUpgrade,
+): Promise<
+  | { ok: true; upgrade: ChatUpgrade; meeting: Meeting }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const meetings = deps.meetings;
+  if (!meetings) {
+    return { ok: false, status: 503, code: 'CHAT_UPGRADE_MEETING_UNAVAILABLE', message: 'meeting store is not assembled' };
+  }
+  try {
+    const meetingId = meetingIdForChatUpgrade(upgrade.id);
+    let meeting: Meeting | undefined;
+    try {
+      meeting = await meetings.load(meetingId);
+    } catch (error) {
+      if (!(error instanceof Error && /ENOENT/.test(error.message))) throw error;
+    }
+    if (!meeting) {
+      const anchorLink = deps.store.listConversationLinks(conversation.id)
+        .find(link => link.role === 'primary' && (link.kind === 'board_card' || link.kind === 'org_task'));
+      const anchor = anchorLink ? deps.resolveTaskAnchor?.(anchorLink.kind as ChatTaskAnchorKind, anchorLink.objectId) : undefined;
+      const title = conversation.title.trim();
+      const topic = title && title !== DEFAULT_CONVERSATION_TITLE ? title : anchor?.title?.trim() || '群聊升级会议';
+      const base = createMeeting({ id: meetingId, topic, createdAt: upgrade.createdAt });
+      const convened = await convene(
+        base,
+        async () => ({ drafts: meetingDraftsFromChatUpgrade(upgrade) }),
+        { kind: 'human' },
+      );
+      meeting = convened.meeting;
+      await meetings.save(meeting);
+    }
+    const hasMeetingLink = () => deps.store.listConversationLinks(conversation.id)
+      .some(link => link.kind === 'meeting' && link.objectId === meeting!.id && link.role === 'context');
+    if (!hasMeetingLink()) {
+      try {
+        deps.store.addConversationLink({
+          conversationId: conversation.id,
+          kind: 'meeting',
+          objectId: meeting.id,
+          role: 'context',
+        });
+      } catch (error) {
+        if (!hasMeetingLink()) throw error;
+      }
+    }
+    const updated = deps.store.updateConversationUpgrade(upgrade.id, {
+      status: 'completed',
+      targetObjectId: meeting.id,
+    });
+    if (!updated) {
+      return { ok: false, status: 500, code: 'CHAT_UPGRADE_FAILED', message: 'failed to record meeting link on upgrade' };
+    }
+    return { ok: true, upgrade: updated, meeting };
+  } catch {
+    deps.store.updateConversationUpgrade(upgrade.id, {
+      status: 'failed',
+      errorCode: 'CHAT_UPGRADE_MEETING_FAILED',
+    });
+    return { ok: false, status: 500, code: 'CHAT_UPGRADE_MEETING_FAILED', message: 'failed to create meeting from chat upgrade' };
+  }
+}
+
+async function replyExistingUpgrade(
+  deps: ChatDeps,
+  conversation: Conversation,
+  existing: ChatUpgrade | undefined,
   request: ParsedChatUpgradeRequest,
   reply: FastifyReply,
-): unknown {
+): Promise<unknown> {
   if (!existing) return reply.code(500).send({ code: 'CHAT_UPGRADE_FAILED', message: 'failed to record upgrade request' });
   if (!sameChatUpgradeRequest(existing, request)) {
     return reply.code(409).send({
@@ -1702,15 +1793,29 @@ function replyExistingUpgrade(
       message: 'idempotencyKey was already used for a different upgrade request',
     });
   }
+  if (existing.kind === 'meeting' && existing.status !== 'completed') {
+    const result = await materializeMeetingUpgrade(deps, conversation, existing);
+    if (!result.ok) return reply.code(result.status).send({ code: result.code, message: result.message });
+    return reply.code(200).send({ upgrade: result.upgrade, duplicate: true, meeting: result.meeting });
+  }
+  if (existing.kind === 'meeting' && existing.status === 'completed' && deps.meetings && existing.targetObjectId) {
+    let meeting: Meeting | undefined;
+    try {
+      meeting = await deps.meetings.load(existing.targetObjectId);
+    } catch {
+      meeting = undefined;
+    }
+    return reply.code(200).send({ upgrade: existing, duplicate: true, ...(meeting ? { meeting } : {}) });
+  }
   return reply.code(200).send({ upgrade: existing, duplicate: true });
 }
 
-/** CHAT-UP-01: record an explicit structured upgrade request with source snapshot. */
-export function createChatUpgradeRoute(
+/** CHAT-UP-01/02: record an explicit structured upgrade; Meeting upgrades materialize the Meeting. */
+export async function createChatUpgradeRoute(
   deps: ChatDeps,
   request: FastifyRequest,
   reply: FastifyReply,
-): unknown {
+): Promise<unknown> {
   const conversation = taskGroupConversationForAccess(deps, request, reply);
   if (!conversation) return reply;
   const owner = requireTaskGroupOwner(deps, request, reply, conversation);
@@ -1722,7 +1827,14 @@ export function createChatUpgradeRoute(
   if (!parsed.ok) return reply.code(400).send({ code: parsed.code, message: parsed.message });
 
   const existing = deps.store.getConversationUpgradeByKey(conversation.id, parsed.value.idempotencyKey);
-  if (existing) return replyExistingUpgrade(existing, parsed.value, reply);
+  if (existing) return replyExistingUpgrade(deps, conversation, existing, parsed.value, reply);
+
+  if (parsed.value.kind === 'meeting' && !deps.meetings) {
+    return reply.code(503).send({
+      code: 'CHAT_UPGRADE_MEETING_UNAVAILABLE',
+      message: 'meeting store is not assembled',
+    });
+  }
 
   const selectedMessages: ChatMessage[] = [];
   for (const messageId of parsed.value.messageIds) {
@@ -1758,7 +1870,7 @@ export function createChatUpgradeRoute(
     });
   } catch {
     const raced = deps.store.getConversationUpgradeByKey(conversation.id, parsed.value.idempotencyKey);
-    if (raced) return replyExistingUpgrade(raced, parsed.value, reply);
+    if (raced) return replyExistingUpgrade(deps, conversation, raced, parsed.value, reply);
     return reply.code(500).send({
       code: 'CHAT_UPGRADE_FAILED',
       message: 'failed to record upgrade request',
@@ -1771,6 +1883,11 @@ export function createChatUpgradeRoute(
     upgradeKind: upgrade.kind,
     sourceMessageIds: upgrade.messageIds,
   });
+  if (upgrade.kind === 'meeting') {
+    const result = await materializeMeetingUpgrade(deps, conversation, upgrade);
+    if (!result.ok) return reply.code(result.status).send({ code: result.code, message: result.message });
+    return reply.code(201).send({ upgrade: result.upgrade, duplicate: false, meeting: result.meeting });
+  }
   return reply.code(201).send({ upgrade, duplicate: false });
 }
 

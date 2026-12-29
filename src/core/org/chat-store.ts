@@ -180,6 +180,12 @@ export interface CreateChatUpgradeInput {
   sourceSnapshot: ChatUpgradeSourceSnapshot;
 }
 
+export interface UpdateChatUpgradePatch {
+  status?: ChatUpgradeStatus | undefined;
+  targetObjectId?: string | undefined;
+  errorCode?: string | undefined;
+}
+
 /** One-line, whitespace-normalized preview; never exposes the full message body. */
 export function conversationMessagePreview(content: string, maxChars = 140): string {
   const normalized = String(content || '').replace(/\s+/g, ' ').trim();
@@ -476,6 +482,7 @@ export interface ChatStore {
   getConversationUpgradeByKey(conversationId: string, idempotencyKey: string): ChatUpgrade | undefined;
   listConversationUpgrades(conversationId: string): ChatUpgrade[];
   createConversationUpgrade(input: CreateChatUpgradeInput): ChatUpgrade;
+  updateConversationUpgrade(id: string, patch: UpdateChatUpgradePatch): ChatUpgrade | undefined;
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
   listMessages(conversationId: string): ChatMessage[];
   listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null;
@@ -713,6 +720,22 @@ export class MemoryChatStore implements ChatStore {
     };
     this.upgrades.set(key, upgrade);
     return upgrade;
+  }
+
+  updateConversationUpgrade(id: string, patch: UpdateChatUpgradePatch): ChatUpgrade | undefined {
+    for (const [key, existing] of this.upgrades) {
+      if (existing.id !== id) continue;
+      const next: ChatUpgrade = {
+        ...existing,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.targetObjectId !== undefined ? { targetObjectId: patch.targetObjectId } : {}),
+        ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode } : {}),
+        updatedAt: this.now().toISOString(),
+      };
+      this.upgrades.set(key, next);
+      return next;
+    }
+    return undefined;
   }
 
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined {

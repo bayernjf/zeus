@@ -13,6 +13,8 @@ export type DraftClaim = { text: string; evidence?: Evidence[] };
 export type ProposalDraft = {
   speakerId: string;
   claims: DraftClaim[];
+  /** Optional per-draft speaker kind; defaults to the convene call's `kind` or agent. */
+  kind?: SpeakerKind;
 };
 
 export type SkippedProposal = { speakerId: string; reason: string };
@@ -81,7 +83,7 @@ export async function convene(
     const utterance: Utterance = {
       id: `u-${utteranceSeq}`,
       speakerId: draft.speakerId,
-      kind: options.kind ?? 'agent',
+      kind: draft.kind ?? options.kind ?? 'agent',
       round: 1,
       stance: 'propose',
       claims,
