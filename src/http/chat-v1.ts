@@ -14,6 +14,7 @@ import {
   type ChatMessage,
   type ChatConversationLink,
   type ChatUpgrade,
+  type ChatUpgradeExecutionForm,
   type ChatTaskAnchor,
   type ChatTaskAnchorKind,
   type Conversation,
@@ -45,15 +46,20 @@ import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
 import { resolveChatMentions } from '../core/org/chat-mentions.js';
 import {
   buildChatDecisionProposal,
+  buildChatExecutionTaskPayload,
   buildChatUpgradeSourceSnapshot,
   chatDecisionMemoryEvent,
   meetingDraftsFromChatUpgrade,
   meetingIdForChatUpgrade,
+  parseChatExecutionConfirmation,
   parseChatUpgradeRequest,
+  sameChatExecutionForm,
   sameChatUpgradeRequest,
   type ChatUpgradeDecisionActor,
   type ParsedChatUpgradeRequest,
 } from '../core/org/chat-upgrades.js';
+import type { OrgService } from '../core/org/org-service.js';
+import type { OrgTask } from '../core/org/types.js';
 import type { DecisionService } from '../core/decision-service/service.js';
 import type { DecisionRecord } from '../core/decision-service/types.js';
 import type { MemoryStore } from '../memory/memory-store.js';
@@ -373,6 +379,8 @@ export interface ChatDeps {
   decisions?: DecisionService | undefined;
   /** CHAT-UP-03: existing MemoryStore used to write back the Decision memory event. */
   memory?: MemoryStore | undefined;
+  /** CHAT-UP-04: existing OrgService used when an execution upgrade is explicitly confirmed. */
+  org?: OrgService | undefined;
   /** CHAT-TG-07: bounded in-memory search-latency window for the metrics face. */
   metrics?: ChatLatencyRecorder | undefined;
 }
@@ -1791,7 +1799,7 @@ async function materializeMeetingUpgrade(
 
 type ChatTaskGroupOwner = { session: ChatPrincipalSession; member: ChatConversationMember };
 
-function resolveDecisionActor(
+function resolveUpgradeActor(
   deps: ChatDeps,
   conversation: Conversation,
   upgrade: ChatUpgrade,
@@ -1833,7 +1841,7 @@ async function materializeDecisionUpgrade(
   }
   let phase: 'decision' | 'memory' = 'decision';
   try {
-    const actor = resolveDecisionActor(deps, conversation, upgrade, owner);
+    const actor = resolveUpgradeActor(deps, conversation, upgrade, owner);
     const conversationTitle = decisionConversationTitle(conversation);
     const proposal = buildChatDecisionProposal({ upgrade, conversationTitle, actor });
     let record = await decisions.createDecision({
@@ -1902,6 +1910,125 @@ async function materializeDecisionUpgrade(
   }
 }
 
+function executionConversationTitle(conversation: Conversation): string {
+  const title = conversation.title.trim();
+  return title && title !== DEFAULT_CONVERSATION_TITLE ? title : '群聊执行任务';
+}
+
+function validateExecutionAssignee(
+  deps: ChatDeps,
+  conversation: Conversation,
+  form: ChatUpgradeExecutionForm,
+): { ok: true } | { ok: false; status: number; code: string; message: string } {
+  if (!conversation.organizationId) {
+    return { ok: false, status: 400, code: 'CHAT_UPGRADE_ORGANIZATION_REQUIRED', message: 'task group has no organization for execution' };
+  }
+  const assignee = deps.employees().find(employee => employee.id === form.assigneeEmployeeId);
+  if (!assignee || assignee.organizationId !== conversation.organizationId) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'CHAT_UPGRADE_EXECUTION_ASSIGNEE_INVALID',
+      message: 'assigneeEmployeeId must reference an employee in the task group organization',
+    };
+  }
+  if (assignee.status !== 'active') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CHAT_UPGRADE_EXECUTION_ASSIGNEE_INACTIVE',
+      message: 'execution assignee is not active',
+    };
+  }
+  return { ok: true };
+}
+
+async function materializeExecutionUpgrade(
+  deps: ChatDeps,
+  conversation: Conversation,
+  upgrade: ChatUpgrade,
+  form: ChatUpgradeExecutionForm,
+  owner: ChatTaskGroupOwner,
+): Promise<
+  | { ok: true; upgrade: ChatUpgrade; task: OrgTask }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const org = deps.org;
+  if (!org || !conversation.organizationId) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'CHAT_UPGRADE_EXECUTION_UNAVAILABLE',
+      message: 'org service is not assembled',
+    };
+  }
+  const actor = resolveUpgradeActor(deps, conversation, upgrade, owner);
+  const conversationTitle = executionConversationTitle(conversation);
+  const title = form.title ?? (conversationTitle === '群聊执行任务' ? form.goal.slice(0, 120) : conversationTitle);
+  let task: OrgTask;
+  try {
+    task = org.createTask({
+      organizationId: conversation.organizationId,
+      title,
+      payload: buildChatExecutionTaskPayload({ upgrade, form, conversationTitle, actor }),
+      employeeId: form.assigneeEmployeeId,
+      idempotencyKey: `chat-upgrade:${upgrade.id}`,
+    });
+  } catch {
+    try {
+      deps.store.updateConversationUpgrade(upgrade.id, {
+        status: 'failed',
+        errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED',
+        execution: form,
+      });
+    } catch { /* best-effort failure marker */ }
+    return {
+      ok: false,
+      status: 500,
+      code: 'CHAT_UPGRADE_EXECUTION_FAILED',
+      message: 'failed to create org task from chat upgrade',
+    };
+  }
+  try {
+    const hasTaskLink = () => deps.store.listConversationLinks(conversation.id)
+      .some(link => link.kind === 'org_task' && link.objectId === task.id && link.role === 'context');
+    if (!hasTaskLink()) {
+      try {
+        deps.store.addConversationLink({
+          conversationId: conversation.id,
+          kind: 'org_task',
+          objectId: task.id,
+          role: 'context',
+        });
+      } catch (error) {
+        if (!hasTaskLink()) throw error;
+      }
+    }
+    const updated = deps.store.updateConversationUpgrade(upgrade.id, {
+      status: 'completed',
+      targetObjectId: task.id,
+      errorCode: null,
+      execution: form,
+    });
+    if (!updated) throw new Error('failed to record org task link on upgrade');
+    return { ok: true, upgrade: updated, task };
+  } catch {
+    try {
+      deps.store.updateConversationUpgrade(upgrade.id, {
+        status: 'failed',
+        errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED',
+        execution: form,
+      });
+    } catch { /* best-effort failure marker */ }
+    return {
+      ok: false,
+      status: 500,
+      code: 'CHAT_UPGRADE_EXECUTION_FAILED',
+      message: 'failed to create org task from chat upgrade',
+    };
+  }
+}
+
 async function replyExistingUpgrade(
   deps: ChatDeps,
   conversation: Conversation,
@@ -1945,6 +2072,15 @@ async function replyExistingUpgrade(
     }
     return reply.code(200).send({ upgrade: existing, duplicate: true, ...(decision ? { decision } : {}) });
   }
+  if (existing.kind === 'execution' && existing.status === 'completed' && deps.org && existing.targetObjectId) {
+    let task: OrgTask | undefined;
+    try {
+      task = deps.org.getTask(existing.targetObjectId);
+    } catch {
+      task = undefined;
+    }
+    return reply.code(200).send({ upgrade: existing, duplicate: true, ...(task ? { task } : {}) });
+  }
   return reply.code(200).send({ upgrade: existing, duplicate: true });
 }
 
@@ -1977,6 +2113,12 @@ export async function createChatUpgradeRoute(
     return reply.code(503).send({
       code: 'CHAT_UPGRADE_DECISION_UNAVAILABLE',
       message: 'decision service or memory store is not assembled',
+    });
+  }
+  if (parsed.value.kind === 'execution' && !deps.org) {
+    return reply.code(503).send({
+      code: 'CHAT_UPGRADE_EXECUTION_UNAVAILABLE',
+      message: 'org service is not assembled',
     });
   }
 
@@ -2039,6 +2181,114 @@ export async function createChatUpgradeRoute(
     return reply.code(201).send({ upgrade: result.upgrade, duplicate: false, decision: result.decision });
   }
   return reply.code(201).send({ upgrade, duplicate: false });
+}
+
+/** CHAT-UP-04: fetch an execution upgrade owned by the current task group. */
+function findTaskGroupUpgrade(
+  deps: ChatDeps,
+  conversation: Conversation,
+  upgradeId: string,
+): ChatUpgrade | undefined {
+  return deps.store.listConversationUpgrades(conversation.id).find(upgrade => upgrade.id === upgradeId);
+}
+
+/** CHAT-UP-04: explicit human confirmation creates one Org Task; no auto-dispatch. */
+export async function confirmChatExecutionUpgradeRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const owner = requireTaskGroupOwner(deps, request, reply, conversation);
+  if ('error' in owner) return owner.error;
+  const upgradeId = (request.params as { upgradeId?: string } | undefined)?.upgradeId ?? '';
+  const upgrade = findTaskGroupUpgrade(deps, conversation, upgradeId);
+  if (!upgrade) {
+    return reply.code(404).send({ code: 'CHAT_UPGRADE_NOT_FOUND', message: `upgrade not found: ${upgradeId}` });
+  }
+  if (upgrade.kind !== 'execution') {
+    return reply.code(409).send({ code: 'CHAT_UPGRADE_NOT_EXECUTION', message: 'upgrade is not an execution upgrade' });
+  }
+  const parsedForm = parseChatExecutionConfirmation(bodyOf(request));
+  if (!parsedForm.ok) {
+    return reply.code(400).send({ code: 'CHAT_UPGRADE_EXECUTION_INVALID', message: parsedForm.message });
+  }
+  const form = parsedForm.value;
+  const assignee = validateExecutionAssignee(deps, conversation, form);
+  if (!assignee.ok) return reply.code(assignee.status).send({ code: assignee.code, message: assignee.message });
+  if (!deps.org) {
+    return reply.code(503).send({ code: 'CHAT_UPGRADE_EXECUTION_UNAVAILABLE', message: 'org service is not assembled' });
+  }
+  if (upgrade.execution && !sameChatExecutionForm(upgrade.execution, form)) {
+    return reply.code(409).send({
+      code: 'CHAT_UPGRADE_EXECUTION_CONFLICT',
+      message: 'execution confirmation differs from the already recorded form',
+    });
+  }
+  if (upgrade.status === 'completed') {
+    let task: OrgTask | undefined;
+    try {
+      task = upgrade.targetObjectId ? deps.org.getTask(upgrade.targetObjectId) : undefined;
+    } catch {
+      task = undefined;
+    }
+    return reply.code(200).send({ upgrade, duplicate: true, ...(task ? { task } : {}) });
+  }
+  if (upgrade.status === 'cancelled') {
+    return reply.code(409).send({ code: 'CHAT_UPGRADE_NOT_CONFIRMABLE', message: 'cancelled execution upgrade cannot be confirmed' });
+  }
+  const result = await materializeExecutionUpgrade(deps, conversation, upgrade, form, owner);
+  if (!result.ok) return reply.code(result.status).send({ code: result.code, message: result.message });
+  auditChat(deps.audit, 'chat-upgrade-execution-confirmed', {
+    actorPrincipalId: owner.session.principal.id,
+    conversationId: conversation.id,
+    upgradeId: upgrade.id,
+    taskId: result.task.id,
+    sourceMessageIds: upgrade.messageIds,
+  });
+  return reply.code(201).send({ upgrade: result.upgrade, duplicate: false, task: result.task });
+}
+
+/** CHAT-UP-04: owner cancels a pending execution request without creating a task. */
+export function cancelChatExecutionUpgradeRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const conversation = taskGroupConversationForAccess(deps, request, reply);
+  if (!conversation) return reply;
+  const owner = requireTaskGroupOwner(deps, request, reply, conversation);
+  if ('error' in owner) return owner.error;
+  const upgradeId = (request.params as { upgradeId?: string }).upgradeId ?? '';
+  const upgrade = findTaskGroupUpgrade(deps, conversation, upgradeId);
+  if (!upgrade) {
+    return reply.code(404).send({ code: 'CHAT_UPGRADE_NOT_FOUND', message: `upgrade not found: ${upgradeId}` });
+  }
+  if (upgrade.kind !== 'execution') {
+    return reply.code(409).send({ code: 'CHAT_UPGRADE_NOT_EXECUTION', message: 'upgrade is not an execution upgrade' });
+  }
+  if (upgrade.status === 'cancelled') {
+    return reply.code(200).send({ upgrade, duplicate: true });
+  }
+  if (upgrade.status === 'completed') {
+    return reply.code(409).send({ code: 'CHAT_UPGRADE_ALREADY_COMPLETED', message: 'completed execution upgrade cannot be cancelled' });
+  }
+  if (upgrade.status !== 'requested') {
+    return reply.code(409).send({
+      code: 'CHAT_UPGRADE_NOT_CANCELLABLE',
+      message: 'only a requested execution upgrade can be cancelled',
+    });
+  }
+  const updated = deps.store.updateConversationUpgrade(upgrade.id, { status: 'cancelled' });
+  if (!updated) return reply.code(500).send({ code: 'CHAT_UPGRADE_FAILED', message: 'failed to cancel upgrade request' });
+  auditChat(deps.audit, 'chat-upgrade-cancelled', {
+    actorPrincipalId: owner.session.principal.id,
+    conversationId: conversation.id,
+    upgradeId: upgrade.id,
+    upgradeKind: upgrade.kind,
+  });
+  return reply.code(200).send({ upgrade: updated, duplicate: false });
 }
 
 /** CHAT-TG-03: explicitly trigger one agent member without sending another message. */

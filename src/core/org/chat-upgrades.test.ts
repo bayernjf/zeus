@@ -7,11 +7,14 @@ import {
 } from './chat-store.js';
 import {
   buildChatDecisionProposal,
+  buildChatExecutionTaskPayload,
   buildChatUpgradeSourceSnapshot,
   chatDecisionMemoryEvent,
   meetingDraftsFromChatUpgrade,
   meetingIdForChatUpgrade,
+  parseChatExecutionConfirmation,
   parseChatUpgradeRequest,
+  sameChatExecutionForm,
   sameChatUpgradeRequest,
 } from './chat-upgrades.js';
 import { openSqlite, migrate } from '../persistence/index.js';
@@ -323,5 +326,141 @@ describe.each(['memory', 'sqlite'] as const)('CHAT-UP-01 upgrade ledger (%s)', (
     expect(store.listConversationUpgrades(conversation.id)).toEqual([]);
     expect(store.listConversationUpgrades(other.id)).toEqual([second]);
     db?.close();
+  });
+});
+describe('CHAT-UP-04 execution confirmation helpers', () => {
+  it('parses and trims the explicit execution confirmation form with optional title and aliases', () => {
+    const parsed = parseChatExecutionConfirmation({
+      title: '  登录页改版  ',
+      goal: '  替换登录页视觉  ',
+      constraints: '  不改后端接口  ',
+      acceptanceCriteria: '  评审通过且可回滚  ',
+      employeeId: '  agent-1  ',
+      extra: 'ignored',
+    });
+    expect(parsed).toEqual({
+      ok: true,
+      value: {
+        title: '登录页改版',
+        goal: '替换登录页视觉',
+        constraints: '不改后端接口',
+        acceptance: '评审通过且可回滚',
+        assigneeEmployeeId: 'agent-1',
+      },
+    });
+    expect(parseChatExecutionConfirmation({
+      goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1',
+    })).toEqual({
+      ok: true,
+      value: { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' },
+    });
+  });
+
+  it('rejects missing, blank, non-string, conflicting and overlong confirmation fields', () => {
+    const valid = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    expect(parseChatExecutionConfirmation(null)).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation([])).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...valid, goal: '  ' })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...valid, constraints: 42 })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...valid, acceptance: undefined })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...valid, assigneeEmployeeId: '' })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...valid, title: 'x'.repeat(201) })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...valid, goal: 'x'.repeat(2001) })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({
+      ...valid, acceptance: '验收A', acceptanceCriteria: '验收B',
+    })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({
+      ...valid, assigneeEmployeeId: 'agent-1', employeeId: 'agent-2',
+    })).toMatchObject({ ok: false });
+  });
+
+  it('compares forms including omitted vs explicit title and builds a provenance-carrying OrgTask payload', () => {
+    const base = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    expect(sameChatExecutionForm(base, { ...base })).toBe(true);
+    expect(sameChatExecutionForm(base, { ...base, title: '标题' })).toBe(false);
+    expect(sameChatExecutionForm({ ...base, title: '标题' }, { ...base, title: '另一标题' })).toBe(false);
+    expect(sameChatExecutionForm({ ...base, title: '标题' }, { ...base })).toBe(false);
+
+    const conversation = new MemoryChatStore(() => NOW).createConversation({
+      employeeId: '', kind: 'task_group', runtimeId: '', title: '登录页改版群', organizationId: 'org-1',
+    });
+    const snapshot: ChatUpgradeSourceSnapshot = {
+      version: 1,
+      conversationId: conversation.id,
+      capturedAt: NOW.toISOString(),
+      messages: [{
+        id: 'msg-1', seq: 1, senderKind: 'human', senderEmployeeId: 'human-a',
+        senderPrincipalId: 'prn-owner', role: 'user',
+        content: '把登录页改版排上日程', createdAt: NOW.toISOString(),
+      }],
+      messageIds: ['msg-1'],
+    };
+    const upgrade = {
+      id: 'upg-1', conversationId: conversation.id, kind: 'execution' as const,
+      actorPrincipalId: 'prn-owner', idempotencyKey: 'exec-1', rationale: '需要排期',
+      messageIds: ['msg-1'], sourceSnapshot: snapshot, createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(), status: 'requested' as const,
+    };
+    const payload = buildChatExecutionTaskPayload({
+      upgrade,
+      form: { ...base, title: '登录页改版' },
+      conversationTitle: '登录页改版群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    });
+    expect(payload).toEqual({
+      source: 'chat_task_group',
+      conversationId: conversation.id,
+      upgradeId: 'upg-1',
+      conversationTitle: '登录页改版群',
+      goal: '目标',
+      constraints: '约束',
+      acceptance: '验收',
+      assigneeEmployeeId: 'agent-1',
+      rationale: '需要排期',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+      sourceMessageIds: ['msg-1'],
+    });
+  });
+
+  it('persists execution form, failed/completed/cancelled status and clears errorCode in both stores', () => {
+    const form = { title: '登录页改版', goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    for (const kind of ['memory', 'sqlite'] as const) {
+      const db = kind === 'sqlite' ? openSqlite(':memory:') : undefined;
+      if (db) migrate(db);
+      const store: ChatStore = kind === 'sqlite' ? new SqliteChatStore(db!, () => NOW) : new MemoryChatStore(() => NOW);
+      const conversation = store.createConversation({
+        employeeId: '', kind: 'task_group', runtimeId: '', title: '执行群', organizationId: 'org-1',
+      });
+      const snapshot: ChatUpgradeSourceSnapshot = {
+        version: 1, conversationId: conversation.id, capturedAt: NOW.toISOString(), messages: [], messageIds: [],
+      };
+      const upgrade = store.createConversationUpgrade({
+        conversationId: conversation.id, kind: 'execution', actorPrincipalId: 'prn-owner',
+        idempotencyKey: 'exec-key', rationale: '排期', messageIds: [], sourceSnapshot: snapshot,
+      });
+      expect(upgrade.execution).toBeUndefined();
+      const failed = store.updateConversationUpgrade(upgrade.id, {
+        status: 'failed', errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED', execution: form,
+      });
+      expect(failed).toMatchObject({ status: 'failed', errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED', execution: form });
+      expect(store.getConversationUpgradeByKey(conversation.id, 'exec-key')).toMatchObject({
+        status: 'failed', errorCode: 'CHAT_UPGRADE_EXECUTION_FAILED', execution: form,
+      });
+      const completed = store.updateConversationUpgrade(upgrade.id, {
+        status: 'completed', targetObjectId: 'task-1', errorCode: null,
+      });
+      expect(completed).toMatchObject({ status: 'completed', targetObjectId: 'task-1', execution: form });
+      expect(completed?.errorCode).toBeUndefined();
+      expect(store.getConversationUpgradeByKey(conversation.id, 'exec-key')).toMatchObject({
+        status: 'completed', targetObjectId: 'task-1', execution: form,
+      });
+      const second = store.createConversationUpgrade({
+        conversationId: conversation.id, kind: 'execution', actorPrincipalId: 'prn-owner',
+        idempotencyKey: 'exec-key-2', rationale: '取消', messageIds: [], sourceSnapshot: snapshot,
+      });
+      expect(store.updateConversationUpgrade(second.id, { status: 'cancelled' })).toMatchObject({ status: 'cancelled' });
+      expect(store.getConversationUpgradeByKey(conversation.id, 'exec-key-2')).toMatchObject({ status: 'cancelled' });
+      db?.close();
+    }
   });
 });

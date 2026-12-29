@@ -130,7 +130,7 @@ export interface ChatConversationLink {
 /** CHAT-UP-01: structured upgrades a task group can request explicitly. */
 export const CHAT_UPGRADE_KINDS = ['meeting', 'decision', 'execution'] as const;
 export type ChatUpgradeKind = (typeof CHAT_UPGRADE_KINDS)[number];
-export type ChatUpgradeStatus = 'requested' | 'completed' | 'failed';
+export type ChatUpgradeStatus = 'requested' | 'completed' | 'failed' | 'cancelled';
 
 export interface ChatUpgradeSourceMessage {
   id: string;
@@ -148,6 +148,15 @@ export interface ChatUpgradeSourceMessage {
 export interface ChatUpgradeDecision {
   chosen: string[];
   rejected: string[];
+}
+
+/** CHAT-UP-04: explicit human confirmation form for an execution upgrade. */
+export interface ChatUpgradeExecutionForm {
+  title?: string;
+  goal: string;
+  constraints: string;
+  acceptance: string;
+  assigneeEmployeeId: string;
 }
 
 export interface ChatUpgradeSourceSnapshot {
@@ -170,6 +179,8 @@ export interface ChatUpgrade {
   sourceSnapshot: ChatUpgradeSourceSnapshot;
   /** CHAT-UP-03: explicit human choice payload for kind=decision. */
   decision?: ChatUpgradeDecision | undefined;
+  /** CHAT-UP-04: explicit human confirmation form persisted on confirm. */
+  execution?: ChatUpgradeExecutionForm | undefined;
   status: ChatUpgradeStatus;
   targetObjectId?: string | undefined;
   errorCode?: string | undefined;
@@ -186,12 +197,14 @@ export interface CreateChatUpgradeInput {
   messageIds: string[];
   sourceSnapshot: ChatUpgradeSourceSnapshot;
   decision?: ChatUpgradeDecision | undefined;
+  execution?: ChatUpgradeExecutionForm | undefined;
 }
 
 export interface UpdateChatUpgradePatch {
   status?: ChatUpgradeStatus | undefined;
   targetObjectId?: string | undefined;
-  errorCode?: string | undefined;
+  errorCode?: string | null | undefined;
+  execution?: ChatUpgradeExecutionForm | undefined;
 }
 
 /** One-line, whitespace-normalized preview; never exposes the full message body. */
@@ -725,6 +738,17 @@ export class MemoryChatStore implements ChatStore {
       ...(input.decision
         ? { decision: { chosen: [...input.decision.chosen], rejected: [...input.decision.rejected] } }
         : {}),
+      ...(input.execution
+        ? {
+            execution: {
+              ...(input.execution.title ? { title: input.execution.title } : {}),
+              goal: input.execution.goal,
+              constraints: input.execution.constraints,
+              acceptance: input.execution.acceptance,
+              assigneeEmployeeId: input.execution.assigneeEmployeeId,
+            },
+          }
+        : {}),
       status: 'requested',
       createdAt: at,
       updatedAt: at,
@@ -740,7 +764,18 @@ export class MemoryChatStore implements ChatStore {
         ...existing,
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.targetObjectId !== undefined ? { targetObjectId: patch.targetObjectId } : {}),
-        ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode } : {}),
+        ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode ?? undefined } : {}),
+        ...(patch.execution !== undefined
+          ? {
+              execution: {
+                ...(patch.execution.title ? { title: patch.execution.title } : {}),
+                goal: patch.execution.goal,
+                constraints: patch.execution.constraints,
+                acceptance: patch.execution.acceptance,
+                assigneeEmployeeId: patch.execution.assigneeEmployeeId,
+              },
+            }
+          : {}),
         updatedAt: this.now().toISOString(),
       };
       this.upgrades.set(key, next);

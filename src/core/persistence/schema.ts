@@ -64,6 +64,7 @@ export const MIGRATION_0049_CHAT_TURN_TRIGGER = '0049_chat_turn_trigger';
 export const MIGRATION_0050_CHAT_TURN_PROJECTION = '0050_chat_turn_projection';
 export const MIGRATION_0051_CHAT_UPGRADE_REQUESTS = '0051_chat_upgrade_requests';
 export const MIGRATION_0052_CHAT_UPGRADE_DECISION = '0052_chat_upgrade_decision';
+export const MIGRATION_0053_CHAT_UPGRADE_EXECUTION = '0053_chat_upgrade_execution';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1395,6 +1396,13 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0052_CHAT_UPGRADE_DECISION,
     up: (db) => {
       addColumnIfMissing(db, 'chat_upgrade_requests', 'decision_json', 'TEXT');
+    },
+  },
+  {
+    // Chat V2 M3 CHAT-UP-04: durable confirmation form for execution upgrades.
+    id: MIGRATION_0053_CHAT_UPGRADE_EXECUTION,
+    up: (db) => {
+      addColumnIfMissing(db, 'chat_upgrade_requests', 'execution_json', 'TEXT');
     },
   },
 ];

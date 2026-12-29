@@ -36,7 +36,7 @@ import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, get
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
 import type { ScheduledPromptDeps } from './scheduled-prompts-v1.js';
-import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatTurnRoute, createChatAgentTurnRoute, createChatUpgradeRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, getChatMetricsRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
+import { addChatTaskGroupMemberRoute, answerChatPermissionRoute, cancelChatExecutionUpgradeRoute, cancelChatTurnRoute, confirmChatExecutionUpgradeRoute, createChatAgentTurnRoute, createChatUpgradeRoute, createChatConversationRoute, deleteChatConversationRoute, exportChatConversationRoute, getChatConversationRoute, getChatMetricsRoute, listChatConversationsRoute, listChatEmployeesRoute, listChatSkillsRoute, listChatMessagesRoute, listChatTaskGroupMembersRoute, markChatReadRoute, patchChatConversationRoute, postChatMessageRoute, retryChatTurnRoute, searchAllChatMessagesRoute, searchChatMessagesRoute, switchChatWorkspaceRoute, updateChatTaskGroupMemberRoute } from './chat-v1.js';
 import type { ChatDeps } from './chat-v1.js';
 import { chatCsrfValid, chatSessionFromRequest, createChatAuthRoutes } from './chat-auth-routes.js';
 
@@ -1390,6 +1390,11 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
       // CHAT-UP-01: explicit structured upgrade request with source snapshot and idempotency.
       app.post('/api/v1/chat/conversations/:id/upgrades', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
         createChatUpgradeRoute(chat, request, reply));
+      // CHAT-UP-04: explicit owner confirmation creates an Org Task; owner cancel stays local.
+      app.post('/api/v1/chat/conversations/:id/upgrades/:upgradeId/confirm', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        confirmChatExecutionUpgradeRoute(chat, request, reply));
+      app.post('/api/v1/chat/conversations/:id/upgrades/:upgradeId/cancel', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
+        cancelChatExecutionUpgradeRoute(chat, request, reply));
       // CHAT-TG-03: explicit manual agent turn trigger, decoupled from sending a message.
       app.post('/api/v1/chat/conversations/:id/agent-turns', { preHandler: requireChatPrincipal }, (request: FastifyRequest, reply: FastifyReply) =>
         createChatAgentTurnRoute(chat, request, reply));

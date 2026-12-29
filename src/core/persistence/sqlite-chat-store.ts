@@ -34,6 +34,7 @@ import {
   type ChatUpgrade,
   type ChatUpgradeKind,
   type ChatUpgradeDecision,
+  type ChatUpgradeExecutionForm,
   type ChatUpgradeSourceSnapshot,
   type ChatUpgradeStatus,
   type CreateChatUpgradeInput,
@@ -232,6 +233,28 @@ function rowToChatUpgrade(row: Row): ChatUpgrade {
   } catch {
     decision = undefined;
   }
+  let execution: ChatUpgradeExecutionForm | undefined;
+  try {
+    const raw = optionalText(row.execution_json);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        if (typeof record.goal === 'string' && typeof record.constraints === 'string'
+          && typeof record.acceptance === 'string' && typeof record.assigneeEmployeeId === 'string') {
+          execution = {
+            ...(typeof record.title === 'string' && record.title ? { title: record.title } : {}),
+            goal: record.goal,
+            constraints: record.constraints,
+            acceptance: record.acceptance,
+            assigneeEmployeeId: record.assigneeEmployeeId,
+          };
+        }
+      }
+    }
+  } catch {
+    execution = undefined;
+  }
   return {
     id: unknownText(row.id),
     conversationId,
@@ -242,6 +265,7 @@ function rowToChatUpgrade(row: Row): ChatUpgrade {
     messageIds,
     sourceSnapshot,
     ...(decision ? { decision } : {}),
+    ...(execution ? { execution } : {}),
     status: unknownText(row.status) as ChatUpgradeStatus,
     ...(optionalText(row.target_object_id) ? { targetObjectId: unknownText(row.target_object_id) } : {}),
     ...(optionalText(row.error_code) ? { errorCode: unknownText(row.error_code) } : {}),
@@ -407,14 +431,25 @@ export class SqliteChatStore implements ChatStore {
       ...(input.decision
         ? { decision: { chosen: [...input.decision.chosen], rejected: [...input.decision.rejected] } }
         : {}),
+      ...(input.execution
+        ? {
+            execution: {
+              ...(input.execution.title ? { title: input.execution.title } : {}),
+              goal: input.execution.goal,
+              constraints: input.execution.constraints,
+              acceptance: input.execution.acceptance,
+              assigneeEmployeeId: input.execution.assigneeEmployeeId,
+            },
+          }
+        : {}),
       status: 'requested',
       createdAt: at,
       updatedAt: at,
     };
     this.db.prepare(`INSERT INTO chat_upgrade_requests (
       id, conversation_id, kind, actor_principal_id, idempotency_key, rationale,
-      message_ids_json, source_snapshot_json, decision_json, status, target_object_id, error_code, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      message_ids_json, source_snapshot_json, decision_json, execution_json, status, target_object_id, error_code, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       upgrade.id,
       upgrade.conversationId,
       upgrade.kind,
@@ -424,6 +459,7 @@ export class SqliteChatStore implements ChatStore {
       JSON.stringify(upgrade.messageIds),
       JSON.stringify(upgrade.sourceSnapshot),
       upgrade.decision ? JSON.stringify(upgrade.decision) : null,
+      upgrade.execution ? JSON.stringify(upgrade.execution) : null,
       upgrade.status,
       null,
       null,
@@ -441,15 +477,27 @@ export class SqliteChatStore implements ChatStore {
       ...existing,
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       ...(patch.targetObjectId !== undefined ? { targetObjectId: patch.targetObjectId } : {}),
-      ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode } : {}),
+      ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode ?? undefined } : {}),
+      ...(patch.execution !== undefined
+        ? {
+            execution: {
+              ...(patch.execution.title ? { title: patch.execution.title } : {}),
+              goal: patch.execution.goal,
+              constraints: patch.execution.constraints,
+              acceptance: patch.execution.acceptance,
+              assigneeEmployeeId: patch.execution.assigneeEmployeeId,
+            },
+          }
+        : {}),
       updatedAt: this.now().toISOString(),
     };
     this.db.prepare(`UPDATE chat_upgrade_requests
-      SET status = ?, target_object_id = ?, error_code = ?, updated_at = ?
+      SET status = ?, target_object_id = ?, error_code = ?, execution_json = ?, updated_at = ?
       WHERE id = ?`).run(
       next.status,
       next.targetObjectId ?? null,
       next.errorCode ?? null,
+      next.execution ? JSON.stringify(next.execution) : null,
       next.updatedAt,
       id,
     );
