@@ -250,6 +250,13 @@ export interface StartChatTurnInput {
   userText: string;
   senderPrincipalId?: string | undefined;
   senderEmployeeId?: string | undefined;
+  /**
+   * CHAT-TG-03: task-group turns reference an existing human message instead of
+   * appending a second user row. Defaults to true for legacy Agent DM flows.
+   */
+  appendUserMessage?: boolean | undefined;
+  triggerMessageId?: string | undefined;
+  triggerPolicy?: 'manual' | 'mention' | 'reply' | undefined;
   /** Per-turn runtime override; falls back to the conversation's runtime. */
   runtimeId?: string | undefined;
   /**

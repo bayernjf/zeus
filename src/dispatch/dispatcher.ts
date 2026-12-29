@@ -226,6 +226,7 @@ export const AUDIT_DECISIONS = [
   'chat-task-group-member-added',
   'chat-task-group-member-updated',
   'chat-task-group-policy-updated',
+  'chat-agent-turn-requested',
 ] as const;
 
 export type AuditDecision = (typeof AUDIT_DECISIONS)[number];

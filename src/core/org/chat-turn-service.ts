@@ -413,7 +413,9 @@ export class ChatTurnService {
     this.assertConcurrency(existing.employeeId);
 
     const messages = this.deps.store.listMessages(conversation.id);
-    const userText = [...messages].reverse().find(m => m.turnId === existing.id && m.role === 'user')?.content;
+    const ownUser = [...messages].reverse().find(m => m.turnId === existing.id && m.role === 'user');
+    const triggerMessage = existing.triggerMessageId ? this.deps.store.getMessage(existing.triggerMessageId) : undefined;
+    const userText = ownUser?.content ?? triggerMessage?.content;
     if (userText === undefined || userText.trim() === '') return { ok: false, reason: 'prompt_missing' };
 
     const turn = this.lifecycle.reopenTurn(existing.id);
@@ -440,7 +442,7 @@ export class ChatTurnService {
         // The transcript keeps every earlier agent row (previous attempts
         // included); this turn's own question travels as `userText` instead of
         // being replayed as history.
-        history: messages.filter(m => !(m.turnId === existing.id && m.role === 'user')),
+        history: messages.filter(m => !(m.turnId === existing.id && m.role === 'user') && m.id !== existing.triggerMessageId),
         userText,
       },
       turn,
@@ -467,6 +469,7 @@ export class ChatTurnService {
       const existing = this.deps.store.getTurnByClientRequestId(conversation.id, input.clientRequestId);
       const userMessage = existing
         ? this.deps.store.listMessages(conversation.id).find(m => m.turnId === existing.id && m.role === 'user')
+          ?? (existing.triggerMessageId ? this.deps.store.getMessage(existing.triggerMessageId) : undefined)
         : undefined;
       if (existing && userMessage) return { turn: existing, userMessage, duplicate: true };
       if (existing) {
@@ -479,6 +482,18 @@ export class ChatTurnService {
 
     const employeeId = input.employee?.id ?? conversation.employeeId;
     this.assertEmployeeRunnable(input.employee, employeeId);
+    const appendUserMessage = input.appendUserMessage !== false;
+    const triggerMessage = appendUserMessage
+      ? undefined
+      : (input.triggerMessageId ? this.deps.store.getMessage(input.triggerMessageId) : undefined);
+    if (!appendUserMessage) {
+      if (!triggerMessage || triggerMessage.conversationId !== conversation.id) {
+        throw new Error(`trigger message not found in conversation: ${input.triggerMessageId ?? '(missing)'}`);
+      }
+      if (triggerMessage.senderKind === 'agent' || triggerMessage.role === 'agent') {
+        throw new Error('agent messages cannot trigger agent turns');
+      }
+    }
     this.assertConcurrency(employeeId);
     if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
     this.assertWorkspaceAllowed(conversation);
@@ -492,25 +507,31 @@ export class ChatTurnService {
       requestedRuntime: runtime,
       runtime,
       ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
+      ...(triggerMessage ? { triggerMessageId: triggerMessage.id } : {}),
+      ...(input.triggerPolicy ? { triggerPolicy: input.triggerPolicy } : {}),
       ...(input.skills.length > 0 ? { skillIdsJson: JSON.stringify(input.skills.map(skill => skill.id)) } : {}),
     });
     let userMessage: ChatMessage;
-    try {
-      userMessage = this.deps.store.appendMessage({
-        conversationId: conversation.id,
-        role: 'user',
-        senderKind: input.senderPrincipalId ? 'human' : 'operator',
-        ...(input.senderPrincipalId !== undefined ? { senderPrincipalId: input.senderPrincipalId } : {}),
-        ...(input.senderEmployeeId !== undefined ? { senderEmployeeId: input.senderEmployeeId } : {}),
-        content: input.userText,
-        turnId: turn.id,
-      });
-    } catch (error) {
-      // The turn row is durable already. Left alone it stays `running` with no
-      // attempt to settle it: the conversation refuses messages and deletion,
-      // and the employee's concurrency slot stays taken for the life of the process.
-      this.abandonTurn(turn, error);
-      throw error;
+    if (appendUserMessage) {
+      try {
+        userMessage = this.deps.store.appendMessage({
+          conversationId: conversation.id,
+          role: 'user',
+          senderKind: input.senderPrincipalId ? 'human' : 'operator',
+          ...(input.senderPrincipalId !== undefined ? { senderPrincipalId: input.senderPrincipalId } : {}),
+          ...(input.senderEmployeeId !== undefined ? { senderEmployeeId: input.senderEmployeeId } : {}),
+          content: input.userText,
+          turnId: turn.id,
+        });
+      } catch (error) {
+        // The turn row is durable already. Left alone it stays `running` with no
+        // attempt to settle it: the conversation refuses messages and deletion,
+        // and the employee's concurrency slot stays taken for the life of the process.
+        this.abandonTurn(turn, error);
+        throw error;
+      }
+    } else {
+      userMessage = triggerMessage!;
     }
 
     this.deps.registry.register({
@@ -521,7 +542,10 @@ export class ChatTurnService {
       pendingPermissionIds: new Set(),
     });
 
-    void this.runTurn(input, turn).catch((error: unknown) => {
+    const runInput = triggerMessage
+      ? { ...input, history: input.history.filter(message => message.id !== triggerMessage.id) }
+      : input;
+    void this.runTurn(runInput, turn).catch((error: unknown) => {
       // Defensive: runTurn settles every terminal path itself; a stray throw must
       // not become an unhandled rejection — nor leave the turn unsettled.
       this.abandonTurn(turn, error);
@@ -637,7 +661,8 @@ export class ChatTurnService {
     this.permissions.clearGrants(turn.conversationId);
 
     const messages = this.deps.store.listMessages(turn.conversationId);
-    const history = messages.filter(message => !(message.turnId === turn.id && message.role === 'user'));
+    const history = messages.filter(message => !(message.turnId === turn.id && message.role === 'user')
+      && message.id !== turn.triggerMessageId);
     const section = buildChatHistorySection(history);
     const snapshot = makeTurnProfileSnapshot(input, fallback, this.now());
     const generation = this.deps.store.createSessionGeneration({

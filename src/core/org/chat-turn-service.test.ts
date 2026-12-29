@@ -407,6 +407,42 @@ describe('ChatTurnService.startTurn idempotency (M10b b3)', () => {
     expect(store.getTurn(first.turn.id)?.status).toBe('running');
   });
 
+  it('runs a triggered turn against an existing human message without adding a duplicate user row', async () => {
+    const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
+    const conversation = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });
+    const trigger = store.appendMessage({
+      conversationId: conversation.id, role: 'user', senderKind: 'human', senderEmployeeId: 'human-a',
+      content: '触发消息',
+    });
+
+    const started = service.startTurn({
+      conversation,
+      skills: [],
+      history: store.listMessages(conversation.id),
+      userText: trigger.content,
+      appendUserMessage: false,
+      triggerMessageId: trigger.id,
+      triggerPolicy: 'mention',
+    });
+    expect(started.userMessage.id).toBe(trigger.id);
+    expect(store.getTurn(started.turn.id)).toMatchObject({ triggerMessageId: trigger.id, triggerPolicy: 'mention' });
+    await settle(hub, started.turn.id);
+    expect(store.listMessages(conversation.id).filter(item => item.role === 'user')).toHaveLength(1);
+
+    const agentMessage = store.appendMessage({
+      conversationId: conversation.id, role: 'agent', senderKind: 'agent', senderEmployeeId: 'doubao', content: '答复',
+    });
+    expect(() => service.startTurn({
+      conversation,
+      skills: [],
+      history: store.listMessages(conversation.id),
+      userText: agentMessage.content,
+      appendUserMessage: false,
+      triggerMessageId: agentMessage.id,
+      triggerPolicy: 'reply',
+    })).toThrow(/agent messages cannot trigger/);
+  });
+
   it('scopes the key to the conversation and refuses to replay a turn without its question', async () => {
     const { store, hub, service } = makeService({ spawnImpl: fakeAcpSpawn('streaming') });
     const first = store.createConversation({ employeeId: 'doubao', runtimeId: 'doubao' });

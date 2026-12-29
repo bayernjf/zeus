@@ -9,6 +9,7 @@
  * implementation the HTTP tests use, while `SqliteChatStore` is the durable one.
  */
 import { randomUUID } from 'node:crypto';
+import type { ChatAgentPolicy } from './chat-identity-store.js';
 
 export type ChatRole = 'user' | 'agent' | 'system';
 export type ChatConversationKind = 'agent_dm' | 'human_dm' | 'task_group';
@@ -166,6 +167,8 @@ export interface ChatTurn {
   attemptCount: number;
   currentAttemptId?: string | undefined;
   clientRequestId?: string | undefined;
+  triggerMessageId?: string | undefined;
+  triggerPolicy?: ChatAgentPolicy | undefined;
   startedAt?: string | undefined;
   endedAt?: string | undefined;
   durationMs?: number | undefined;
@@ -287,6 +290,8 @@ export interface CreateTurnInput {
   requestedRuntime?: string | undefined;
   runtime?: string | undefined;
   clientRequestId?: string | undefined;
+  triggerMessageId?: string | undefined;
+  triggerPolicy?: ChatAgentPolicy | undefined;
   skillIdsJson?: string | undefined;
 }
 
@@ -763,6 +768,8 @@ export class MemoryChatStore implements ChatStore {
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
       ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
+      ...(input.triggerMessageId !== undefined ? { triggerMessageId: input.triggerMessageId } : {}),
+      ...(input.triggerPolicy !== undefined ? { triggerPolicy: input.triggerPolicy } : {}),
       ...(input.skillIdsJson !== undefined ? { skillIdsJson: input.skillIdsJson } : {}),
     };
     this.turns.set(turn.id, turn);
