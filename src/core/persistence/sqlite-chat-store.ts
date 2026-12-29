@@ -36,6 +36,7 @@ import {
   type ChatUpgradeSourceSnapshot,
   type ChatUpgradeStatus,
   type CreateChatUpgradeInput,
+  type UpdateChatUpgradePatch,
   type Conversation,
   type ConversationSummary,
   type CreateConversationInput,
@@ -409,6 +410,29 @@ export class SqliteChatStore implements ChatStore {
       upgrade.updatedAt,
     );
     return upgrade;
+  }
+
+  updateConversationUpgrade(id: string, patch: UpdateChatUpgradePatch): ChatUpgrade | undefined {
+    const row = this.db.prepare('SELECT * FROM chat_upgrade_requests WHERE id = ?').get(id) as Row | undefined;
+    if (!row) return undefined;
+    const existing = rowToChatUpgrade(row);
+    const next: ChatUpgrade = {
+      ...existing,
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.targetObjectId !== undefined ? { targetObjectId: patch.targetObjectId } : {}),
+      ...(patch.errorCode !== undefined ? { errorCode: patch.errorCode } : {}),
+      updatedAt: this.now().toISOString(),
+    };
+    this.db.prepare(`UPDATE chat_upgrade_requests
+      SET status = ?, target_object_id = ?, error_code = ?, updated_at = ?
+      WHERE id = ?`).run(
+      next.status,
+      next.targetObjectId ?? null,
+      next.errorCode ?? null,
+      next.updatedAt,
+      id,
+    );
+    return next;
   }
 
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined {

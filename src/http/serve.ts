@@ -484,6 +484,8 @@ async function main(): Promise<void> {
   let onBoardStatusChange: ((change: BoardStatusChange) => void) | undefined;
   /** Scheduled prompts face, mounted only when an org and board were assembled. */
   let scheduledPrompts: ScheduledPromptDeps | undefined;
+  /** Shared local Meeting store: the Meeting API and chat Meeting upgrades use one directory. */
+  const meetingsStore = new MeetingStore(process.env.ZEUS_MEETING_DIR?.trim() || './data/meetings');
   /** T0-M9a: office chat windows, mounted when the org face exists. */
   let chat: ChatDeps | undefined;
   let scheduledPromptRunner: ScheduledPromptRunner | undefined;
@@ -1360,6 +1362,7 @@ async function main(): Promise<void> {
       chat = {
         store: chatStore,
         identity: chatIdentity,
+        meetings: meetingsStore,
         metrics: chatMetrics,
         ...(runtime.auditSink ? { audit: runtime.auditSink } : {}),
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
@@ -1515,7 +1518,7 @@ async function main(): Promise<void> {
     ...(runtime.memoryStore ? { memoryStore: runtime.memoryStore } : {}),
     // Meeting API v1 (S4 write path). Local store, same directory the CLI uses;
     // the console decides through this face instead of writing JSON itself.
-    meetingsStore: new MeetingStore(process.env.ZEUS_MEETING_DIR?.trim() || './data/meetings'),
+    meetingsStore,
     // MemoryPort v1 §7: cross-agent consumer face; unset env = face not mounted.
     // MemoryPort v1 §7: namespace-bound consumer tokens ("data-domain:token,..."
     // comma-separated); unset env = face not mounted at all (fail-closed).
