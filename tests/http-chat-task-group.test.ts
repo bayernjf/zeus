@@ -1060,7 +1060,7 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     expect(initial.json()).toMatchObject({
       humanMessages: { total: 0, delivered: 0 },
       inbox: { unreadTotal: 0, principalsWithUnread: 0 },
-      upgrades: { enabled: false, successRate: null }, search: null,
+      upgrades: { enabled: true, total: 0, completed: 0, failed: 0, cancelled: 0, requested: 0, successRate: null }, search: null,
     });
     const unauthenticated = await h.instance.inject({ method: 'GET', url: '/api/v1/chat/metrics' });
     expect(unauthenticated.statusCode).toBe(401);
@@ -1087,12 +1087,12 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
       humanMessages: { total: number; delivered: number; deliveryLatency: { count: number } | null };
       inbox: { unreadTotal: number; principalsWithUnread: number };
       search: { count: number } | null;
-      upgrades: { enabled: boolean; successRate: number | null };
+      upgrades: { enabled: boolean; total: number; completed: number; failed: number; cancelled: number; requested: number; successRate: number | null };
     };
     expect(snapshot.humanMessages).toMatchObject({ total: 1, delivered: 1, deliveryLatency: { count: 1 } });
     expect(snapshot.inbox).toEqual({ unreadTotal: 1, principalsWithUnread: 1 });
     expect(snapshot.search).toMatchObject({ count: 2 });
-    expect(snapshot.upgrades).toEqual({ enabled: false, successRate: null });
+    expect(snapshot.upgrades).toEqual({ enabled: true, total: 0, completed: 0, failed: 0, cancelled: 0, requested: 0, successRate: null });
   });
   it('creates structured upgrade requests idempotently with source snapshot and audit', async () => {
     const h = await harness(storeKind);
