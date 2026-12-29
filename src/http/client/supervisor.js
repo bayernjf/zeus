@@ -957,7 +957,7 @@
       "chatMetrics.search": "搜索延迟 p95",
       "chatMetrics.searchSub": "{count} 次 · p50 {p50}ms",
       "chatMetrics.upgrades": "升级成功率",
-      "chatMetrics.upgradesOff": "M3 未启用",
+      "chatMetrics.upgradeBreakdown": "完成 {completed} · 失败 {failed} · 待确认 {requested} · 取消 {cancelled}",
       "roster.empty": "名册为空（尚未注册任何执行 Agent）",
       "roster.revoked": "已吊销",
       "roster.revoke": "吊销",
@@ -1892,7 +1892,7 @@
       "chatMetrics.search": "Search latency p95",
       "chatMetrics.searchSub": "{count} calls · p50 {p50}ms",
       "chatMetrics.upgrades": "Upgrade success rate",
-      "chatMetrics.upgradesOff": "not enabled until M3",
+      "chatMetrics.upgradeBreakdown": "completed {completed} · failed {failed} · pending {requested} · cancelled {cancelled}",
       "trend.title": "Concurrency trend",
       "trend.hint": "3s client sampling · last 40 points",
       "trend.waiting": "Waiting for samples…",
@@ -5353,6 +5353,7 @@ function renderChatMetrics(m) {
     const turns = m.turns || {};
     const delivery = m.humanMessages && m.humanMessages.deliveryLatency;
     const search = m.search;
+    const upgrades = m.upgrades || {};
     el.innerHTML = `<div class="grid metrics">
       ${cell(t('chatMetrics.unread'), inbox.unreadTotal ?? 0, inbox.unreadTotal ? 'warn' : 'ok', t('chatMetrics.principals') + ' ' + (inbox.principalsWithUnread ?? 0))}
       ${cell(t('chatMetrics.queueDepth'), queue.depth ?? 0, queue.depth ? 'warn' : 'ok', t('chatMetrics.running') + ' ' + (queue.running ?? 0))}
@@ -5360,7 +5361,7 @@ function renderChatMetrics(m) {
       ${cell(t('chatMetrics.turnFailure'), pct(turns.failureRate), (turns.failureRate || 0) > 0 ? 'bad' : '', t('chatMetrics.turnBreakdown', { completed: turns.completed ?? 0, failed: turns.failed ?? 0, interrupted: turns.interrupted ?? 0 }))}
       ${cell(t('chatMetrics.delivery'), ms(delivery && delivery.p95Ms), '', delivery ? t('chatMetrics.deliverySub', { count: delivery.count, avg: delivery.avgMs }) : '—')}
       ${cell(t('chatMetrics.search'), ms(search && search.p95Ms), '', search ? t('chatMetrics.searchSub', { count: search.count, p50: search.p50Ms }) : '—')}
-      ${cell(t('chatMetrics.upgrades'), '—', '', m.upgrades && m.upgrades.enabled ? pct(m.upgrades.successRate) : t('chatMetrics.upgradesOff'))}
+      ${cell(t('chatMetrics.upgrades'), pct(upgrades.successRate), (upgrades.failed || 0) > 0 ? 'bad' : '', t('chatMetrics.upgradeBreakdown', { completed: upgrades.completed ?? 0, failed: upgrades.failed ?? 0, requested: upgrades.requested ?? 0, cancelled: upgrades.cancelled ?? 0 }))}
     </div>`;
   }
 
