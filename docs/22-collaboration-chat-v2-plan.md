@@ -150,6 +150,12 @@
 - 审计新增 `chat-agent-turn-requested`；迁移 `0049_chat_turn_trigger` 为 `chat_turns` 增加 `trigger_message_id`/`trigger_policy`，ChatTurnService 复用触发消息（不重复落 user row），retry/fallback 也会排除 trigger 消息避免重复。
 - 自动化补齐策略正反例、显式触发、策略变更即时生效、Memory/SQLite parity 与迁移 0049 测试；全量 387 文件 / 4208 项通过，路由 258（11 公开 + 247 bearer/session）；尚未在真实产品库执行 0047–0049 迁移。
 
+### CHAT-TG-04 实施基线（2026-12-29）
+
+- 同 conversation+agent 单飞锁：不同 agent 在同一任务群对话可并发；同 agent 后续触发进入有界 FIFO（默认总上限 5，即 1 running + 4 queued；第 6 个触发抛 `AGENT_QUEUE_FULL`，自动触发保留人工消息并在 `triggerErrors` 上报错，手动 `agent-turns` 返回 409）。
+- queued turn 持久化支持取消（不等待 runtime）、服务启动 `recoverQueuedTurns()` 继续 FIFO；running turn 仍由 `reconcileInterruptedTurns()` 收口为 interrupted；取消后迟到回答不覆盖新 queued turn 的消息行。
+- Memory/SQLite 对齐 `listQueuedTurns`/`listAllQueuedTurns` 与 `createTurn` trigger 字段持久化；自动化覆盖 FIFO 并发、上限、取消、重启恢复、迟到帧与 SQLite 队列持久化；全量 387 文件 / 4215 项通过，路由 258（11 公开 + 247 bearer/session）；尚未在真实产品库执行 0047–0049 迁移。
+
 ## 5. M2：任务型群聊
 
 ### CHAT-TG-01 会话种类、成员与任务锚点

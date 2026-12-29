@@ -30,6 +30,7 @@ import {
   ChatRateLimited,
   buildChatHistorySection,
   buildChatSkillsSection,
+  type ChatSkillInput,
 } from './chat-turn-exec.js';
 import {
   buildChatIdentityText,
@@ -67,8 +68,10 @@ import type { Employee } from './roster.js';
 import {
   ChatConcurrencyLimitError,
   ChatEmployeeUnavailableError,
+  ChatQueueFullError,
   ChatTurnInProgressError,
   ChatWorkspaceNotAllowedError,
+  DEFAULT_AGENT_QUEUE_LIMIT,
   DEFAULT_CANCEL_GRACE_MS,
   DEFAULT_PERMISSION_TTL_MS,
   DEFAULT_TURN_TIMEOUT_MS,
@@ -100,6 +103,7 @@ import {
 export {
   ChatConcurrencyLimitError,
   ChatEmployeeUnavailableError,
+  ChatQueueFullError,
   ChatTurnInProgressError,
   ChatWorkspaceNotAllowedError,
   RETRYABLE_TURN_STATUSES,
@@ -122,6 +126,12 @@ export class ChatTurnService {
   private readonly cancelGraceMs: number;
   private readonly workspacesRoot: string;
   private readonly permissionTtlMs: number;
+  private readonly agentQueueLimit: number;
+  private readonly queuedInputs = new Map<string, {
+    employee?: Employee | undefined;
+    systemPrompt?: string | undefined;
+    skills: readonly ChatSkillInput[];
+  }>();
   private readonly lifecycle: ChatTurnLifecycle;
   /**
    * M10b b1: turns an operator stopped. The registry entry is torn down in the
@@ -139,6 +149,7 @@ export class ChatTurnService {
     this.cancelGraceMs = deps.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS;
     this.permissionTtlMs = deps.permissionTtlMs ?? DEFAULT_PERMISSION_TTL_MS;
     this.workspacesRoot = deps.workspacesRoot ?? join(dirname(deps.runsRoot), 'chat-workspaces');
+    this.agentQueueLimit = deps.agentQueueLimit ?? DEFAULT_AGENT_QUEUE_LIMIT;
     this.lifecycle = new ChatTurnLifecycle({ store: deps.store, now: this.now });
     this.permissions = new ChatPermissionBook({
       store: deps.store,
@@ -149,9 +160,13 @@ export class ChatTurnService {
     });
   }
 
-  /** Single-flight: one un-settled turn per conversation. */
-  hasRunningTurn(conversationId: string): boolean {
-    return this.deps.registry.hasRunningTurn(conversationId);
+  /**
+   * Single-flight: one un-settled turn per conversation. Pass an employeeId
+   * for the CHAT-TG-04 per-conversation+agent lock; without it, reports whether
+   * the conversation has any running turn (delete/workspace guards).
+   */
+  hasRunningTurn(conversationId: string, employeeId?: string): boolean {
+    return this.deps.registry.hasRunningTurn(conversationId, employeeId);
   }
 
   /**
@@ -199,6 +214,19 @@ export class ChatTurnService {
   cancelTurn(turnId: string): CancelTurnResult {
     const turn = this.deps.store.getTurn(turnId);
     if (!turn) return { ok: false, reason: 'not_found' };
+    if (turn.status === 'queued') {
+      this.queuedInputs.delete(turnId);
+      const cancelled = this.lifecycle.settleTurn({ turnId, status: 'cancelled', reason: CANCELLED_TURN_NOTE });
+      this.deps.hub.publish(turnId, {
+        type: 'cancelled',
+        turnId,
+        attempt: turn.attemptCount,
+        durationMs: 0,
+        runtime: turn.runtime ?? '',
+        requestedRuntime: turn.requestedRuntime ?? turn.runtime ?? '',
+      });
+      return { ok: true, turn: cancelled };
+    }
     const entry = this.deps.registry.requestCancel(turnId);
     if (!entry) {
       // Durable `running` with nothing registered: no attempt will ever settle
@@ -219,6 +247,7 @@ export class ChatTurnService {
             runtime: turn.runtime ?? '',
             requestedRuntime: turn.requestedRuntime ?? turn.runtime ?? '',
           });
+          this.drainQueue(turn.conversationId, turn.employeeId);
           return { ok: true, turn: this.deps.store.getTurn(turnId) ?? turn };
         }
       }
@@ -265,8 +294,8 @@ export class ChatTurnService {
       runtime,
       requestedRuntime,
     });
-    this.deps.registry.unregister(turn.id);
     this.cancelledTurnIds.delete(turn.id);
+    this.releaseTurn(turn);
   }
 
   /** Whether an operator asked this turn to stop (survives registry teardown). */
@@ -337,7 +366,10 @@ export class ChatTurnService {
   switchWorkspace(conversationId: string, target: SwitchChatWorkspaceTarget): SwitchChatWorkspaceResult {
     const conversation = this.deps.store.getConversation(conversationId);
     if (!conversation) return { ok: false, reason: 'not_found' };
-    if (this.hasRunningTurn(conversationId)) return { ok: false, reason: 'running' };
+    if (this.hasRunningTurn(conversationId)
+      || this.deps.store.listTurns(conversationId).some(turn => turn.status === 'running' || turn.status === 'queued')) {
+      return { ok: false, reason: 'running' };
+    }
 
     let kind: ChatWorkspaceKind;
     let dir: string;
@@ -405,7 +437,7 @@ export class ChatTurnService {
     }
     const conversation = this.deps.store.getConversation(existing.conversationId);
     if (!conversation) return { ok: false, reason: 'not_found' };
-    if (this.hasRunningTurn(conversation.id)) return { ok: false, reason: 'in_progress' };
+    if (this.hasRunningTurn(conversation.id, existing.employeeId)) return { ok: false, reason: 'in_progress' };
     this.assertEmployeeRunnable(input.employee, existing.employeeId);
     // M10c: a repo workspace removed from the allow-list refuses to run again.
     this.assertWorkspaceAllowed(conversation);
@@ -494,8 +526,35 @@ export class ChatTurnService {
         throw new Error('agent messages cannot trigger agent turns');
       }
     }
+    const isTaskGroup = conversation.kind === 'task_group';
+    const agentBusy = this.hasRunningTurn(conversation.id, employeeId)
+      || this.deps.store.listTurns(conversation.id).some(turn => turn.employeeId === employeeId && turn.status === 'running');
+    if (agentBusy) {
+      if (!isTaskGroup) throw new ChatTurnInProgressError(conversation.id);
+      if (!triggerMessage) throw new Error('queued task-group turns require an existing trigger message');
+      if (this.deps.store.listQueuedTurns(conversation.id, employeeId).length + 1 >= this.agentQueueLimit) {
+        throw new ChatQueueFullError(conversation.id, employeeId, this.agentQueueLimit);
+      }
+      const runtime = this.resolveRuntime(input);
+      const queuedTurn = this.deps.store.createTurn({
+        conversationId: conversation.id,
+        employeeId,
+        status: 'queued',
+        requestedRuntime: runtime,
+        runtime,
+        ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
+        triggerMessageId: triggerMessage.id,
+        ...(input.triggerPolicy ? { triggerPolicy: input.triggerPolicy } : {}),
+        ...(input.skills.length > 0 ? { skillIdsJson: JSON.stringify(input.skills.map(skill => skill.id)) } : {}),
+      });
+      this.queuedInputs.set(queuedTurn.id, {
+        ...(input.employee ? { employee: input.employee } : {}),
+        ...(input.systemPrompt !== undefined ? { systemPrompt: input.systemPrompt } : {}),
+        skills: input.skills,
+      });
+      return { turn: queuedTurn, userMessage: triggerMessage, queued: true };
+    }
     this.assertConcurrency(employeeId);
-    if (this.hasRunningTurn(conversation.id)) throw new ChatTurnInProgressError(conversation.id);
     this.assertWorkspaceAllowed(conversation);
     // Ensure the private workspace directory exists and the row records it.
     this.resolveConversationWorkspace(conversation);
@@ -594,8 +653,8 @@ export class ChatTurnService {
       message,
       retryable: true,
     });
-    this.deps.registry.unregister(turn.id);
     this.cancelledTurnIds.delete(turn.id);
+    this.releaseTurn(turn);
   }
 
   private shortError(error: unknown): string {
@@ -1041,7 +1100,7 @@ export class ChatTurnService {
       clearInterval(flushTimer);
       this.permissions.cancelForTurn(turn.id, 'cancelled');
       client.close();
-      this.deps.registry.unregister(turn.id);
+      this.releaseTurn(turn);
     }
   }
 
@@ -1239,7 +1298,7 @@ export class ChatTurnService {
         requestedRuntime: result.requestedRuntime,
       });
     } finally {
-      this.deps.registry.unregister(turn.id);
+      this.releaseTurn(turn);
     }
   }
 
@@ -1326,6 +1385,135 @@ export class ChatTurnService {
       message,
       retryable: kind !== 'auth',
     });
+    this.releaseTurn(turn);
+  }
+
+  private releaseTurn(turn: ChatTurn): void {
     this.deps.registry.unregister(turn.id);
+    this.drainQueue(turn.conversationId, turn.employeeId);
+  }
+
+  private resolveQueuedSkills(skillIdsJson?: string): readonly ChatSkillInput[] {
+    if (!skillIdsJson) return [];
+    let ids: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(skillIdsJson);
+      if (Array.isArray(parsed)) {
+        ids = parsed.filter((value): value is string => typeof value === 'string' && value.trim() !== '');
+      }
+    } catch {
+      return [];
+    }
+    return this.deps.resolveSkills?.(ids) ?? [];
+  }
+
+  private failQueuedTurn(turn: ChatTurn, failureKind: string, reason: string): void {
+    try {
+      this.lifecycle.settleTurn({ turnId: turn.id, status: 'failed', failureKind, reason });
+    } catch {
+      // The store is failing; recovery on the next boot settles the row.
+    }
+    this.deps.hub.publish(turn.id, {
+      type: 'error',
+      turnId: turn.id,
+      attempt: turn.attemptCount,
+      kind: failureKind,
+      message: reason,
+      retryable: true,
+    });
+  }
+
+  /**
+   * CHAT-TG-04: start the first queued turn for an idle conversation+agent.
+   * Queued turns that lost their employee/trigger or hit a concurrency cap are
+   * settled observably and the next FIFO item is tried.
+   */
+  private drainQueue(conversationId: string, employeeId: string): boolean {
+    const conversation = this.deps.store.getConversation(conversationId);
+    if (!conversation || conversation.kind !== 'task_group') return false;
+    for (;;) {
+      if (this.deps.registry.hasRunningTurn(conversationId, employeeId)) return false;
+      const [queued] = this.deps.store.listQueuedTurns(conversationId, employeeId);
+      if (!queued) return false;
+      const cached = this.queuedInputs.get(queued.id);
+      this.queuedInputs.delete(queued.id);
+      const employee = cached?.employee ?? this.deps.resolveEmployee?.(employeeId);
+      if (!employee || employee.type !== 'agent' || employee.status !== 'active') {
+        this.failQueuedTurn(queued, 'employee_unavailable', '员工已不可用，排队中的这一轮未执行');
+        continue;
+      }
+      const trigger = queued.triggerMessageId ? this.deps.store.getMessage(queued.triggerMessageId) : undefined;
+      if (!trigger || trigger.conversationId !== conversationId
+        || trigger.senderKind === 'agent' || trigger.role === 'agent') {
+        this.failQueuedTurn(queued, 'unknown', '触发消息已不可用，排队中的这一轮未执行');
+        continue;
+      }
+      try {
+        this.assertConcurrency(employeeId);
+        this.assertWorkspaceAllowed(conversation);
+        this.resolveConversationWorkspace(conversation);
+      } catch (error) {
+        this.failQueuedTurn(queued, classifyRunFailure(error), `排队中的这一轮未执行：${this.shortError(error)}`);
+        continue;
+      }
+      const updated = this.deps.store.updateTurn(queued.id, {
+        status: 'running',
+        startedAt: this.now().toISOString(),
+        endedAt: null,
+        durationMs: null,
+        failureKind: null,
+        cancelRequested: false,
+      });
+      const runningTurn = updated ?? queued;
+      const skills = cached?.skills ?? this.resolveQueuedSkills(runningTurn.skillIdsJson);
+      this.deps.registry.register({
+        turnId: runningTurn.id,
+        conversationId,
+        employeeId,
+        controller: new AbortController(),
+        pendingPermissionIds: new Set(),
+      });
+      const runtime = runningTurn.runtime ?? employee.profile?.runtimeId ?? this.deps.defaultRuntime;
+      const input: StartChatTurnInput = {
+        conversation,
+        employee,
+        systemPrompt: cached?.systemPrompt ?? employee.profile?.systemPrompt,
+        skills,
+        history: this.deps.store.listMessages(conversationId).filter(message => message.id !== trigger.id),
+        userText: trigger.content,
+        appendUserMessage: false,
+        triggerMessageId: trigger.id,
+        ...(runningTurn.triggerPolicy ? { triggerPolicy: runningTurn.triggerPolicy } : {}),
+        runtimeId: runtime,
+        ...(runningTurn.clientRequestId ? { clientRequestId: runningTurn.clientRequestId } : {}),
+      };
+      void this.runTurn(input, runningTurn).catch((error: unknown) => {
+        this.abandonTurn(runningTurn, error);
+      });
+      return true;
+    }
+  }
+
+  /**
+   * CHAT-TG-04 boot recovery: queued turns survive a restart. Start one FIFO
+   * head per conversation+agent; the rest stay queued until their turn settles.
+   */
+  recoverQueuedTurns(): number {
+    const queued = this.deps.store.listAllQueuedTurns();
+    const keys = new Map<string, { conversationId: string; employeeId: string }>();
+    for (const turn of queued) {
+      const conversation = this.deps.store.getConversation(turn.conversationId);
+      if (!conversation || conversation.kind !== 'task_group') continue;
+      keys.set(`${turn.conversationId}\u0000${turn.employeeId}`, {
+        conversationId: turn.conversationId,
+        employeeId: turn.employeeId,
+      });
+    }
+    let started = 0;
+    for (const key of keys.values()) {
+      if (this.deps.registry.hasRunningTurn(key.conversationId, key.employeeId)) continue;
+      if (this.drainQueue(key.conversationId, key.employeeId)) started += 1;
+    }
+    return started;
   }
 }

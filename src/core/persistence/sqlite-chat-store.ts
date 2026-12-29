@@ -560,13 +560,15 @@ export class SqliteChatStore implements ChatStore {
       id: `turn_${randomUUID()}`,
       conversationId: input.conversationId,
       employeeId: input.employeeId,
-      status: 'running',
+      status: input.status ?? 'running',
       attemptCount: 0,
       cancelRequested: false,
       startedAt: at,
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
       ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}),
+      ...(input.triggerMessageId !== undefined ? { triggerMessageId: input.triggerMessageId } : {}),
+      ...(input.triggerPolicy !== undefined ? { triggerPolicy: input.triggerPolicy } : {}),
       ...(input.skillIdsJson !== undefined ? { skillIdsJson: input.skillIdsJson } : {}),
     };
     this.db
@@ -748,6 +750,18 @@ export class SqliteChatStore implements ChatStore {
 
   listRunningTurns(): ChatTurn[] {
     const rows = this.db.prepare("SELECT * FROM chat_turns WHERE status = 'running' ORDER BY started_at ASC").all();
+    return (rows as Row[]).map(rowToTurn);
+  }
+
+  listQueuedTurns(conversationId: string, employeeId: string): ChatTurn[] {
+    const rows = this.db
+      .prepare("SELECT * FROM chat_turns WHERE conversation_id = ? AND employee_id = ? AND status = 'queued' ORDER BY rowid ASC")
+      .all(conversationId, employeeId);
+    return (rows as Row[]).map(rowToTurn);
+  }
+
+  listAllQueuedTurns(): ChatTurn[] {
+    const rows = this.db.prepare("SELECT * FROM chat_turns WHERE status = 'queued' ORDER BY rowid ASC").all();
     return (rows as Row[]).map(rowToTurn);
   }
 

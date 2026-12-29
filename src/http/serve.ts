@@ -1259,6 +1259,11 @@ async function main(): Promise<void> {
         ...(chatTimeoutMs !== undefined ? { timeoutMs: chatTimeoutMs } : {}),
         ...(chatMaxRunningTurns > 0 ? { maxRunningTurns: chatMaxRunningTurns } : {}),
         ...(chatMaxRunningTurnsPerEmployee > 0 ? { maxRunningTurnsPerEmployee: chatMaxRunningTurnsPerEmployee } : {}),
+        resolveEmployee: (employeeId: string) => rosterStore?.listAllEmployees().find(employee => employee.id === employeeId),
+        resolveSkills: (skillIds: readonly string[]) => skillIds.flatMap(skillId => {
+          const spec = skillCatalogStore?.get(skillId);
+          return spec && spec.status === 'active' ? [{ id: spec.id, instructions: spec.instructions }] : [];
+        }),
         env: () => ({ ZEUS_BOARD_URL: boardBaseUrl }),
       });
       // M10c: repo binding status for a repo-mode conversation — branch/dirty
@@ -1325,6 +1330,8 @@ async function main(): Promise<void> {
       // mount so no client ever subscribes to a turn that can never finish.
       const interrupted = reconcileInterruptedTurns(chat.store);
       if (interrupted > 0) log.warn('chat', 'reconciled interrupted turns', { count: interrupted });
+      const recoveredQueued = turnService.recoverQueuedTurns();
+      if (recoveredQueued > 0) log.info('chat', 'recovered queued turns', { count: recoveredQueued });
       log.info('chat', 'assembled', {
         store: db ? 'sqlite' : 'memory',
         defaultRuntime: chatDefaultRuntime,

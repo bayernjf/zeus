@@ -10,7 +10,7 @@ import { SqliteChatIdentityStore } from '../src/core/org/chat-identity-store.js'
 import { openSqlite, migrate } from '../src/core/persistence/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ChatDeps } from '../src/http/chat-v1.js';
-import type { ChatTurnService } from '../src/core/org/chat-turn-service.js';
+import { ChatQueueFullError, type ChatTurnService } from '../src/core/org/chat-turn-service.js';
 import type { Employee, EmployeeStatus } from '../src/core/org/roster.js';
 
 const TOKEN = 'operator-secret';
@@ -678,5 +678,41 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
     expect((afterMention.json() as { triggeredTurns?: Array<{ employeeId: string }> }).triggeredTurns?.map(turn => turn.employeeId))
       .toEqual(['agent-1']);
     expect(h.startTurn).toHaveBeenCalledTimes(6);
+  });
+
+  it('keeps the human message and reports AGENT_QUEUE_FULL, and maps manual trigger overflow', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({
+      participantEmployeeIds: ['human-b', 'agent-1'],
+      agentPolicies: { 'agent-1': 'mention' },
+    }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    h.startTurn.mockImplementationOnce(() => { throw new ChatQueueFullError(id, 'agent-1', 5); });
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '@agent-1 队列满了吗' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const sentBody = sent.json() as {
+      message: { id: string; content: string };
+      triggeredTurns?: unknown[];
+      triggerErrors?: Array<{ employeeId: string; code: string }>;
+    };
+    expect(sentBody.message.content).toBe('@agent-1 队列满了吗');
+    expect(sentBody.triggeredTurns).toBeUndefined();
+    expect(sentBody.triggerErrors).toEqual([{ employeeId: 'agent-1', code: 'AGENT_QUEUE_FULL' }]);
+    expect(h.store.getMessage(sentBody.message.id)?.content).toBe('@agent-1 队列满了吗');
+
+    h.startTurn.mockImplementationOnce(() => { throw new ChatQueueFullError(id, 'agent-1', 5); });
+    const manual = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/agent-turns`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { employeeId: 'agent-1' },
+    });
+    expect(manual.statusCode).toBe(409);
+    expect((manual.json() as { code: string }).code).toBe('AGENT_QUEUE_FULL');
   });
 });

@@ -289,6 +289,7 @@ export interface CreateTurnInput {
   employeeId: string;
   requestedRuntime?: string | undefined;
   runtime?: string | undefined;
+  status?: TurnStatus | undefined;
   clientRequestId?: string | undefined;
   triggerMessageId?: string | undefined;
   triggerPolicy?: ChatAgentPolicy | undefined;
@@ -436,6 +437,10 @@ export interface ChatStore {
   updateTurnAttempt(id: string, patch: UpdateTurnAttemptPatch): ChatTurnAttempt | undefined;
   /** Turns still mid-flight (`status = 'running'`); the startup reconciliation consumes these. */
   listRunningTurns(): ChatTurn[];
+  /** Queued turns for one conversation+agent in FIFO order. */
+  listQueuedTurns(conversationId: string, employeeId: string): ChatTurn[];
+  /** All queued turns (FIFO order) for boot-time recovery. */
+  listAllQueuedTurns(): ChatTurn[];
   /** ACP thought/tool/permission events; body deltas never land here (they throttle to messages.content). */
   appendEvent(input: AppendChatEventInput): ChatEvent;
   /** Events of one turn in publish order (the reconnect replay source). */
@@ -761,7 +766,7 @@ export class MemoryChatStore implements ChatStore {
       id: `turn_${randomUUID()}`,
       conversationId: input.conversationId,
       employeeId: input.employeeId,
-      status: 'running',
+      status: input.status ?? 'running',
       attemptCount: 0,
       cancelRequested: false,
       startedAt: at,
@@ -785,6 +790,15 @@ export class MemoryChatStore implements ChatStore {
       if (turn.conversationId === conversationId && turn.clientRequestId === clientRequestId) return turn;
     }
     return undefined;
+  }
+
+  listQueuedTurns(conversationId: string, employeeId: string): ChatTurn[] {
+    return [...this.turns.values()]
+      .filter(turn => turn.conversationId === conversationId && turn.employeeId === employeeId && turn.status === 'queued');
+  }
+
+  listAllQueuedTurns(): ChatTurn[] {
+    return [...this.turns.values()].filter(turn => turn.status === 'queued');
   }
 
   listTurns(conversationId: string): ChatTurn[] {

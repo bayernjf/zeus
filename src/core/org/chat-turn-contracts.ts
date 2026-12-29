@@ -42,6 +42,8 @@ export const DEFAULT_CANCEL_GRACE_MS = 5_000;
  * released instead of deadlocking forever.
  */
 export const DEFAULT_PERMISSION_TTL_MS = 5 * 60_000;
+/** CHAT-TG-04: bounded FIFO waiting list per conversation+agent. */
+export const DEFAULT_AGENT_QUEUE_LIMIT = 5;
 
 export interface ChatTurnServiceDeps {
   store: ChatStore;
@@ -77,6 +79,12 @@ export interface ChatTurnServiceDeps {
   maxRunningTurns?: number | undefined;
   /** M10b b5: cap on turns running at once for one employee (0/undefined = unlimited). */
   maxRunningTurnsPerEmployee?: number | undefined;
+  /** CHAT-TG-04: queued turns allowed per conversation+agent (default 5). */
+  agentQueueLimit?: number | undefined;
+  /** CHAT-TG-04: rehydrate a queued turn after restart. */
+  resolveEmployee?: ((employeeId: string) => Employee | undefined) | undefined;
+  /** CHAT-TG-04: rehydrate queued turn skills after restart. */
+  resolveSkills?: ((skillIds: readonly string[]) => readonly ChatSkillInput[]) | undefined;
 }
 
 /**
@@ -271,6 +279,20 @@ export interface StartChatTurnResult {
   userMessage: ChatMessage;
   /** M10b b3: true when this call matched an existing turn and ran nothing. */
   duplicate?: boolean;
+  /** CHAT-TG-04: true when the turn was appended to the bounded FIFO wait list. */
+  queued?: boolean;
+}
+
+export class ChatQueueFullError extends Error {
+  readonly code = 'AGENT_QUEUE_FULL';
+  constructor(
+    readonly conversationId: string,
+    readonly employeeId: string,
+    readonly limit: number,
+  ) {
+    super(`agent queue is full (${limit}) for ${conversationId}/${employeeId}`);
+    this.name = 'ChatQueueFullError';
+  }
 }
 
 /** A conversation already has one un-settled turn; the route maps this to 409. */

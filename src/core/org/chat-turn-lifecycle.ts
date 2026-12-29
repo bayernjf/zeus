@@ -284,31 +284,44 @@ export interface RegisteredTurn {
  */
 export class TurnRegistry {
   private readonly byTurnId = new Map<string, RegisteredTurn>();
-  private readonly byConversation = new Map<string, string>();
+  private readonly byConversationAgent = new Map<string, string>();
+
+  private agentKey(conversationId: string, employeeId: string): string {
+    return `${conversationId}\u0000${employeeId}`;
+  }
 
   register(entry: RegisteredTurn): void {
     this.byTurnId.set(entry.turnId, entry);
-    this.byConversation.set(entry.conversationId, entry.turnId);
+    this.byConversationAgent.set(this.agentKey(entry.conversationId, entry.employeeId), entry.turnId);
   }
 
   unregister(turnId: string): void {
     const entry = this.byTurnId.get(turnId);
     if (!entry) return;
     this.byTurnId.delete(turnId);
-    if (this.byConversation.get(entry.conversationId) === turnId) this.byConversation.delete(entry.conversationId);
+    const key = this.agentKey(entry.conversationId, entry.employeeId);
+    if (this.byConversationAgent.get(key) === turnId) this.byConversationAgent.delete(key);
   }
 
   get(turnId: string): RegisteredTurn | undefined {
     return this.byTurnId.get(turnId);
   }
 
-  /** A conversation already has one running turn (single-flight). */
-  hasRunningTurn(conversationId: string): boolean {
-    return this.byConversation.has(conversationId);
+  /** A conversation (optionally one agent) already has a running turn. */
+  hasRunningTurn(conversationId: string, employeeId?: string): boolean {
+    if (employeeId !== undefined) return this.byConversationAgent.has(this.agentKey(conversationId, employeeId));
+    for (const entry of this.byTurnId.values()) {
+      if (entry.conversationId === conversationId) return true;
+    }
+    return false;
   }
 
-  turnIdFor(conversationId: string): string | undefined {
-    return this.byConversation.get(conversationId);
+  turnIdFor(conversationId: string, employeeId?: string): string | undefined {
+    if (employeeId !== undefined) return this.byConversationAgent.get(this.agentKey(conversationId, employeeId));
+    for (const entry of this.byTurnId.values()) {
+      if (entry.conversationId === conversationId) return entry.turnId;
+    }
+    return undefined;
   }
 
   /** Abort the turn's controller (the stop path escalates to kill elsewhere). */

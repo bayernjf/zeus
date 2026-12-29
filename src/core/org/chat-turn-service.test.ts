@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { MemoryChatStore, type ChatStore } from './chat-store.js';
+import { MemoryChatStore, type ChatMessage, type ChatStore } from './chat-store.js';
 import { ChatTurnEventHub, type ChatStreamEvent } from './chat-stream.js';
-import { TurnRegistry, CANCELLED_TURN_NOTE } from './chat-turn-lifecycle.js';
-import { ChatTurnService, ChatTurnInProgressError, ChatConcurrencyLimitError } from './chat-turn-service.js';
+import { TurnRegistry, CANCELLED_TURN_NOTE, reconcileInterruptedTurns } from './chat-turn-lifecycle.js';
+import { ChatTurnService, ChatQueueFullError, ChatTurnInProgressError, ChatConcurrencyLimitError } from './chat-turn-service.js';
 import type { ChatTurnExecutor } from './chat-turn-exec.js';
+import type { Employee } from './roster.js';
 
 /**
  * The turn service is exercised against a scriptable in-process fake ACP agent
@@ -130,6 +131,8 @@ function makeService(overrides: {
   cancelGraceMs?: number;
   maxRunningTurns?: number;
   maxRunningTurnsPerEmployee?: number;
+  agentQueueLimit?: number;
+  resolveEmployee?: (employeeId: string) => Employee | undefined;
 } = {}): {
   store: ChatStore;
   hub: ChatTurnEventHub;
@@ -146,6 +149,15 @@ function makeService(overrides: {
     ...overrides,
   });
   return { store, hub, service };
+}
+
+function agentEmployee(id: string, runtimeId = 'doubao'): Employee {
+  return {
+    format: 'zeus-employee', version: 1, id, organizationId: 'org-1', staffId: id,
+    name: id, nameNorm: id, type: 'agent', status: 'active',
+    profile: { runtimeId, skills: [] },
+    createdAt: '2026-12-29T00:00:00.000Z', updatedAt: '2026-12-29T00:00:00.000Z',
+  };
 }
 
 /**
@@ -659,5 +671,188 @@ describe('ChatTurnService.retryTurn (M10b b2)', () => {
     // Single-flight is a conversation rule: the retry must not race the new turn.
     expect(service.retryTurn(turn.id, { skills: [] })).toEqual({ ok: false, reason: 'in_progress' });
     expect(store.getTurn(turn.id)?.status).toBe('failed');
+  });
+});
+
+describe('ChatTurnService task-group FIFO queue (CHAT-TG-04)', () => {
+  const taskGroup = (store: ChatStore) =>
+    store.createConversation({ employeeId: '', kind: 'task_group', organizationId: 'org-1', runtimeId: '' });
+  const trigger = (store: ChatStore, conversationId: string, content: string) =>
+    store.appendMessage({ conversationId, role: 'user', senderKind: 'human', senderEmployeeId: 'human-a', content });
+
+  it('allows different agents to run concurrently and drains one agent FIFO', async () => {
+    const { store, hub, service } = makeService({
+      spawnImpl: sequenceSpawn(['hang', 'streaming', 'streaming', 'streaming']),
+      resolveEmployee: id => agentEmployee(id),
+    });
+    const conversation = taskGroup(store);
+    const m1 = trigger(store, conversation.id, 'm1');
+    const m2 = trigger(store, conversation.id, 'm2');
+    const m3 = trigger(store, conversation.id, 'm3');
+    const m4 = trigger(store, conversation.id, 'm4');
+    const agent1 = agentEmployee('agent-1');
+    const agent2 = agentEmployee('agent-2');
+    const start = (message: ChatMessage, employee: Employee) => service.startTurn({
+      conversation, employee, skills: [], history: store.listMessages(conversation.id),
+      userText: message.content, appendUserMessage: false, triggerMessageId: message.id,
+      triggerPolicy: 'mention', runtimeId: 'doubao',
+    });
+
+    const first = start(m1, agent1);
+    const second = start(m2, agent1);
+    const third = start(m3, agent1);
+    const other = start(m4, agent2);
+    expect(first.turn.status).toBe('running');
+    expect(second).toMatchObject({ queued: true, turn: { status: 'queued', triggerPolicy: 'mention' } });
+    expect(third.turn.status).toBe('queued');
+    expect(other.turn.status).toBe('running');
+
+    const firstTerminal = settle(hub, first.turn.id);
+    const secondTerminal = settle(hub, second.turn.id);
+    const thirdTerminal = settle(hub, third.turn.id);
+    const otherTerminal = settle(hub, other.turn.id);
+    await until(() => hub.snapshot(first.turn.id)?.accumulatedText === 'partial before stop');
+    expect(service.cancelTurn(first.turn.id).ok).toBe(true);
+    expect((await firstTerminal).type).toBe('cancelled');
+    expect(store.getTurn(second.turn.id)?.status).toBe('running');
+    expect(store.getTurn(third.turn.id)?.status).toBe('queued');
+    await Promise.all([secondTerminal, thirdTerminal, otherTerminal]);
+    expect(store.getTurn(second.turn.id)?.status).toBe('completed');
+    expect(store.getTurn(third.turn.id)?.status).toBe('completed');
+    expect(store.getTurn(other.turn.id)?.status).toBe('completed');
+    expect(store.listMessages(conversation.id).filter(message => message.role === 'user')).toHaveLength(4);
+  });
+
+  it('bounds active plus queued triggers at five and rejects the sixth with AGENT_QUEUE_FULL', async () => {
+    const { store, hub, service } = makeService({
+      spawnImpl: fakeAcpSpawn('hang'),
+      resolveEmployee: id => agentEmployee(id),
+    });
+    const conversation = taskGroup(store);
+    const agent = agentEmployee('agent-1');
+    const accepted: ReturnType<ChatTurnService['startTurn']>[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const message = trigger(store, conversation.id, `m${index}`);
+      accepted.push(service.startTurn({
+        conversation, employee: agent, skills: [], history: store.listMessages(conversation.id),
+        userText: message.content, appendUserMessage: false, triggerMessageId: message.id,
+        triggerPolicy: 'mention', runtimeId: 'doubao',
+      }));
+    }
+    expect(accepted[0]!.turn.status).toBe('running');
+    expect(accepted.slice(1).every(item => item.turn.status === 'queued')).toBe(true);
+
+    const extra = trigger(store, conversation.id, 'overflow');
+    let overflow: unknown;
+    try {
+      service.startTurn({
+        conversation, employee: agent, skills: [], history: store.listMessages(conversation.id),
+        userText: extra.content, appendUserMessage: false, triggerMessageId: extra.id,
+        triggerPolicy: 'mention', runtimeId: 'doubao',
+      });
+    } catch (error) {
+      overflow = error;
+    }
+    expect(overflow).toBeInstanceOf(ChatQueueFullError);
+    expect((overflow as ChatQueueFullError).code).toBe('AGENT_QUEUE_FULL');
+    expect((overflow as ChatQueueFullError).limit).toBe(5);
+    expect(store.listQueuedTurns(conversation.id, 'agent-1')).toHaveLength(4);
+
+    // Cancelling a queued turn frees a FIFO slot without touching the runner.
+    expect(service.cancelTurn(accepted[1]!.turn.id).ok).toBe(true);
+    expect(store.getTurn(accepted[1]!.turn.id)?.status).toBe('cancelled');
+    const nextMessage = trigger(store, conversation.id, 'after-cancel');
+    const next = service.startTurn({
+      conversation, employee: agent, skills: [], history: store.listMessages(conversation.id),
+      userText: nextMessage.content, appendUserMessage: false, triggerMessageId: nextMessage.id,
+      triggerPolicy: 'mention', runtimeId: 'doubao',
+    });
+    expect(next.queued).toBe(true);
+    expect(store.listQueuedTurns(conversation.id, 'agent-1')).toHaveLength(4);
+
+    for (const item of [...accepted.slice(2).map(entry => entry.turn.id), next.turn.id]) {
+      expect(service.cancelTurn(item).ok).toBe(true);
+    }
+    const terminal = settle(hub, accepted[0]!.turn.id);
+    expect(service.cancelTurn(accepted[0]!.turn.id).ok).toBe(true);
+    await terminal;
+  });
+
+  it('keeps queued turns after restart, reconciles running, and resumes FIFO', async () => {
+    const store = new MemoryChatStore();
+    const hub = new ChatTurnEventHub();
+    const conversation = taskGroup(store);
+    const m1 = trigger(store, conversation.id, 'before restart');
+    const m2 = trigger(store, conversation.id, 'queued before restart');
+    const running = store.createTurn({
+      conversationId: conversation.id, employeeId: 'agent-1', status: 'running', runtime: 'doubao',
+      triggerMessageId: m1.id, triggerPolicy: 'mention',
+    });
+    const queued = store.createTurn({
+      conversationId: conversation.id, employeeId: 'agent-1', status: 'queued', runtime: 'doubao',
+      triggerMessageId: m2.id, triggerPolicy: 'mention',
+    });
+
+    expect(reconcileInterruptedTurns(store)).toBe(1);
+    expect(store.getTurn(running.id)?.status).toBe('interrupted');
+    expect(store.getTurn(queued.id)?.status).toBe('queued');
+
+    const service = new ChatTurnService({
+      store, hub, registry: new TurnRegistry(),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-chat-')),
+      defaultRuntime: 'doubao',
+      spawnImpl: fakeAcpSpawn('streaming'),
+      resolveEmployee: id => id === 'agent-1' ? agentEmployee(id) : undefined,
+    });
+    const terminal = settle(hub, queued.id);
+    expect(service.recoverQueuedTurns()).toBe(1);
+    expect((await terminal).type).toBe('done');
+    expect(store.getTurn(queued.id)?.status).toBe('completed');
+  });
+
+  it('drops a cancelled turn late answer before the queued turn writes its own row', async () => {
+    let releaseFirst: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    let calls = 0;
+    const { store, hub, service } = makeService({
+      oneShotExecutor: {
+        run: async () => {
+          calls += 1;
+          if (calls === 1) {
+            await gate;
+            return { output: '迟到的回答', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 5, exitCode: 0, dir: '/tmp/x' };
+          }
+          return { output: '新回答', runtime: 'auriga', requestedRuntime: 'auriga', durationMs: 5, exitCode: 0, dir: '/tmp/x' };
+        },
+      },
+      resolveEmployee: id => agentEmployee(id, 'auriga'),
+    });
+    const conversation = taskGroup(store);
+    const m1 = trigger(store, conversation.id, 'first');
+    const m2 = trigger(store, conversation.id, 'second');
+    const agent = agentEmployee('agent-1', 'auriga');
+    const first = service.startTurn({
+      conversation, employee: agent, skills: [], history: store.listMessages(conversation.id),
+      userText: m1.content, appendUserMessage: false, triggerMessageId: m1.id,
+      triggerPolicy: 'mention', runtimeId: 'auriga',
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const second = service.startTurn({
+      conversation, employee: agent, skills: [], history: store.listMessages(conversation.id),
+      userText: m2.content, appendUserMessage: false, triggerMessageId: m2.id,
+      triggerPolicy: 'mention', runtimeId: 'auriga',
+    });
+    expect(second.queued).toBe(true);
+    const firstTerminal = settle(hub, first.turn.id);
+    const secondTerminal = settle(hub, second.turn.id);
+    expect(service.cancelTurn(first.turn.id).ok).toBe(true);
+    releaseFirst?.();
+    expect((await firstTerminal).type).toBe('cancelled');
+    expect((await secondTerminal).type).toBe('done');
+
+    const messages = store.listMessages(conversation.id);
+    expect(messages.find(message => message.turnId === first.turn.id && message.role === 'agent')?.content).toBe('');
+    expect(messages.find(message => message.turnId === second.turn.id && message.role === 'agent')?.content).toBe('新回答');
+    expect(hub.snapshot(first.turn.id)?.accumulatedText).toBe('');
   });
 });
