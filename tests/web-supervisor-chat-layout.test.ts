@@ -31,14 +31,15 @@ describe('supervisor chat message search (6.17)', () => {
     expect(HTML).toContain('"chat.searchPlaceholder": "搜索本会话消息"');
     expect(HTML).toContain('"chat.searchPlaceholder": "Search this conversation"');
     expect(HTML).toContain('/messages/search?q=${encodeURIComponent(query)}&limit=20');
-    expect(HTML).toContain('if (seq !== state.chatSearchSeq || state.chatConversationId !== id) return;');
+    expect(HTML).toContain('if (seq !== state.chatSearchSeq) return;');
+    expect(HTML).toContain('if (state.chatSearchScope === \'current\' && state.chatConversationId !== id) return;');
     expect(HTML).toContain('data-chat-search-hit="${esc(hit.id)}"');
     expect(HTML).toContain('highlightChatSnippet(hit.snippet, state.chatSearchQuery)');
     expect(HTML).toContain("+ '<mark>' + esc(source.slice(hit, hit + q.length)) + '</mark>'");
     expect(HTML).toContain('data-chat-msg-id="${esc(m.id)}"');
     expect(HTML).toContain("jump-target");
     expect(HTML).toContain('node.scrollIntoView({ block: \'center\' })');
-    expect((HTML.match(/resetChatSearch\(\);/g) || []).length).toBeGreaterThanOrEqual(8);
+    expect((HTML.match(/resetChatSearch\(\);/g) || []).length).toBeGreaterThanOrEqual(7);
   });
 });
 
@@ -63,7 +64,7 @@ describe('supervisor chat layout V1', () => {
   it('opens on chat and gives it the full workspace layout', () => {
     expect(HTML).toContain("let target = VIEWS[h === 'roster' ? 'org' : h] ? (h === 'roster' ? 'org' : h) : 'chat';");
     expect(HTML).toContain("document.body.classList.toggle('chat-mode', target === 'chat');");
-    expect(HTML).toContain('grid-template-columns: 300px minmax(0, 1fr) 38px;');
+    expect(HTML).toContain('grid-template-columns: 320px minmax(0, 1fr) 38px;');
     expect(HTML).toContain('class="chat-artifact-rail"');
   });
 
@@ -96,10 +97,11 @@ describe('supervisor chat layout V1', () => {
 
   it('renders employee identity, role, team, runtime and live presence', () => {
     expect(HTML).toContain('chat-person-avatar');
-    expect(HTML).toContain('e.role || t(\'chat.noRole\')');
-    expect(HTML).toContain('e.teamName || e.teamId || t(\'chat.noTeam\')');
+    expect(HTML).toContain('employee.role || t(\'chat.noRole\')');
+    expect(HTML).toContain('employee.teamName || employee.teamId || t(\'chat.noTeam\')');
     expect(HTML).toContain('class="chat-runtime-badge"');
-    expect(HTML).toContain("const presence = running ? ' running' : (disabled ? ' offline' : ' online');");
+    expect(HTML).toContain('function chatConversationState(conversation)');
+    expect(HTML).toContain("const running = !!(conversation && conversation.activeTurn)");
     expect(HTML).toContain("$('chatEmployeeState')");
     expect(HTML).toContain("(running ? ' running' : (disabled ? ' offline' : ' online'))");
   });
@@ -139,7 +141,7 @@ describe('supervisor chat layout V1', () => {
     expect(HTML).toContain('details class="decl-form advanced-panel mobile-fold" id="skillRegisterForm"');
     expect(HTML).toContain('id="memoryEraseForm"');
     expect(HTML).toContain('initMobileFolds()');
-    expect(HTML).toContain("localStorage.getItem('zeus_chat_last_employee')");
+    expect(HTML).toContain("localStorage.getItem('zeus_chat_last_conversation')");
     expect(HTML).toContain("document.querySelectorAll('[data-poll-toggle]')");
   });
 

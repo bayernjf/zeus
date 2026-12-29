@@ -162,4 +162,55 @@ describe('MemoryChatStore message search (6.17)', () => {
     // The legacy full read is untouched.
     expect(store.listMessages(conversation.id)).toHaveLength(5);
   });
+
+  it('searches across conversations with role, date and conversation filters', () => {
+    let now = new Date('2026-12-26T08:00:00.000Z');
+    const store = new MemoryChatStore(() => now);
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao' });
+    const second = store.createConversation({ employeeId: 'emp-2', runtimeId: 'doubao' });
+    const firstHit = store.appendMessage({ conversationId: first.id, role: 'user', content: '部署 AUTH 失败' });
+    now = new Date('2026-12-27T08:00:00.000Z');
+    const agentHit = store.appendMessage({ conversationId: first.id, role: 'agent', content: 'Auth 已恢复' });
+    now = new Date('2026-12-28T08:00:00.000Z');
+    const otherHit = store.appendMessage({ conversationId: second.id, role: 'user', content: '另一个会话的 auth' });
+
+    expect(store.searchAllMessages({ query: 'auth', limit: 10 }).hits.map(message => message.id))
+      .toEqual([otherHit.id, agentHit.id, firstHit.id]);
+    expect(store.searchAllMessages({ query: 'auth', limit: 1 })).toMatchObject({ hasMore: true });
+    expect(store.searchAllMessages({ query: 'auth', limit: 10, role: 'agent' }).hits.map(message => message.id))
+      .toEqual([agentHit.id]);
+    expect(store.searchAllMessages({ query: 'auth', limit: 10, conversationId: first.id }).hits.map(message => message.id))
+      .toEqual([agentHit.id, firstHit.id]);
+    expect(store.searchAllMessages({ query: 'auth', limit: 10, from: '2026-12-27T00:00:00.000Z', to: '2026-12-27T23:59:59.999Z' }).hits.map(message => message.id))
+      .toEqual([agentHit.id]);
+    expect(store.searchAllMessages({ query: '', limit: 10 })).toEqual({ hits: [], hasMore: false });
+  });
+});
+
+describe('MemoryChatStore conversation summaries', () => {
+  it('returns newest conversations with bounded last-message previews and active-turn state', () => {
+    let now = new Date('2026-12-29T08:00:00.000Z');
+    const store = new MemoryChatStore(() => now);
+    const first = store.createConversation({ employeeId: 'emp-1', runtimeId: 'doubao', title: 'First' });
+    const second = store.createConversation({ employeeId: 'emp-2', runtimeId: 'codebuddy', title: 'Second' });
+    now = new Date('2026-12-29T08:01:00.000Z');
+    store.appendMessage({ conversationId: first.id, role: 'user', content: 'old' });
+    now = new Date('2026-12-29T08:02:00.000Z');
+    const last = store.appendMessage({ conversationId: second.id, role: 'agent', content: `line one\nline two ${'x'.repeat(200)}` });
+    const turn = store.createTurn({ conversationId: second.id, employeeId: 'emp-2', runtime: 'codebuddy' });
+
+    const summaries = store.listConversationSummaries();
+    expect(summaries.map(item => item.id)).toEqual([second.id, first.id]);
+    expect(summaries[0]).toMatchObject({
+      title: 'Second',
+      activeTurn: true,
+      lastMessage: { id: last.id, role: 'agent', createdAt: last.createdAt },
+    });
+    expect(summaries[0]?.lastMessage?.preview).toContain('line one line two');
+    expect(summaries[0]?.lastMessage?.preview.length).toBeLessThanOrEqual(140);
+    expect(summaries[1]).toMatchObject({ activeTurn: false, lastMessage: { preview: 'old' } });
+    expect(store.listConversationSummaries({ employeeId: 'emp-1' }).map(item => item.id)).toEqual([first.id]);
+    store.updateTurn(turn.id, { status: 'completed' });
+    expect(store.listConversationSummaries()[0]?.activeTurn).toBe(false);
+  });
 });

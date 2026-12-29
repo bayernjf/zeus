@@ -85,6 +85,26 @@ export interface Conversation {
   updatedAt: string;
 }
 
+/** Compact last-message projection used by the conversation-first sidebar. */
+export interface ConversationMessagePreview {
+  id: string;
+  role: ChatRole;
+  preview: string;
+  createdAt: string;
+}
+
+/** Conversation list row with enough context to identify and resume it. */
+export interface ConversationSummary extends Conversation {
+  lastMessage: ConversationMessagePreview | null;
+  activeTurn: boolean;
+}
+
+/** One-line, whitespace-normalized preview; never exposes the full message body. */
+export function conversationMessagePreview(content: string, maxChars = 140): string {
+  const normalized = String(content || '').replace(/\s+/g, ' ').trim();
+  return normalized.length > maxChars ? `${normalized.slice(0, maxChars - 1)}…` : normalized;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -314,6 +334,16 @@ export interface ChatMessageSearchResult {
   hasMore: boolean;
 }
 
+/** M0 cross-conversation search. Dates are inclusive ISO bounds supplied by the route. */
+export interface ChatMessageSearchFilters {
+  query: string;
+  limit: number;
+  conversationId?: string | undefined;
+  role?: ChatRole | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 /**
  * ASCII-only lowercase, matching SQLite's built-in `lower()` byte for byte.
  * Search folding must behave identically in the memory and SQLite stores, so
@@ -326,6 +356,8 @@ function asciiLower(text: string): string {
 
 export interface ChatStore {
   listConversations(filter?: { employeeId?: string | undefined }): Conversation[];
+  /** Recent conversations with last-message preview and active-turn state in one read. */
+  listConversationSummaries(filter?: { employeeId?: string | undefined }): ConversationSummary[];
   getConversation(id: string): Conversation | undefined;
   createConversation(input: CreateConversationInput): Conversation;
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
@@ -336,6 +368,8 @@ export interface ChatStore {
    * An empty query matches nothing (the route rejects it before calling).
    */
   searchMessages(conversationId: string, options: { query: string; limit: number }): ChatMessageSearchResult;
+  /** Search only the retained messages the caller may read; newest-first with explicit hasMore. */
+  searchAllMessages(options: ChatMessageSearchFilters): ChatMessageSearchResult;
   getMessage(id: string): ChatMessage | undefined;
   appendMessage(input: AppendMessageInput): ChatMessage;
   updateMessage(id: string, patch: UpdateMessagePatch): ChatMessage | undefined;
@@ -427,7 +461,11 @@ export function resolveChatKeep(value: number | undefined, fallback: number): nu
 /** Memory-backed store: used by tests and by pure in-memory serve mode. */
 export class MemoryChatStore implements ChatStore {
   private readonly conversations = new Map<string, Conversation>();
+  private readonly conversationOrder = new Map<string, number>();
+  private nextConversationOrder = 0;
   private readonly messages = new Map<string, ChatMessage[]>();
+  private readonly messageOrder = new Map<string, number>();
+  private nextMessageOrder = 0;
   private readonly turns = new Map<string, ChatTurn>();
   private readonly attempts = new Map<string, ChatTurnAttempt>();
   private readonly events = new Map<string, ChatEvent>();
@@ -448,7 +486,32 @@ export class MemoryChatStore implements ChatStore {
   listConversations(filter: { employeeId?: string | undefined } = {}): Conversation[] {
     return [...this.conversations.values()]
       .filter(c => filter.employeeId === undefined || c.employeeId === filter.employeeId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)
+        || (this.conversationOrder.get(b.id) ?? 0) - (this.conversationOrder.get(a.id) ?? 0));
+  }
+
+  listConversationSummaries(filter: { employeeId?: string | undefined } = {}): ConversationSummary[] {
+    const activeConversations = new Set(
+      [...this.turns.values()]
+        .filter(turn => turn.status === 'queued' || turn.status === 'running')
+        .map(turn => turn.conversationId),
+    );
+    return this.listConversations(filter).map(conversation => {
+      const messages = this.messages.get(conversation.id) ?? [];
+      const last = messages[messages.length - 1];
+      return {
+        ...conversation,
+        lastMessage: last
+          ? {
+              id: last.id,
+              role: last.role,
+              preview: conversationMessagePreview(last.content),
+              createdAt: last.createdAt,
+            }
+          : null,
+        activeTurn: activeConversations.has(conversation.id),
+      };
+    });
   }
 
   getConversation(id: string): Conversation | undefined {
@@ -471,6 +534,7 @@ export class MemoryChatStore implements ChatStore {
       updatedAt: at,
     };
     this.conversations.set(conversation.id, conversation);
+    this.conversationOrder.set(conversation.id, ++this.nextConversationOrder);
     this.messages.set(conversation.id, []);
     return conversation;
   }
@@ -515,6 +579,21 @@ export class MemoryChatStore implements ChatStore {
     const ordered = [...(this.messages.get(conversationId) ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     // Reverse after the stable ascending sort: newest first, ties newest-inserted first (SQLite rowid DESC).
     const matched = ordered.filter(message => asciiLower(message.content).includes(needle)).reverse();
+    return { hits: matched.slice(0, options.limit), hasMore: matched.length > options.limit };
+  }
+
+  searchAllMessages(options: ChatMessageSearchFilters): ChatMessageSearchResult {
+    const needle = asciiLower(options.query);
+    if (needle === '') return { hits: [], hasMore: false };
+    const matched = [...this.messages.values()].flat().filter(message => {
+      if (options.conversationId !== undefined && message.conversationId !== options.conversationId) return false;
+      if (options.role !== undefined && message.role !== options.role) return false;
+      if (options.from !== undefined && message.createdAt < options.from) return false;
+      if (options.to !== undefined && message.createdAt > options.to) return false;
+      return asciiLower(message.content).includes(needle);
+    });
+    matched.sort((a, b) => b.createdAt.localeCompare(a.createdAt)
+      || (this.messageOrder.get(b.id) ?? 0) - (this.messageOrder.get(a.id) ?? 0));
     return { hits: matched.slice(0, options.limit), hasMore: matched.length > options.limit };
   }
 
@@ -569,6 +648,7 @@ export class MemoryChatStore implements ChatStore {
     };
     const list = this.messages.get(input.conversationId) ?? [];
     list.push(message);
+    this.messageOrder.set(message.id, ++this.nextMessageOrder);
     this.messages.set(input.conversationId, list);
     this.trimMessages(input.conversationId);
     const next = { ...conversation, updatedAt: at };
@@ -796,6 +876,8 @@ export class MemoryChatStore implements ChatStore {
   deleteConversation(id: string): boolean {
     if (!this.conversations.has(id)) return false;
     this.conversations.delete(id);
+    this.conversationOrder.delete(id);
+    for (const message of this.messages.get(id) ?? []) this.messageOrder.delete(message.id);
     this.messages.delete(id);
     for (const [turnId, turn] of this.turns) {
       if (turn.conversationId === id) {
@@ -819,7 +901,7 @@ export class MemoryChatStore implements ChatStore {
     const list = this.messages.get(conversationId);
     if (!list || list.length <= this.keepMessages) return;
     const dropped = list.length - this.keepMessages;
-    list.splice(0, dropped);
+    for (const message of list.splice(0, dropped)) this.messageOrder.delete(message.id);
     this.onTrim?.({ conversationId, kind: 'messages', dropped, keep: this.keepMessages });
   }
 

@@ -163,6 +163,9 @@ html {
   --focus-ring: var(--accent);
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  --touch-target-size: 44px;
+  --touch-target-gap: 8px;
+  --mobile-control-radius: 12px;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
   --sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --scrollbar-size: 10px;

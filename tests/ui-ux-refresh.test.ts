@@ -72,18 +72,19 @@ describe('theme and layout follow the supervisor shell', () => {
     expect(SUPERVISOR).toContain('height: 100dvh');
   });
 
-  it('gives the empty chat state actionable employee picks and exposes disabled reasons', () => {
-    expect(SUPERVISOR).toContain('data-chat-pick-employee="${esc(e.id)}"');
-    expect(SUPERVISOR).toContain("closest('[data-chat-pick-employee]')");
-    expect(SUPERVISOR).toContain('openChatEmployee(pickBtn.dataset.chatPickEmployee)');
+  it('moves employee selection into an actionable new-conversation dialog and exposes disabled reasons', () => {
+    expect(SUPERVISOR).toContain('data-pick-employee="${esc(employee.id)}"');
+    expect(SUPERVISOR).toContain("closest('[data-pick-employee]')");
+    expect(SUPERVISOR).toContain('openChatEmployee(employeeId)');
     expect(SUPERVISOR).toContain('chat-person-reason');
     expect(SUPERVISOR).toContain('actions.hidden = !emp');
+    expect(SUPERVISOR).toContain('data-chat-new');
   });
 
   it('stacks scheduled task rows and keeps board columns mobile-sized', () => {
     expect(SCHEDULED).toContain('@media (max-width: 640px)');
     expect(SCHEDULED).toContain('.row { flex-direction: column; gap: 10px; padding: 14px; }');
-    expect(SCHEDULED).toContain('.row-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }');
+    expect(SCHEDULED).toContain('.row-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: var(--touch-target-gap); width: 100%; }');
     expect(BOARD).toContain('repeat(6, minmax(240px, 82vw))');
     expect(BOARD).toContain("['backlog', '待处理'");
   });
@@ -221,11 +222,11 @@ describe('core workspace polish pass', () => {
     expect(BOARD).toContain('.col-nav button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px;');
   });
 
-  it('raises chat mobile touch targets, removes duplicate runtime badges and shows a history empty state', () => {
+  it('raises chat mobile touch targets and shows a conversation-first empty state', () => {
     expect(SUPERVISOR).toContain('.chat-suggest { min-height: 44px; padding: 10px 14px; }');
     expect(SUPERVISOR).toContain('.chat-config-link { display: none; }');
-    expect(SUPERVISOR).toContain('e.runtimeId && e.runtimeId !== e.name');
-    expect(SUPERVISOR).toContain('t(\'chat.pickEmployeeConv\')');
+    expect(SUPERVISOR).toContain('employee.runtimeId && employee.runtimeId !== employee.name');
+    expect(SUPERVISOR).toContain("'chat.noConversations'");
     expect(SUPERVISOR).toContain('t(\'chat.runtimeValue\'');
   });
 
@@ -423,7 +424,7 @@ describe('second UI review fixes', () => {
   it('tightens the chat composer and mobile chat header', () => {
     expect(SUPERVISOR).toContain('.chat-compose-inner { width: 100%; max-width: 820px;');
     expect(SUPERVISOR).toContain('class="btn primary chat-send"');
-    expect(SUPERVISOR).toContain('.chat-subline .sep-runtime, #chatRuntime, #chatFallback { display: none; }');
+    expect(SUPERVISOR).toContain('.chat-runtime-detail { display: block; margin-top: 2px; }');
     expect(SUPERVISOR).toContain('.chat-head-actions { width: 100%; flex-wrap: nowrap; gap: 6px; }');
   });
 
@@ -469,6 +470,39 @@ describe('second UI review fixes', () => {
     expect(SUPERVISOR).toContain('#view-org .org-table td.cell-skill.is-empty { display: none; }');
     expect(SUPERVISOR).toContain('.org-card-head');
     expect(SUPERVISOR).toContain('.org-row-actions');
+  });
+});
+
+describe('mobile control system polish', () => {
+  it('defines shared touch target, spacing and radius tokens', () => {
+    expect(TOKENS).toContain('--touch-target-size: 44px;');
+    expect(TOKENS).toContain('--touch-target-gap: 8px;');
+    expect(TOKENS).toContain('--mobile-control-radius: 12px;');
+  });
+
+  it('keeps chat controls touch-sized and moves conversation actions into the row flow', () => {
+    expect(SUPERVISOR).toContain('.chat-new-icon { width: auto; min-width: var(--touch-target-size); height: var(--touch-target-size);');
+    expect(SUPERVISOR).toContain('.chat-back { width: var(--touch-target-size); height: var(--touch-target-size);');
+    expect(SUPERVISOR).toContain('.chat-conv { display: grid; grid-template-columns: minmax(0, 1fr) auto;');
+    expect(SUPERVISOR).toContain('.chat-conv-act { display: inline-flex; align-items: center; justify-content: center; width: var(--touch-target-size); height: var(--touch-target-size);');
+    expect(SUPERVISOR).toContain('.chat-copy-btn { top: 4px; right: 4px; display: inline-flex;');
+    expect(SUPERVISOR).toContain('.chat-chip button { display: inline-flex; align-items: center; justify-content: center; width: var(--touch-target-size); height: var(--touch-target-size);');
+  });
+
+  it('marks action cells and keeps their buttons compact instead of stretched', () => {
+    expect(SUPERVISOR_CLIENT).toContain("cell.classList.add('responsive-table-actions')");
+    expect(SUPERVISOR_CLIENT).toContain('class="table-actions"');
+    expect(SUPERVISOR).toContain('.main table.responsive-table td.responsive-table-actions { flex-direction: row; flex-wrap: wrap;');
+    expect(SUPERVISOR).toContain('.main table.responsive-table td.responsive-table-actions .btn { flex: 0 0 auto; width: auto;');
+  });
+
+  it('equalizes scheduled row actions and uses two-column form and dialog actions', () => {
+    expect(SCHEDULED).toContain('grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: var(--touch-target-gap);');
+    expect(SCHEDULED).toContain('.actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--touch-target-gap); }');
+    expect(SUPERVISOR).toContain('.form .actions, .dlg .dlg-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(BOARD).toContain('.actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--touch-target-gap); }');
+    expect(SUPERVISOR).toContain('.dlg .org-dlg-body { flex: 1 1 auto; min-height: 0;');
+    expect(SUPERVISOR).toContain('.dlg .dlg-actions { flex: 0 0 auto; }');
   });
 });
 

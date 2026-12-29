@@ -61,9 +61,21 @@
       "chat.title": "对话",
       "chat.back": "返回对话列表",
       "chat.hint": "选一名 agent 员工，一对一对话；输入 / 调出技能",
-      "chat.search": "搜索员工或会话…",
+      "chat.search": "搜索会话…",
       "chat.employees": "员工",
       "chat.employeeCount": "{n} 位",
+      "chat.recent": "最近会话",
+      "chat.conversationCount": "{n} 个",
+      "chat.noConversations": "还没有会话",
+      "chat.startConversation": "发起新对话",
+      "chat.pickEmployeeTitle": "选择员工",
+      "chat.pickEmployeeHint": "选择一名 Agent 员工开始新对话",
+      "chat.employeeSearch": "搜索员工、角色或团队…",
+      "chat.noEmployees": "没有可用的 Agent 员工",
+      "chat.employeeUnavailable": "暂不可用",
+      "chat.noMessage": "暂无消息",
+      "chat.welcomeTitle": "开始一段对话",
+      "chat.welcomeHint": "选择左侧最近会话，或发起新对话",
       "chat.viewConfig": "查看员工配置 ↗",
       "chat.artifactPanel": "产物面板（后续）",
       "chat.online": "在线",
@@ -73,6 +85,11 @@
       "chat.noTeam": "未分配团队",
       "chat.new": "新对话",
       "chat.searchToggle": "搜索消息",
+      "chat.userMessages": "用户消息定位",
+      "chat.closeUserMessages": "关闭用户消息定位",
+      "chat.userMessageN": "第 {n} 条用户消息",
+      "chat.expand": "展开",
+      "chat.collapse": "折叠",
       "chat.options": "会话设置",
       "chat.send": "发送",
       "chat.placeholder": "说点什么…（/ 调出技能）",
@@ -112,6 +129,18 @@
       "chat.loadEarlier": "加载更早消息",
       "chat.loadEarlierFail": "更早消息加载失败：{msg}",
       "chat.searchPlaceholder": "搜索本会话消息",
+      "chat.searchScope": "范围",
+      "chat.searchScopeCurrent": "当前会话",
+      "chat.searchScopeAll": "全部会话",
+      "chat.searchRole": "角色",
+      "chat.searchRoleAll": "全部",
+      "chat.searchRoleUser": "用户",
+      "chat.searchRoleAgent": "Agent",
+      "chat.searchRoleSystem": "系统",
+      "chat.searchFrom": "从",
+      "chat.searchTo": "到",
+      "chat.searchPrev": "上一处",
+      "chat.searchNext": "下一处",
       "chat.searchGo": "搜索",
       "chat.searchClear": "清除",
       "chat.searching": "搜索中…",
@@ -1166,9 +1195,21 @@
       "chat.title": "Chat",
       "chat.back": "Back to conversations",
       "chat.hint": "Pick an agent employee and talk one-to-one; type / for skills",
-      "chat.search": "Search employees or conversations…",
+      "chat.search": "Search conversations…",
       "chat.employees": "Employees",
       "chat.employeeCount": "{n}",
+      "chat.recent": "Recent conversations",
+      "chat.conversationCount": "{n}",
+      "chat.noConversations": "No conversations yet",
+      "chat.startConversation": "Start a conversation",
+      "chat.pickEmployeeTitle": "Choose an employee",
+      "chat.pickEmployeeHint": "Choose an Agent employee to start a new conversation",
+      "chat.employeeSearch": "Search employees, roles or teams…",
+      "chat.noEmployees": "No available Agent employees",
+      "chat.employeeUnavailable": "Unavailable",
+      "chat.noMessage": "No messages yet",
+      "chat.welcomeTitle": "Start a conversation",
+      "chat.welcomeHint": "Pick a recent conversation on the left, or start a new one",
       "chat.viewConfig": "Employee settings ↗",
       "chat.artifactPanel": "Artifacts (later)",
       "chat.online": "Online",
@@ -1178,6 +1219,11 @@
       "chat.noTeam": "No team",
       "chat.new": "New conversation",
       "chat.searchToggle": "Search messages",
+      "chat.userMessages": "Jump to user message",
+      "chat.closeUserMessages": "Close user message navigation",
+      "chat.userMessageN": "User message {n}",
+      "chat.expand": "Expand",
+      "chat.collapse": "Collapse",
       "chat.options": "Conversation settings",
       "chat.send": "Send",
       "chat.placeholder": "Say something… (/ for skills)",
@@ -1217,6 +1263,18 @@
       "chat.loadEarlier": "Load earlier messages",
       "chat.loadEarlierFail": "Failed to load earlier messages: {msg}",
       "chat.searchPlaceholder": "Search this conversation",
+      "chat.searchScope": "Scope",
+      "chat.searchScopeCurrent": "This conversation",
+      "chat.searchScopeAll": "All conversations",
+      "chat.searchRole": "Role",
+      "chat.searchRoleAll": "All",
+      "chat.searchRoleUser": "User",
+      "chat.searchRoleAgent": "Agent",
+      "chat.searchRoleSystem": "System",
+      "chat.searchFrom": "From",
+      "chat.searchTo": "To",
+      "chat.searchPrev": "Previous",
+      "chat.searchNext": "Next",
       "chat.searchGo": "Search",
       "chat.searchClear": "Clear",
       "chat.searching": "Searching…",
@@ -2464,6 +2522,13 @@ const state = {
     chatSearchLoading: false,
     chatSearchSeq: 0,
     chatSearchHighlightId: null,
+    chatSearchScope: 'current',
+    chatSearchRole: '',
+    chatSearchFrom: '',
+    chatSearchTo: '',
+    chatSearchActiveIndex: -1,
+    chatExpandedMessages: {},
+    chatUserMessageActiveId: null,
     chatSendingByConversation: {},
     chatPendingSkills: [],
     chatSkills: [],
@@ -3880,7 +3945,7 @@ function renderMentorships(data) {
           : '';
       html += '<tr><td class="mono">' + esc(m.skillId) + (m.version ? '@' + esc(m.version) : '') + '</td>'
         + '<td class="mono">' + esc(m.mentorId) + ' → ' + esc(m.learnerId) + '</td>'
-        + '<td>' + mtBadge(m.status) + '</td><td>' + esc(progress) + esc(scored) + '</td><td>' + actions + '</td></tr>';
+        + '<td>' + mtBadge(m.status) + '</td><td>' + esc(progress) + esc(scored) + '</td><td><div class="table-actions">' + actions + '</div></td></tr>';
     }
     el.innerHTML = html + '</table>';
   }
@@ -3942,7 +4007,7 @@ const all = skills || [];
         <td>${badge(s.status, stCls)}</td>
         <td class="mono" style="font-size:12px">${esc((s.providedBy || []).join(', ') || '—')}</td>
         <td style="font-size:12px">${esc((s.permissions || []).join(', ') || '—')}</td>
-        <td>${skillActions(s)}<button class="btn small" data-read="skill-versions" data-id="${esc(s.id)}" style="margin-left:4px">${esc(t('skill.versions'))}</button></td>
+        <td><div class="table-actions">${skillActions(s)}<button class="btn small" data-read="skill-versions" data-id="${esc(s.id)}">${esc(t('skill.versions'))}</button></div></td>
       </tr>`;
     }
     el.innerHTML = rows + '</table>';
@@ -3955,7 +4020,7 @@ const all = skills || [];
 function skillActions(s) {
     const id = esc(s.id), v = esc(s.version);
     const btn = /** @param {any} [act] @param {any} [label] @param {any} [cls] */ (act, label, cls) => `<button class="btn small${cls ? ' ' + cls : ''}" data-act="${act}" data-id="${id}" data-version="${v}">${esc(label)}</button>`;
-    if (s.status === 'active') return `<div style="display:flex;gap:4px;flex-wrap:wrap">${btn('skill-harden', t('skill.action.harden'))}${btn('skill-deprecate', t('skill.action.deprecate'), 'danger')}</div>`;
+    if (s.status === 'active') return `${btn('skill-harden', t('skill.action.harden'))}${btn('skill-deprecate', t('skill.action.deprecate'), 'danger')}`;
     if (s.status === 'deprecated') return btn('skill-uninstall', t('skill.action.uninstall'), 'danger');
     return btn('skill-install', t('skill.action.install'));
   }
@@ -3990,7 +4055,7 @@ function renderConnectors(list) {
         <td class="mono" style="font-size:12px;word-break:break-all">${esc(transport)}</td>
         <td style="font-size:12px">${esc(caps)}</td>
         <td>${c.hasToken ? badge(t('conn2.tokenSet'), 'ok') : badge(t('conn2.tokenNone'), 'warn')}</td>
-        <td style="white-space:nowrap">${actions.join(' ')}</td>
+        <td><div class="table-actions">${actions.join('')}</div></td>
       </tr>`;
     }
     el.innerHTML = rows + '</table>';
@@ -6723,37 +6788,126 @@ function chatEmployeeRunning(employeeId) {
     return Object.values(state.chatSendingByConversation || {}).includes(employeeId);
   }
 
-  function renderChatPeople() {
-    const el = $('chatPeople');
-    if (!el) return;
-    /**
-     * @type {any[]}
-     */
-const employees = state.chatEmployees || [];
-    const query = String(($('chatSearch') && $('chatSearch').value) || '').trim().toLowerCase();
-    const visible = employees.filter(e => !query || [e.name, e.role, e.teamName, e.teamId, e.runtimeId]
-      .some(value => String(value || '').toLowerCase().includes(query)));
-    const count = t('chat.employeeCount', { n: employees.length });
-    const countEl = $('chatEmployeeCount'); if (countEl) countEl.textContent = count;
-    const inlineEl = $('chatEmployeeCountInline'); if (inlineEl) inlineEl.textContent = count;
-    if (!visible.length) { el.innerHTML = emptyRow(t('chat.peopleEmpty')); return; }
-    el.innerHTML = visible.map(e => {
-      const active = e.id === state.chatEmployeeId ? ' active' : '';
-      const disabled = e.chatEnabled === false || !e.runtimeAvailable;
-      const reason = e.chatDisabledReason || (e.runtimeAvailable ? '' : t('chat.runtimeUnavailable'));
-      const running = chatEmployeeRunning(e.id);
-      const presence = running ? ' running' : (disabled ? ' offline' : ' online');
-      const stateLabel = running ? t('chat.running') : (disabled ? (reason || t('chat.offline')) : t('chat.online'));
-      const role = e.role || t('chat.noRole');
-      const team = e.teamName || e.teamId || t('chat.noTeam');
-      const runtimeBadge = e.runtimeId && e.runtimeId !== e.name
-        ? `<span class="chat-runtime-badge" title="${esc(t('chat.runtime'))}: ${esc(e.runtimeId)}">${esc(e.runtimeId)}</span>`
+  /**
+   * @param {any} [conversation]
+   */
+  function chatConversationEmployee(conversation) {
+    if (conversation && conversation.employee) return conversation.employee;
+    return (state.chatEmployees || []).find(/** @param {any} [employee] */ employee => employee.id === conversation?.employeeId);
+  }
+
+  /**
+   * @param {any} conversation
+   * @param {any} [employee]
+   */
+  function chatConversationSummary(conversation, employee) {
+    const owner = employee || chatConversationEmployee(conversation);
+    return {
+      ...conversation,
+      ...(owner ? { employee: owner } : {}),
+      lastMessage: conversation && conversation.lastMessage ? conversation.lastMessage : null,
+      activeTurn: !!(conversation && conversation.activeTurn),
+    };
+  }
+
+  /**
+   * @param {any} [conversation]
+   */
+  function chatConversationState(conversation) {
+    const employee = chatConversationEmployee(conversation);
+    const running = !!(conversation && conversation.activeTurn) || (employee ? chatEmployeeRunning(employee.id) : false);
+    const disabled = !employee || employee.chatEnabled === false || !employee.runtimeAvailable;
+    return { employee, running, disabled };
+  }
+
+  /**
+   * @param {any} container
+   * @param {any} [query]
+   */
+  function renderChatEmployeeOptions(container, query) {
+    if (!container) return;
+    const employees = state.chatEmployees || [];
+    const needle = String(query || '').trim().toLowerCase();
+    const visible = employees.filter(/** @param {any} employee */ employee => !needle || [
+      employee.name,
+      employee.role,
+      employee.teamName,
+      employee.teamId,
+      employee.runtimeId,
+      ...(Array.isArray(employee.skills) ? employee.skills : []),
+    ].some(value => String(value || '').toLowerCase().includes(needle)));
+    if (!visible.length) {
+      container.innerHTML = `<div class="chat-sidebar-empty">${esc(t('chat.noEmployees'))}</div>`;
+      return;
+    }
+    container.innerHTML = visible.map(/** @param {any} employee */ employee => {
+      const disabled = employee.chatEnabled === false || !employee.runtimeAvailable;
+      const reason = employee.chatDisabledReason || (employee.runtimeAvailable ? '' : t('chat.runtimeUnavailable'));
+      const role = employee.role || t('chat.noRole');
+      const team = employee.teamName || employee.teamId || t('chat.noTeam');
+      const runtimeBadge = employee.runtimeId && employee.runtimeId !== employee.name
+        ? `<span class="chat-runtime-badge" title="${esc(t('chat.runtime'))}: ${esc(employee.runtimeId)}">${esc(employee.runtimeId)}</span>`
         : '';
-      return `<button type="button" class="chat-person${active}" data-employee-id="${esc(e.id)}"${disabled ? ' disabled' : ''} title="${esc([e.name, role, team, e.runtimeId, reason].filter(Boolean).join(' · '))}">`
-        + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(e.name))}</span>`
-        + `<span class="chat-person-main"><span class="chat-person-name">${esc(e.name)}</span><span class="chat-person-meta">${esc(role)} · ${esc(team)}</span>${disabled && reason ? `<span class="chat-person-reason">${esc(reason)}</span>` : ''}</span>`
-        + `<span class="chat-person-side">${runtimeBadge}<span class="chat-presence${presence}" title="${esc(stateLabel)}" aria-label="${esc(stateLabel)}"></span></span></button>`;
+      const status = disabled
+        ? `<span class="chat-person-reason">${esc(reason || t('chat.employeeUnavailable'))}</span>`
+        : `<span class="chat-person-meta">${esc(t('chat.online'))}</span>`;
+      return `<button type="button" class="chat-person" data-pick-employee="${esc(employee.id)}"${disabled ? ' disabled' : ''}>`
+        + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(employee.name))}</span>`
+        + `<span class="chat-person-main"><span class="chat-person-name">${esc(employee.name)}</span><span class="chat-person-meta">${esc(role)} · ${esc(team)}</span>${status}</span>`
+        + `<span class="chat-person-side">${runtimeBadge}</span></button>`;
     }).join('');
+  }
+
+  function openChatEmployeePicker() {
+    closeChatOverlays();
+    const mask = document.createElement('div');
+    mask.className = 'dlg-mask';
+    mask.innerHTML = '<div class="dlg chat-employee-dlg" role="dialog" aria-modal="true" aria-labelledby="chatEmployeePickerTitle">'
+      + '<div class="dlg-title" id="chatEmployeePickerTitle"></div>'
+      + '<div class="dlg-body"><div class="chat-empty-role"></div>'
+      + '<input class="chat-employee-search" type="search" autocomplete="off" data-i18n-ph="chat.employeeSearch" data-i18n-aria="chat.employeeSearch">'
+      + '<div class="chat-employee-list"></div></div>'
+      + '<div class="dlg-actions"><button class="btn" type="button" data-employee-picker-close></button></div></div>';
+    mask.querySelector('.dlg-title').textContent = t('chat.pickEmployeeTitle');
+    mask.querySelector('.chat-empty-role').textContent = t('chat.pickEmployeeHint');
+    mask.querySelector('[data-employee-picker-close]').textContent = t('dlg.cancel');
+    const input = mask.querySelector('.chat-employee-search');
+    const list = mask.querySelector('.chat-employee-list');
+    input.placeholder = t('chat.employeeSearch');
+    input.setAttribute('aria-label', t('chat.employeeSearch'));
+    const close = () => {
+      window.removeEventListener('keydown', onKey, true);
+      mask.remove();
+    };
+    const onKey = /** @param {any} [event] */ event => {
+      if (event.key === 'Escape') { event.stopPropagation(); close(); return; }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const buttons = Array.from(list.querySelectorAll('.chat-person:not([disabled])'));
+      if (!buttons.length) return;
+      event.preventDefault();
+      const active = document.activeElement;
+      const current = active ? buttons.indexOf(active) : -1;
+      const next = event.key === 'ArrowDown'
+        ? Math.min(buttons.length - 1, current + 1)
+        : Math.max(0, current - 1);
+      const button = buttons[next];
+      if (button && button.focus) button.focus();
+    };
+    renderChatEmployeeOptions(list, '');
+    input.addEventListener('input', () => renderChatEmployeeOptions(list, input.value));
+    list.addEventListener('click', event => {
+      const button = event.target && event.target.closest ? event.target.closest('[data-pick-employee]') : null;
+      if (!button || button.disabled) return;
+      const employeeId = button.getAttribute('data-pick-employee');
+      close();
+      openChatEmployee(employeeId);
+    });
+    mask.addEventListener('click', event => {
+      if (event.target === mask || (event.target && event.target.closest && event.target.closest('[data-employee-picker-close]'))) close();
+    });
+    window.addEventListener('keydown', onKey, true);
+    $('dlgRoot').appendChild(mask);
+    input.focus();
   }
 
   /**
@@ -6809,26 +6963,46 @@ const blocks = [];
   function renderChatConversations() {
     const el = $('chatConvs');
     if (!el) return;
-    const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
-    const historyEl = $('chatHistoryEmployee');
-    if (historyEl) historyEl.textContent = emp ? emp.name : '';
-    if (!state.chatEmployeeId) { el.innerHTML = `<div class="empty">${esc(t('chat.pickEmployeeConv'))}</div>`; return; }
     const query = String(($('chatSearch') && $('chatSearch').value) || '').trim().toLowerCase();
-    const list = (state.chatConversations || []).filter(/** @param {any} [c] */ c => !query || chatConversationTitle(c).toLowerCase().includes(query));
+    const all = state.chatConversations || [];
+    const countEl = $('chatConversationCount');
+    if (countEl) countEl.textContent = t('chat.conversationCount', { n: all.length });
+    const list = all.filter(/** @param {any} [conversation] */ conversation => {
+      if (!query) return true;
+      const employee = chatConversationEmployee(conversation);
+      return [
+        chatConversationTitle(conversation),
+        employee && employee.name,
+        employee && employee.role,
+        employee && employee.teamName,
+        conversation.lastMessage && conversation.lastMessage.preview,
+      ].some(value => String(value || '').toLowerCase().includes(query));
+    });
     if (!list.length) {
-      el.innerHTML = `<div class="empty">${esc(t('chat.convEmpty'))}</div>`;
+      el.innerHTML = `<div class="chat-sidebar-empty">${esc(t(query ? 'chat.searchEmpty' : 'chat.noConversations'))}`
+        + `<button type="button" class="btn small" data-chat-new>${esc(t('chat.startConversation'))}</button></div>`;
       return;
     }
-    el.innerHTML = list.map(/** @param {any} [c] */ c => {
-      const active = c.id === state.chatConversationId ? ' active' : '';
-      const when = c.updatedAt ? fmtTime(c.updatedAt) : '';
-      const title = chatConversationTitle(c);
-      return `<div class="chat-conv${active}" data-conv-row="${esc(c.id)}">`
-        + `<button type="button" class="chat-conv-main" data-conv-id="${esc(c.id)}" title="${esc(title)}">`
-        + `<span>${esc(title)}</span><small>${esc(when)}</small></button>`
+    el.innerHTML = list.map(/** @param {any} [conversation] */ conversation => {
+      const active = conversation.id === state.chatConversationId ? ' active' : '';
+      const when = conversation.updatedAt ? fmtTime(conversation.updatedAt) : '';
+      const title = chatConversationTitle(conversation);
+      const status = chatConversationState(conversation);
+      const employeeName = status.employee ? status.employee.name : conversation.employeeId;
+      const preview = conversation.lastMessage && conversation.lastMessage.preview
+        ? conversation.lastMessage.preview
+        : t('chat.noMessage');
+      const statusHtml = status.running
+        ? `<span class="chat-conv-status running"><span class="chat-presence running"></span>${esc(t('chat.running'))}</span>`
+        : (status.disabled ? `<span class="chat-conv-status offline"><span class="chat-presence offline"></span>${esc(t('chat.employeeUnavailable'))}</span>` : '');
+      return `<div class="chat-conv${active}" data-conv-row="${esc(conversation.id)}">`
+        + `<button type="button" class="chat-conv-main" data-conv-id="${esc(conversation.id)}" title="${esc([employeeName, title, preview].join(' · '))}">`
+        + `<span class="chat-conv-avatar" aria-hidden="true">${esc(chatEmployeeInitial(employeeName))}</span>`
+        + `<span class="chat-conv-content"><span class="chat-conv-top"><span class="chat-conv-employee">${esc(employeeName)}</span><span class="chat-conv-time">${esc(when)}</span></span>`
+        + `<span class="chat-conv-title">${esc(title)}</span><span class="chat-conv-preview">${esc(preview)}</span>${statusHtml}</span></button>`
         + `<span class="chat-conv-actions">`
-        + `<button type="button" class="chat-conv-act" data-conv-rename="${esc(c.id)}" title="${esc(t('chat.rename'))}" aria-label="${esc(t('chat.rename'))}">${esc(t('chat.renameShort'))}</button>`
-        + `<button type="button" class="chat-conv-act danger" data-conv-delete="${esc(c.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`
+        + `<button type="button" class="chat-conv-act" data-conv-rename="${esc(conversation.id)}" title="${esc(t('chat.rename'))}" aria-label="${esc(t('chat.rename'))}">${esc(t('chat.renameShort'))}</button>`
+        + `<button type="button" class="chat-conv-act danger" data-conv-delete="${esc(conversation.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`
         + `</span></div>`;
     }).join('');
   }
@@ -6954,6 +7128,11 @@ async function deleteChatConversation(conversationId) {
     $('chatAvatar').textContent = emp ? chatEmployeeInitial(emp.name) : '—';
     $('chatEmployeeRole').textContent = emp ? (emp.role || t('chat.noRole')) : '';
     $('chatEmployeeTeam').textContent = emp ? (emp.teamName || emp.teamId || t('chat.noTeam')) : '';
+    const stateText = $('chatEmployeeStateText');
+    if (stateText) {
+      stateText.textContent = running ? t('chat.running') : (emp ? (disabled ? (disabledReason || t('chat.offline')) : t('chat.online')) : '');
+      stateText.className = 'chat-state-text' + (running ? ' running' : '');
+    }
     const actions = document.querySelector('.chat-head-actions');
     if (actions) actions.hidden = !emp;
     const head = document.querySelector('.chat-head');
@@ -7084,9 +7263,20 @@ function renderChatMessage(m, failedAgent) {
     } else if (m.role === 'system' && m.failureKind) {
       meta = `<span class="meta">${esc(m.failureKind)}</span>`;
     }
-    const body = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
     const jump = (typeof state !== 'undefined' && state.chatSearchHighlightId && state.chatSearchHighlightId === m.id) ? ' jump-target' : '';
-    return `<div class="chat-msg ${cls}${jump}" data-chat-msg-id="${esc(m.id)}">${body}${meta}</div>`;
+    const renderedBody = cls === 'system' ? esc(m.content) : formatChatBody(m.content);
+    if (cls !== 'agent') return `<div class="chat-msg ${cls}${jump}" data-chat-msg-id="${esc(m.id)}">${renderedBody}${meta}</div>`;
+    const expanded = (typeof state !== 'undefined' && !!state.chatExpandedMessages[m.id]) || !!jump;
+    const bodyId = `chat-msg-body-${esc(m.id)}`;
+    const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === state.chatEmployeeId);
+    const agentName = employee ? employee.name : t('chat.noRole');
+    const agentInitial = String(agentName || 'A').trim().slice(0, 1).toUpperCase() || 'A';
+    return `<div class="chat-msg ${cls}${jump}" data-chat-msg-id="${esc(m.id)}">`
+      + `<span class="chat-agent-avatar" aria-hidden="true">${esc(agentInitial)}</span>`
+      + `<div class="chat-agent-content"><div class="chat-agent-name">${esc(agentName)}</div>`
+      + `<div class="chat-agent-body${expanded ? '' : ' collapsed'}" id="${bodyId}">${renderedBody}</div>${meta}`
+      + `<div class="chat-msg-actions" hidden><button type="button" class="btn small chat-fold-btn" data-chat-fold="${esc(m.id)}" aria-controls="${bodyId}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(t(expanded ? 'chat.collapse' : 'chat.expand'))}</button></div></div>`
+      + `</div>`;
   }
 
   /**
@@ -7133,7 +7323,11 @@ function renderChatStream(stream) {
       : `<span class="chat-stream-waiting" data-chat-elapsed>${esc(statusText)}</span>`;
     // 有正文时在底部展示运行时/耗时 meta；无正文时 waiting 已承载同一状态，不再重复。
     const meta = stream.text ? `<span class="meta" data-chat-elapsed>${esc(statusText)}</span>` : '';
-    return `<div class="chat-msg agent streaming">${parts.join('')}<div class="chat-stream-body">${body}</div>${meta}</div>`;
+    const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === state.chatEmployeeId);
+    const agentName = employee ? employee.name : t('chat.noRole');
+    const agentInitial = String(agentName || 'A').trim().slice(0, 1).toUpperCase() || 'A';
+    return `<div class="chat-msg agent streaming"><span class="chat-agent-avatar" aria-hidden="true">${esc(agentInitial)}</span>`
+      + `<div class="chat-agent-content"><div class="chat-agent-name">${esc(agentName)}</div>${parts.join('')}<div class="chat-stream-body">${body}</div>${meta}</div></div>`;
   }
 
   // ===== T0-M10a a5: chat empty state (profile role / skills / suggested openers) =====
@@ -7150,20 +7344,10 @@ function chatSuggestionText(idx) {
   function renderChatEmptyState() {
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
     if (!emp) {
-      /**
-       * @type {any[]}
-       */
-const picks = (state.chatEmployees || []).filter(/** @param {any} [e] */ e => e.chatEnabled !== false && e.runtimeAvailable).slice(0, 8);
-      const picksHtml = picks.map(e => {
-        const meta = [e.role || t('chat.noRole'), e.teamName || e.teamId || t('chat.noTeam')].filter(Boolean).join(' · ');
-        return `<button type="button" class="chat-pick-btn" data-chat-pick-employee="${esc(e.id)}">`
-          + `<span class="chat-person-avatar" aria-hidden="true">${esc(chatEmployeeInitial(e.name))}</span>`
-          + `<span class="chat-pick-main"><span class="chat-pick-name">${esc(e.name)}</span><span class="chat-pick-meta">${esc(meta)}</span></span></button>`;
-      }).join('');
       return `<div class="empty chat-empty-state chat-empty-pick">`
-        + `<div class="chat-empty-name">${esc(t('chat.pickEmployee'))}</div>`
-        + `<div class="chat-empty-role">${esc(t('chat.hint'))}</div>`
-        + (picksHtml ? `<div class="chat-pick-list">${picksHtml}</div>` : '')
+        + `<div class="chat-empty-name">${esc(t('chat.welcomeTitle'))}</div>`
+        + `<div class="chat-empty-role">${esc(t('chat.welcomeHint'))}</div>`
+        + `<button type="button" class="btn primary" data-chat-new>${esc(t('chat.startConversation'))}</button>`
         + `</div>`;
     }
     const skills = Array.isArray(emp.skills)
@@ -7207,7 +7391,7 @@ function applyChatSuggestion(idx) {
   function renderChatThread() {
     const log = $('chatLog');
     if (!log) return;
-    if (!state.chatConversationId) { log.innerHTML = renderChatEmptyState(); renderChatWorkspace(); return; }
+    if (!state.chatConversationId) { log.innerHTML = renderChatEmptyState(); renderChatWorkspace(); renderChatUserRail(); return; }
     /**
      * @type {any[]}
      */
@@ -7216,6 +7400,7 @@ const msgs = state.chatMessages || [];
     if (!msgs.length && !stream) {
       log.innerHTML = renderChatEmptyState();
       renderChatWorkspace();
+      renderChatUserRail();
       return;
     }
     const failures = chatFailureIndex(msgs);
@@ -7225,6 +7410,113 @@ const msgs = state.chatMessages || [];
     log.innerHTML = older + msgs.map(m => renderChatMessage(m, failures.get(m.turnId || ''))).join('') + (stream ? renderChatStream(stream) : '');
     log.scrollTop = log.scrollHeight;
     renderChatWorkspace();
+    renderChatUserRail();
+    requestAnimationFrame(function () { syncChatFoldButtons(); updateChatUserActive(); });
+  }
+
+  /**
+   * @param {any} [message]
+   */
+  function chatUserMessagePreview(message) {
+    return String(message && message.content ? message.content : '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  }
+
+  function renderChatUserRail() {
+    const rail = $('chatUserRail');
+    const toggle = $('chatUserNavToggle');
+    const scrim = $('chatUserNavScrim');
+    const messages = state.chatConversationId
+      ? (state.chatMessages || []).filter(/** @param {any} [m] */ m => m.role === 'user')
+      : [];
+    if (!rail || !toggle) return;
+    if (!messages.length) {
+      rail.hidden = true;
+      rail.innerHTML = '';
+      toggle.hidden = true;
+      if (scrim) scrim.hidden = true;
+      document.body.classList.remove('chat-user-nav-open');
+      toggle.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    rail.hidden = false;
+    toggle.hidden = false;
+    rail.innerHTML = messages.map(/**
+     * @param {any} m
+     * @param {number} index
+     */ (m, index) => {
+      const active = state.chatUserMessageActiveId === m.id;
+      const label = t('chat.userMessageN', { n: index + 1 });
+      return `<button type="button" class="chat-user-jump${active ? ' active' : ''}" data-chat-user-jump="${esc(m.id)}" aria-label="${esc(label)}"${active ? ' aria-current="true"' : ''}>`
+        + `<span class="chat-user-dot" aria-hidden="true"></span>`
+        + `<span class="chat-user-preview"><strong>${esc(label)}</strong><span>${esc(chatUserMessagePreview(m))}</span></span>`
+        + `</button>`;
+    }).join('');
+  }
+
+  function syncChatFoldButtons() {
+    const log = $('chatLog');
+    if (!log) return;
+    const nodes = Array.from(log.querySelectorAll('.chat-msg.agent'));
+    for (const node of nodes) {
+      const body = node.querySelector('.chat-agent-body');
+      const actions = node.querySelector('.chat-msg-actions');
+      const button = node.querySelector('[data-chat-fold]');
+      if (!body || !actions || !button) continue;
+      const style = window.getComputedStyle(body);
+      const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.6 || 20;
+      actions.hidden = body.scrollHeight <= lineHeight * 4 + 2;
+    }
+  }
+
+  /**
+   * @param {any} [messageId]
+   */
+  function toggleChatFold(messageId) {
+    const log = $('chatLog');
+    if (!log || !messageId) return;
+    const node = Array.from(log.querySelectorAll('[data-chat-msg-id]')).find(el => el.getAttribute('data-chat-msg-id') === messageId);
+    const body = node ? node.querySelector('.chat-agent-body') : null;
+    const button = node ? node.querySelector('[data-chat-fold]') : null;
+    if (!node || !body || !button) return;
+    const expanded = !body.classList.contains('collapsed');
+    state.chatExpandedMessages[messageId] = !expanded;
+    body.classList.toggle('collapsed', expanded);
+    button.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+    button.textContent = t(expanded ? 'chat.expand' : 'chat.collapse');
+  }
+
+  function updateChatUserActive() {
+    const log = $('chatLog');
+    const rail = $('chatUserRail');
+    if (!log || !rail || rail.hidden) return;
+    const logRect = log.getBoundingClientRect();
+    const threshold = logRect.top + log.clientHeight * 0.35;
+    const nodes = Array.from(log.querySelectorAll('[data-chat-msg-id]')).filter(el => {
+      const message = (state.chatMessages || []).find(/** @param {any} [m] */ m => m.id === el.getAttribute('data-chat-msg-id'));
+      return message && message.role === 'user';
+    });
+    let activeId = null;
+    for (const node of nodes) {
+      if (node.getBoundingClientRect().top <= threshold) activeId = node.getAttribute('data-chat-msg-id');
+      else break;
+    }
+    if (!activeId && nodes.length) activeId = nodes[0]?.getAttribute('data-chat-msg-id') || null;
+    state.chatUserMessageActiveId = activeId;
+    const buttons = Array.from(rail.querySelectorAll('[data-chat-user-jump]'));
+    for (const button of buttons) {
+      const active = button.getAttribute('data-chat-user-jump') === activeId;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+  }
+
+  function closeChatUserNav() {
+    document.body.classList.remove('chat-user-nav-open');
+    const toggle = $('chatUserNavToggle');
+    const scrim = $('chatUserNavScrim');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    if (scrim) scrim.hidden = true;
   }
 
   function renderChatChips() {
@@ -7417,7 +7709,8 @@ async function newConversationInWorkspace(target, close) {
         ? { employeeId, workspaceKind: 'repo', repoPath: target.repoPath }
         : { employeeId, workspaceKind: 'private' };
       const created = await api('POST', '/api/v1/chat/conversations', body);
-      const conv = created && created.conversation;
+      const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === employeeId);
+      const conv = chatConversationSummary(created && created.conversation, employee);
       if (!conv) return;
       close();
       state.chatConversationId = conv.id;
@@ -7475,22 +7768,38 @@ async function newConversationInWorkspace(target, close) {
   }
 
   async function loadChat() {
-    const data = await api('GET', '/api/v1/chat/employees');
-    state.chatEmployees = (data && data.employees) || [];
-    state.chatRuntimes = (data && data.runtimes) || [];
-    state.chatDefaultRuntime = (data && data.defaultRuntime) || '';
-    state.chatFallbackRuntime = (data && data.fallbackRuntime) || '';
+    const [employeeData, conversationData] = await Promise.all([
+      api('GET', '/api/v1/chat/employees'),
+      api('GET', '/api/v1/chat/conversations'),
+    ]);
+    state.chatEmployees = (employeeData && employeeData.employees) || [];
+    state.chatRuntimes = (employeeData && employeeData.runtimes) || [];
+    state.chatDefaultRuntime = (employeeData && employeeData.defaultRuntime) || '';
+    state.chatFallbackRuntime = (employeeData && employeeData.fallbackRuntime) || '';
+    state.chatConversations = (conversationData && conversationData.conversations) || [];
     pruneChatPendingSkills();
-    renderChatPeople();
     renderChatWho();
     renderChatConversations();
     renderChatCompose();
-    if (!state.chatConversationId) renderChatThread();
-    if (!state.chatEmployeeId) {
-      let lastEmployee = '';
-      try { lastEmployee = localStorage.getItem('zeus_chat_last_employee') || ''; } catch { /* private mode */ }
-      const last = lastEmployee ? state.chatEmployees.find(/** @param {any} [e] */ e => e.id === lastEmployee && e.chatEnabled !== false && e.runtimeAvailable) : null;
-      if (last) openChatEmployee(last.id);
+    if (!state.chatConversationId) {
+      let lastConversationId = '';
+      try { lastConversationId = localStorage.getItem('zeus_chat_last_conversation') || ''; } catch { /* private mode */ }
+      const selected = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === lastConversationId)
+        || state.chatConversations[0];
+      if (selected) {
+        state.chatEmployeeId = selected.employeeId;
+        state.chatConversationId = selected.id;
+        await loadChatThread();
+      } else {
+        state.chatEmployeeId = null;
+        state.chatConversation = null;
+        renderChatThread();
+      }
+    } else {
+      const current = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === state.chatConversationId);
+      if (current) state.chatEmployeeId = current.employeeId;
+      renderChatWho();
+      renderChatConversations();
     }
   }
 
@@ -7498,11 +7807,28 @@ async function newConversationInWorkspace(target, close) {
    * @param {any} [selectId]
    */
 async function refreshChatConversations(selectId) {
-    if (!state.chatEmployeeId) { state.chatConversations = []; renderChatConversations(); return; }
-    const data = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(state.chatEmployeeId)}`);
+    const data = await api('GET', '/api/v1/chat/conversations');
     state.chatConversations = (data && data.conversations) || [];
-    if (selectId) state.chatConversationId = selectId;
+    if (selectId) {
+      const selected = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === selectId);
+      state.chatConversationId = selectId;
+      if (selected) state.chatEmployeeId = selected.employeeId;
+    }
     renderChatConversations();
+  }
+
+  function closeChatOverlays() {
+    const searchWasOpen = document.body.classList.contains('chat-search-open');
+    document.body.classList.remove('chat-search-open', 'chat-options-open', 'chat-user-nav-open');
+    const toggle = $('chatUserNavToggle');
+    const scrim = $('chatUserNavScrim');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    if (scrim) scrim.hidden = true;
+    const searchToggle = $('chatSearchToggle');
+    const optionsToggle = $('chatOptionsToggle');
+    if (searchToggle) searchToggle.setAttribute('aria-expanded', 'false');
+    if (optionsToggle) optionsToggle.setAttribute('aria-expanded', 'false');
+    if (searchWasOpen) resetChatSearch();
   }
 
   /**
@@ -7511,7 +7837,7 @@ async function refreshChatConversations(selectId) {
 function setChatThreadOpen(open) {
     const next = !!open;
     document.body.classList.toggle('chat-thread-open', next);
-    if (!next) document.body.classList.remove('chat-search-open', 'chat-options-open');
+    if (!next) closeChatOverlays();
     else document.body.classList.remove('chat-options-open');
   }
 
@@ -7524,6 +7850,9 @@ async function selectChatConversation(conversationId) {
       return;
     }
     stopChatStream();
+    const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
+    if (selected) state.chatEmployeeId = selected.employeeId;
+    try { localStorage.setItem('zeus_chat_last_conversation', conversationId); } catch { /* private mode */ }
     state.chatConversationId = conversationId;
     resetChatSearch();
     state.chatPendingSkills = [];
@@ -7540,35 +7869,27 @@ async function openChatEmployee(employeeId) {
     if (!employeeId) return;
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === employeeId);
     if (!emp) return;
-    try { localStorage.setItem('zeus_chat_last_employee', employeeId); } catch { /* private mode */ }
+    try {
+      localStorage.setItem('zeus_chat_last_employee', employeeId);
+    } catch { /* private mode */ }
     stopChatStream();
     setChatThreadOpen(true);
     state.chatEmployeeId = employeeId;
-    state.chatConversationId = null;
-    state.chatConversation = null;
-    state.chatWorkspaceInfo = null;
-    state.chatMessages = [];
-    state.chatMessageNextBefore = null;
-    state.chatMessageHasMore = false;
-    resetChatSearch();
-    state.chatConversations = [];
-    // 换员工后上一位员工的技能 chip 不再适用，按新白名单摘掉。
     pruneChatPendingSkills();
     closeChatSkillMenu();
-    renderChatPeople();
-    renderChatConversations();
-    renderChatThread();
     try {
-      const list = await api('GET', `/api/v1/chat/conversations?employeeId=${encodeURIComponent(employeeId)}`);
-      state.chatConversations = (list && list.conversations) || [];
-      let conv = state.chatConversations[0];
-      if (!conv) {
-        const created = await api('POST', '/api/v1/chat/conversations', { employeeId });
-        conv = created && created.conversation;
-        if (conv) state.chatConversations = [conv];
-      }
-      state.chatConversationId = conv ? conv.id : null;
-      state.chatConversation = conv || null;
+      const created = await api('POST', '/api/v1/chat/conversations', { employeeId });
+      const conv = chatConversationSummary(created && created.conversation, emp);
+      if (!conv || !conv.id) return;
+      state.chatConversationId = conv.id;
+      state.chatConversation = conv;
+      state.chatWorkspaceInfo = null;
+      state.chatMessages = [];
+      state.chatMessageNextBefore = null;
+      state.chatMessageHasMore = false;
+      resetChatSearch();
+      state.chatConversations = [conv, ...(state.chatConversations || []).filter(/** @param {any} [conversation] */ conversation => conversation.id !== conv.id)];
+      try { localStorage.setItem('zeus_chat_last_conversation', conv.id); } catch { /* private mode */ }
       renderChatConversations();
       await loadChatThread();
     } catch (/** @type {any} */ e) {
@@ -7676,8 +7997,21 @@ async function openChatEmployee(employeeId) {
     state.chatSearchHasMore = false;
     state.chatSearchLoading = false;
     state.chatSearchHighlightId = null;
+    state.chatSearchScope = 'current';
+    state.chatSearchRole = '';
+    state.chatSearchFrom = '';
+    state.chatSearchTo = '';
+    state.chatSearchActiveIndex = -1;
     const input = $('chatSearchInput');
     if (input) input.value = '';
+    const scope = $('chatSearchScope');
+    const role = $('chatSearchRole');
+    const from = $('chatSearchFrom');
+    const to = $('chatSearchTo');
+    if (scope) scope.value = 'current';
+    if (role) role.value = '';
+    if (from) from.value = '';
+    if (to) to.value = '';
     const clear = $('chatSearchClear');
     if (clear) clear.hidden = true;
     renderChatSearch();
@@ -7697,32 +8031,62 @@ async function openChatEmployee(employeeId) {
     const head = hits.length
       ? (state.chatSearchHasMore ? t('chat.searchMore', { n: hits.length }) : t('chat.searchCount', { n: hits.length }))
       : t('chat.searchEmpty');
-    const rows = hits.map(/** @param {any} [hit] */ hit =>
-      `<button type="button" class="chat-search-hit" data-chat-search-hit="${esc(hit.id)}">${highlightChatSnippet(hit.snippet, state.chatSearchQuery)}`
-      + `<span class="meta">${esc(hit.role)} · ${esc(fmtTime(hit.createdAt))}${hit.matchCount > 1 ? ' · ×' + esc(hit.matchCount) : ''}</span></button>`
-    ).join('');
-    panel.innerHTML = `<div class="chat-search-head"><span>${esc(head)}</span></div>` + rows;
+    const controls = hits.length
+      ? `<span class="chat-search-nav"><button type="button" class="btn small" data-chat-search-step="-1" data-i18n-aria="chat.searchPrev" aria-label="${esc(t('chat.searchPrev'))}"${state.chatSearchActiveIndex <= 0 ? ' disabled' : ''}>‹</button><span>${state.chatSearchActiveIndex < 0 ? 0 : state.chatSearchActiveIndex + 1}/${hits.length}</span><button type="button" class="btn small" data-chat-search-step="1" data-i18n-aria="chat.searchNext" aria-label="${esc(t('chat.searchNext'))}"${state.chatSearchActiveIndex >= hits.length - 1 ? ' disabled' : ''}>›</button></span>`
+      : '';
+    const rows = hits.map(/**
+     * @param {any} hit
+     * @param {number} index
+     */ (hit, index) => {
+      const active = index === state.chatSearchActiveIndex ? ' active' : '';
+      const conversation = state.chatSearchScope === 'all' && hit.conversationTitle
+        ? `${hit.conversationTitle} · `
+        : '';
+      return `<button type="button" class="chat-search-hit${active}" data-chat-search-hit="${esc(hit.id)}" data-chat-search-conversation="${esc(hit.conversationId || state.chatConversationId || '')}">${highlightChatSnippet(hit.snippet, state.chatSearchQuery)}`
+        + `<span class="meta">${esc(conversation)}${esc(hit.role)} · ${esc(fmtTime(hit.createdAt))}${hit.matchCount > 1 ? ' · ×' + esc(hit.matchCount) : ''}</span></button>`;
+    }).join('');
+    panel.innerHTML = `<div class="chat-search-head"><span>${esc(head)}</span>${controls}</div>` + rows;
     panel.hidden = false;
   }
 
   async function runChatSearch() {
     const id = state.chatConversationId;
-    if (!id) return;
+    const scope = $('chatSearchScope') ? String($('chatSearchScope').value || 'current') : 'current';
+    if (scope === 'current' && !id) return;
     const input = $('chatSearchInput');
     const query = input ? String(input.value || '').trim() : '';
     if (!query) { resetChatSearch(); return; }
     const seq = ++state.chatSearchSeq;
     state.chatSearchQuery = query;
+    state.chatSearchScope = scope === 'all' ? 'all' : 'current';
+    state.chatSearchRole = $('chatSearchRole') ? String($('chatSearchRole').value || '') : '';
+    state.chatSearchFrom = $('chatSearchFrom') ? String($('chatSearchFrom').value || '') : '';
+    state.chatSearchTo = $('chatSearchTo') ? String($('chatSearchTo').value || '') : '';
     state.chatSearchResults = null;
     state.chatSearchHasMore = false;
     state.chatSearchLoading = true;
     state.chatSearchHighlightId = null;
+    state.chatSearchActiveIndex = -1;
     const clear = $('chatSearchClear');
     if (clear) clear.hidden = false;
     renderChatSearch();
     try {
-      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages/search?q=${encodeURIComponent(query)}&limit=20`);
-      if (seq !== state.chatSearchSeq || state.chatConversationId !== id) return;
+      const params = new URLSearchParams({ q: query, limit: '20' });
+      if (state.chatSearchScope === 'all') {
+        if (state.chatSearchRole) params.set('role', state.chatSearchRole);
+        if (state.chatSearchFrom) params.set('from', state.chatSearchFrom);
+        if (state.chatSearchTo) params.set('to', state.chatSearchTo);
+      } else if (id) {
+        params.set('conversationId', id);
+        if (state.chatSearchRole) params.set('role', state.chatSearchRole);
+        if (state.chatSearchFrom) params.set('from', state.chatSearchFrom);
+        if (state.chatSearchTo) params.set('to', state.chatSearchTo);
+      }
+      const data = state.chatSearchScope === 'current' && !state.chatSearchRole && !state.chatSearchFrom && !state.chatSearchTo
+        ? await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages/search?q=${encodeURIComponent(query)}&limit=20`)
+        : await api('GET', `/api/v1/chat/messages/search?${params.toString()}`);
+      if (seq !== state.chatSearchSeq) return;
+      if (state.chatSearchScope === 'current' && state.chatConversationId !== id) return;
       state.chatSearchResults = (data && data.results) || [];
       state.chatSearchHasMore = !!(data && data.hasMore);
     } catch (/** @type {any} */ e) {
@@ -7772,31 +8136,44 @@ async function openChatEmployee(employeeId) {
     }
   }
 
-  async function newChatConversation() {
-    if (!state.chatEmployeeId) { toast(t('chat.pickEmployee'), 'bad'); return; }
-    stopChatStream();
-    try {
-      const created = await api('POST', '/api/v1/chat/conversations', { employeeId: state.chatEmployeeId });
-      const conv = created && created.conversation;
-      if (!conv) return;
-      state.chatConversationId = conv.id;
-      state.chatConversation = conv;
-      state.chatWorkspaceInfo = null;
-      state.chatConversations = [conv, ...(state.chatConversations || []).filter(/** @param {any} [c] */ c => c.id !== conv.id)];
-      state.chatMessages = [];
-      state.chatMessageNextBefore = null;
-      state.chatMessageHasMore = false;
-      resetChatSearch();
-      state.chatPendingSkills = [];
-      setChatThreadOpen(true);
-      renderChatChips();
+  /**
+   * Opens the conversation that owns a search hit when needed, then jumps to the message.
+   * @param {any} hit
+   * @param {number} [index]
+   */
+  async function openChatSearchHit(hit, index) {
+    if (!hit || !hit.id) return;
+    const conversationId = hit.conversationId || state.chatConversationId;
+    if (!conversationId) return;
+    if (conversationId !== state.chatConversationId) {
+      stopChatStream();
+      state.chatMessageLoadSeq += 1;
+      const data = await api('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}?limit=50`);
+      const conversation = data && data.conversation;
+      if (!conversation) return;
+      const existing = (state.chatConversations || []).find(/** @param {any} [item] */ item => item.id === conversationId);
+      const summary = chatConversationSummary(conversation, existing && existing.employee);
+      state.chatEmployeeId = conversation.employeeId;
+      state.chatConversationId = conversation.id;
+      state.chatConversation = summary;
+      state.chatWorkspaceInfo = (data && data.workspace) || null;
+      state.chatMessages = (data && data.messages) || [];
+      state.chatMessageNextBefore = (data && data.nextBefore) || null;
+      state.chatMessageHasMore = !!(data && data.hasMore);
+      state.chatConversations = [summary, ...(state.chatConversations || []).filter(/** @param {any} [c] */ c => c.id !== conversation.id)];
+      try { localStorage.setItem('zeus_chat_last_conversation', conversation.id); } catch { /* private mode */ }
       renderChatConversations();
-      renderChatThread();
       renderChatWho();
       renderChatCompose();
-    } catch (/** @type {any} */ e) {
-      toast(t('chat.loadFail', { msg: e.message }), 'bad');
+      setChatThreadOpen(true);
     }
+    state.chatSearchActiveIndex = typeof index === 'number' ? index : -1;
+    renderChatSearch();
+    await jumpToChatMessage(hit.id);
+  }
+
+  async function newChatConversation() {
+    openChatEmployeePicker();
   }
 
   async function changeChatRuntime() {
@@ -8390,7 +8767,7 @@ async function retryChatTurn(turnId) {
   });
   $('chatNew').addEventListener('click', newChatConversation);
   if ($('chatBack')) $('chatBack').addEventListener('click', function () { setChatThreadOpen(false); });
-  $('chatSearch').addEventListener('input', () => { renderChatPeople(); renderChatConversations(); });
+  $('chatSearch').addEventListener('input', renderChatConversations);
   $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
   $('chatInput').addEventListener('input', function () { autosizeChatInput(); updateChatSlashMenu(); });
   $('chatInput').addEventListener('keydown', chatInputKeydown);
@@ -8406,11 +8783,6 @@ async function retryChatTurn(turnId) {
     state.chatPendingSkills = state.chatPendingSkills.filter(/** @param {any} [s] */ s => s.id !== btn.dataset.chipId);
     renderChatChips();
   });
-  $('chatPeople').addEventListener('click', function (/** @type {any} */ ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-person') : null;
-    if (!btn || btn.disabled) return;
-    openChatEmployee(btn.dataset.employeeId);
-  });
   $('chatConvs').addEventListener('click', function (/** @type {any} */ ev) {
     /** @type {any} */
     const tgt = ev.target && ev.target.closest ? ev.target : null;
@@ -8419,6 +8791,7 @@ async function retryChatTurn(turnId) {
     if (renameBtn) { ev.stopPropagation(); renameChatConversation(renameBtn.dataset.convRename); return; }
     const deleteBtn = tgt.closest('[data-conv-delete]');
     if (deleteBtn) { ev.stopPropagation(); deleteChatConversation(deleteBtn.dataset.convDelete); return; }
+    if (tgt.closest('[data-chat-new]')) { openChatEmployeePicker(); return; }
     const btn = tgt.closest('.chat-conv-main');
     if (!btn) return;
     selectChatConversation(btn.dataset.convId);
@@ -8430,14 +8803,15 @@ async function retryChatTurn(turnId) {
     if (!target || !target.closest) return;
     const earlierBtn = target.closest('[data-chat-earlier]');
     if (earlierBtn) { loadEarlierChatMessages(); return; }
+    const foldBtn = target.closest('[data-chat-fold]');
+    if (foldBtn) { toggleChatFold(foldBtn.getAttribute('data-chat-fold')); return; }
     const copyBtn = target.closest('[data-copy-code]');
     if (copyBtn) { copyChatCode(copyBtn); return; }
     const retryBtn = target.closest('[data-retry-turn]');
     if (retryBtn) { retryChatTurn(retryBtn.dataset.retryTurn); return; }
     const openWs = target.closest('[data-open-workspace]');
     if (openWs) { openChatWorkspaceDialog(); return; }
-    const pickBtn = target.closest('[data-chat-pick-employee]');
-    if (pickBtn) { openChatEmployee(pickBtn.dataset.chatPickEmployee); return; }
+    if (target.closest('[data-chat-new]')) { openChatEmployeePicker(); return; }
     const suggestBtn = target.closest('[data-chat-suggest]');
     if (suggestBtn) { applyChatSuggestion(Number(suggestBtn.dataset.chatSuggest)); return; }
     const stream = state.chatStream;
@@ -8449,16 +8823,59 @@ async function retryChatTurn(turnId) {
     if (scopeBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'selected', scopeBtn.dataset.permScope);
     else if (rejectBtn) answerChatPermission(stream.turnId, card.dataset.permId, 'cancelled');
   });
+  $('chatLog').addEventListener('scroll', updateChatUserActive, { passive: true });
+  if ($('chatUserRail')) $('chatUserRail').addEventListener('click', function (/** @type {any} */ ev) {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-chat-user-jump]') : null;
+    if (!target) return;
+    closeChatUserNav();
+    jumpToChatMessage(target.getAttribute('data-chat-user-jump'));
+  });
+  if ($('chatUserRail')) $('chatUserRail').addEventListener('keydown', function (/** @type {any} */ ev) {
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp' && ev.key !== 'Home' && ev.key !== 'End') return;
+    const buttons = Array.from($('chatUserRail').querySelectorAll('[data-chat-user-jump]'));
+    if (!buttons.length) return;
+    ev.preventDefault();
+    const current = buttons.indexOf(document.activeElement);
+    let next = current;
+    if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = buttons.length - 1;
+    else if (ev.key === 'ArrowDown') next = Math.min(buttons.length - 1, current + 1);
+    else next = Math.max(0, current - 1);
+    const button = buttons[next];
+    if (button && button.focus) button.focus();
+  });
+  if ($('chatUserNavToggle')) $('chatUserNavToggle').addEventListener('click', function () {
+    const open = !document.body.classList.contains('chat-user-nav-open');
+    closeChatOverlays();
+    document.body.classList.toggle('chat-user-nav-open', open);
+    $('chatUserNavToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+    $('chatUserNavScrim').hidden = !open;
+    if (open) updateChatUserActive();
+  });
+  if ($('chatUserNavScrim')) $('chatUserNavScrim').addEventListener('click', closeChatUserNav);
+  document.addEventListener('keydown', function (/** @type {any} */ ev) {
+    if (ev.key === 'Escape' && document.body.classList.contains('chat-user-nav-open')) closeChatUserNav();
+    if (ev.key === 'Escape' && state.view === 'chat') closeChatOverlays();
+    if ((ev.metaKey || ev.ctrlKey) && String(ev.key || '').toLowerCase() === 'k' && state.view === 'chat') {
+      ev.preventDefault();
+      closeChatOverlays();
+      document.body.classList.add('chat-search-open');
+      if ($('chatSearchToggle')) $('chatSearchToggle').setAttribute('aria-expanded', 'true');
+      if ($('chatSearchInput')) $('chatSearchInput').focus();
+    }
+  });
   if ($('chatSearchToggle')) $('chatSearchToggle').addEventListener('click', function () {
     const open = !document.body.classList.contains('chat-search-open');
-    document.body.classList.remove('chat-options-open');
+    closeChatOverlays();
     document.body.classList.toggle('chat-search-open', open);
+    $('chatSearchToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open && $('chatSearchInput')) $('chatSearchInput').focus();
   });
   if ($('chatOptionsToggle')) $('chatOptionsToggle').addEventListener('click', function () {
     const open = !document.body.classList.contains('chat-options-open');
-    document.body.classList.remove('chat-search-open');
+    closeChatOverlays();
     document.body.classList.toggle('chat-options-open', open);
+    $('chatOptionsToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
   });
   if ($('chatWorkspaceChip')) $('chatWorkspaceChip').addEventListener('click', function () { openChatWorkspaceDialog(); });
   if ($('chatSearchForm')) $('chatSearchForm').addEventListener('submit', function (/** @type {any} */ ev) { ev.preventDefault(); runChatSearch(); });
@@ -8468,8 +8885,22 @@ async function retryChatTurn(turnId) {
   if ($('chatSearchResults')) $('chatSearchResults').addEventListener('click', function (/** @type {any} */ ev) {
     const target = ev.target && ev.target.closest ? ev.target : null;
     if (!target || !target.closest) return;
+    const step = target.closest('[data-chat-search-step]');
+    if (step) {
+      const hits = state.chatSearchResults || [];
+      if (!hits.length) return;
+      const delta = Number(step.getAttribute('data-chat-search-step'));
+      const next = state.chatSearchActiveIndex < 0 ? 0 : state.chatSearchActiveIndex + delta;
+      if (next < 0 || next >= hits.length) return;
+      openChatSearchHit(hits[next], next);
+      return;
+    }
     const hit = target.closest('[data-chat-search-hit]');
-    if (hit) jumpToChatMessage(hit.getAttribute('data-chat-search-hit'));
+    if (hit) {
+      const hits = state.chatSearchResults || [];
+      const index = hits.findIndex(/** @param {any} [item] */ item => item.id === hit.getAttribute('data-chat-search-hit'));
+      openChatSearchHit(hits[index], index);
+    }
   });
 
   function startPoll() {
@@ -8508,6 +8939,7 @@ function enhanceResponsiveTables(root) {
         Array.from(table.rows[r].cells).forEach((cell, index) => {
           if (cell.colSpan > 1) return;
           if (!cell.getAttribute('data-label') && headers[index]) cell.setAttribute('data-label', headers[index]);
+          if (cell.querySelector('button,a,[role="button"]')) cell.classList.add('responsive-table-actions');
         });
       }
     });
