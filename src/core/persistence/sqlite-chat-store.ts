@@ -61,8 +61,10 @@ function rowToConversation(row: Row): Conversation {
   return {
     id: unknownText(row.id),
     employeeId: unknownText(row.employee_id),
+    kind: row.kind === 'human_dm' || row.kind === 'task_group' ? row.kind : 'agent_dm',
     ...(optionalText(row.organization_id) ? { organizationId: unknownText(row.organization_id) } : {}),
     runtimeId: unknownText(row.runtime_id ?? 'doubao'),
+    ...(optionalText(row.created_by_principal_id) ? { createdByPrincipalId: unknownText(row.created_by_principal_id) } : {}),
     title: unknownText(row.title ?? DEFAULT_CONVERSATION_TITLE),
     ...(optionalText(row.harness_session_id) ? { harnessSessionId: unknownText(row.harness_session_id) } : {}),
     workspaceKind,
@@ -148,6 +150,11 @@ function rowToMessage(row: Row): ChatMessage {
     id: unknownText(row.id),
     conversationId: unknownText(row.conversation_id),
     role: unknownText(row.role) as ChatRole,
+    seq: Number(row.seq ?? 0),
+    senderKind: (row.sender_kind ?? (row.role === 'user' ? 'operator' : row.role)) as NonNullable<ChatMessage['senderKind']>,
+    ...(optionalText(row.sender_principal_id) ? { senderPrincipalId: unknownText(row.sender_principal_id) } : {}),
+    ...(optionalText(row.sender_employee_id) ? { senderEmployeeId: unknownText(row.sender_employee_id) } : {}),
+    ...(optionalText(row.client_message_id) ? { clientMessageId: unknownText(row.client_message_id) } : {}),
     content: unknownText(row.content),
     ...(optionalText(row.runtime) ? { runtime: unknownText(row.runtime) } : {}),
     ...(optionalText(row.requested_runtime) ? { requestedRuntime: unknownText(row.requested_runtime) } : {}),
@@ -233,8 +240,10 @@ export class SqliteChatStore implements ChatStore {
     const conversation: Conversation = {
       id: `cv_${randomUUID()}`,
       employeeId: input.employeeId,
+      kind: input.kind ?? 'agent_dm',
       ...(input.organizationId ? { organizationId: input.organizationId } : {}),
       runtimeId: input.runtimeId,
+      ...(input.createdByPrincipalId ? { createdByPrincipalId: input.createdByPrincipalId } : {}),
       title: input.title?.trim() || DEFAULT_CONVERSATION_TITLE,
       workspaceKind: input.workspaceKind ?? 'private',
       ...(input.workspaceDir !== undefined ? { workspaceDir: input.workspaceDir } : {}),
@@ -246,15 +255,17 @@ export class SqliteChatStore implements ChatStore {
     this.db
       .prepare(
         `INSERT INTO conversations (
-          id, employee_id, organization_id, runtime_id, title, harness_session_id,
+          id, employee_id, kind, organization_id, runtime_id, created_by_principal_id, title, harness_session_id,
           workspace_kind, workspace_dir, workspace_label, permission_mode, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         conversation.id,
         conversation.employeeId,
+        conversation.kind ?? 'agent_dm',
         conversation.organizationId ?? null,
         conversation.runtimeId,
+        conversation.createdByPrincipalId ?? null,
         conversation.title,
         null,
         conversation.workspaceKind ?? 'private',
@@ -356,6 +367,11 @@ export class SqliteChatStore implements ChatStore {
       where.push('conversation_id = ?');
       params.push(options.conversationId);
     }
+    if (options.conversationIds !== undefined) {
+      if (options.conversationIds.length === 0) return { hits: [], hasMore: false };
+      where.push(`conversation_id IN (${options.conversationIds.map(() => '?').join(',')})`);
+      params.push(...options.conversationIds);
+    }
     if (options.role !== undefined) {
       where.push('role = ?');
       params.push(options.role);
@@ -378,11 +394,25 @@ export class SqliteChatStore implements ChatStore {
   appendMessage(input: AppendMessageInput): ChatMessage {
     const conversation = this.getConversation(input.conversationId);
     if (!conversation) throw new Error(`conversation not found: ${input.conversationId}`);
+    if (input.clientMessageId !== undefined) {
+      const existing = this.getMessageByClientMessageId(input.conversationId, input.clientMessageId);
+      if (existing) return existing;
+    }
     const at = this.now().toISOString();
+    const seq = Number((this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM messages WHERE conversation_id = ?')
+      .get(input.conversationId) as { seq: number }).seq);
+    const senderKind = input.senderKind ?? (input.role === 'user' ? 'operator' : input.role);
     const message: ChatMessage = {
       id: `msg_${randomUUID()}`,
       conversationId: input.conversationId,
       role: input.role,
+      seq,
+      senderKind,
+      ...(input.senderPrincipalId !== undefined ? { senderPrincipalId: input.senderPrincipalId } : {}),
+      ...(input.senderEmployeeId !== undefined
+        ? { senderEmployeeId: input.senderEmployeeId }
+        : (input.role === 'agent' ? { senderEmployeeId: conversation.employeeId } : {})),
+      ...(input.clientMessageId !== undefined ? { clientMessageId: input.clientMessageId } : {}),
       content: input.content,
       ...(input.runtime !== undefined ? { runtime: input.runtime } : {}),
       ...(input.requestedRuntime !== undefined ? { requestedRuntime: input.requestedRuntime } : {}),
@@ -396,13 +426,19 @@ export class SqliteChatStore implements ChatStore {
     this.db
       .prepare(
         `INSERT INTO messages (
-          id, conversation_id, role, content, runtime, requested_runtime, duration_ms, failure_kind, turn_id, attempt, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, conversation_id, role, seq, sender_kind, sender_principal_id, sender_employee_id, client_message_id,
+          content, runtime, requested_runtime, duration_ms, failure_kind, turn_id, attempt, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         message.id,
         message.conversationId,
         message.role,
+        message.seq ?? 0,
+        message.senderKind ?? (message.role === 'user' ? 'operator' : message.role),
+        message.senderPrincipalId ?? null,
+        message.senderEmployeeId ?? null,
+        message.clientMessageId ?? null,
         message.content,
         message.runtime ?? null,
         message.requestedRuntime ?? null,
@@ -420,6 +456,12 @@ export class SqliteChatStore implements ChatStore {
 
   getMessage(id: string): ChatMessage | undefined {
     const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined;
+    return row ? rowToMessage(row) : undefined;
+  }
+
+  getMessageByClientMessageId(conversationId: string, clientMessageId: string): ChatMessage | undefined {
+    const row = this.db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND client_message_id = ?')
+      .get(conversationId, clientMessageId) as Row | undefined;
     return row ? rowToMessage(row) : undefined;
   }
 

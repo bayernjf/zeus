@@ -57,6 +57,7 @@ export const MIGRATION_0042_SCHEDULED_EVENT_QUEUE = '0042_scheduled_event_queue'
 export const MIGRATION_0043_SCHEDULED_PROMPT_DAY_OF_MONTH = '0043_scheduled_prompt_day_of_month';
 export const MIGRATION_0044_SCHEDULED_PROMPT_INTERVAL = '0044_scheduled_prompt_interval';
 export const MIGRATION_0045_SCHEDULED_PROMPT_CRON = '0045_scheduled_prompt_cron';
+export const MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM = '0046_chat_identity_human_dm';
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1198,6 +1199,88 @@ const INCREMENTAL_MIGRATIONS: Migration[] = [
     id: MIGRATION_0045_SCHEDULED_PROMPT_CRON,
     up: (db) => {
       addColumnIfMissing(db, 'scheduled_prompts', 'cron_expression', 'TEXT');
+    },
+  },
+  {
+    // Chat V2 M1: local principals, server-side sessions, human employee
+    // bindings, conversation membership and Human DM delivery/read state.
+    // Existing conversations/messages remain Agent DM and keep their role.
+    id: MIGRATION_0046_CHAT_IDENTITY_HUMAN_DM,
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_principals (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_single_local_owner
+        ON chat_principals(kind) WHERE kind = 'local_owner';`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
+        id_hash TEXT PRIMARY KEY,
+        principal_id TEXT NOT NULL REFERENCES chat_principals(id),
+        csrf_hash TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        created_at TEXT NOT NULL
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_principal
+        ON chat_sessions(principal_id, expires_at);`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_principal_employees (
+        principal_id TEXT NOT NULL REFERENCES chat_principals(id),
+        employee_id TEXT NOT NULL,
+        organization_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT,
+        PRIMARY KEY (principal_id, employee_id)
+      );`);
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_employee_active_binding
+        ON chat_principal_employees(employee_id) WHERE revoked_at IS NULL;`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_conversation_members (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        principal_id TEXT NOT NULL REFERENCES chat_principals(id),
+        employee_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'active',
+        last_read_seq INTEGER NOT NULL DEFAULT 0,
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, principal_id)
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_members_principal
+        ON chat_conversation_members(principal_id, state);`);
+      db.exec(`CREATE TABLE IF NOT EXISTS chat_message_deliveries (
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        principal_id TEXT NOT NULL REFERENCES chat_principals(id),
+        delivered_at TEXT NOT NULL,
+        read_at TEXT,
+        PRIMARY KEY (message_id, principal_id)
+      );`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_deliveries_inbox
+        ON chat_message_deliveries(principal_id, read_at, delivered_at);`);
+      addColumnIfMissing(db, 'conversations', 'kind', "TEXT NOT NULL DEFAULT 'agent_dm'");
+      addColumnIfMissing(db, 'conversations', 'created_by_principal_id', 'TEXT REFERENCES chat_principals(id)');
+      addColumnIfMissing(db, 'messages', 'seq', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'messages', 'sender_kind', 'TEXT');
+      addColumnIfMissing(db, 'messages', 'sender_principal_id', 'TEXT REFERENCES chat_principals(id)');
+      addColumnIfMissing(db, 'messages', 'sender_employee_id', 'TEXT');
+      addColumnIfMissing(db, 'messages', 'client_message_id', 'TEXT');
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id
+        ON messages(conversation_id, client_message_id) WHERE client_message_id IS NOT NULL;`);
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_conversation_seq
+        ON messages(conversation_id, seq);`);
+      db.prepare(`UPDATE messages SET seq = (
+        SELECT COUNT(*) FROM messages earlier
+        WHERE earlier.conversation_id = messages.conversation_id
+          AND (earlier.created_at < messages.created_at
+            OR (earlier.created_at = messages.created_at AND earlier.rowid <= messages.rowid))
+      ) WHERE seq = 0`).run();
+      db.prepare(`UPDATE messages SET sender_kind = CASE role
+        WHEN 'user' THEN 'operator' WHEN 'agent' THEN 'agent' ELSE 'system' END
+        WHERE sender_kind IS NULL`).run();
+      db.prepare(`UPDATE messages SET sender_employee_id = (
+        SELECT employee_id FROM conversations c WHERE c.id = messages.conversation_id
+      ) WHERE role = 'agent' AND sender_employee_id IS NULL`).run();
     },
   },
 ];
