@@ -215,6 +215,13 @@ export const AUDIT_DECISIONS = [
   'cost-rate-circuit-open',
   'cost-self-report-mismatch',
   'cost-backend-degraded',
+  'chat-principal-bootstrapped',
+  'chat-principal-created',
+  'chat-session-created',
+  'chat-employee-bound',
+  'chat-employee-unbound',
+  'chat-human-message-sent',
+  'chat-human-message-read',
 ] as const;
 
 export type AuditDecision = (typeof AUDIT_DECISIONS)[number];

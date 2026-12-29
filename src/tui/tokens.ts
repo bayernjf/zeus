@@ -56,6 +56,15 @@ const STATUS_TOKEN: Record<string, SemanticColor> = {
  */
 const AUDIT_TOKEN: Record<string, SemanticColor> = {
   dispatched: 'accent',
+  // Chat V2 M1: local identity and human-DM lifecycle are normal flow; read
+  // cursors are quiet info, while account/employee changes remain visible.
+  'chat-principal-bootstrapped': 'info',
+  'chat-principal-created': 'info',
+  'chat-session-created': 'info',
+  'chat-employee-bound': 'info',
+  'chat-employee-unbound': 'warning',
+  'chat-human-message-sent': 'info',
+  'chat-human-message-read': 'info',
   // The lifecycle counterpart of `dispatched`: a branch ending on purpose.
   'cancel-requested': 'accent',
   'dispatch-failed': 'danger',

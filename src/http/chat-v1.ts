@@ -34,6 +34,10 @@ import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
 import { exportChatFilename, exportChatMarkdown } from '../core/org/chat-export.js';
 import { contentDisposition } from '../core/org/scheduled-run-export.js';
 import type { Employee, Team } from '../core/org/roster.js';
+import type { ChatIdentityStore } from '../core/org/chat-identity-store.js';
+import type { AuditSink } from '../dispatch/dispatcher.js';
+import { chatCsrfValid, chatSessionFromRequest } from './chat-auth-routes.js';
+import { auditChat } from './chat-audit.js';
 
 export const CHAT_MESSAGE_MAX_CHARS = 8000;
 /** 6.16: bounded message pages; legacy calls without query still get full history. */
@@ -54,6 +58,7 @@ export const CHAT_CLIENT_REQUEST_ID_MAX_CHARS = 128;
 export interface ChatEmployeeView {
   id: string;
   name: string;
+  type: 'agent' | 'human';
   runtimeId: string;
   runtimeAvailable: boolean;
   /**
@@ -70,13 +75,19 @@ export interface ChatEmployeeView {
   teamId?: string | undefined;
   /** Resolved team name when the roster can supply teams. */
   teamName?: string | undefined;
+  bindingPrincipalId?: string | undefined;
 }
 
 export interface ChatConversationView extends ConversationSummary {
   employee: ChatEmployeeView;
+  unreadCount?: number;
 }
 
 const DEFAULT_RUNTIME = 'doubao';
+
+function hasOperatorBearer(request: FastifyRequest): boolean {
+  return String(request.headers?.authorization ?? '').startsWith('Bearer ');
+}
 
 function employeeRuntime(employee: Employee, defaultRuntime = DEFAULT_RUNTIME): string {
   const id = employee.profile?.runtimeId?.trim();
@@ -85,6 +96,40 @@ function employeeRuntime(employee: Employee, defaultRuntime = DEFAULT_RUNTIME): 
 
 function bodyOf(request: FastifyRequest): Record<string, unknown> {
   return (request.body ?? {}) as Record<string, unknown>;
+}
+
+function requirePrincipal(deps: ChatDeps, request: FastifyRequest, reply: FastifyReply) {
+  if (hasOperatorBearer(request)) {
+    return { error: reply.code(401).send({ code: 'CHAT_AUTH_REQUIRED', message: 'human messages require a principal session' }) };
+  }
+  const session = deps.identity ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request) : null;
+  if (!session) return { error: reply.code(401).send({ code: 'CHAT_AUTH_REQUIRED', message: 'login is required' }) };
+  if (!chatCsrfValid({ identity: deps.identity!, employees: deps.employees }, request, session)) {
+    return { error: reply.code(403).send({ code: 'CHAT_CSRF_REQUIRED', message: 'write requests need x-zeus-csrf' }) };
+  }
+  return { session };
+}
+
+function conversationAccess(deps: ChatDeps, request: FastifyRequest, conversation: Conversation): boolean {
+  if (hasOperatorBearer(request)) {
+    return (conversation.kind ?? 'agent_dm') === 'agent_dm';
+  }
+  const session = deps.identity ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request) : null;
+  if (session) return !!deps.identity?.getMember(conversation.id, session.principal.id) || conversation.createdByPrincipalId === session.principal.id;
+  return (conversation.kind ?? 'agent_dm') === 'agent_dm';
+}
+
+function readableConversationIds(deps: ChatDeps, request: FastifyRequest): string[] {
+  const operator = hasOperatorBearer(request);
+  const session = !operator && deps.identity
+    ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)
+    : null;
+  return deps.store.listConversations()
+    .filter(conversation => session
+      ? !!deps.identity?.getMember(conversation.id, session.principal.id)
+        || conversation.createdByPrincipalId === session.principal.id
+      : (conversation.kind ?? 'agent_dm') === 'agent_dm')
+    .map(conversation => conversation.id);
 }
 
 function notFound(reply: FastifyReply, id: string): unknown {
@@ -101,6 +146,11 @@ function resolveChatEmployee(deps: ChatDeps, employeeId: string): Employee | und
   if (!employee) return undefined;
   if (employee.type !== 'agent' || employee.status !== 'active') return undefined;
   return employee;
+}
+
+function resolveActiveEmployee(deps: ChatDeps, employeeId: string): Employee | undefined {
+  const employee = deps.employees().find(candidate => candidate.id === employeeId);
+  return employee?.status === 'active' ? employee : undefined;
 }
 
 /** T0-M9a: the shared refusal for an employee that cannot answer in chat. */
@@ -217,6 +267,8 @@ export interface ChatWorkspaceView {
 
 export interface ChatDeps {
   store: ChatStore;
+  identity?: ChatIdentityStore | undefined;
+  audit?: AuditSink | undefined;
   /** Every roster employee; the route filters to active agents. */
   employees: () => readonly Employee[];
   /** Optional team lookup for human-readable employee metadata. */
@@ -285,10 +337,13 @@ export function listChatSkillsRoute(
 
 export function listChatEmployeesRoute(
   deps: ChatDeps,
-  _request: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply,
 ): unknown {
-  const view = chatEmployeeDirectory(deps);
+  const session = !hasOperatorBearer(request) && deps.identity
+    ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)
+    : null;
+  const view = chatEmployeeDirectory(deps, session?.principal.id);
   return reply.send({
     employees: view.employees,
     runtimes: view.runtimes,
@@ -298,7 +353,7 @@ export function listChatEmployeesRoute(
   });
 }
 
-function chatEmployeeDirectory(deps: ChatDeps): {
+function chatEmployeeDirectory(deps: ChatDeps, principalId?: string): {
   employees: ChatEmployeeView[];
   runtimes: string[];
   acpRuntimes: string[];
@@ -313,8 +368,29 @@ function chatEmployeeDirectory(deps: ChatDeps): {
   const teams = new Map((deps.teams?.() ?? []).map(team => [team.id, team.name]));
   const employees: ChatEmployeeView[] = deps
     .employees()
-    .filter(employee => employee.type === 'agent' && employee.status === 'active')
+    .filter(employee => employee.status === 'active')
     .map(employee => {
+      if (employee.type === 'human') {
+        const binding = deps.identity?.getBindingForEmployee(employee.id);
+        const role = employee.profile?.role?.trim();
+        const teamName = employee.teamId ? teams.get(employee.teamId) : undefined;
+        const self = !!binding && binding.principalId === principalId;
+        return {
+          id: employee.id,
+          name: employee.name,
+          type: 'human' as const,
+          runtimeId: '',
+          runtimeAvailable: true,
+          chatEnabled: !!binding && !self,
+          ...(role ? { role } : {}),
+          skills: [],
+          ...(binding ? { bindingPrincipalId: binding.principalId } : {}),
+          ...(!binding ? { chatDisabledReason: principalId ? '未绑定登录身份' : '请先登录本地账号' } : {}),
+          ...(self ? { chatDisabledReason: '这是你绑定的员工' } : {}),
+          ...(employee.teamId ? { teamId: employee.teamId } : {}),
+          ...(teamName ? { teamName } : {}),
+        };
+      }
       const runtimeId = employeeRuntime(employee, defaultRuntime);
       const chatEnabled = allowed.has(runtimeId);
       const role = employee.profile?.role?.trim();
@@ -322,6 +398,7 @@ function chatEmployeeDirectory(deps: ChatDeps): {
       return {
         id: employee.id,
         name: employee.name,
+        type: 'agent' as const,
         runtimeId,
         runtimeAvailable: runtimes.has(runtimeId),
         chatEnabled,
@@ -345,7 +422,41 @@ export function createChatConversationRoute(
   if (!employeeId) {
     return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'employeeId is required' });
   }
-  const employee = resolveChatEmployee(deps, employeeId);
+  const employee = resolveActiveEmployee(deps, employeeId);
+  if (employee?.type === 'agent' && !hasOperatorBearer(request)
+    && deps.identity && chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)) {
+    return reply.code(403).send({ code: 'CHAT_AGENT_DM_OPERATOR_ONLY', message: 'agent conversations require the operator credential' });
+  }
+  if (employee?.type === 'human') {
+    const auth = requirePrincipal(deps, request, reply);
+    if (auth.error) return auth.error;
+    const identity = deps.identity!;
+    const senderBinding = identity.listBindings(auth.session.principal.id)
+      .find(binding => !binding.revokedAt && binding.organizationId === employee.organizationId);
+    if (!senderBinding) return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'bind a human employee before sending human messages' });
+    const targetBinding = identity.getBindingForEmployee(employee.id);
+    if (!targetBinding) return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: 'target employee is not bound to a principal' });
+    if (targetBinding.organizationId !== employee.organizationId
+      || identity.getPrincipal(targetBinding.principalId)?.status !== 'active') {
+      return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: 'target employee binding is not active in this organization' });
+    }
+    if (targetBinding.principalId === auth.session.principal.id) return reply.code(400).send({ code: 'CHAT_DM_SELF', message: 'cannot create a DM with your own employee' });
+    if (typeof body.title === 'string' && body.title.trim().length > CHAT_TITLE_MAX_CHARS) {
+      return reply.code(400).send({ code: 'CHAT_TITLE_INVALID', message: `title must be at most ${CHAT_TITLE_MAX_CHARS} characters` });
+    }
+    const created = deps.store.createConversation({
+      employeeId,
+      kind: 'human_dm',
+      organizationId: employee.organizationId,
+      runtimeId: '',
+      createdByPrincipalId: auth.session.principal.id,
+      ...(typeof body.title === 'string' ? { title: body.title } : {}),
+    });
+    identity.addMember({ conversationId: created.id, principalId: auth.session.principal.id, employeeId: senderBinding.employeeId, role: 'owner' });
+    identity.addMember({ conversationId: created.id, principalId: targetBinding.principalId, employeeId: employee.id });
+    const view = chatEmployeeDirectory(deps, auth.session.principal.id).employees.find(item => item.id === employee.id)!;
+    return reply.code(201).send({ conversation: { ...created, employee: view, unreadCount: 0 } });
+  }
   if (!employee) {
     return employeeInactiveReply(reply, employeeId);
   }
@@ -415,16 +526,25 @@ export function listChatConversationsRoute(
   // A repeated `employeeId` query param arrives as an array; only a single string
   // is a meaningful filter (an array would silently match nothing in the store).
   const employeeId = ((request.query ?? {}) as { employeeId?: unknown }).employeeId;
-  const summaries = deps.store.listConversationSummaries(typeof employeeId === 'string' ? { employeeId } : {});
-  const employees = new Map(chatEmployeeDirectory(deps).employees.map(employee => [employee.id, employee]));
+  const session = !hasOperatorBearer(request) && deps.identity
+    ? chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request)
+    : null;
+  const summaries = deps.store.listConversationSummaries(typeof employeeId === 'string' ? { employeeId } : {})
+    .filter(summary => session
+      ? !!deps.identity?.getMember(summary.id, session.principal.id) || summary.createdByPrincipalId === session.principal.id
+      : (summary.kind ?? 'agent_dm') === 'agent_dm');
+  const employees = new Map(chatEmployeeDirectory(deps, session?.principal.id).employees.map(employee => [employee.id, employee]));
+  const unread = session && deps.identity ? deps.identity.inboxUnreadCounts(session.principal.id) : new Map<string, number>();
   const conversations: ChatConversationView[] = summaries.map(summary => ({
     ...summary,
+    unreadCount: unread.get(summary.id) ?? 0,
     employee: employees.get(summary.employeeId) ?? {
       id: summary.employeeId,
       name: summary.employeeId,
       runtimeId: summary.runtimeId,
       runtimeAvailable: false,
       chatEnabled: false,
+      type: (summary.kind ?? 'agent_dm') === 'human_dm' ? 'human' : 'agent',
     },
   }));
   return reply.send({ conversations });
@@ -461,6 +581,7 @@ export function getChatConversationRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
+  if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
   const pageQuery = chatMessagePageQuery(request);
   if (pageQuery === null) return invalidChatPage(reply);
   const page = pageQuery.paged
@@ -489,7 +610,9 @@ export function listChatMessagesRoute(
   reply: FastifyReply,
 ): unknown {
   const id = (request.params as { id: string }).id;
-  if (!deps.store.getConversation(id)) return notFound(reply, id);
+  const conversation = deps.store.getConversation(id);
+  if (!conversation) return notFound(reply, id);
+  if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
   const pageQuery = chatMessagePageQuery(request);
   if (pageQuery === null) return invalidChatPage(reply);
   if (!pageQuery.paged) return reply.send({ messages: deps.store.listMessages(id) });
@@ -534,7 +657,9 @@ export function searchChatMessagesRoute(
   reply: FastifyReply,
 ): unknown {
   const id = (request.params as { id: string }).id;
-  if (!deps.store.getConversation(id)) return notFound(reply, id);
+  const conversation = deps.store.getConversation(id);
+  if (!conversation) return notFound(reply, id);
+  if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
   const query = (request.query ?? {}) as Record<string, unknown>;
   const text = typeof query.q === 'string' ? query.q.trim() : '';
   const rawLimit = query.limit ?? String(CHAT_MESSAGE_SEARCH_DEFAULT);
@@ -573,7 +698,8 @@ export function searchAllChatMessagesRoute(
     });
   }
   const conversationId = typeof query.conversationId === 'string' && query.conversationId !== '' ? query.conversationId : undefined;
-  if (conversationId !== undefined && !deps.store.getConversation(conversationId)) return notFound(reply, conversationId);
+  const allowedIds = readableConversationIds(deps, request);
+  if (conversationId !== undefined && !allowedIds.includes(conversationId)) return notFound(reply, conversationId);
   const roleRaw = typeof query.role === 'string' && query.role !== '' ? query.role : undefined;
   if (roleRaw !== undefined && roleRaw !== 'user' && roleRaw !== 'agent' && roleRaw !== 'system') {
     return reply.code(400).send({ code: 'CHAT_MESSAGE_SEARCH_INVALID', message: 'role must be user, agent or system' });
@@ -599,7 +725,15 @@ export function searchAllChatMessagesRoute(
   if (from !== undefined && to !== undefined && from > to) {
     return reply.code(400).send({ code: 'CHAT_MESSAGE_SEARCH_INVALID', message: 'from must not be after to' });
   }
-  const found = deps.store.searchAllMessages({ query: text, limit, conversationId, role: roleRaw, from, to });
+  const found = deps.store.searchAllMessages({
+    query: text,
+    limit,
+    conversationId,
+    conversationIds: allowedIds,
+    role: roleRaw,
+    from,
+    to,
+  });
   const conversations = new Map(deps.store.listConversations().map(conversation => [conversation.id, conversation]));
   const employees = new Map(deps.employees().map(employee => [employee.id, employee]));
   return reply.send({
@@ -641,6 +775,7 @@ export function exportChatConversationRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
+  if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
   const query = (request.query ?? {}) as Record<string, unknown>;
   const format = query.format === undefined ? 'markdown' : query.format;
   if (format !== 'markdown' && format !== 'md') {
@@ -662,6 +797,7 @@ export function patchChatConversationRoute(
   const id = (request.params as { id: string }).id;
   const existing = deps.store.getConversation(id);
   if (!existing) return notFound(reply, id);
+  if (!conversationAccess(deps, request, existing)) return notFound(reply, id);
   const body = bodyOf(request);
   const patch: { title?: string; runtimeId?: string } = {};
   if (typeof body.title === 'string') {
@@ -678,6 +814,9 @@ export function patchChatConversationRoute(
     patch.title = title;
   }
   if (typeof body.runtimeId === 'string') {
+    if ((existing.kind ?? 'agent_dm') !== 'agent_dm') {
+      return reply.code(400).send({ code: 'CHAT_RUNTIME_NOT_APPLICABLE', message: 'human conversations do not have a runtime' });
+    }
     const runtimeId = body.runtimeId.trim();
     if (!deps.runtimes().includes(runtimeId)) {
       return reply.code(400).send({ code: 'RUNTIME_UNKNOWN', message: `runtime is not registered: ${runtimeId}` });
@@ -706,6 +845,7 @@ export function deleteChatConversationRoute(
   const id = (request.params as { id: string }).id;
   const existing = deps.store.getConversation(id);
   if (!existing) return notFound(reply, id);
+  if (!conversationAccess(deps, request, existing)) return notFound(reply, id);
   const activeInStore = deps.store.listTurns(id).some(turn => turn.status === 'running' || turn.status === 'queued');
   const activeInMemory = typeof deps.turnService?.hasRunningTurn === 'function' && deps.turnService.hasRunningTurn(id);
   if (activeInStore || activeInMemory) {
@@ -714,6 +854,11 @@ export function deleteChatConversationRoute(
       message: 'conversation has a running turn; stop it before deleting',
     });
   }
+  if (deps.identity && (existing.kind ?? 'agent_dm') !== 'agent_dm') {
+    const session = chatSessionFromRequest({ identity: deps.identity, employees: deps.employees }, request);
+    if (session) return reply.code(403).send({ code: 'CHAT_HISTORY_RETAINED', message: 'principal conversations are retained; use an operator cleanup flow' });
+  }
+  if (deps.identity) deps.identity.deleteConversationData(id);
   const deleted = deps.store.deleteConversation(id);
   if (!deleted) return notFound(reply, id);
   const workspaceKind = existing.workspaceKind ?? 'private';
@@ -742,6 +887,67 @@ export async function postChatMessageRoute(
   const id = (request.params as { id: string }).id;
   const conversation = deps.store.getConversation(id);
   if (!conversation) return notFound(reply, id);
+  if (!conversationAccess(deps, request, conversation)) return notFound(reply, id);
+
+  if ((conversation.kind ?? 'agent_dm') === 'human_dm') {
+    const auth = requirePrincipal(deps, request, reply);
+    if (auth.error) return auth.error;
+    const identity = deps.identity!;
+    const member = identity.getMember(id, auth.session.principal.id);
+    if (!member || member.state !== 'active') return notFound(reply, id);
+    const body = bodyOf(request);
+    const content = typeof body.content === 'string' ? body.content.trim() : '';
+    if (!content) return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'content is required' });
+    if (content.length > CHAT_MESSAGE_MAX_CHARS) return reply.code(400).send({ code: 'VALIDATION_FAILED', message: `content exceeds ${CHAT_MESSAGE_MAX_CHARS} characters` });
+    const clientMessageId = typeof body.clientMessageId === 'string' && body.clientMessageId.trim() ? body.clientMessageId.trim() : undefined;
+    if (clientMessageId && clientMessageId.length > CHAT_CLIENT_REQUEST_ID_MAX_CHARS) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: `clientMessageId must be at most ${CHAT_CLIENT_REQUEST_ID_MAX_CHARS} characters` });
+    }
+    const existing = clientMessageId ? deps.store.getMessageByClientMessageId(id, clientMessageId) : undefined;
+    if (existing) return reply.send({ message: existing, duplicate: true });
+    const senderBinding = identity.listBindings(auth.session.principal.id)
+      .find(binding => !binding.revokedAt && binding.employeeId === member.employeeId);
+    if (!senderBinding) return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'sender employee is no longer bound' });
+    const senderEmployee = deps.employees().find(candidate => candidate.id === member.employeeId);
+    if (!senderEmployee || senderEmployee.type !== 'human' || senderEmployee.status !== 'active'
+      || senderEmployee.organizationId !== conversation.organizationId) {
+      return reply.code(409).send({ code: 'CHAT_SENDER_NOT_BOUND', message: 'sender employee is no longer active in this organization' });
+    }
+    for (const recipient of identity.listMembers(id)) {
+      if (recipient.principalId === auth.session.principal.id || recipient.state !== 'active') continue;
+      const binding = identity.getBindingForEmployee(recipient.employeeId);
+      const employee = deps.employees().find(candidate => candidate.id === recipient.employeeId);
+      if (!binding || binding.principalId !== recipient.principalId || binding.organizationId !== conversation.organizationId
+        || !employee || employee.type !== 'human' || employee.status !== 'active'
+        || identity.getPrincipal(recipient.principalId)?.status !== 'active') {
+        return reply.code(409).send({ code: 'CHAT_TARGET_NOT_BOUND', message: 'recipient is no longer bound to an active human employee' });
+      }
+    }
+    const message = deps.store.appendMessage({
+      conversationId: id,
+      role: 'user',
+      senderKind: 'human',
+      senderPrincipalId: auth.session.principal.id,
+      senderEmployeeId: member.employeeId,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      content,
+    });
+    auditChat(deps.audit, 'chat-human-message-sent', {
+      principalId: auth.session.principal.id,
+      employeeId: member.employeeId,
+      conversationId: id,
+      messageId: message.id,
+    });
+    for (const recipient of identity.listMembers(id)) {
+      if (recipient.principalId !== auth.session.principal.id && recipient.state === 'active') {
+        identity.deliverMessage(message.id, recipient.principalId);
+      }
+    }
+    if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
+      deps.store.updateConversation(id, { title: content.replace(/\s+/g, ' ').slice(0, 30) });
+    }
+    return reply.code(201).send({ message });
+  }
 
   // T0-M10a a6: re-check the conversation's runtime against the allow-list on
   // every write. A conversation created while the list was wider (e.g. `*`) must
@@ -815,6 +1021,26 @@ export async function postChatMessageRoute(
     if (error instanceof ChatEmployeeUnavailableError) return employeeInactiveReply(reply, conversation.employeeId);
     throw error;
   }
+}
+
+export function markChatReadRoute(
+  deps: ChatDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): unknown {
+  const id = (request.params as { id: string }).id;
+  const conversation = deps.store.getConversation(id);
+  if (!conversation) return notFound(reply, id);
+  if ((conversation.kind ?? 'agent_dm') !== 'human_dm') return notFound(reply, id);
+  const auth = requirePrincipal(deps, request, reply);
+  if (auth.error) return auth.error;
+  const identity = deps.identity!;
+  const currentMember = identity.getMember(id, auth.session.principal.id);
+  if (!currentMember || currentMember.state !== 'active') return notFound(reply, id);
+  const messages = deps.store.listMessages(id);
+  const member = identity.markRead(id, auth.session.principal.id, messages[messages.length - 1]?.seq ?? 0);
+  if (member) auditChat(deps.audit, 'chat-human-message-read', { principalId: auth.session.principal.id, conversationId: id });
+  return reply.send({ member, unreadCount: identity.unreadCount(id, auth.session.principal.id) });
 }
 
 /**

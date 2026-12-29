@@ -134,6 +134,7 @@ import { SqliteChatStore } from '../core/persistence/sqlite-chat-store.js';
 import { SqliteBoardCommentStore } from '../core/persistence/sqlite-board-comment-store.js';
 import { MemoryBoardCommentStore } from '../board/comment-store.js';
 import { MemoryChatStore, type ChatTrimEvent } from '../core/org/chat-store.js';
+import { MemoryChatIdentityStore, SqliteChatIdentityStore } from '../core/org/chat-identity-store.js';
 import { createChatTurnExecutor } from '../core/org/chat-turn-exec.js';
 import { resolveChatAllowedRuntimes } from '../core/org/chat-runtime-policy.js';
 import { reconcileInterruptedTurns, TurnRegistry } from '../core/org/chat-turn-lifecycle.js';
@@ -1235,6 +1236,12 @@ async function main(): Promise<void> {
       const chatStore = db
         ? new SqliteChatStore(db, undefined, chatRetention)
         : new MemoryChatStore(undefined, chatRetention);
+      const chatIdentity = db
+        ? new SqliteChatIdentityStore(db)
+        : new MemoryChatIdentityStore(undefined, messageId => {
+            const message = chatStore.getMessage(messageId);
+            return message ? { conversationId: message.conversationId, seq: message.seq ?? 0 } : undefined;
+          });
       const chatHub = new ChatTurnEventHub();
       const turnRegistry = new TurnRegistry();
       const turnService = new ChatTurnService({
@@ -1272,6 +1279,8 @@ async function main(): Promise<void> {
       };
       chat = {
         store: chatStore,
+        identity: chatIdentity,
+        ...(runtime.auditSink ? { audit: runtime.auditSink } : {}),
         employees: () => (rosterStore ? rosterStore.listAllEmployees() : []),
         teams: () => (orgService?.listOrganizations() ?? []).flatMap(org => rosterStore?.listTeams(org.id) ?? []),
         runtimes: () => runtimeRegistry.list().map(adapter => adapter.id),
@@ -1493,6 +1502,7 @@ async function main(): Promise<void> {
     delegationContractAudit: runtime.delegationContractAudit,
     ...(runtime.connectorRegistry ? { connectorRegistry: runtime.connectorRegistry } : {}),
     ...(runtime.auditFile ? { auditFile: runtime.auditFile } : {}),
+    ...(runtime.auditSink ? { chatAudit: runtime.auditSink } : {}),
     // The route is conditional on the port being present, so this is the line
     // that decides whether an operator can read the trend at all.
     ...(runtime.metricsHistory ? { metricsHistory: runtime.metricsHistory } : {}),
