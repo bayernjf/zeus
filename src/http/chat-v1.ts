@@ -44,13 +44,19 @@ import type { ChatAgentPolicy, ChatConversationMember, ChatIdentityStore } from 
 import type { AddChatMemberInput } from '../core/org/chat-identity-store.js';
 import { resolveChatMentions } from '../core/org/chat-mentions.js';
 import {
+  buildChatDecisionProposal,
   buildChatUpgradeSourceSnapshot,
+  chatDecisionMemoryEvent,
   meetingDraftsFromChatUpgrade,
   meetingIdForChatUpgrade,
   parseChatUpgradeRequest,
   sameChatUpgradeRequest,
+  type ChatUpgradeDecisionActor,
   type ParsedChatUpgradeRequest,
 } from '../core/org/chat-upgrades.js';
+import type { DecisionService } from '../core/decision-service/service.js';
+import type { DecisionRecord } from '../core/decision-service/types.js';
+import type { MemoryStore } from '../memory/memory-store.js';
 import type { MeetingStore } from '../meeting/store.js';
 import type { Meeting } from '../meeting/types.js';
 import { createMeeting } from '../meeting/protocol.js';
@@ -363,6 +369,10 @@ export interface ChatDeps {
   resolveTaskAnchor?: ((kind: ChatTaskAnchorKind, objectId: string) => ChatTaskAnchor | undefined) | undefined;
   /** CHAT-UP-02: existing Meeting store used when a task group upgrades to a Meeting. */
   meetings?: MeetingStore | undefined;
+  /** CHAT-UP-03: existing DecisionService used when a task group upgrades to a Decision. */
+  decisions?: DecisionService | undefined;
+  /** CHAT-UP-03: existing MemoryStore used to write back the Decision memory event. */
+  memory?: MemoryStore | undefined;
   /** CHAT-TG-07: bounded in-memory search-latency window for the metrics face. */
   metrics?: ChatLatencyRecorder | undefined;
 }
@@ -1779,12 +1789,126 @@ async function materializeMeetingUpgrade(
   }
 }
 
+type ChatTaskGroupOwner = { session: ChatPrincipalSession; member: ChatConversationMember };
+
+function resolveDecisionActor(
+  deps: ChatDeps,
+  conversation: Conversation,
+  upgrade: ChatUpgrade,
+  owner: ChatTaskGroupOwner,
+): ChatUpgradeDecisionActor {
+  const principal = deps.identity?.getPrincipal(upgrade.actorPrincipalId);
+  const binding = deps.identity?.listBindings(upgrade.actorPrincipalId)
+    .find(item => !item.revokedAt && item.organizationId === (conversation.organizationId ?? ''));
+  const samePrincipal = owner.session.principal.id === upgrade.actorPrincipalId;
+  const employeeId = binding?.employeeId ?? (samePrincipal ? owner.member.employeeId : undefined);
+  if (!employeeId) throw new Error('decision actor binding is no longer active');
+  const username = principal?.username ?? (samePrincipal ? owner.session.principal.username : upgrade.actorPrincipalId);
+  return { principalId: upgrade.actorPrincipalId, employeeId, username };
+}
+
+function decisionConversationTitle(conversation: Conversation): string {
+  const title = conversation.title.trim();
+  return title && title !== DEFAULT_CONVERSATION_TITLE ? title : '群聊决策';
+}
+
+async function materializeDecisionUpgrade(
+  deps: ChatDeps,
+  conversation: Conversation,
+  upgrade: ChatUpgrade,
+  owner: ChatTaskGroupOwner,
+): Promise<
+  | { ok: true; upgrade: ChatUpgrade; decision: DecisionRecord }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const decisions = deps.decisions;
+  const memory = deps.memory;
+  if (!decisions || !memory) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'CHAT_UPGRADE_DECISION_UNAVAILABLE',
+      message: 'decision service or memory store is not assembled',
+    };
+  }
+  let phase: 'decision' | 'memory' = 'decision';
+  try {
+    const actor = resolveDecisionActor(deps, conversation, upgrade, owner);
+    const conversationTitle = decisionConversationTitle(conversation);
+    const proposal = buildChatDecisionProposal({ upgrade, conversationTitle, actor });
+    let record = await decisions.createDecision({
+      intent: 'chat-decision',
+      domain: 'chat',
+      impact: 'team',
+      reversibility: 'reversible',
+      proposal,
+      idempotencyKey: `chat-upgrade:${upgrade.id}`,
+      requester: actor.employeeId,
+    });
+    if (record.status === 'awaiting_approval' || record.status === 'blocked') {
+      record = await decisions.approve(record.id, {
+        decision: 'approve',
+        approver: actor.employeeId,
+        comment: upgrade.rationale,
+      });
+    }
+    if (record.status !== 'decided') {
+      throw new Error(`decision record is not decided: ${record.status}`);
+    }
+
+    phase = 'memory';
+    memory.append(chatDecisionMemoryEvent({
+      upgrade,
+      decisionId: record.id,
+      conversationTitle,
+      actor,
+    }));
+    await memory.consolidateDataDomain('personal');
+
+    const hasDecisionLink = () => deps.store.listConversationLinks(conversation.id)
+      .some(link => link.kind === 'decision' && link.objectId === record.id && link.role === 'context');
+    if (!hasDecisionLink()) {
+      try {
+        deps.store.addConversationLink({
+          conversationId: conversation.id,
+          kind: 'decision',
+          objectId: record.id,
+          role: 'context',
+        });
+      } catch (error) {
+        if (!hasDecisionLink()) throw error;
+      }
+    }
+    const updated = deps.store.updateConversationUpgrade(upgrade.id, {
+      status: 'completed',
+      targetObjectId: record.id,
+    });
+    if (!updated) throw new Error('failed to record decision link on upgrade');
+    return { ok: true, upgrade: updated, decision: record };
+  } catch {
+    const code = phase === 'memory' ? 'CHAT_UPGRADE_DECISION_WRITEBACK_FAILED' : 'CHAT_UPGRADE_DECISION_FAILED';
+    deps.store.updateConversationUpgrade(upgrade.id, {
+      status: 'failed',
+      errorCode: code,
+    });
+    return {
+      ok: false,
+      status: 500,
+      code,
+      message: phase === 'memory'
+        ? 'failed to write decision back to memory'
+        : 'failed to create decision from chat upgrade',
+    };
+  }
+}
+
 async function replyExistingUpgrade(
   deps: ChatDeps,
   conversation: Conversation,
   existing: ChatUpgrade | undefined,
   request: ParsedChatUpgradeRequest,
   reply: FastifyReply,
+  owner: ChatTaskGroupOwner,
 ): Promise<unknown> {
   if (!existing) return reply.code(500).send({ code: 'CHAT_UPGRADE_FAILED', message: 'failed to record upgrade request' });
   if (!sameChatUpgradeRequest(existing, request)) {
@@ -1807,10 +1931,24 @@ async function replyExistingUpgrade(
     }
     return reply.code(200).send({ upgrade: existing, duplicate: true, ...(meeting ? { meeting } : {}) });
   }
+  if (existing.kind === 'decision' && existing.status !== 'completed') {
+    const result = await materializeDecisionUpgrade(deps, conversation, existing, owner);
+    if (!result.ok) return reply.code(result.status).send({ code: result.code, message: result.message });
+    return reply.code(200).send({ upgrade: result.upgrade, duplicate: true, decision: result.decision });
+  }
+  if (existing.kind === 'decision' && existing.status === 'completed' && deps.decisions && existing.targetObjectId) {
+    let decision: DecisionRecord | undefined;
+    try {
+      decision = await deps.decisions.get(existing.targetObjectId);
+    } catch {
+      decision = undefined;
+    }
+    return reply.code(200).send({ upgrade: existing, duplicate: true, ...(decision ? { decision } : {}) });
+  }
   return reply.code(200).send({ upgrade: existing, duplicate: true });
 }
 
-/** CHAT-UP-01/02: record an explicit structured upgrade; Meeting upgrades materialize the Meeting. */
+/** CHAT-UP-01/02/03: record an explicit structured upgrade; Meeting/Decision upgrades materialize. */
 export async function createChatUpgradeRoute(
   deps: ChatDeps,
   request: FastifyRequest,
@@ -1827,12 +1965,18 @@ export async function createChatUpgradeRoute(
   if (!parsed.ok) return reply.code(400).send({ code: parsed.code, message: parsed.message });
 
   const existing = deps.store.getConversationUpgradeByKey(conversation.id, parsed.value.idempotencyKey);
-  if (existing) return replyExistingUpgrade(deps, conversation, existing, parsed.value, reply);
+  if (existing) return replyExistingUpgrade(deps, conversation, existing, parsed.value, reply, owner);
 
   if (parsed.value.kind === 'meeting' && !deps.meetings) {
     return reply.code(503).send({
       code: 'CHAT_UPGRADE_MEETING_UNAVAILABLE',
       message: 'meeting store is not assembled',
+    });
+  }
+  if (parsed.value.kind === 'decision' && (!deps.decisions || !deps.memory)) {
+    return reply.code(503).send({
+      code: 'CHAT_UPGRADE_DECISION_UNAVAILABLE',
+      message: 'decision service or memory store is not assembled',
     });
   }
 
@@ -1867,10 +2011,11 @@ export async function createChatUpgradeRoute(
       rationale: parsed.value.rationale,
       messageIds: sourceSnapshot.messageIds,
       sourceSnapshot,
+      ...(parsed.value.decision ? { decision: parsed.value.decision } : {}),
     });
   } catch {
     const raced = deps.store.getConversationUpgradeByKey(conversation.id, parsed.value.idempotencyKey);
-    if (raced) return replyExistingUpgrade(deps, conversation, raced, parsed.value, reply);
+    if (raced) return replyExistingUpgrade(deps, conversation, raced, parsed.value, reply, owner);
     return reply.code(500).send({
       code: 'CHAT_UPGRADE_FAILED',
       message: 'failed to record upgrade request',
@@ -1887,6 +2032,11 @@ export async function createChatUpgradeRoute(
     const result = await materializeMeetingUpgrade(deps, conversation, upgrade);
     if (!result.ok) return reply.code(result.status).send({ code: result.code, message: result.message });
     return reply.code(201).send({ upgrade: result.upgrade, duplicate: false, meeting: result.meeting });
+  }
+  if (upgrade.kind === 'decision') {
+    const result = await materializeDecisionUpgrade(deps, conversation, upgrade, owner);
+    if (!result.ok) return reply.code(result.status).send({ code: result.code, message: result.message });
+    return reply.code(201).send({ upgrade: result.upgrade, duplicate: false, decision: result.decision });
   }
   return reply.code(201).send({ upgrade, duplicate: false });
 }

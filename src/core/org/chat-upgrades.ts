@@ -10,13 +10,23 @@ import {
   CHAT_UPGRADE_KINDS,
   type ChatMessage,
   type ChatUpgrade,
+  type ChatUpgradeDecision,
   type ChatUpgradeKind,
   type ChatUpgradeSourceSnapshot,
 } from './chat-store.js';
+import type { MemoryEvent } from '../../memory/types.js';
 
 export const CHAT_UPGRADE_IDEMPOTENCY_MAX_CHARS = 200;
 export const CHAT_UPGRADE_RATIONALE_MAX_CHARS = 2_000;
 export const CHAT_UPGRADE_SOURCE_MAX_MESSAGES = 100;
+export const CHAT_UPGRADE_DECISION_MAX_ITEMS = 20;
+export const CHAT_UPGRADE_DECISION_ITEM_MAX_CHARS = 500;
+
+export interface ChatUpgradeDecisionActor {
+  principalId: string;
+  employeeId: string;
+  username: string;
+}
 
 export interface ChatUpgradeMeetingDraft {
   speakerId: string;
@@ -58,13 +68,15 @@ export interface ParsedChatUpgradeRequest {
   messageIds: string[];
   rationale: string;
   idempotencyKey: string;
+  decision?: ChatUpgradeDecision | undefined;
 }
 
 export type ChatUpgradeParseErrorCode =
   | 'CHAT_UPGRADE_KIND_INVALID'
   | 'CHAT_UPGRADE_IDEMPOTENCY_INVALID'
   | 'CHAT_UPGRADE_RATIONALE_INVALID'
-  | 'CHAT_UPGRADE_SOURCE_INVALID';
+  | 'CHAT_UPGRADE_SOURCE_INVALID'
+  | 'CHAT_UPGRADE_DECISION_INVALID';
 
 export type ParseChatUpgradeRequestResult =
   | { ok: true; value: ParsedChatUpgradeRequest }
@@ -72,6 +84,35 @@ export type ParseChatUpgradeRequestResult =
 
 function isUpgradeKind(value: unknown): value is ChatUpgradeKind {
   return typeof value === 'string' && (CHAT_UPGRADE_KINDS as readonly string[]).includes(value);
+}
+
+function parseDecisionChoiceList(
+  raw: unknown,
+  field: 'chosen' | 'rejected',
+): { ok: true; values: string[] } | { ok: false; message: string } {
+  if (raw === undefined || raw === null) return { ok: true, values: [] };
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: `${field} must be an array of strings` };
+  }
+  if (raw.length > CHAT_UPGRADE_DECISION_MAX_ITEMS) {
+    return { ok: false, message: `${field} must contain at most ${CHAT_UPGRADE_DECISION_MAX_ITEMS} items` };
+  }
+  const values: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      return { ok: false, message: `${field} must contain non-empty strings` };
+    }
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > CHAT_UPGRADE_DECISION_ITEM_MAX_CHARS) {
+      return { ok: false, message: `${field} items must be 1-${CHAT_UPGRADE_DECISION_ITEM_MAX_CHARS} characters` };
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      values.push(trimmed);
+    }
+  }
+  return { ok: true, values };
 }
 
 /**
@@ -162,6 +203,35 @@ export function parseChatUpgradeRequest(
     }
   }
 
+  let decision: ChatUpgradeDecision | undefined;
+  if (kind === 'decision') {
+    const chosen = parseDecisionChoiceList(body.chosen, 'chosen');
+    if (!chosen.ok) {
+      return { ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID', message: chosen.message };
+    }
+    const rejected = parseDecisionChoiceList(body.rejected, 'rejected');
+    if (!rejected.ok) {
+      return { ok: false, code: 'CHAT_UPGRADE_DECISION_INVALID', message: rejected.message };
+    }
+    if (chosen.values.length === 0 && rejected.values.length === 0) {
+      return {
+        ok: false,
+        code: 'CHAT_UPGRADE_DECISION_INVALID',
+        message: 'chosen or rejected must contain at least one statement',
+      };
+    }
+    const rejectedSet = new Set(rejected.values);
+    const overlap = chosen.values.filter(item => rejectedSet.has(item));
+    if (overlap.length > 0) {
+      return {
+        ok: false,
+        code: 'CHAT_UPGRADE_DECISION_INVALID',
+        message: `chosen and rejected cannot overlap: ${overlap.join(', ')}`,
+      };
+    }
+    decision = { chosen: chosen.values, rejected: rejected.values };
+  }
+
   return {
     ok: true,
     value: {
@@ -169,6 +239,7 @@ export function parseChatUpgradeRequest(
       messageIds,
       rationale,
       idempotencyKey,
+      ...(decision ? { decision } : {}),
     },
   };
 }
@@ -211,11 +282,105 @@ export function buildChatUpgradeSourceSnapshot(input: {
 /** Idempotent replay is the same request only when kind, rationale and source set agree. */
 export function sameChatUpgradeRequest(
   existing: ChatUpgrade,
-  request: Pick<ParsedChatUpgradeRequest, 'kind' | 'messageIds' | 'rationale'>,
+  request: Pick<ParsedChatUpgradeRequest, 'kind' | 'messageIds' | 'rationale'> & {
+    decision?: ChatUpgradeDecision | undefined;
+  },
 ): boolean {
   if (existing.kind !== request.kind || existing.rationale !== request.rationale) return false;
   if (existing.messageIds.length !== request.messageIds.length) return false;
   const existingIds = [...existing.messageIds].sort();
   const requestIds = [...request.messageIds].sort();
-  return existingIds.every((id, index) => id === requestIds[index]);
+  if (!existingIds.every((id, index) => id === requestIds[index])) return false;
+  if (existing.kind === 'decision') {
+    const existingDecision = existing.decision ?? { chosen: [], rejected: [] };
+    const requestDecision = request.decision ?? { chosen: [], rejected: [] };
+    const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
+    if (!sameList(existingDecision.chosen, requestDecision.chosen)
+      || !sameList(existingDecision.rejected, requestDecision.rejected)) return false;
+  }
+  return true;
+}
+
+export interface ChatUpgradeDecisionProposal {
+  version: 1;
+  source: 'chat_task_group';
+  conversationId: string;
+  upgradeId: string;
+  title: string;
+  chosen: string[];
+  rejected: string[];
+  rationale: string;
+  actor: ChatUpgradeDecisionActor;
+  sourceMessageIds: string[];
+  sourceSnapshot: ChatUpgradeSourceSnapshot;
+  decidedAt: string;
+}
+
+/** Build the structured DecisionRecord proposal; it is never an auto-summary of chat text. */
+export function buildChatDecisionProposal(input: {
+  upgrade: ChatUpgrade;
+  conversationTitle: string;
+  actor: ChatUpgradeDecisionActor;
+}): ChatUpgradeDecisionProposal {
+  const decision = input.upgrade.decision;
+  if (!decision) throw new Error('decision upgrade is missing chosen/rejected payload');
+  return {
+    version: 1,
+    source: 'chat_task_group',
+    conversationId: input.upgrade.conversationId,
+    upgradeId: input.upgrade.id,
+    title: input.conversationTitle,
+    chosen: [...decision.chosen],
+    rejected: [...decision.rejected],
+    rationale: input.upgrade.rationale,
+    actor: { ...input.actor },
+    sourceMessageIds: [...input.upgrade.messageIds],
+    sourceSnapshot: input.upgrade.sourceSnapshot,
+    decidedAt: input.upgrade.createdAt,
+  };
+}
+
+/** Build a deterministic decision-memory event mirroring the Meeting settle path. */
+export function chatDecisionMemoryEvent(input: {
+  upgrade: ChatUpgrade;
+  decisionId: string;
+  conversationTitle: string;
+  actor: ChatUpgradeDecisionActor;
+  dataDomainId?: string | undefined;
+}): MemoryEvent {
+  const decision = input.upgrade.decision;
+  if (!decision) throw new Error('decision upgrade is missing chosen/rejected payload');
+  const dataDomainId = input.dataDomainId ?? 'personal';
+  return {
+    eventId: `chat-decision:${input.upgrade.conversationId}:${input.upgrade.id}:${input.decisionId}`,
+    dataDomainId,
+    runId: `chat-upgrade-${input.upgrade.id}`,
+    source: { agentId: 'chat', taskId: input.upgrade.conversationId },
+    kind: 'claim',
+    content: {
+      subject: input.conversationTitle,
+      predicate: 'chat-decision',
+      object: {
+        conversationId: input.upgrade.conversationId,
+        upgradeId: input.upgrade.id,
+        decisionId: input.decisionId,
+        chosen: [...decision.chosen],
+        rejected: [...decision.rejected],
+        rationale: input.upgrade.rationale,
+        decidedBy: input.actor.employeeId,
+        actor: { ...input.actor },
+        decidedAt: input.upgrade.createdAt,
+        sourceMessageIds: [...input.upgrade.messageIds],
+      },
+      category: 'decision',
+    },
+    refs: [
+      `chat:${input.upgrade.conversationId}`,
+      `chat-upgrade:${input.upgrade.id}`,
+      `decision:${input.decisionId}`,
+      ...input.upgrade.messageIds.map(id => `chat-message:${id}`),
+    ],
+    confidence: 1,
+    occurredAt: input.upgrade.createdAt,
+  };
 }

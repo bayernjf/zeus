@@ -145,6 +145,11 @@ export interface ChatUpgradeSourceMessage {
   createdAt: string;
 }
 
+export interface ChatUpgradeDecision {
+  chosen: string[];
+  rejected: string[];
+}
+
 export interface ChatUpgradeSourceSnapshot {
   version: 1;
   conversationId: string;
@@ -163,6 +168,8 @@ export interface ChatUpgrade {
   rationale: string;
   messageIds: string[];
   sourceSnapshot: ChatUpgradeSourceSnapshot;
+  /** CHAT-UP-03: explicit human choice payload for kind=decision. */
+  decision?: ChatUpgradeDecision | undefined;
   status: ChatUpgradeStatus;
   targetObjectId?: string | undefined;
   errorCode?: string | undefined;
@@ -178,6 +185,7 @@ export interface CreateChatUpgradeInput {
   rationale: string;
   messageIds: string[];
   sourceSnapshot: ChatUpgradeSourceSnapshot;
+  decision?: ChatUpgradeDecision | undefined;
 }
 
 export interface UpdateChatUpgradePatch {
@@ -714,6 +722,9 @@ export class MemoryChatStore implements ChatStore {
       rationale: input.rationale,
       messageIds: [...input.messageIds],
       sourceSnapshot: input.sourceSnapshot,
+      ...(input.decision
+        ? { decision: { chosen: [...input.decision.chosen], rejected: [...input.decision.rejected] } }
+        : {}),
       status: 'requested',
       createdAt: at,
       updatedAt: at,
