@@ -606,4 +606,33 @@ describe('SqliteChatStore message search (6.17)', () => {
     expect(store.searchAllMessages({ query: '%', limit: 10 }).hits).toEqual([]);
     db.close();
   });
+
+  it('persists queued turns in FIFO order per conversation+agent', () => {
+    const db = openSqlite(':memory:');
+    migrate(db);
+    const store = new SqliteChatStore(db, () => new Date('2026-12-29T08:00:00.000Z'));
+    const conversation = store.createConversation({ employeeId: '', kind: 'task_group', runtimeId: '' });
+    const first = store.createTurn({
+      conversationId: conversation.id, employeeId: 'agent-1', status: 'queued', runtime: 'doubao',
+      triggerMessageId: 'msg-1', triggerPolicy: 'mention',
+    });
+    const second = store.createTurn({
+      conversationId: conversation.id, employeeId: 'agent-1', status: 'queued', runtime: 'doubao',
+      triggerMessageId: 'msg-2', triggerPolicy: 'reply',
+    });
+    const other = store.createTurn({
+      conversationId: conversation.id, employeeId: 'agent-2', status: 'queued', runtime: 'doubao',
+      triggerMessageId: 'msg-3', triggerPolicy: 'manual',
+    });
+    store.createTurn({ conversationId: conversation.id, employeeId: 'agent-1', status: 'running', runtime: 'doubao' });
+
+    expect(store.listQueuedTurns(conversation.id, 'agent-1').map(turn => turn.id)).toEqual([first.id, second.id]);
+    expect(store.listAllQueuedTurns().map(turn => turn.id)).toEqual([first.id, second.id, other.id]);
+    expect(store.getTurn(first.id)).toMatchObject({
+      status: 'queued', triggerMessageId: 'msg-1', triggerPolicy: 'mention',
+    });
+    store.updateTurn(first.id, { status: 'running' });
+    expect(store.listQueuedTurns(conversation.id, 'agent-1').map(turn => turn.id)).toEqual([second.id]);
+    db.close();
+  });
 });
