@@ -1,0 +1,256 @@
+# 协作聊天 V2 任务安排：分期、依赖与验收
+
+> 状态：draft
+> 最后核对：2026-12-29
+> 事实源：[21-collaboration-chat-v2-design.md](21-collaboration-chat-v2-design.md)；当前实现边界见 [architecture-chat-org-apollo.md](architecture-chat-org-apollo.md)
+
+## 1. 文档用途
+
+本文把协作聊天 V2 设计拆成可执行任务，记录**范围、顺序、依赖、交付物与验收标准**。它不是第二份活跃待办表：任务状态、实际进度与证据统一登记在 [handoff.md](../handoff.md)；本文只维护规划基线。
+
+任务 ID 规则：
+
+- `CHAT-UX-*`：不依赖身份/群聊数据模型的聊天体验任务。
+- `CHAT-ID-*`：principal、session 与 human employee 绑定。
+- `CHAT-DM-*`：Human DM 投递、未读与通知。
+- `CHAT-TG-*`：任务群、Agent 策略与上下文投影。
+- `CHAT-UP-*`：Meeting / Decision / Execution 升级。
+- `CHAT-GEN-*`：通用自由群聊，延后候选，不纳入当前实施承诺。
+
+优先级使用 `p0/p1/p2/p3`；工作量使用 `S/M/L`，只用于排序，不代表工期承诺。
+
+## 2. 里程碑与门禁
+
+| 里程碑 | 范围 | 合并门禁 |
+|---|---|---|
+| M0 Chat UX | 长回复折叠、用户消息 rail、搜索增强 | 现有聊天回归；360/390/1440 浏览器验证 |
+| M1 Human DM | 本地 principal、human 绑定、Human DM inbox | human 消息零 runtime；权限与幂等测试；真实库迁移回滚演练 |
+| M2 Task Group | 任务锚点群、参与者、提及、策略、投影 | 单飞/队列/取消/重启；越权与上下文隔离测试 |
+| M3 Structured Upgrade | Meeting、Decision、Execution 桥接 | 人类授权、来源追溯、幂等与失败不污染 |
+| M4 General Chat | 通用群聊候选 | 仅在 M2 真实使用证明任务群不足后重新立项 |
+
+全局完成条件：`npm run typecheck`、`npm run lint`、`npm test`、`npm run build`、文档一致性检查通过；涉及浏览器交互必须执行 Playwright 或等价真机流程。任何必需检查失败即停止提交/部署。
+
+## 3. M0：Chat UX 快速改进
+
+### CHAT-UX-01 长 AI 回复单行折叠
+
+- 优先级：`p0`；工作量：`S`；依赖：无。
+- 交付物：消息操作区「展开 / 折叠」；已完成 agent 回复默认单行；流式期间保持展开；页面会话内记住手动展开状态。
+- 测试：短回复无按钮；长回复默认一行；展开内容与原文一致；代码块/复制/重试不回归；搜索定位自动展开；`prefers-reduced-motion`。
+- 验收：360/390/1440 无布局抖动；键盘与屏幕阅读器可操作；不改变消息存储结构。
+
+### CHAT-UX-02 用户消息右侧定位 rail
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-UX-01 的定位/高亮能力可复用，但可并行开发。
+- 交付物：桌面窄 rail、hover/focus 预览、点击定位；移动端悬浮按钮 + 底部 sheet；键盘上下选择。
+- 测试：分页追加、当前视口高亮、目标消息展开、长列表性能、无 user 消息时空状态；不抢夺输入框焦点。
+- 验收：目标消息完整进入视口；rail 不遮挡正文；触控目标至少 44px；无横向溢出。
+
+### CHAT-UX-03 会话内搜索增强
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-UX-02。
+- 交付物：保留现有 search API；增加上一处/下一处、命中计数、结果点击展开与高亮；UI 与 rail 共用定位函数。
+- 测试：空查询、无结果、超过 limit、特殊字符 `%/_`、中文、大小写现有语义；结果位于分页外时先加载再定位。
+- 验收：现有 `GET /api/v1/chat/conversations/:id/messages/search` 响应兼容；搜索不请求外部服务。
+
+### CHAT-UX-04 跨会话搜索
+
+- 优先级：`p1`；工作量：`M`；依赖：CHAT-UX-03。
+- 交付物：`GET /api/v1/chat/messages/search`；当前/全部范围、角色与时间过滤；搜索面板与 `Cmd/Ctrl+K`。
+- 测试：可读会话白名单、跨组织拒绝、limit 上限、`hasMore`、snippet 不泄露全文、query 不入日志。
+- 验收：点击结果先开会话再定位；SQL 先过滤会话再匹配消息；不引入 FTS 或新服务。
+
+### CHAT-UX-05 M0 视觉与真机复验
+
+- 优先级：`p1`；工作量：`S`；依赖：CHAT-UX-01–04。
+- 交付物：Playwright 脚本/证据；iPhone 真机复验清单与结果。
+- 测试：360/390/1440；长回复、多轮用户消息、搜索结果、代码块、深色模式、键盘、 reduced-motion。
+- 验收：无 pageerror、无横向溢出、无小于 44px 的触控目标；真机缺口若无法执行，在 handoff 明确记为待验证，不描述为通过。
+
+## 4. M1：身份与 Human DM
+
+### CHAT-ID-01 principal 与 session 基础
+
+- 优先级：`p0`；工作量：`M`；依赖：无，可与 M0 并行。
+- 交付物：`chat_principals`、`chat_sessions`；bootstrap/login/logout/me；密码哈希、HttpOnly cookie、CSRF、session 过期与撤销。
+- 测试：bootstrap 仅首次可用；错误密码不限速枚举；session 哈希落库；CSRF 缺失拒绝；注销与过期失效；operator token 不能冒充 principal。
+- 验收：无 principal 时可建立本地 owner；已有 principal 时 bootstrap 关闭；真实凭证不进入日志。
+
+### CHAT-ID-02 human employee 绑定
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-ID-01。
+- 交付物：`chat_principal_employees`；绑定/解绑 API；组织页显示绑定状态；审计事件。
+- 测试：重复绑定、跨组织绑定、停用 employee、解绑后历史访问、owner/admin 权限、employee 唯一 active 绑定。
+- 验收：未绑定 human 不可聊天；绑定关系可恢复；contact 不被用作身份或凭证。
+
+### CHAT-ID-03 聊天身份与发送者投影
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-ID-02。
+- 交付物：消息与会话响应增加 principal/employee 投影；旧 `role` 兼容映射；发送者由 session 决定。
+- 测试：伪造 `senderPrincipalId/senderKind` 被拒绝或忽略；agent 发送仍由 turn 写入；历史 operator 消息不伪造 human 身份。
+- 验收：现有 Agent DM 客户端无需改动即可继续工作；新字段向后兼容。
+
+### CHAT-DM-01 Human DM 会话与消息投递
+
+- 优先级：`p0`；工作量：`L`；依赖：CHAT-ID-03。
+- 交付物：`kind=human_dm`；员工列表返回 human 及不可用原因；发送、分页、SSE/轮询、幂等 `clientMessageId`。
+- 测试：human 消息路径零 `startTurn`/ACP/runtime 调用；未登录/未绑定/停用/跨组织拒绝；重复发送只落一条；投递与阅读状态分离。
+- 验收：两端可完成发送→inbox→已读闭环；runtime mock 在 human 流程中调用计数必须为 0。
+
+### CHAT-DM-02 未读、read cursor 与 inbox
+
+- 优先级：`p1`；工作量：`M`；依赖：CHAT-DM-01。
+- 交付物：会话内 `seq`；`chat_message_deliveries`；read API；会话列表未读数、最后发送者与最后消息。
+- 测试：多设备乱序 read 不倒退；重复 read 幂等；分页前后未读数一致；退出/解绑后的访问控制。
+- 验收：未读数由服务端计算；精确已读时间只向本人/审计暴露。
+
+### CHAT-DM-03 站内通知与 Human DM 视觉
+
+- 优先级：`p1`；工作量：`M`；依赖：CHAT-DM-02。
+- 交付物：站内 inbox、toast、human/agent 会话标识；不接邮件或公网推送。
+- 测试：离线 inbox 可查询；通知不重复；点击通知打开正确会话；360/390/1440 与深色模式。
+- 验收：通知内容不含敏感正文预览时仍能区分会话；触控与键盘可用。
+
+### CHAT-ID-04 M1 迁移与回滚演练
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-ID-01–03、CHAT-DM-01–03。
+- 交付物：迁移、备份说明、回滚步骤；Memory/SQLite 双实现一致性报告。
+- 测试：空库升级、存量聊天升级、迁移中断回滚、旧版本只读兼容；真实库执行前备份。
+- 验收：历史 Agent DM 不丢失；回滚应用后旧功能可用；迁移编号从实施时实际最大值递增。
+
+## 5. M2：任务型群聊
+
+### CHAT-TG-01 会话种类、成员与任务锚点
+
+- 优先级：`p0`；工作量：`L`；依赖：CHAT-ID-03、CHAT-DM-01。
+- 交付物：`kind=task_group`；`chat_conversation_members`、`chat_conversation_links`；创建/列表/成员管理。
+- 测试：无 Board/OrgTask 锚点拒绝；一锚点一 active 主群；跨组织拒绝；至少一 human；停用成员；owner 权限。
+- 验收：群聊从任务对象创建，不提供无锚点空群入口。
+
+### CHAT-TG-02 消息序号、回复与提及解析
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-TG-01、CHAT-DM-02。
+- 交付物：会话内单调 `seq`、replyTo、mention 表；`@name/@staffId` 确定性解析。
+- 测试：同名歧义、未知员工、跨组织提及、重复提及、回复不存在消息、特殊字符。
+- 验收：提及对象唯一且有权；消息定位、read cursor、搜索统一使用 `seq/messageId`。
+
+### CHAT-TG-03 Agent 参与策略与独立 turn 触发
+
+- 优先级：`p0`；工作量：`L`；依赖：CHAT-TG-02。
+- 交付物：`manual/mention/reply`；独立 agent-turn API；策略审计；human 发送与执行解耦。
+- 测试：三种策略正反例；agent 消息不触发 agent；人类 reply 才触发 reply 策略；伪造 agent 发送拒绝。
+- 验收：human 消息落库不依赖 runtime 可用；策略变更立即生效且可追溯。
+
+### CHAT-TG-04 单飞、有界队列、取消与恢复
+
+- 优先级：`p0`；工作量：`L`；依赖：CHAT-TG-03。
+- 交付物：conversation+agent 单飞锁；FIFO 上限；取消；重启恢复；迟到帧隔离。
+- 测试：并发触发只运行一个；第 6 个触发返回 `AGENT_QUEUE_FULL`；取消后旧帧不覆盖新 turn；重启 queued/running 状态正确。
+- 验收：人工消息始终保留；队列深度与失败可观测；无重复 turn。
+
+### CHAT-TG-05 确定性上下文投影
+
+- 优先级：`p0`；工作量：`L`；依赖：CHAT-TG-03。
+- 交付物：投影纯函数、预算/watermark、来源消息范围、排除原因审计。
+- 测试：Human DM 与其他会话不进入投影；其他 agent 推理不进入；任务锚点/回复链/提及正确纳入；超预算按规则裁剪。
+- 验收：相同输入得到相同投影；每个纳入项可回指 messageId 或任务字段；模型不能自决可见范围。
+
+### CHAT-TG-06 任务群 UI 与移动端
+
+- 优先级：`p1`；工作量：`L`；依赖：CHAT-TG-01–05、CHAT-UX-02。
+- 交付物：任务群头部、参与者、任务锚点、策略设置、提及选择、未读、Agent 状态与队列提示。
+- 测试：长名称、重名 staffId、多参与者、移动端 sheet、键盘、深色模式、rail 与搜索联动。
+- 验收：360/390/1440 无溢出；主要操作触控至少 44px；状态不只靠颜色表达。
+
+### CHAT-TG-07 M2 安全与可靠性验收
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-TG-01–06。
+- 交付物：越权矩阵测试、故障注入、 observability 面板/指标、审计清单。
+- 测试：对象级授权全覆盖；通知重试不重复；turn 崩溃恢复；投影敏感面；日志不含正文。
+- 验收：M2 门禁全绿后才进入结构化升级开发。
+
+## 6. M3：结构化升级
+
+### CHAT-UP-01 来源范围与升级幂等
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-TG-05。
+- 交付物：升级请求模型：`kind/messageIds/rationale`；来源快照；幂等键；升级审计。
+- 测试：空来源、跨会话来源、已删除/不可读消息、重复请求、部分失败。
+- 验收：升级产物可回指完整来源范围；重复请求返回同一对象。
+
+### CHAT-UP-02 升级为 Meeting
+
+- 优先级：`p1`；工作量：`M`；依赖：CHAT-UP-01。
+- 交付物：调用现有 Meeting 能力；保存 conversation link；把选定消息映射为 proposals/context，不直接改写 claim graph。
+- 测试：Meeting 创建失败不污染聊天；来源范围保留；现有 Meeting 协议回归；Agent 不能自行发起。
+- 验收：群聊→Meeting→来源消息可双向定位；Meeting 仍保持有界轮次与人类唯一决策权。
+
+### CHAT-UP-03 Decision 写回
+
+- 优先级：`p1`；工作量：`M`；依赖：CHAT-UP-01。
+- 交付物：有权 human 创建 Decision；chosen/rejected、rationale、actor、来源消息；按现有 decision/memory 路径写回。
+- 测试：agent 创建拒绝、无 rationale 拒绝、越权拒绝、重复写回幂等、写回失败可见。
+- 验收：Decision 不是聊天文本的自动摘要；失败不改变源消息或会话状态。
+
+### CHAT-UP-04 升级为 Execution / Org Task
+
+- 优先级：`p1`；工作量：`L`；依赖：CHAT-UP-01、现有 OrgService。
+- 交付物：确认表单（目标、约束、验收、负责人）；创建 Org Task；关联来源；默认确认后派发。
+- 测试：取消不创建；重复提交一个任务；agent 不能自行确认；任务创建失败可重试；现有任务状态机回归。
+- 验收：聊天不直接修改任务状态；执行入口复用现有授权、审计与 worker。
+
+### CHAT-UP-05 M3 闭环验收
+
+- 优先级：`p0`；工作量：`M`；依赖：CHAT-UP-01–04。
+- 交付物：端到端场景：任务群讨论→Meeting→Decision→Execution→结果回链。
+- 测试：每一步权限、幂等、失败恢复、来源追溯；浏览器与 API 正反例。
+- 验收：形成可审计闭环，且任何一步失败都不伪造后续成功状态。
+
+## 7. M4：通用自由群聊（延后候选）
+
+### CHAT-GEN-01 重新立项评估
+
+- 优先级：`p3`；工作量：`S`；依赖：M2/M3 真实使用证据。
+- 交付物：是否需要的评估：任务群未覆盖场景、成员规模、 moderation、通知、存储与权限成本。
+- 验收：只有出现明确、重复的真实需求才立项；不得提前实现通用 IM。
+
+### CHAT-GEN-02 通用群聊（条件性）
+
+- 优先级：`p3`；工作量：`L`；依赖：CHAT-GEN-01 批准。
+- 交付物：无任务锚点群、成员邀请、通用通知、内容治理与保留策略。
+- 验收：独立设计评审通过；不得削弱任务群权限与上下文隔离。
+
+## 8. 推荐执行顺序
+
+1. **先交付 M0**：用户可立即获得长回复折叠、用户消息定位与搜索，且无需等待身份模型。
+2. **并行准备 M1 地基**：CHAT-ID-01/02 可与 M0 并行，但 Human DM 必须等身份与发送者投影完成。
+3. **M1 完整闭环后再开 M2**：任务群复用 Human DM 的 seq、read cursor、通知与权限，避免两套投递语义。
+4. **M2 稳定性门禁后做 M3**：没有可靠的参与者、策略与投影，不应提前做结构升级。
+5. **M4 不进入当前承诺**：等真实使用证据再决定。
+
+## 9. 风险与缓解
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| 把 employee 当登录身份 | 越权与错误投递 | principal/employee 双主体；所有发送者由 session 解析 |
+| human 消息误触发 runtime | 成本与错误执行 | 独立 send 与 agent-turn API；零调用测试 |
+| 群聊全量喂给 Agent | 上下文膨胀与泄密 | 确定性投影、预算、来源审计 |
+| Agent 互相触发 | 回声与成本失控 | agent 消息不触发；单飞 + 有界队列 |
+| 搜索绕过权限 | 数据泄露 | 先过滤可读会话再匹配消息 |
+| 聊天自动变执行 | 不可逆副作用 | Decision/Execution 显式人类确认与幂等 |
+| 迁移破坏现有聊天 | 历史丢失 | 只加不删、先回填后切读、备份与回滚演练 |
+| 移动端 rail 遮挡正文 | 体验退化 | 移动端改 sheet；不固定占用内容宽度 |
+
+## 10. 每个任务的完成证据
+
+每项任务完成时至少记录：
+
+- 改动文件与公共契约变化；
+- 新增/更新测试名称与结果；
+- 数据库迁移与真实库执行/回滚证据（如适用）；
+- 浏览器或真机证据（如适用）；
+- 文档锚点、路由普查、功能清单与 handoff 更新；
+- 未执行项及原因，不能把跳过写成通过。
+
+具体状态以 [handoff.md](../handoff.md) 为准；本文件不勾选进度、不复制活跃待办。
