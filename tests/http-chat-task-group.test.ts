@@ -80,7 +80,27 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     ['board_card:b-org2', { kind: 'board_card', objectId: 'b-org2', title: '外组织卡', status: 'todo', organizationId: 'org-2' }],
     ['org_task:task-1', { kind: 'org_task', objectId: 'task-1', title: '组织任务', status: 'running', organizationId: 'org-1' }],
   ]);
-  const startTurn = vi.fn();
+  let fakeTurnSeq = 0;
+  const startTurn = vi.fn((input: Parameters<ChatTurnService['startTurn']>[0]) => {
+    const fakeTurn = {
+      id: `turn_fake_${++fakeTurnSeq}`,
+      conversationId: input.conversation.id,
+      employeeId: input.employee?.id ?? input.conversation.employeeId,
+      status: 'running' as const,
+      attemptCount: 0,
+      cancelRequested: false,
+      ...(input.triggerMessageId ? { triggerMessageId: input.triggerMessageId } : {}),
+      ...(input.triggerPolicy ? { triggerPolicy: input.triggerPolicy } : {}),
+    };
+    const triggerMessage = input.triggerMessageId ? store.getMessage(input.triggerMessageId) : undefined;
+    return {
+      turn: fakeTurn,
+      userMessage: triggerMessage ?? {
+        id: 'msg_fake_user', conversationId: input.conversation.id, role: 'user' as const,
+        content: input.userText, createdAt: NOW.toISOString(),
+      },
+    };
+  });
   const hasRunningTurn = vi.fn(() => false);
   const chat: ChatDeps = {
     store,
@@ -381,7 +401,7 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
 
   it('stores human messages, delivers only to humans, marks read, and never invokes runtime', async () => {
     const h = await harness(storeKind);
-    const created = await createGroup(h, groupPayload());
+    const created = await createGroup(h, groupPayload({ agentPolicies: { 'agent-1': 'manual' } }));
     const id = String((created.json() as { conversation: { id: string } }).conversation.id);
 
     const sent = await h.instance.inject({
@@ -437,6 +457,7 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
     const h = await harness(storeKind);
     const created = await createGroup(h, groupPayload({
       participantEmployeeIds: ['human-b', 'agent-1', 'agent-dup-a', 'agent-dup-b'],
+      agentPolicies: { 'agent-1': 'manual', 'agent-dup-a': 'manual', 'agent-dup-b': 'manual' },
     }));
     expect(created.statusCode).toBe(201);
     const id = String((created.json() as { conversation: { id: string } }).conversation.id);
@@ -510,5 +531,152 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 task group API (%s)', (
       expect((res.json() as { code: string }).code, item.code).toBe(item.code);
     }
     expect(h.store.listMessages(id)).toHaveLength(countBefore);
+  });
+
+  it('enforces manual/mention/reply policies and exposes explicit agent turns', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({
+      participantEmployeeIds: ['human-b', 'agent-1', 'agent-2', 'agent-dup-a'],
+      agentPolicies: { 'agent-1': 'mention', 'agent-2': 'reply', 'agent-dup-a': 'manual' },
+    }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+
+    const mentionRes = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '@agent-1 请回答' },
+    });
+    expect(mentionRes.statusCode).toBe(201);
+    const mentionBody = mentionRes.json() as { message: { id: string }; triggeredTurns?: Array<{ employeeId: string }> };
+    expect(mentionBody.triggeredTurns?.map(turn => turn.employeeId)).toEqual(['agent-1']);
+    expect(h.startTurn).toHaveBeenCalledTimes(1);
+    const mentionCall = h.startTurn.mock.calls[0]![0];
+    expect(mentionCall).toMatchObject({
+      employee: { id: 'agent-1' },
+      appendUserMessage: false,
+      triggerMessageId: mentionBody.message.id,
+      triggerPolicy: 'mention',
+      userText: '@agent-1 请回答',
+    });
+    expect(mentionCall.history.map(message => message.id)).not.toContain(mentionBody.message.id);
+
+    const manualMention = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '@dup-staff-a 请回答' },
+    });
+    expect(manualMention.statusCode).toBe(201);
+    expect((manualMention.json() as { triggeredTurns?: unknown[] }).triggeredTurns).toBeUndefined();
+    expect(h.startTurn).toHaveBeenCalledTimes(1);
+
+    const agentMessage = h.store.appendMessage({
+      conversationId: id, role: 'agent', senderKind: 'agent', senderEmployeeId: 'agent-2',
+      content: 'agent-2 的答复',
+    });
+    const replyRes = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '追问 1', replyToMessageId: agentMessage.id },
+    });
+    expect(replyRes.statusCode).toBe(201);
+    const replyBody = replyRes.json() as { message: { id: string }; triggeredTurns?: Array<{ employeeId: string }> };
+    expect(replyBody.triggeredTurns?.map(turn => turn.employeeId)).toEqual(['agent-2']);
+    expect(h.startTurn).toHaveBeenCalledTimes(2);
+    expect(h.startTurn.mock.calls[1]![0]).toMatchObject({
+      employee: { id: 'agent-2' },
+      appendUserMessage: false,
+      triggerMessageId: replyBody.message.id,
+      triggerPolicy: 'reply',
+    });
+
+    const followRes = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '在该 agent 回复链中继续提问', replyToMessageId: replyBody.message.id },
+    });
+    expect(followRes.statusCode).toBe(201);
+    const followBody = followRes.json() as { message: { id: string }; triggeredTurns?: Array<{ employeeId: string }> };
+    expect(followBody.triggeredTurns?.map(turn => turn.employeeId)).toEqual(['agent-2']);
+    expect(h.startTurn).toHaveBeenCalledTimes(3);
+
+    const badSource = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/agent-turns`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { employeeId: 'agent-2', triggerMessageId: agentMessage.id },
+    });
+    expect(badSource.statusCode).toBe(400);
+    expect((badSource.json() as { code: string }).code).toBe('CHAT_AGENT_TRIGGER_SOURCE_INVALID');
+
+    const manualRes = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/agent-turns`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { employeeId: 'agent-dup-a', clientRequestId: 'manual-1' },
+    });
+    expect(manualRes.statusCode).toBe(202);
+    const manualBody = manualRes.json() as { turn: { employeeId: string }; triggerMessage: { id: string } };
+    expect(manualBody.turn.employeeId).toBe('agent-dup-a');
+    expect(manualBody.triggerMessage.id).toBe(followBody.message.id);
+    expect(h.startTurn).toHaveBeenCalledTimes(4);
+    expect(h.startTurn.mock.calls[3]![0]).toMatchObject({
+      employee: { id: 'agent-dup-a' },
+      appendUserMessage: false,
+      triggerMessageId: followBody.message.id,
+      triggerPolicy: 'manual',
+      clientRequestId: 'manual-1',
+    });
+
+    const humanTarget = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/agent-turns`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { employeeId: 'human-a' },
+    });
+    expect(humanTarget.statusCode).toBe(400);
+    expect((humanTarget.json() as { code: string }).code).toBe('CHAT_MEMBER_INVALID');
+
+    const nonOwnerManual = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/agent-turns`,
+      headers: { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf },
+      payload: { employeeId: 'agent-dup-a' },
+    });
+    expect(nonOwnerManual.statusCode).toBe(202);
+    expect(h.startTurn).toHaveBeenCalledTimes(5);
+
+    const operatorManual = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/agent-turns`, headers: AUTH,
+      payload: { employeeId: 'agent-dup-a' },
+    });
+    expect(operatorManual.statusCode).toBe(401);
+
+    const toManual = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${id}/members/agent-1`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { policy: 'manual' },
+    });
+    expect(toManual.statusCode).toBe(200);
+    const afterManual = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '@agent-1 现在不要回答' },
+    });
+    expect(afterManual.statusCode).toBe(201);
+    expect((afterManual.json() as { triggeredTurns?: unknown[] }).triggeredTurns).toBeUndefined();
+    expect(h.startTurn).toHaveBeenCalledTimes(5);
+
+    const toMention = await h.instance.inject({
+      method: 'PATCH', url: `/api/v1/chat/conversations/${id}/members/agent-1`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { policy: 'mention' },
+    });
+    expect(toMention.statusCode).toBe(200);
+    const afterMention = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers: { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf },
+      payload: { content: '@agent-1 现在回答' },
+    });
+    expect(afterMention.statusCode).toBe(201);
+    expect((afterMention.json() as { triggeredTurns?: Array<{ employeeId: string }> }).triggeredTurns?.map(turn => turn.employeeId))
+      .toEqual(['agent-1']);
+    expect(h.startTurn).toHaveBeenCalledTimes(6);
   });
 });

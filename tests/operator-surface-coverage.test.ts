@@ -228,6 +228,8 @@ const HTTP_ONLY: Record<string, string> = {
     'CHAT-V2 M2 CHAT-TG-01 (PRD F1 / docs/22-collaboration-chat-v2-plan.md): task group member management is a principal-only API; the member management UI lands with CHAT-TG-06',
   'PATCH /api/v1/chat/conversations/:id/members/:employeeId':
     'CHAT-V2 M2 CHAT-TG-01 (PRD F1 / docs/22-collaboration-chat-v2-plan.md): task group member role/state/policy updates are a principal-only API; the member management UI lands with CHAT-TG-06',
+  'POST /api/v1/chat/conversations/:id/agent-turns':
+    'CHAT-V2 M2 CHAT-TG-03 (PRD F1 / docs/22-collaboration-chat-v2-plan.md): explicit manual agent-turn trigger for task groups is a principal-only API; the trigger UI lands with CHAT-TG-06',
 };
 
 // Apollo is migrated as an API-first self-use slice (Tier0 apollo→zeus 迁移方案
