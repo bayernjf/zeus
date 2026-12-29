@@ -235,6 +235,77 @@
       "chat.fail.exit_error": "运行时异常退出",
       "chat.fail.unknown": "运行时没有答上来",
       "chat.fail.cancelled": "这一轮已停止",
+      "chat.newGroup": "新建任务群",
+      "chat.newGroupShort": "任务群",
+      "chat.taskGroup": "任务群",
+      "chat.groupInfo": "群信息",
+      "chat.groupInfoTitle": "任务群信息",
+      "chat.groupLoginRequired": "请先登录本地账号后再使用任务群",
+      "chat.groupNeedBinding": "请先在「本地账号」绑定一个 human 员工后再创建任务群",
+      "chat.groupNeedAnchor": "请选择一个任务锚点（看板卡片或组织任务）",
+      "chat.groupNeedTitle": "请输入任务群标题",
+      "chat.groupCreateTitle": "新建任务群",
+      "chat.groupCreateHint": "任务群必须绑定一个看板卡片或组织任务；创建后可在群信息里调整参与者与 Agent 策略。",
+      "chat.groupOrg": "所属组织",
+      "chat.groupAnchorLabel": "任务锚点",
+      "chat.groupTitleLabel": "群标题（可选）",
+      "chat.groupTitlePlaceholder": "默认沿用任务标题",
+      "chat.groupParticipantsLabel": "邀请参与者",
+      "chat.groupPolicyLabel": "策略",
+      "chat.groupNoTasks": "该组织暂无可绑定的看板卡片或组织任务",
+      "chat.groupLoading": "正在加载任务锚点…",
+      "chat.groupCreate": "创建任务群",
+      "chat.groupCreated": "任务群已创建",
+      "chat.groupCreateFail": "创建任务群失败：{msg}",
+      "chat.anchor.board_card": "看板卡片",
+      "chat.anchor.org_task": "组织任务",
+      "chat.noAnchor": "未找到任务锚点",
+      "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
+      "chat.groupOwner": "Owner",
+      "chat.groupMember": "成员",
+      "chat.groupMemberLeft": "已离开",
+      "chat.groupAnchorSection": "任务锚点",
+      "chat.groupMembersSection": "参与者与策略",
+      "chat.groupAddMember": "添加参与者",
+      "chat.groupAdd": "添加",
+      "chat.groupRemove": "移除",
+      "chat.groupRemoveFail": "移除参与者失败：{msg}",
+      "chat.groupAdded": "已添加参与者",
+      "chat.groupAddFail": "添加参与者失败：{msg}",
+      "chat.groupNoAvailable": "没有可添加的成员",
+      "chat.groupMeta": "{role} · {type} · {staffId}",
+      "chat.anchorDescription": "说明",
+      "chat.anchorAcceptance": "验收标准",
+      "chat.anchorConstraints": "约束",
+      "chat.policy.manual": "手动触发",
+      "chat.policy.mention": "提及触发",
+      "chat.policy.reply": "回复触发",
+      "chat.policyUpdated": "策略已更新",
+      "chat.policyUpdateFail": "更新策略失败：{msg}",
+      "chat.agentRunning": "运行中",
+      "chat.agentQueued": "排队中",
+      "chat.agentIdle": "空闲",
+      "chat.agentStatus": "{name}：{status}",
+      "chat.agentTrigger": "触发",
+      "chat.agentTriggered": "已触发 {name}",
+      "chat.agentQueuedToast": "{name} 已进入队列",
+      "chat.triggerFail": "触发 Agent 失败：{msg}",
+      "chat.queueFull": "Agent 队列已满，请等待正在运行的任务结束后再触发",
+      "chat.queueFullFor": "队列已满：{names}",
+      "chat.mention": "提及",
+      "chat.mentionTitle": "提及参与者",
+      "chat.mentionEmpty": "没有可提及的参与者",
+      "chat.reply": "回复",
+      "chat.replyTo": "回复此消息",
+      "chat.replyCancel": "取消回复",
+      "chat.replyBar": "回复 {name}：{preview}",
+      "chat.replyTargetUnknown": "未知消息",
+      "chat.replyQuote": "{name}：{preview}",
+      "chat.unknownMember": "未知成员",
+      "chat.groupActivity": "{n} 个进行中",
+      "chat.memberSeparator": "、",
+      "chat.groupEmptyHint": "在下方输入消息；用 @ 提及参与者，或回复某条消息来触发 Agent。Agent 会在群内按任务上下文接手。",
+      "chat.groupRemoved": "已移除参与者",
       "rt.title": "Agent 运行时",
       "rt.hint": "探测 PATH 与常见安装目录；点击查看该 CLI 下的 Agent 员工",
       "rt.createTitle": "新建 Agent 员工（绑定该运行时）",
@@ -1396,6 +1467,77 @@
       "chat.fail.exit_error": "The runtime exited with an error",
       "chat.fail.unknown": "The runtime did not answer",
       "chat.fail.cancelled": "This turn was stopped",
+      "chat.newGroup": "New task group",
+      "chat.newGroupShort": "Group",
+      "chat.taskGroup": "Task group",
+      "chat.groupInfo": "Group info",
+      "chat.groupInfoTitle": "Task group info",
+      "chat.groupLoginRequired": "Sign in to your local account before using task groups",
+      "chat.groupNeedBinding": "Bind a human employee under Local account before creating a task group",
+      "chat.groupNeedAnchor": "Choose a task anchor (board card or org task)",
+      "chat.groupNeedTitle": "Enter a task group title",
+      "chat.groupCreateTitle": "New task group",
+      "chat.groupCreateHint": "A task group must be anchored to one board card or org task; adjust participants and agent policies from Group info after creation.",
+      "chat.groupOrg": "Organization",
+      "chat.groupAnchorLabel": "Task anchor",
+      "chat.groupTitleLabel": "Group title (optional)",
+      "chat.groupTitlePlaceholder": "Defaults to the task title",
+      "chat.groupParticipantsLabel": "Invite participants",
+      "chat.groupPolicyLabel": "Policy",
+      "chat.groupNoTasks": "No board card or org task is available to anchor in this organization",
+      "chat.groupLoading": "Loading task anchors…",
+      "chat.groupCreate": "Create task group",
+      "chat.groupCreated": "Task group created",
+      "chat.groupCreateFail": "Failed to create task group: {msg}",
+      "chat.anchor.board_card": "Board card",
+      "chat.anchor.org_task": "Org task",
+      "chat.noAnchor": "Task anchor not found",
+      "chat.groupParticipantsSummary": "{n} participants · {names}",
+      "chat.groupOwner": "Owner",
+      "chat.groupMember": "Member",
+      "chat.groupMemberLeft": "Left",
+      "chat.groupAnchorSection": "Task anchor",
+      "chat.groupMembersSection": "Participants & policies",
+      "chat.groupAddMember": "Add participant",
+      "chat.groupAdd": "Add",
+      "chat.groupRemove": "Remove",
+      "chat.groupRemoveFail": "Failed to remove participant: {msg}",
+      "chat.groupAdded": "Participant added",
+      "chat.groupAddFail": "Failed to add participant: {msg}",
+      "chat.groupNoAvailable": "No members available to add",
+      "chat.groupMeta": "{role} · {type} · {staffId}",
+      "chat.anchorDescription": "Description",
+      "chat.anchorAcceptance": "Acceptance",
+      "chat.anchorConstraints": "Constraints",
+      "chat.policy.manual": "Manual",
+      "chat.policy.mention": "On mention",
+      "chat.policy.reply": "On reply",
+      "chat.policyUpdated": "Policy updated",
+      "chat.policyUpdateFail": "Failed to update policy: {msg}",
+      "chat.agentRunning": "Running",
+      "chat.agentQueued": "Queued",
+      "chat.agentIdle": "Idle",
+      "chat.agentStatus": "{name}: {status}",
+      "chat.agentTrigger": "Trigger",
+      "chat.agentTriggered": "Triggered {name}",
+      "chat.agentQueuedToast": "{name} queued",
+      "chat.triggerFail": "Failed to trigger agent: {msg}",
+      "chat.queueFull": "Agent queue is full; wait for running turns to finish before triggering again",
+      "chat.queueFullFor": "Queue full: {names}",
+      "chat.mention": "Mention",
+      "chat.mentionTitle": "Mention a participant",
+      "chat.mentionEmpty": "No participants to mention",
+      "chat.reply": "Reply",
+      "chat.replyTo": "Reply to this message",
+      "chat.replyCancel": "Cancel reply",
+      "chat.replyBar": "Replying to {name}: {preview}",
+      "chat.replyTargetUnknown": "Unknown message",
+      "chat.replyQuote": "{name}: {preview}",
+      "chat.unknownMember": "Unknown member",
+      "chat.groupActivity": "{n} active",
+      "chat.memberSeparator": ", ",
+      "chat.groupEmptyHint": "Type below; use @ to mention a participant, or reply to a message to trigger an agent. Agents pick up work with the group's task context.",
+      "chat.groupRemoved": "Participant removed",
       "rt.title": "Agent runtimes",
       "rt.hint": "Probes PATH and the usual install directories; click to view Agent employees bound to that CLI",
       "rt.createTitle": "New Agent employee (bound to this runtime)",
@@ -2590,6 +2732,14 @@ const state = {
     chatSkills: [],
     chatSkillItems: [],
     chatSkillIndex: 0,
+    // CHAT-TG-06: task-group reply target, per-agent active/queued state, mention picker.
+    chatReplyTo: null,
+    chatActiveTurns: [],
+    chatTaskGroupStatus: {},
+    chatMentionItems: [],
+    chatMentionIndex: 0,
+    chatMentionOpen: false,
+    chatGroupPollTimer: null,
     // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
     chatSkillEmptyKey: '',
     // M10a a5: the live turn being streamed into the chat log, or null.
@@ -2800,15 +2950,26 @@ async function apiText(method, path, options) {
   /**
    * @param {string} path
    * @param {AbortSignal} [signal]
+   * @param {boolean} [principal]
    * @return {Promise<Response>}
    */
-function openSse(path, signal) {
+function openSse(path, signal, principal) {
     const { base, token } = state.conn;
     const url = base.replace(/\/+$/, '') + path;
     /** @type {Record<string, string>} */
     const sseHeaders = { accept: 'text/event-stream' };
-    if (token) sseHeaders.authorization = 'Bearer ' + token;
-    return fetch(url, /** @type {RequestInit} */ ({ headers: sseHeaders, signal }));
+    /** @type {RequestInit} */
+    const init = { headers: sseHeaders, ...(signal ? { signal } : {}) };
+    // CHAT-TG-06: principal conversations stream with the human session cookie
+    // (never the operator bearer token), matching principalApi.
+    if (principal) {
+      const csrf = state.chatPrincipal && state.chatPrincipal.csrf;
+      if (csrf) sseHeaders['x-zeus-csrf'] = csrf;
+      init.credentials = 'include';
+    } else {
+      if (token) sseHeaders.authorization = 'Bearer ' + token;
+    }
+    return fetch(url, init);
   }
 
   /** @type {Record<string, any>} */
@@ -7023,6 +7184,16 @@ function chatEffectiveRuntime(conversation, employee) {
     return !!(conversation && conversation.kind === 'human_dm');
   }
 
+  /** CHAT-TG-06: task-group conversation. @param {any} [conversation] */
+  function chatIsTaskGroup(conversation) {
+    return !!(conversation && conversation.kind === 'task_group');
+  }
+
+  /** CHAT-TG-06: conversations authenticated by the local principal session. @param {any} [conversation] */
+  function chatIsPrincipalConversation(conversation) {
+    return !!(conversation && (conversation.kind === 'human_dm' || conversation.kind === 'task_group'));
+  }
+
   /**
    * @param {string} method
    * @param {string} path
@@ -7030,7 +7201,104 @@ function chatEffectiveRuntime(conversation, employee) {
    * @param {any} [conversation]
    */
   function chatConversationApi(method, path, body, conversation) {
-    return chatIsHumanConversation(conversation) ? principalApi(method, path, body) : api(method, path, body);
+    const principalConversation = !!(conversation && (conversation.kind === 'human_dm' || conversation.kind === 'task_group'));
+    return principalConversation ? principalApi(method, path, body) : api(method, path, body);
+  }
+
+  /** @param {any} [employeeId] */
+  function chatEmployeeById(employeeId) {
+    return (state.chatEmployees || []).find(/** @param {any} [employee] */ employee => employee.id === employeeId);
+  }
+
+  /** @param {any} [conversation] */
+  function chatTaskGroupMembers(conversation) {
+    return conversation && Array.isArray(conversation.members) ? conversation.members : [];
+  }
+
+  /** @param {any} [member] */
+  function chatMemberInfo(member) {
+    const employee = chatEmployeeById(member && member.employeeId);
+    const id = member && member.employeeId ? String(member.employeeId) : '';
+    return {
+      id,
+      name: employee && employee.name ? String(employee.name) : (id || t('chat.unknownMember')),
+      staffId: employee && employee.staffId ? String(employee.staffId) : id,
+      type: employee && employee.type ? employee.type : (member && member.role === 'agent' ? 'agent' : 'human'),
+      role: member && member.role ? String(member.role) : 'participant',
+      policy: member && member.policy ? String(member.policy) : '',
+      state: member && member.state ? String(member.state) : 'active',
+      principalId: member && member.principalId ? String(member.principalId) : '',
+    };
+  }
+
+  /** @param {any} [policy] */
+  function chatPolicyLabel(policy) {
+    const key = 'chat.policy.' + String(policy || 'manual');
+    return t(key);
+  }
+
+  /** @param {any} [conversation] */
+  function chatTaskGroupOwner(conversation) {
+    const principalId = state.chatPrincipal && state.chatPrincipal.principal ? state.chatPrincipal.principal.id : '';
+    if (!principalId) return false;
+    return chatTaskGroupMembers(conversation).some(/** @param {any} [member] */ member =>
+      member && member.state === 'active' && member.role === 'owner' && member.principalId === principalId);
+  }
+
+  /** @param {any} [conversationId] */
+  function chatTaskGroupTurns(conversationId) {
+    if (!conversationId) return [];
+    const map = state.chatTaskGroupStatus || {};
+    const list = Array.isArray(map[conversationId]) ? map[conversationId] : [];
+    return list.map(/** @param {any} [turn] */ turn => {
+      const employee = chatEmployeeById(turn.employeeId);
+      return {
+        ...turn,
+        name: employee && employee.name ? employee.name : (turn.employeeId || t('chat.unknownMember')),
+      };
+    });
+  }
+
+  /** @param {any} [conversationId] */
+  function chatTaskGroupAgentStatusText(conversationId) {
+    const active = chatTaskGroupTurns(conversationId)
+      .filter(/** @param {any} [turn] */ turn => turn.status === 'running' || turn.status === 'queued');
+    return active.map(/** @param {any} [turn] */ turn =>
+      t('chat.agentStatus', {
+        name: turn.name,
+        status: t(turn.status === 'queued' ? 'chat.agentQueued' : 'chat.agentRunning'),
+      })).join(' · ');
+  }
+
+  /** @param {any} [conversationId] @param {any} [turns] */
+  function setChatTaskGroupTurns(conversationId, turns) {
+    if (!conversationId) return;
+    const clean = (Array.isArray(turns) ? turns : []).map(/** @param {any} [turn] */ turn => ({
+      id: turn && turn.id ? String(turn.id) : '',
+      employeeId: turn && turn.employeeId ? String(turn.employeeId) : '',
+      status: turn && turn.status ? String(turn.status) : 'running',
+      ...(turn && turn.triggerPolicy ? { triggerPolicy: String(turn.triggerPolicy) } : {}),
+    }));
+    const next = { ...(state.chatTaskGroupStatus || {}) };
+    if (clean.length) next[conversationId] = clean;
+    else delete next[conversationId];
+    state.chatTaskGroupStatus = next;
+  }
+
+  function scheduleChatTaskGroupPoll() {
+    if (state.chatGroupPollTimer) {
+      clearTimeout(state.chatGroupPollTimer);
+      state.chatGroupPollTimer = null;
+    }
+    const id = state.chatConversationId;
+    if (!id || !chatIsTaskGroup(state.chatConversation) || state.view !== 'chat') return;
+    const active = chatTaskGroupTurns(id).some(/** @param {any} [turn] */ turn => turn.status === 'running' || turn.status === 'queued');
+    if (!active) return;
+    state.chatGroupPollTimer = setTimeout(async function () {
+      state.chatGroupPollTimer = null;
+      if (state.view !== 'chat' || state.chatConversationId !== id || document.hidden) return;
+      try { await loadChatThread(); } catch { /* next refresh retries */ }
+    }, 3000);
   }
 
   /**
@@ -7081,13 +7349,14 @@ function chatStreamStatusText(stream, nowMs) {
     if (!sel) return;
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
     const human = chatIsHumanConversation(state.chatConversation) || (emp && emp.type === 'human');
+    const taskGroup = chatIsTaskGroup(state.chatConversation);
     const current = chatEffectiveRuntime(state.chatConversation, emp);
     const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
     sel.innerHTML = (state.chatRuntimes || []).map(/** @param {any} [id] */ id =>
       `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(id)}</option>`
     ).join('');
     sel.disabled = !state.chatConversation || activeSending;
-    sel.hidden = !!human;
+    sel.hidden = !!human || taskGroup;
   }
 
   /**
@@ -7132,10 +7401,18 @@ function chatEmployeeRunning(employeeId) {
    */
   function chatConversationState(conversation) {
     const employee = chatConversationEmployee(conversation);
+    if (chatIsTaskGroup(conversation)) {
+      const turns = chatTaskGroupTurns(conversation && conversation.id);
+      const running = !!(conversation && conversation.activeTurn)
+        || turns.some(/** @param {any} [turn] */ turn => turn.status === 'running')
+        || !!(state.chatStream && conversation && state.chatStream.conversationId === conversation.id);
+      const queued = turns.some(/** @param {any} [turn] */ turn => turn.status === 'queued');
+      return { employee: null, running, queued, disabled: false, taskGroup: true };
+    }
     const running = !!(conversation && conversation.activeTurn) || (employee ? chatEmployeeRunning(employee.id) : false);
     const human = chatIsHumanConversation(conversation) || (employee && employee.type === 'human');
     const disabled = !employee || employee.chatEnabled === false || (!human && !employee.runtimeAvailable);
-    return { employee, running, disabled };
+    return { employee, running, disabled, taskGroup: false };
   }
 
   /**
@@ -7296,8 +7573,12 @@ const blocks = [];
     const list = all.filter(/** @param {any} [conversation] */ conversation => {
       if (!query) return true;
       const employee = chatConversationEmployee(conversation);
+      const anchor = chatIsTaskGroup(conversation) && conversation.anchor ? conversation.anchor : null;
       return [
         chatConversationTitle(conversation),
+        anchor && anchor.title,
+        anchor && anchor.objectId,
+        ...chatTaskGroupMembers(conversation).map(/** @param {any} [member] */ member => chatMemberInfo(member).name),
         employee && employee.name,
         employee && employee.role,
         employee && employee.teamName,
@@ -7314,26 +7595,35 @@ const blocks = [];
       const when = conversation.updatedAt ? fmtTime(conversation.updatedAt) : '';
       const title = chatConversationTitle(conversation);
       const status = chatConversationState(conversation);
-      const employeeName = status.employee ? status.employee.name : conversation.employeeId;
+      const taskGroup = chatIsTaskGroup(conversation);
+      const anchor = taskGroup && conversation.anchor ? conversation.anchor : null;
+      const employeeName = taskGroup
+        ? (anchor && anchor.title ? anchor.title : t('chat.taskGroup'))
+        : (status.employee ? status.employee.name : conversation.employeeId);
+      const avatarName = taskGroup ? (title || employeeName) : employeeName;
       const preview = conversation.lastMessage && conversation.lastMessage.preview
         ? conversation.lastMessage.preview
         : t('chat.noMessage');
       const statusHtml = status.running
         ? `<span class="chat-conv-status running"><span class="chat-presence running"></span>${esc(t('chat.running'))}</span>`
-        : (status.disabled ? `<span class="chat-conv-status offline"><span class="chat-presence offline"></span>${esc(t('chat.employeeUnavailable'))}</span>` : '');
+        : (status.queued
+          ? `<span class="chat-conv-status running"><span class="chat-presence running"></span>${esc(t('chat.agentQueued'))}</span>`
+          : (status.disabled ? `<span class="chat-conv-status offline"><span class="chat-presence offline"></span>${esc(t('chat.employeeUnavailable'))}</span>` : ''));
       const human = chatIsHumanConversation(conversation);
-      const kindHtml = human ? `<span class="chat-conv-kind">${esc(t('chat.human'))}</span>` : '';
+      const kindHtml = taskGroup
+        ? `<span class="chat-conv-kind">${esc(t('chat.taskGroup'))}</span>`
+        : (human ? `<span class="chat-conv-kind">${esc(t('chat.human'))}</span>` : '');
       const unreadHtml = conversation.unreadCount > 0
         ? `<span class="chat-conv-unread" aria-label="${esc(t('chat.unread', { n: conversation.unreadCount }))}">${esc(conversation.unreadCount)}</span>`
         : '';
       return `<div class="chat-conv${active}" data-conv-row="${esc(conversation.id)}">`
         + `<button type="button" class="chat-conv-main" data-conv-id="${esc(conversation.id)}" title="${esc([employeeName, title, preview].join(' · '))}">`
-        + `<span class="chat-conv-avatar" aria-hidden="true">${esc(chatEmployeeInitial(employeeName))}</span>`
+        + `<span class="chat-conv-avatar" aria-hidden="true">${esc(chatEmployeeInitial(avatarName))}</span>`
         + `<span class="chat-conv-content"><span class="chat-conv-top"><span class="chat-conv-employee">${esc(employeeName)}</span>${kindHtml}${unreadHtml}<span class="chat-conv-time">${esc(when)}</span></span>`
         + `<span class="chat-conv-title">${esc(title)}</span><span class="chat-conv-preview">${esc(preview)}</span>${statusHtml}</span></button>`
         + `<span class="chat-conv-actions">`
         + `<button type="button" class="chat-conv-act" data-conv-rename="${esc(conversation.id)}" title="${esc(t('chat.rename'))}" aria-label="${esc(t('chat.rename'))}">${esc(t('chat.renameShort'))}</button>`
-        + (human ? '' : `<button type="button" class="chat-conv-act danger" data-conv-delete="${esc(conversation.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`)
+        + (human ? '' : `<button type="button" class="chat-conv-act danger"${taskGroup ? ' hidden' : ''} data-conv-delete="${esc(conversation.id)}" title="${esc(t('chat.delete'))}" aria-label="${esc(t('chat.delete'))}">${esc(t('chat.deleteShort'))}</button>`)
         + `</span></div>`;
     }).join('');
   }
@@ -7449,6 +7739,46 @@ async function deleteChatConversation(conversationId) {
   }
 
   function renderChatWho() {
+    const conversation = state.chatConversation;
+    if (chatIsTaskGroup(conversation)) {
+      const anchor = conversation && conversation.anchor ? conversation.anchor : null;
+      const title = chatConversationTitle(conversation);
+      const turns = chatTaskGroupTurns(conversation && conversation.id);
+      const running = turns.some(/** @param {any} [turn] */ turn => turn.status === 'running')
+        || !!(state.chatStream && state.chatStream.conversationId === conversation.id);
+      const queued = turns.some(/** @param {any} [turn] */ turn => turn.status === 'queued');
+      $('chatWho').textContent = title;
+      $('chatAvatar').textContent = chatEmployeeInitial(title || t('chat.taskGroup'));
+      $('chatEmployeeRole').textContent = t('chat.taskGroup');
+      $('chatEmployeeTeam').textContent = anchor
+        ? `${t('chat.anchor.' + anchor.kind)} · ${anchor.title}`
+        : t('chat.noAnchor');
+      const stateText = $('chatEmployeeStateText');
+      if (stateText) {
+        stateText.textContent = running ? t('chat.running') : (queued ? t('chat.agentQueued') : '');
+        stateText.className = 'chat-state-text' + (running || queued ? ' running' : '');
+      }
+      const actions = document.querySelector('.chat-head-actions');
+      if (actions) actions.hidden = true;
+      const optionsToggle = $('chatOptionsToggle');
+      if (optionsToggle) optionsToggle.hidden = true;
+      const head = document.querySelector('.chat-head');
+      if (head) head.hidden = !conversation;
+      $('chatRuntime').textContent = '';
+      $('chatFallback').textContent = '';
+      const presence = $('chatEmployeeState');
+      if (presence) {
+        presence.className = 'chat-presence' + (running ? ' running' : (queued ? ' running' : ' online'));
+        presence.title = running ? t('chat.running') : (queued ? t('chat.agentQueued') : t('chat.taskGroup'));
+        presence.setAttribute('aria-label', presence.title);
+      }
+      renderChatGroupBanner();
+      chatRuntimeOptions();
+      const groupExportBtn = $('chatExport');
+      if (groupExportBtn) groupExportBtn.disabled = !state.chatConversationId;
+      return;
+    }
+    renderChatGroupBanner();
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
     const human = chatIsHumanConversation(state.chatConversation) || (emp && emp.type === 'human');
     const runtimeId = chatEffectiveRuntime(state.chatConversation, emp);
@@ -7469,6 +7799,8 @@ async function deleteChatConversation(conversationId) {
     }
     const actions = document.querySelector('.chat-head-actions');
     if (actions) actions.hidden = !emp || !!human;
+    const optionsToggle = $('chatOptionsToggle');
+    if (optionsToggle) optionsToggle.hidden = false;
     const head = document.querySelector('.chat-head');
     if (head) head.hidden = !emp;
     $('chatRuntime').textContent = !human && emp && runtimeId ? t('chat.runtimeValue', { id: runtimeId }) : '';
@@ -7482,6 +7814,53 @@ async function deleteChatConversation(conversationId) {
     if (exportBtn) exportBtn.disabled = !state.chatConversationId;
   }
 
+  /** CHAT-TG-06: task-group header banner (anchor, participants, per-agent status). */
+  function renderChatGroupBanner() {
+    const banner = $('chatGroupBanner');
+    if (!banner) return;
+    const conv = state.chatConversation;
+    if (!chatIsTaskGroup(conv)) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    const anchor = conv.anchor;
+    const kindEl = $('chatGroupAnchorKind');
+    const titleEl = $('chatGroupAnchorTitle');
+    const statusEl = $('chatGroupAnchorStatus');
+    if (anchor) {
+      if (kindEl) {
+        kindEl.textContent = t('chat.anchor.' + anchor.kind);
+        kindEl.hidden = false;
+      }
+      if (titleEl) titleEl.textContent = anchor.title || anchor.objectId || '';
+      if (statusEl) {
+        statusEl.textContent = anchor.status || '';
+        statusEl.hidden = !anchor.status;
+      }
+    } else {
+      if (kindEl) kindEl.hidden = true;
+      if (titleEl) titleEl.textContent = t('chat.noAnchor');
+      if (statusEl) statusEl.hidden = true;
+    }
+    const members = chatTaskGroupMembers(conv)
+      .filter(/** @param {any} [member] */ member => member && member.state === 'active')
+      .map(chatMemberInfo);
+    const names = members.slice(0, 3).map(/** @param {any} [member] */ member =>
+      member.type === 'agent' ? `${member.name} (${member.staffId})` : member.name).join(t('chat.memberSeparator'));
+    const summary = $('chatGroupParticipantsSummary');
+    if (summary) summary.textContent = t('chat.groupParticipantsSummary', { n: members.length, names: names || '—' });
+    const agentStatus = $('chatGroupAgentStatus');
+    if (agentStatus) {
+      const text = chatTaskGroupAgentStatusText(conv.id);
+      agentStatus.textContent = text;
+      agentStatus.hidden = !text;
+    }
+    const infoBtn = $('chatGroupInfoToggle');
+    if (infoBtn) infoBtn.textContent = t('chat.groupInfo');
+    scheduleChatTaskGroupPoll();
+  }
+
   // 6.18: 会话导出（Markdown）。走 apiText 同一条鉴权 fetch，文件名从 content-disposition 取。
   async function downloadChatExport() {
     const id = state.chatConversationId;
@@ -7490,7 +7869,7 @@ async function deleteChatConversation(conversationId) {
       const result = /** @type {{ text: string, headers: Headers }} */ (await apiText(
         'GET',
         `/api/v1/chat/conversations/${encodeURIComponent(id)}/export?format=markdown`,
-        { withHeaders: true, principal: chatIsHumanConversation(state.chatConversation) },
+        { withHeaders: true, principal: chatIsPrincipalConversation(state.chatConversation) },
       ));
       let name = 'chat-export.md';
       const disposition = result.headers.get('content-disposition') || '';
@@ -7585,6 +7964,30 @@ function renderChatFailureCard(m, agent) {
 function renderChatMessage(m, failedAgent) {
     if (m.role === 'system' && failedAgent) return renderChatFailureCard(m, failedAgent);
     const humanConversation = chatIsHumanConversation(state.chatConversation);
+    const taskGroup = !!(state.chatConversation && state.chatConversation.kind === 'task_group');
+    const senderNameOf = /** @param {any} msg */ function (msg) {
+      const emp = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === (msg && msg.senderEmployeeId));
+      return emp && emp.name ? emp.name : ((msg && msg.senderEmployeeId) || t('chat.unknownMember'));
+    };
+    const replyQuoteHtml = function () {
+      if (!taskGroup || !m.replyToMessageId) return '';
+      const target = (state.chatMessages || []).find(/** @param {any} [item] */ item => item.id === m.replyToMessageId);
+      const quote = target
+        ? t('chat.replyQuote', { name: senderNameOf(target), preview: String(target.content || '').replace(/\s+/g, ' ').trim().slice(0, 96) })
+        : t('chat.replyTargetUnknown');
+      return `<div class="chat-reply-quote">${esc(quote)}</div>`;
+    };
+    if (taskGroup && m.role === 'user') {
+      const name = senderNameOf(m);
+      const initial = String(name || 'H').trim().slice(0, 1).toUpperCase() || 'H';
+      const jump = state.chatSearchHighlightId === m.id ? ' jump-target' : '';
+      return `<div class="chat-msg human${jump}" data-chat-msg-id="${esc(m.id)}">`
+        + `<span class="chat-agent-avatar" aria-hidden="true">${esc(initial)}</span>`
+        + `<div class="chat-agent-content"><div class="chat-agent-name"><span>${esc(name)}</span>`
+        + `<button type="button" class="chat-reply-link" data-chat-reply="${esc(m.id)}">${esc(t('chat.reply'))}</button></div>`
+        + replyQuoteHtml()
+        + `<div class="chat-agent-body">${formatChatBody(m.content)}</div></div></div>`;
+    }
     const ownPrincipalId = state.chatPrincipal && state.chatPrincipal.principal ? state.chatPrincipal.principal.id : null;
     if (humanConversation && m.role === 'user' && (!m.senderPrincipalId || m.senderPrincipalId !== ownPrincipalId)) {
       const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === state.chatEmployeeId);
@@ -7614,12 +8017,14 @@ function renderChatMessage(m, failedAgent) {
     if (cls !== 'agent') return `<div class="chat-msg ${cls}${jump}" data-chat-msg-id="${esc(m.id)}">${renderedBody}${meta}</div>`;
     const expanded = (typeof state !== 'undefined' && !!state.chatExpandedMessages[m.id]) || !!jump;
     const bodyId = `chat-msg-body-${esc(m.id)}`;
-    const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === state.chatEmployeeId);
-    const agentName = employee ? employee.name : t('chat.noRole');
+    const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === (taskGroup && m.senderEmployeeId ? m.senderEmployeeId : state.chatEmployeeId));
+    const agentName = taskGroup ? senderNameOf(m) : (employee ? employee.name : t('chat.noRole'));
     const agentInitial = String(agentName || 'A').trim().slice(0, 1).toUpperCase() || 'A';
     return `<div class="chat-msg ${cls}${jump}" data-chat-msg-id="${esc(m.id)}">`
       + `<span class="chat-agent-avatar" aria-hidden="true">${esc(agentInitial)}</span>`
-      + `<div class="chat-agent-content"><div class="chat-agent-name">${esc(agentName)}</div>`
+      + `<div class="chat-agent-content"><div class="chat-agent-name">`
+      + (taskGroup ? `<span>${esc(agentName)}</span><button type="button" class="chat-reply-link" data-chat-reply="${esc(m.id)}">${esc(t('chat.reply'))}</button>` : esc(agentName))
+      + `</div>${replyQuoteHtml()}`
       + `<div class="chat-agent-body${expanded ? '' : ' collapsed'}" id="${bodyId}">${renderedBody}</div>${meta}`
       + `<div class="chat-msg-actions" hidden><button type="button" class="btn small chat-fold-btn" data-chat-fold="${esc(m.id)}" aria-controls="${bodyId}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(t(expanded ? 'chat.collapse' : 'chat.expand'))}</button></div></div>`
       + `</div>`;
@@ -7669,8 +8074,8 @@ function renderChatStream(stream) {
       : `<span class="chat-stream-waiting" data-chat-elapsed>${esc(statusText)}</span>`;
     // 有正文时在底部展示运行时/耗时 meta；无正文时 waiting 已承载同一状态，不再重复。
     const meta = stream.text ? `<span class="meta" data-chat-elapsed>${esc(statusText)}</span>` : '';
-    const employee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === state.chatEmployeeId);
-    const agentName = employee ? employee.name : t('chat.noRole');
+    const streamEmployee = (state.chatEmployees || []).find(/** @param {any} [item] */ item => item.id === (stream.employeeId || state.chatEmployeeId));
+    const agentName = streamEmployee ? streamEmployee.name : (stream.employeeId || t('chat.noRole'));
     const agentInitial = String(agentName || 'A').trim().slice(0, 1).toUpperCase() || 'A';
     return `<div class="chat-msg agent streaming"><span class="chat-agent-avatar" aria-hidden="true">${esc(agentInitial)}</span>`
       + `<div class="chat-agent-content"><div class="chat-agent-name">${esc(agentName)}</div>${parts.join('')}<div class="chat-stream-body">${body}</div>${meta}</div></div>`;
@@ -7688,6 +8093,16 @@ function chatSuggestionText(idx) {
   }
 
   function renderChatEmptyState() {
+    if (chatIsTaskGroup(state.chatConversation)) {
+      const conv = state.chatConversation;
+      const anchor = conv && conv.anchor ? conv.anchor : null;
+      const title = chatConversationTitle(conv);
+      const meta = anchor ? `${t('chat.anchor.' + anchor.kind)} · ${anchor.title}` : t('chat.noAnchor');
+      return `<div class="empty chat-empty-state">`
+        + `<div class="chat-empty-head"><span class="chat-empty-avatar" aria-hidden="true">${esc(chatEmployeeInitial(title || t('chat.taskGroup')))}</span>`
+        + `<div><div class="chat-empty-name">${esc(title)}</div><div class="chat-empty-role">${esc(meta)}</div></div></div>`
+        + `<div class="chat-empty-role">${esc(t('chat.groupEmptyHint'))}</div></div>`;
+    }
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
     if (!emp) {
       return `<div class="empty chat-empty-state chat-empty-pick">`
@@ -7779,9 +8194,10 @@ const msgs = state.chatMessages || [];
     const toggle = $('chatUserNavToggle');
     const scrim = $('chatUserNavScrim');
     const ownPrincipalId = state.chatPrincipal && state.chatPrincipal.principal ? state.chatPrincipal.principal.id : null;
+    const groupChat = chatIsTaskGroup(state.chatConversation);
     const messages = state.chatConversationId
       ? (state.chatMessages || []).filter(/** @param {any} [m] */ m => m.role === 'user'
-        && (!chatIsHumanConversation(state.chatConversation) || !m.senderPrincipalId || m.senderPrincipalId === ownPrincipalId))
+        && (groupChat || !chatIsHumanConversation(state.chatConversation) || !m.senderPrincipalId || m.senderPrincipalId === ownPrincipalId))
       : [];
     if (!rail || !toggle) return;
     if (!messages.length) {
@@ -8091,18 +8507,21 @@ async function newConversationInWorkspace(target, close) {
   function renderChatCompose() {
     const activeSending = chatConversationSending(state.chatSendingByConversation, state.chatConversationId);
     const human = chatIsHumanConversation(state.chatConversation);
+    const taskGroup = !!(state.chatConversation && state.chatConversation.kind === 'task_group');
+    const canStop = !human && !taskGroup && activeSending;
+    const showSending = (human || taskGroup) && activeSending;
     const input = $('chatInput');
     const send = $('chatSend');
     if (input) input.disabled = activeSending || !state.chatConversationId;
     // b1: while a turn runs the same button becomes "stop" - it stays enabled and
     // routes to the cancel endpoint instead of the send path.
     if (send) {
-      send.disabled = !state.chatConversationId || (human && activeSending);
-      send.textContent = t(human && activeSending ? 'chat.sending' : (activeSending ? 'chat.stop' : 'chat.send'));
-      send.setAttribute('data-i18n', human && activeSending ? 'chat.sending' : (activeSending ? 'chat.stop' : 'chat.send'));
+      send.disabled = !state.chatConversationId || ((human || taskGroup) && activeSending);
+      send.textContent = t(showSending ? 'chat.sending' : (canStop ? 'chat.stop' : 'chat.send'));
+      send.setAttribute('data-i18n', showSending ? 'chat.sending' : (canStop ? 'chat.stop' : 'chat.send'));
       send.classList.toggle('primary', !activeSending);
-      send.classList.toggle('danger', !human && activeSending);
-      send.setAttribute('data-mode', !human && activeSending ? 'stop' : 'send');
+      send.classList.toggle('danger', canStop);
+      send.setAttribute('data-mode', canStop ? 'stop' : 'send');
     }
     const emp = (state.chatEmployees || []).find(/** @param {any} [e] */ e => e.id === state.chatEmployeeId);
     const status = $('chatStatus');
@@ -8121,7 +8540,16 @@ async function newConversationInWorkspace(target, close) {
       }
     }
     const skills = $('chatSkills');
-    if (skills) skills.hidden = !!human;
+    if (skills) skills.hidden = !!human || taskGroup;
+    const toolbar = $('chatComposeToolbar');
+    if (toolbar) toolbar.hidden = !taskGroup;
+    const mentionToggle = $('chatMentionToggle');
+    if (mentionToggle) {
+      mentionToggle.hidden = !taskGroup;
+      mentionToggle.setAttribute('aria-expanded', taskGroup && state.chatMentionItems && state.chatMentionItems.length > 0 ? 'true' : 'false');
+    }
+    if (typeof renderChatReplyBar === 'function') renderChatReplyBar();
+    if (typeof renderChatMentionMenu === 'function') renderChatMentionMenu();
     chatRuntimeOptions();
     autosizeChatInput();
     if (typeof renderChatWorkspace === 'function') renderChatWorkspace();
@@ -8156,8 +8584,9 @@ async function newConversationInWorkspace(target, close) {
       const selected = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === lastConversationId)
         || state.chatConversations[0];
       if (selected) {
-        state.chatEmployeeId = selected.employeeId;
+        state.chatEmployeeId = selected.employeeId || '';
         state.chatConversationId = selected.id;
+        state.chatConversation = selected;
         await loadChatThread();
       } else {
         state.chatEmployeeId = null;
@@ -8167,9 +8596,9 @@ async function newConversationInWorkspace(target, close) {
     } else {
       const current = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === state.chatConversationId);
       if (current) {
-        state.chatEmployeeId = current.employeeId;
+        state.chatEmployeeId = current.employeeId || '';
         state.chatConversation = current;
-        if (chatIsHumanConversation(current)) await loadChatThread();
+        if (chatIsPrincipalConversation(current)) await loadChatThread();
       }
       renderChatWho();
       renderChatConversations();
@@ -8193,7 +8622,7 @@ async function refreshChatConversations(selectId) {
     if (selectId) {
       const selected = state.chatConversations.find(/** @param {any} [conversation] */ conversation => conversation.id === selectId);
       state.chatConversationId = selectId;
-      if (selected) state.chatEmployeeId = selected.employeeId;
+      if (selected) state.chatEmployeeId = selected.employeeId || '';
     }
     renderChatConversations();
   }
@@ -8209,6 +8638,7 @@ async function refreshChatConversations(selectId) {
     const optionsToggle = $('chatOptionsToggle');
     if (searchToggle) searchToggle.setAttribute('aria-expanded', 'false');
     if (optionsToggle) optionsToggle.setAttribute('aria-expanded', 'false');
+    closeChatMentionMenu();
     if (searchWasOpen) resetChatSearch();
   }
 
@@ -8233,8 +8663,11 @@ async function selectChatConversation(conversationId) {
       return;
     }
     stopChatStream();
+    if (state.chatGroupPollTimer) { clearTimeout(state.chatGroupPollTimer); state.chatGroupPollTimer = null; }
+    state.chatReplyTo = null;
+    state.chatMentionOpen = false;
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
-    if (selected) state.chatEmployeeId = selected.employeeId;
+    if (selected) state.chatEmployeeId = selected.employeeId || '';
     state.chatConversation = selected || null;
     state.chatWorkspaceInfo = null;
     try { localStorage.setItem('zeus_chat_last_conversation', conversationId); } catch { /* private mode */ }
@@ -8302,6 +8735,9 @@ async function openChatEmployee(employeeId) {
       ...(state.chatConversation || {}),
       ...((data && data.conversation) || {}),
     };
+    if (chatIsTaskGroup(state.chatConversation)) {
+      setChatTaskGroupTurns(id, Array.isArray(data && data.activeTurns) ? data.activeTurns : []);
+    }
     state.chatWorkspaceInfo = (data && data.workspace) || null;
     state.chatMessages = (data && data.messages) || [];
     state.chatMessageLoadingOlder = false;
@@ -8316,7 +8752,7 @@ async function openChatEmployee(employeeId) {
     renderChatWho();
     renderChatCompose();
     const threadVisible = document.body.classList.contains('chat-thread-open') || window.matchMedia('(min-width: 761px)').matches;
-    if (threadVisible && chatIsHumanConversation(state.chatConversation) && state.chatConversation.unreadCount > 0 && state.chatPrincipal) {
+    if (threadVisible && chatIsPrincipalConversation(state.chatConversation) && state.chatConversation.unreadCount > 0 && state.chatPrincipal) {
       try {
         await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/read`, {});
         state.chatConversation.unreadCount = 0;
@@ -8324,6 +8760,11 @@ async function openChatEmployee(employeeId) {
         if (summary) summary.unreadCount = 0;
         renderChatConversations();
       } catch { /* read state is retried on the next refresh */ }
+    }
+    if (chatIsTaskGroup(state.chatConversation) && !state.chatStream && state.chatConversationId === id) {
+      const running = chatTaskGroupTurns(id).filter(/** @param {any} [turn] */ turn => turn.status === 'running');
+      if (running.length && running[0].id) subscribeChatTurn(running[0].id, id, state.chatEmployeeId, running[0]);
+      else scheduleChatTaskGroupPoll();
     }
   }
 
@@ -8714,6 +9155,10 @@ async function subscribeChatTurn(turnId, conversationId, employeeId, turn) {
     const ac = new AbortController();
     state.chatStreamAbort = ac;
     const path = '/api/v1/chat/turns/' + encodeURIComponent(turnId) + '/events';
+    // Capture the transport at subscribe time so switching conversations later
+    // never downgrades an in-flight principal stream to the operator token.
+    const principalSse = !!(state.chatConversation
+      && (state.chatConversation.kind === 'task_group' || state.chatConversation.kind === 'human_dm'));
 
     const isCurrent = () => chatTurnIsCurrent(state, employeeId, conversationId) && state.chatStream === stream;
     const render = () => { if (isCurrent()) renderChatThread(); };
@@ -8741,7 +9186,7 @@ async function subscribeChatTurn(turnId, conversationId, employeeId, turn) {
     const connect = async () => {
       let res;
       try {
-        res = await openSse(path, ac.signal);
+        res = await openSse(path, ac.signal, principalSse);
       } catch (/** @type {any} */ e) {
         if (e && e.name === 'AbortError') return;
         await reconnect();
@@ -8880,6 +9325,8 @@ function chatConcurrencyLimitMessage(e) {
     const raw = el.value.trim();
     if (!raw) return;
     const employeeId = state.chatEmployeeId;
+    const taskGroup = !!(state.chatConversation && state.chatConversation.kind === 'task_group');
+    if (taskGroup && !state.chatPrincipal) { toast(t('chat.groupLoginRequired'), 'bad'); return; }
     const skills = (state.chatPendingSkills || []).map(/** @param {any} [s] */ s => s.id);
     // T0-M10d: no `/skillId` stripping — skills are sent structured as skillIds.
     const content = raw;
@@ -8891,7 +9338,14 @@ function chatConcurrencyLimitMessage(e) {
     renderChatCompose();
     let res;
     try {
-      if (chatIsHumanConversation(state.chatConversation)) {
+      if (taskGroup) {
+        const replyToMessageId = state.chatReplyTo && state.chatReplyTo.id ? String(state.chatReplyTo.id) : '';
+        const clientMessageId = chatClientRequestId(replyToMessageId ? `${content}\n[reply:${replyToMessageId}]` : content);
+        /** @type {Record<string, any>} */
+        const body = { content, clientMessageId };
+        if (replyToMessageId) body.replyToMessageId = replyToMessageId;
+        res = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, body);
+      } else if (chatIsHumanConversation(state.chatConversation)) {
         res = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/messages`, {
           content,
           clientMessageId: chatClientRequestId(content),
@@ -8903,6 +9357,60 @@ function chatConcurrencyLimitMessage(e) {
       clearChatSending(conversationId);
       if (chatTurnIsCurrent(state, employeeId, conversationId)) renderChatCompose();
       toast(chatConcurrencyLimitMessage(e) || t('chat.sendFail', { msg: e.message }), 'bad');
+      return;
+    }
+    if (taskGroup && chatTurnIsCurrent(state, employeeId, conversationId)) {
+      // 任务群消息：POST 返回即清发送锁，Agent 运行期间仍可继续发消息/排队。
+      state.chatDraftRequest = null;
+      el.value = '';
+      autosizeChatInput();
+      state.chatPendingSkills = [];
+      renderChatChips();
+      const message = res && res.message;
+      const messages = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+      if (message && message.id && !messages.some(/** @param {any} [m] */ m => m.id === message.id)) {
+        state.chatMessages = [...messages, message];
+      }
+      state.chatReplyTo = null;
+      const triggeredTurns = Array.isArray(res && res.triggeredTurns) ? res.triggeredTurns : [];
+      const triggerErrors = Array.isArray(res && res.triggerErrors) ? res.triggerErrors : [];
+      if (triggeredTurns.length) {
+        const mapStatus = state.chatTaskGroupStatus || {};
+        const existing = Array.isArray(mapStatus[conversationId]) ? mapStatus[conversationId] : [];
+        const merged = existing.slice();
+        for (const next of triggeredTurns) {
+          if (!next || !next.id) continue;
+          const idx = merged.findIndex(/** @param {any} [turn] */ turn => turn.id === next.id);
+          if (idx >= 0) merged[idx] = next; else merged.push(next);
+        }
+        setChatTaskGroupTurns(conversationId, merged);
+      }
+      clearChatSending(conversationId);
+      for (const err of triggerErrors) {
+        const failedEmployee = chatEmployeeById(err && err.employeeId);
+        const names = failedEmployee && failedEmployee.name ? failedEmployee.name : (err && err.employeeId ? String(err.employeeId) : '');
+        toast(names ? t('chat.queueFullFor', { names }) : t('chat.queueFull'), 'bad');
+      }
+      const queuedNames = triggeredTurns
+        .filter(/** @param {any} [turn] */ turn => turn && turn.status === 'queued')
+        .map(/** @param {any} [turn] */ turn => {
+          const employee = chatEmployeeById(turn.employeeId);
+          return employee && employee.name ? employee.name : String(turn.employeeId || '');
+        }).filter(Boolean);
+      if (queuedNames.length) toast(t('chat.agentQueuedToast', { name: queuedNames.join(t('chat.memberSeparator')) }), 'ok');
+      renderChatWho();
+      renderChatThread();
+      renderChatCompose();
+      renderChatConversations();
+      const streamTurn = triggeredTurns.find(/** @param {any} [turn] */ turn => turn && turn.id && turn.status === 'running');
+      if (streamTurn) subscribeChatTurn(streamTurn.id, conversationId, employeeId, streamTurn);
+      else scheduleChatTaskGroupPoll();
+      await refreshChatConversations(conversationId);
+      return;
+    }
+    if (taskGroup) {
+      clearChatSending(conversationId);
+      await refreshChatConversations(conversationId);
       return;
     }
     if (chatIsHumanConversation(state.chatConversation)) {
@@ -9132,6 +9640,31 @@ async function copyChatCode(btn) {
    */
 function chatInputKeydown(ev) {
     if (ev.isComposing) return;
+    if (state.chatMentionOpen) {
+      const mentionItems = state.chatMentionItems || [];
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        moveChatMentionSelection(1);
+        return;
+      }
+      if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        moveChatMentionSelection(-1);
+        return;
+      }
+      if ((ev.key === 'Enter' || ev.key === 'Tab') && mentionItems.length) {
+        ev.preventDefault();
+        const item = mentionItems[state.chatMentionIndex];
+        if (item) insertChatMention(item.staffId);
+        return;
+      }
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeChatMentionMenu();
+        return;
+      }
+      if (ev.key === 'Enter') closeChatMentionMenu();
+    }
     const menu = $('chatSkillMenu');
     const open = menu && !menu.hidden && (state.chatSkillItems || []).length > 0;
     if (open) {
@@ -9204,12 +9737,687 @@ async function retryChatTurn(turnId) {
     }
   }
 
+  // ===== CHAT-TG-06: reply bar / mention picker / task-group dialogs =====
+  /** @param {any} [message] */
+  function chatMessageSenderName(message) {
+    if (!message) return t('chat.unknownMember');
+    const emp = chatEmployeeById(message.senderEmployeeId);
+    return emp && emp.name ? emp.name : (message.senderEmployeeId || t('chat.unknownMember'));
+  }
+
+  function renderChatReplyBar() {
+    const bar = $('chatReplyBar');
+    if (!bar) return;
+    const reply = state.chatReplyTo;
+    if (!chatIsTaskGroup(state.chatConversation) || !reply || !reply.id) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    const preview = String(reply.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    bar.hidden = false;
+    bar.innerHTML = `<span class="chat-reply-bar-text">${esc(t('chat.replyBar', {
+      name: reply.senderName || chatMessageSenderName({ senderEmployeeId: reply.senderEmployeeId }),
+      preview,
+    }))}</span>`
+      + `<button type="button" data-chat-reply-cancel aria-label="${esc(t('chat.replyCancel'))}">${esc(t('chat.replyCancel'))}</button>`;
+  }
+
+  /** @param {string} [messageId] */
+  function setChatReplyTarget(messageId) {
+    if (!messageId) return;
+    const message = (state.chatMessages || []).find(/** @param {any} [m] */ m => m.id === messageId);
+    if (!message) return;
+    state.chatReplyTo = {
+      id: message.id,
+      senderEmployeeId: message.senderEmployeeId || '',
+      senderName: chatMessageSenderName(message),
+      content: String(message.content || ''),
+    };
+    renderChatReplyBar();
+    const input = $('chatInput');
+    if (input) {
+      try { input.focus(); } catch { /* noop */ }
+    }
+  }
+
+  function clearChatReplyTarget() {
+    state.chatReplyTo = null;
+    renderChatReplyBar();
+  }
+
+  function chatMentionCandidates() {
+    const conv = state.chatConversation;
+    if (!chatIsTaskGroup(conv)) return [];
+    return chatTaskGroupMembers(conv)
+      .filter(/** @param {any} [member] */ member => member && member.state === 'active')
+      .map(chatMemberInfo);
+  }
+
+  function renderChatMentionMenu() {
+    const menu = $('chatMentionMenu');
+    if (!menu) return;
+    const toggle = $('chatMentionToggle');
+    if (!chatIsTaskGroup(state.chatConversation) || !state.chatMentionOpen) {
+      menu.hidden = true;
+      menu.innerHTML = '';
+      state.chatMentionItems = [];
+      state.chatMentionIndex = 0;
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    const items = chatMentionCandidates();
+    state.chatMentionItems = items;
+    if (state.chatMentionIndex >= items.length) state.chatMentionIndex = Math.max(0, items.length - 1);
+    if (state.chatMentionIndex < 0) state.chatMentionIndex = 0;
+    menu.hidden = false;
+    if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    if (!items.length) {
+      menu.innerHTML = `<div class="chat-mention-empty">${esc(t('chat.mentionEmpty'))}</div>`;
+      return;
+    }
+    menu.innerHTML = items.map(/** @param {any} member @param {number} index */ (member, index) => {
+      const selected = index === state.chatMentionIndex;
+      const meta = [
+        '@' + member.staffId,
+        member.type === 'agent' ? t('chat.agent') : t('chat.human'),
+        member.type === 'agent' ? chatPolicyLabel(member.policy || 'mention') : (member.role === 'owner' ? t('chat.groupOwner') : t('chat.groupMember')),
+      ].filter(Boolean).join(' · ');
+      return `<button type="button" role="option" id="chatMentionOpt-${index}" aria-selected="${selected ? 'true' : 'false'}" class="chat-mention-item${selected ? ' sel' : ''}" data-chat-mention="${esc(member.staffId)}">`
+        + `<span class="chat-agent-avatar" aria-hidden="true">${esc(chatEmployeeInitial(member.name))}</span>`
+        + `<span class="chat-mention-main"><span class="chat-mention-name">${esc(member.name)}</span><span class="chat-mention-meta">${esc(meta)}</span></span>`
+        + `<span class="chat-mention-staff">${esc(member.staffId)}</span></button>`;
+    }).join('');
+  }
+
+  function openChatMentionMenu() {
+    if (!chatIsTaskGroup(state.chatConversation)) return;
+    state.chatMentionOpen = true;
+    state.chatMentionIndex = 0;
+    renderChatMentionMenu();
+    const menu = $('chatMentionMenu');
+    const selected = menu ? menu.querySelector('.chat-mention-item.sel') : null;
+    if (selected && selected.focus) selected.focus();
+  }
+
+  function closeChatMentionMenu() {
+    if (!state.chatMentionOpen) return;
+    state.chatMentionOpen = false;
+    renderChatMentionMenu();
+  }
+
+  function toggleChatMentionMenu() {
+    if (state.chatMentionOpen) closeChatMentionMenu();
+    else openChatMentionMenu();
+  }
+
+  /** @param {number} [delta] */
+  function moveChatMentionSelection(delta) {
+    const items = state.chatMentionItems || [];
+    if (!items.length) return;
+    const step = delta || 0;
+    state.chatMentionIndex = (state.chatMentionIndex + step + items.length) % items.length;
+    renderChatMentionMenu();
+    const menu = $('chatMentionMenu');
+    const selected = menu ? menu.querySelector('.chat-mention-item.sel') : null;
+    if (selected && selected.focus) selected.focus();
+  }
+
+  /** @param {string} [staffId] */
+  function insertChatMention(staffId) {
+    if (!staffId) return;
+    const item = (state.chatMentionItems || []).find(/** @param {any} [candidate] */ candidate => candidate.staffId === staffId || candidate.id === staffId);
+    const token = '@' + (item ? item.staffId : staffId) + ' ';
+    const input = $('chatInput');
+    if (!input) return;
+    const value = String(input.value || '');
+    const start = typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+    const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : start;
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const gap = before && !/\s$/.test(before) ? ' ' : '';
+    input.value = before + gap + token + after;
+    const pos = (before + gap + token).length;
+    try { input.setSelectionRange(pos, pos); } catch { /* noop */ }
+    state.chatMentionOpen = false;
+    renderChatMentionMenu();
+    autosizeChatInput();
+    try { input.focus(); } catch { /* noop */ }
+  }
+
+  function closeChatGroupDialogs() {
+    document.querySelectorAll('.chat-group-mask').forEach(/** @param {any} el */ el => {
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    });
+  }
+
+  function chatPrincipalId() {
+    return state.chatPrincipal && state.chatPrincipal.principal ? state.chatPrincipal.principal.id : '';
+  }
+
+  /** @param {any} [conversationId] @param {any} [members] @param {any} [anchor] */
+  function applyChatGroupMembers(conversationId, members, anchor) {
+    const conv = state.chatConversation;
+    if (!conv || conv.id !== conversationId) return;
+    if (Array.isArray(members)) conv.members = members;
+    if (anchor) conv.anchor = anchor;
+    const idx = (state.chatConversations || []).findIndex(/** @param {any} [c] */ c => c.id === conversationId);
+    if (idx >= 0) state.chatConversations[idx] = { ...state.chatConversations[idx], ...conv };
+    renderChatWho();
+    renderChatConversations();
+    renderChatThread();
+  }
+
+  async function openChatGroupDialog() {
+    const conversationId = state.chatConversationId;
+    if (!conversationId || !chatIsTaskGroup(state.chatConversation)) return;
+    closeChatGroupDialogs();
+    const mask = document.createElement('div');
+    mask.className = 'dlg-mask chat-group-mask';
+    mask.innerHTML = '<div class="dlg chat-group-dlg" role="dialog" aria-modal="true" aria-labelledby="chatGroupDlgTitle">'
+      + '<div class="dlg-title" id="chatGroupDlgTitle"></div>'
+      + '<div class="dlg-body"></div>'
+      + '<div class="dlg-actions"><button type="button" class="btn" data-group-close></button></div>'
+      + '</div>';
+    document.body.appendChild(mask);
+    const close = () => { if (mask.parentNode) mask.parentNode.removeChild(mask); };
+    const body = mask.querySelector('.dlg-body');
+    const closeBtn = mask.querySelector('[data-group-close]');
+    if (closeBtn) closeBtn.textContent = t('common.close');
+    const renderInfo = () => {
+      if (!mask.isConnected) return;
+      const conv = state.chatConversation;
+      if (!chatIsTaskGroup(conv) || conv.id !== conversationId) { close(); return; }
+      const titleEl = mask.querySelector('#chatGroupDlgTitle');
+      if (titleEl) titleEl.textContent = t('chat.groupInfoTitle');
+      if (closeBtn) closeBtn.textContent = t('common.close');
+      const anchor = conv.anchor || null;
+      const isOwner = chatTaskGroupOwner(conv);
+      const principalId = chatPrincipalId();
+      const activeMembers = chatTaskGroupMembers(conv).filter(/** @param {any} [member] */ member => member && member.state === 'active');
+      const turns = chatTaskGroupTurns(conversationId);
+      let html = '<section class="chat-group-section" data-group-section="anchor">'
+        + `<h4>${esc(t('chat.groupAnchorSection'))}</h4>`;
+      if (anchor) {
+        html += `<div class="chat-group-anchor-title-line"><span class="chat-group-badge">${esc(t('chat.anchor.' + anchor.kind))}</span>`
+          + `<strong>${esc(anchor.title || anchor.objectId || '')}</strong>`
+          + (anchor.status ? `<span class="chat-group-badge">${esc(anchor.status)}</span>` : '')
+          + `</div>`;
+        if (anchor.description) html += `<div class="chat-group-field"><b>${esc(t('chat.anchorDescription'))}</b><br>${esc(anchor.description)}</div>`;
+        if (anchor.acceptance) html += `<div class="chat-group-field"><b>${esc(t('chat.anchorAcceptance'))}</b><br>${esc(anchor.acceptance)}</div>`;
+        if (anchor.constraints) html += `<div class="chat-group-field"><b>${esc(t('chat.anchorConstraints'))}</b><br>${esc(anchor.constraints)}</div>`;
+      } else {
+        html += `<div class="chat-group-field">${esc(t('chat.noAnchor'))}</div>`;
+      }
+      html += '</section>';
+      html += `<section class="chat-group-section" data-group-section="members"><h4>${esc(t('chat.groupMembersSection'))}</h4>`
+        + '<div class="chat-group-member-list">';
+      for (const member of activeMembers) {
+        const info = chatMemberInfo(member);
+        const activeTurn = turns.find(/** @param {any} [turn] */ turn => turn.employeeId === info.id && (turn.status === 'running' || turn.status === 'queued'));
+        const statusLabel = activeTurn
+          ? t(activeTurn.status === 'queued' ? 'chat.agentQueued' : 'chat.agentRunning')
+          : (info.type === 'agent' ? t('chat.agentIdle') : '');
+        const roleLabel = info.role === 'owner' ? t('chat.groupOwner') : (info.role === 'agent' ? t('chat.agent') : t('chat.groupMember'));
+        const typeLabel = info.type === 'agent' ? t('chat.agent') : t('chat.human');
+        const isSelfOwner = member.role === 'owner' && !!info.principalId && info.principalId === principalId;
+        const metaParts = Array.from(new Set([roleLabel, typeLabel, info.staffId].filter(Boolean)));
+        html += `<div class="chat-group-member" data-group-member="${esc(info.id)}">`
+          + `<span class="chat-agent-avatar" aria-hidden="true">${esc(chatEmployeeInitial(info.name))}</span>`
+          + `<div class="chat-group-member-main"><span class="chat-group-member-name">${esc(info.name)}</span>`
+          + `<span class="chat-group-member-meta">${esc(metaParts.join(' · '))}</span></div>`
+          + '<div class="chat-group-member-side">';
+        if (statusLabel) html += `<span class="chat-group-badge ${activeTurn ? activeTurn.status : 'idle'}">${esc(statusLabel)}</span>`;
+        if (info.type === 'agent') {
+          if (isOwner) {
+            html += `<select data-group-policy="${esc(info.id)}" aria-label="${esc(t('chat.groupPolicyLabel'))}">`
+              + ['manual', 'mention', 'reply'].map(/** @param {string} [policy] */ policy =>
+                `<option value="${policy}"${info.policy === policy ? ' selected' : ''}>${esc(chatPolicyLabel(policy))}</option>`).join('')
+              + '</select>'
+              + `<button type="button" class="btn small" data-group-trigger="${esc(info.id)}">${esc(t('chat.agentTrigger'))}</button>`;
+          } else {
+            html += `<span class="chat-group-badge">${esc(chatPolicyLabel(info.policy || 'manual'))}</span>`;
+          }
+        }
+        if (isOwner && !isSelfOwner) {
+          html += `<button type="button" class="btn small danger" data-group-remove="${esc(info.id)}">${esc(t('chat.groupRemove'))}</button>`;
+        }
+        html += '</div></div>';
+      }
+      html += '</div>';
+      if (isOwner) {
+        const orgId = conv.organizationId || (anchor && anchor.organizationId) || '';
+        const activeIds = new Set(activeMembers.map(/** @param {any} [member] */ member => member.employeeId));
+        const available = (state.chatEmployees || []).filter(/** @param {any} [employee] */ employee =>
+          employee && !activeIds.has(employee.id) && (!orgId || !employee.organizationId || employee.organizationId === orgId));
+        html += `<h4>${esc(t('chat.groupAddMember'))}</h4>`;
+        if (available.length) {
+          html += '<div class="chat-group-add"><select data-group-add-employee aria-label="' + esc(t('chat.groupAddMember')) + '">'
+            + available.map(/** @param {any} [employee] */ employee =>
+              `<option value="${esc(employee.id)}">${esc(employee.name || employee.id)}${employee.staffId ? ' (' + esc(employee.staffId) + ')' : ''} · ${esc(employee.type === 'agent' ? t('chat.agent') : t('chat.human'))}</option>`).join('')
+            + '</select><select data-group-add-policy aria-label="' + esc(t('chat.groupPolicyLabel')) + '">'
+            + ['mention', 'manual', 'reply'].map(/** @param {string} [policy] */ policy =>
+              `<option value="${policy}">${esc(chatPolicyLabel(policy))}</option>`).join('')
+            + '</select>'
+            + `<button type="button" class="btn small" data-group-add>${esc(t('chat.groupAdd'))}</button></div>`;
+        } else {
+          html += `<div class="chat-group-field">${esc(t('chat.groupNoAvailable'))}</div>`;
+        }
+      }
+      html += '<div class="chat-group-error" role="alert" data-group-error></div></section>';
+      body.innerHTML = html;
+      const addSel = body.querySelector('[data-group-add-employee]');
+      const addPolicy = body.querySelector('[data-group-add-policy]');
+      if (addSel && addPolicy) {
+        const syncAddPolicy = () => {
+          const emp = chatEmployeeById(addSel.value);
+          const isAgent = !!(emp && emp.type === 'agent');
+          addPolicy.hidden = !isAgent;
+          addPolicy.disabled = !isAgent;
+        };
+        addSel.addEventListener('change', syncAddPolicy);
+        syncAddPolicy();
+      }
+    };
+
+    mask.addEventListener('click', async (ev) => {
+      const target = ev.target;
+      if (target === mask) { close(); return; }
+      if (!target || !target.closest) return;
+      if (target.closest('[data-group-close]')) { close(); return; }
+      const errorEl = mask.querySelector('[data-group-error]');
+      const setError = /** @param {string} message */ (message) => { if (errorEl) errorEl.textContent = message || ''; };
+      const removeBtn = target.closest('[data-group-remove]');
+      if (removeBtn) {
+        const employeeId = removeBtn.getAttribute('data-group-remove');
+        if (!employeeId) return;
+        removeBtn.disabled = true;
+        try {
+          await principalApi('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(employeeId)}`, { state: 'left' });
+          const conv = state.chatConversation;
+          if (conv && Array.isArray(conv.members)) {
+            applyChatGroupMembers(conversationId, conv.members.map(/** @param {any} [member] */ member => member.employeeId === employeeId ? { ...member, state: 'left' } : member));
+          }
+          toast(t('chat.groupRemoved'), 'ok');
+          renderInfo();
+        } catch (/** @type {any} */ e) {
+          removeBtn.disabled = false;
+          const message = t('chat.groupRemoveFail', { msg: e.message });
+          toast(message, 'bad');
+          setError(message);
+        }
+        return;
+      }
+      const triggerBtn = target.closest('[data-group-trigger]');
+      if (triggerBtn) {
+        const employeeId = triggerBtn.getAttribute('data-group-trigger');
+        if (!employeeId) return;
+        triggerBtn.disabled = true;
+        try {
+          const clientRequestId = (window.crypto && typeof window.crypto.randomUUID === 'function')
+            ? window.crypto.randomUUID()
+            : 'trigger-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+          const res = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/agent-turns`, { employeeId, clientRequestId });
+          const turn = res && res.turn;
+          if (turn && turn.id) {
+            const mapStatus = state.chatTaskGroupStatus || {};
+            const existing = Array.isArray(mapStatus[conversationId]) ? mapStatus[conversationId] : [];
+            const merged = existing.filter(/** @param {any} [item] */ item => item.id !== turn.id);
+            merged.push(turn);
+            setChatTaskGroupTurns(conversationId, merged);
+          }
+          const employee = chatEmployeeById(employeeId);
+          const name = employee && employee.name ? employee.name : employeeId;
+          toast(res && res.queued ? t('chat.agentQueuedToast', { name }) : t('chat.agentTriggered', { name }), 'ok');
+          applyChatGroupMembers(conversationId);
+          renderInfo();
+          if (turn && turn.id && !(res && res.queued) && !(state.chatStream && state.chatStream.turnId === turn.id)) {
+            subscribeChatTurn(turn.id, conversationId, state.chatEmployeeId, turn);
+          } else if (res && res.queued) {
+            scheduleChatTaskGroupPoll();
+          }
+        } catch (/** @type {any} */ e) {
+          triggerBtn.disabled = false;
+          const code = (e && e.code) || (e && e.body && e.body.code) || '';
+          const message = code === 'AGENT_QUEUE_FULL' ? t('chat.queueFull') : t('chat.triggerFail', { msg: e.message });
+          toast(message, 'bad');
+          setError(message);
+        }
+        return;
+      }
+      const addBtn = target.closest('[data-group-add]');
+      if (addBtn) {
+        const addSel = mask.querySelector('[data-group-add-employee]');
+        const addPolicy = mask.querySelector('[data-group-add-policy]');
+        if (!addSel || !addSel.value) return;
+        const employeeId = addSel.value;
+        const employee = chatEmployeeById(employeeId);
+        /** @type {Record<string, any>} */
+        const payload = { employeeId };
+        if (employee && employee.type === 'agent' && addPolicy) payload.policy = addPolicy.value;
+        addBtn.disabled = true;
+        try {
+          const created = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members`, payload);
+          const conv = state.chatConversation;
+          if (conv && created && created.member) {
+            const members = (conv.members || []).filter(/** @param {any} [member] */ member => member.employeeId !== employeeId);
+            members.push(created.member);
+            applyChatGroupMembers(conversationId, members);
+          } else {
+            const data = await principalApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members`);
+            if (data) applyChatGroupMembers(conversationId, data.members, data.anchor);
+          }
+          toast(t('chat.groupAdded'), 'ok');
+          renderInfo();
+        } catch (/** @type {any} */ e) {
+          addBtn.disabled = false;
+          const message = t('chat.groupAddFail', { msg: e.message });
+          toast(message, 'bad');
+          setError(message);
+        }
+      }
+    });
+
+    mask.addEventListener('change', async (ev) => {
+      const target = /** @type {any} */ (ev.target);
+      if (!target || !target.matches || !target.matches('[data-group-policy]')) return;
+      const employeeId = target.getAttribute('data-group-policy');
+      if (!employeeId) return;
+      const policy = target.value;
+      target.disabled = true;
+      try {
+        const data = await principalApi('PATCH', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(employeeId)}`, { policy });
+        const conv = state.chatConversation;
+        if (conv && Array.isArray(conv.members)) {
+          applyChatGroupMembers(conversationId, conv.members.map(/** @param {any} [member] */ member =>
+            member.employeeId === employeeId ? { ...member, ...((data && data.member) || { policy }) } : member));
+        }
+        toast(t('chat.policyUpdated'), 'ok');
+        renderInfo();
+      } catch (/** @type {any} */ e) {
+        const message = t('chat.policyUpdateFail', { msg: e.message });
+        toast(message, 'bad');
+        renderInfo();
+        const el = mask.querySelector('[data-group-error]');
+        if (el) el.textContent = message;
+      }
+    });
+
+    mask.addEventListener('keydown', (/** @type {any} */ ev) => {
+      if (ev.key !== 'Escape') return;
+      ev.stopPropagation();
+      close();
+    });
+    body.innerHTML = `<div class="chat-group-field">${esc(t('common.loading'))}</div>`;
+    try {
+      const data = await principalApi('GET', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/members`);
+      if (!mask.isConnected) return;
+      if (data) applyChatGroupMembers(conversationId, data.members, data.anchor);
+    } catch (/** @type {any} */ e) {
+      if (mask.isConnected) toast(t('chat.loadFail', { msg: e.message }), 'bad');
+    }
+    renderInfo();
+    if (closeBtn && closeBtn.focus) closeBtn.focus();
+  }
+
+  async function openChatTaskGroupDialog() {
+    if (!state.chatPrincipal) { toast(t('chat.groupLoginRequired'), 'bad'); return; }
+    closeChatGroupDialogs();
+    const mask = document.createElement('div');
+    mask.className = 'dlg-mask chat-group-mask';
+    mask.innerHTML = '<div class="dlg chat-group-dlg chat-new-group-dlg" role="dialog" aria-modal="true" aria-labelledby="chatNewGroupDlgTitle">'
+      + '<div class="dlg-title" id="chatNewGroupDlgTitle"></div>'
+      + '<div class="dlg-body"><div class="chat-group-field">' + esc(t('common.loading')) + '</div></div>'
+      + '<div class="dlg-actions"><button type="button" class="btn" data-group-close></button>'
+      + '<button type="button" class="btn primary" data-new-group-submit disabled>' + esc(t('chat.groupCreate')) + '</button></div>'
+      + '</div>';
+    document.body.appendChild(mask);
+    const close = () => { if (mask.parentNode) mask.parentNode.removeChild(mask); };
+    const titleEl = mask.querySelector('#chatNewGroupDlgTitle');
+    if (titleEl) titleEl.textContent = t('chat.groupCreateTitle');
+    const closeBtn = mask.querySelector('[data-group-close]');
+    if (closeBtn) closeBtn.textContent = t('common.close');
+    const submitBtn = mask.querySelector('[data-new-group-submit]');
+    if (submitBtn) submitBtn.textContent = t('chat.groupCreate');
+    mask.addEventListener('click', (/** @type {any} */ ev) => {
+      if (ev.target === mask) { close(); return; }
+      if (ev.target && ev.target.closest && ev.target.closest('[data-group-close]')) close();
+    });
+    mask.addEventListener('keydown', (/** @type {any} */ ev) => {
+      if (ev.key !== 'Escape') return;
+      ev.stopPropagation();
+      close();
+    });
+    let bindings = [];
+    let orgOptions = [];
+    try {
+      const data = await principalApi('GET', '/api/v1/chat/principal-employees');
+      if (!mask.isConnected) return;
+      bindings = ((data && data.bindings) || []).filter(/** @param {any} [b] */ b => b && !b.revokedAt && b.employeeId && b.organizationId);
+      if (!bindings.length) {
+        close();
+        toast(t('chat.groupNeedBinding'), 'bad');
+        return;
+      }
+      let organizations = [];
+      try {
+        const orgData = await api('GET', '/api/v1/org/organizations');
+        organizations = Array.isArray(orgData && orgData.organizations) ? orgData.organizations : [];
+      } catch { organizations = []; }
+      const boundOrgIds = Array.from(new Set(bindings.map(/** @param {any} [b] */ b => b.organizationId)));
+      const byId = new Map(organizations.map(/** @param {any} [org] */ org => [org && org.id, org]));
+      orgOptions = boundOrgIds.map(/** @param {string} [id] */ id => byId.get(id) || { id, name: id });
+    } catch (/** @type {any} */ e) {
+      if (mask.isConnected) {
+        close();
+        toast(t('chat.groupNeedBinding'), 'bad');
+      }
+      void e;
+      return;
+    }
+    const body = mask.querySelector('.dlg-body');
+    body.innerHTML = `<p class="chat-group-field">${esc(t('chat.groupCreateHint'))}</p>`
+      + '<section class="chat-group-section">'
+      + `<label class="chat-group-field"><b>${esc(t('chat.groupOrg'))}</b></label>`
+      + `<select data-new-group-org aria-label="${esc(t('chat.groupOrg'))}">`
+      + orgOptions.map(/** @param {any} [org] */ org => `<option value="${esc(org.id)}">${esc(org.name || org.id)}</option>`).join('')
+      + '</select>'
+      + `<label class="chat-group-field"><b>${esc(t('chat.groupAnchorLabel'))}</b></label>`
+      + `<select data-new-group-anchor aria-label="${esc(t('chat.groupAnchorLabel'))}" disabled><option value="">${esc(t('chat.groupLoading'))}</option></select>`
+      + `<label class="chat-group-field"><b>${esc(t('chat.groupTitleLabel'))}</b></label>`
+      + `<input type="text" data-new-group-title maxlength="120" placeholder="${esc(t('chat.groupTitlePlaceholder'))}" aria-label="${esc(t('chat.groupTitleLabel'))}">`
+      + `<label class="chat-group-field"><b>${esc(t('chat.groupParticipantsLabel'))}</b></label>`
+      + '<div class="chat-participant-list" data-new-group-participants></div>'
+      + '<div class="chat-group-error" role="alert" data-new-group-error></div>'
+      + '</section>';
+    const orgSel = mask.querySelector('[data-new-group-org]');
+    const anchorSel = mask.querySelector('[data-new-group-anchor]');
+    const titleInput = mask.querySelector('[data-new-group-title]');
+    const participantsHost = mask.querySelector('[data-new-group-participants]');
+    const errorEl = mask.querySelector('[data-new-group-error]');
+    const ownerIdFor = /** @param {string} orgId */ (orgId) => {
+      const binding = bindings.find(/** @param {any} [b] */ b => b.organizationId === orgId);
+      return binding ? binding.employeeId : '';
+    };
+    const renderParticipants = /** @param {string} orgId */ (orgId) => {
+      const ownerId = ownerIdFor(orgId);
+      const employees = (state.chatEmployees || []).filter(/** @param {any} [employee] */ employee =>
+        employee && employee.id && employee.id !== ownerId && (!orgId || !employee.organizationId || employee.organizationId === orgId));
+      if (!employees.length) {
+        participantsHost.innerHTML = `<div class="chat-group-field">${esc(t('chat.groupNoAvailable'))}</div>`;
+        return;
+      }
+      participantsHost.innerHTML = employees.map(/** @param {any} employee @param {number} index */ (employee, index) => {
+        const isAgent = employee.type === 'agent';
+        const inputId = `chatNewGroupPart-${index}`;
+        const meta = [
+          isAgent ? t('chat.agent') : t('chat.human'),
+          employee.staffId || employee.id,
+        ].filter(Boolean).join(' · ');
+        return `<div class="chat-participant-option">`
+          + `<input id="${esc(inputId)}" type="checkbox" data-new-group-participant value="${esc(employee.id)}">`
+          + `<label for="${esc(inputId)}"><span class="chat-mention-name">${esc(employee.name || employee.id)}</span><span class="chat-mention-meta">${esc(meta)}</span></label>`
+          + (isAgent
+            ? `<select data-new-group-participant-policy data-employee-id="${esc(employee.id)}" aria-label="${esc(t('chat.groupPolicyLabel'))}">`
+              + ['mention', 'manual', 'reply'].map(/** @param {string} [policy] */ policy =>
+                `<option value="${policy}">${esc(chatPolicyLabel(policy))}</option>`).join('')
+              + '</select>'
+            : `<span class="chat-group-badge">${esc(t('chat.human'))}</span>`)
+          + '</div>';
+      }).join('');
+    };
+    /** @param {string} orgId */
+    const loadOrgData = async (orgId) => {
+      if (!orgId) return;
+      renderParticipants(orgId);
+      if (submitBtn) submitBtn.disabled = true;
+      anchorSel.disabled = true;
+      anchorSel.innerHTML = `<option value="">${esc(t('chat.groupLoading'))}</option>`;
+      let cards = [];
+      let tasks = [];
+      try {
+        const [boardData, orgData] = await Promise.all([
+          api('GET', `/api/v1/board/tasks?organizationId=${encodeURIComponent(orgId)}`),
+          api('GET', `/api/v1/org/tasks?organizationId=${encodeURIComponent(orgId)}`),
+        ]);
+        cards = Array.isArray(boardData && boardData.tasks) ? boardData.tasks : [];
+        tasks = Array.isArray(orgData && orgData.tasks) ? orgData.tasks : [];
+      } catch { cards = []; tasks = []; }
+      if (!mask.isConnected || !orgSel || orgSel.value !== orgId) return;
+      const options = [];
+      for (const card of cards) {
+        if (!card || !card.id) continue;
+        options.push({
+          value: `board_card:${card.id}`,
+          label: `[${t('chat.anchor.board_card')}] ${card.title || card.id}${card.status ? ' (' + card.status + ')' : ''}`,
+        });
+      }
+      for (const task of tasks) {
+        if (!task || !task.id) continue;
+        options.push({
+          value: `org_task:${task.id}`,
+          label: `[${t('chat.anchor.org_task')}] ${task.title || task.id}${task.status ? ' (' + task.status + ')' : ''}`,
+        });
+      }
+      if (!options.length) {
+        anchorSel.disabled = true;
+        anchorSel.innerHTML = `<option value="">${esc(t('chat.groupNoTasks'))}</option>`;
+        return;
+      }
+      anchorSel.disabled = false;
+      anchorSel.innerHTML = options.map(/** @param {any} [option] */ option =>
+        `<option value="${esc(option.value)}">${esc(option.label)}</option>`).join('');
+      if (submitBtn) submitBtn.disabled = false;
+    };
+    if (orgSel) {
+      orgSel.addEventListener('change', () => { loadOrgData(orgSel.value); });
+      await loadOrgData(orgSel.value);
+    }
+    if (titleInput && titleInput.focus) titleInput.focus();
+    mask.addEventListener('click', async (ev) => {
+      const target = ev.target;
+      if (!target || !target.closest || !target.closest('[data-new-group-submit]')) return;
+      if (errorEl) errorEl.textContent = '';
+      const orgId = orgSel ? orgSel.value : '';
+      const anchorValue = anchorSel ? anchorSel.value : '';
+      if (!orgId || !anchorValue) {
+        toast(t('chat.groupNeedAnchor'), 'bad');
+        if (errorEl) errorEl.textContent = t('chat.groupNeedAnchor');
+        return;
+      }
+      const sep = anchorValue.indexOf(':');
+      const kind = sep >= 0 ? anchorValue.slice(0, sep) : '';
+      const objectId = sep >= 0 ? anchorValue.slice(sep + 1) : '';
+      const participants = Array.from(mask.querySelectorAll('[data-new-group-participant]:checked')).map(/** @param {any} [cb] */ cb => {
+        const employeeId = cb.value;
+        const employee = chatEmployeeById(employeeId);
+        /** @type {Record<string, any>} */
+        const entry = { employeeId };
+        if (employee && employee.type === 'agent') {
+          const policySel = Array.from(mask.querySelectorAll('[data-new-group-participant-policy]'))
+            .find(/** @param {any} [sel] */ sel => sel.getAttribute('data-employee-id') === employeeId);
+          if (policySel) entry.policy = /** @type {any} */ (policySel).value;
+        }
+        return entry;
+      });
+      const title = titleInput ? String(titleInput.value || '').trim() : '';
+      /** @type {Record<string, any>} */
+      const payload = { kind: 'task_group', organizationId: orgId, anchor: { kind, objectId }, participants };
+      if (title) payload.title = title;
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const res = await principalApi('POST', '/api/v1/chat/conversations', payload);
+        const conv = res && res.conversation;
+        if (!conv || !conv.id) throw new Error('no conversation returned');
+        close();
+        stopChatStream();
+        const summary = { ...conv, employeeId: conv.employeeId || '', unreadCount: conv.unreadCount || 0, lastMessage: conv.lastMessage || null };
+        state.chatConversations = [summary, ...(state.chatConversations || []).filter(/** @param {any} [c] */ c => c.id !== conv.id)];
+        state.chatConversationId = conv.id;
+        state.chatConversation = summary;
+        state.chatEmployeeId = '';
+        state.chatWorkspaceInfo = null;
+        state.chatMessages = [];
+        state.chatMessageNextBefore = null;
+        state.chatMessageHasMore = false;
+        state.chatReplyTo = null;
+        state.chatMentionOpen = false;
+        try { localStorage.setItem('zeus_chat_last_conversation', conv.id); } catch { /* private mode */ }
+        renderChatWho();
+        renderChatConversations();
+        renderChatCompose();
+        setChatThreadOpen(true);
+        await loadChatThread();
+        toast(t('chat.groupCreated'), 'ok');
+      } catch (/** @type {any} */ e) {
+        if (submitBtn) submitBtn.disabled = false;
+        const message = t('chat.groupCreateFail', { msg: e.message });
+        toast(message, 'bad');
+        if (errorEl) errorEl.textContent = message;
+      }
+    });
+  }
+
   $('chatSend').addEventListener('click', function () {
     const send = $('chatSend');
     if (send && send.getAttribute('data-mode') === 'stop') { stopChatTurn(); return; }
     sendChat();
   });
   $('chatNew').addEventListener('click', newChatConversation);
+  if ($('chatNewGroup')) $('chatNewGroup').addEventListener('click', function () { openChatTaskGroupDialog(); });
+  if ($('chatGroupInfoToggle')) $('chatGroupInfoToggle').addEventListener('click', function () { openChatGroupDialog(); });
+  if ($('chatMentionToggle')) $('chatMentionToggle').addEventListener('click', function (/** @type {any} */ ev) {
+    ev.stopPropagation();
+    toggleChatMentionMenu();
+  });
+  if ($('chatMentionMenu')) $('chatMentionMenu').addEventListener('click', function (/** @type {any} */ ev) {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-chat-mention]') : null;
+    if (!target) return;
+    insertChatMention(target.getAttribute('data-chat-mention'));
+  });
+  if ($('chatMentionMenu')) $('chatMentionMenu').addEventListener('keydown', function (/** @type {any} */ ev) {
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.stopPropagation(); moveChatMentionSelection(1); return; }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); moveChatMentionSelection(-1); return; }
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeChatMentionMenu(); return; }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const target = ev.target && ev.target.closest ? ev.target.closest('[data-chat-mention]') : null;
+      const items = state.chatMentionItems || [];
+      const chosen = target ? target.getAttribute('data-chat-mention') : (items[state.chatMentionIndex] || {}).staffId;
+      if (chosen) insertChatMention(chosen);
+    }
+  });
+  if ($('chatReplyBar')) $('chatReplyBar').addEventListener('click', function (/** @type {any} */ ev) {
+    const cancel = ev.target && ev.target.closest ? ev.target.closest('[data-chat-reply-cancel]') : null;
+    if (cancel) clearChatReplyTarget();
+  });
+  document.addEventListener('click', function (/** @type {any} */ ev) {
+    if (!state.chatMentionOpen) return;
+    const target = ev.target;
+    if (target && target.closest && (target.closest('#chatMentionMenu') || target.closest('#chatMentionToggle'))) return;
+    closeChatMentionMenu();
+  });
   if ($('chatBack')) $('chatBack').addEventListener('click', function () { setChatThreadOpen(false); });
   $('chatSearch').addEventListener('input', renderChatConversations);
   $('chatRuntimeSel').addEventListener('change', changeChatRuntime);
@@ -9247,6 +10455,8 @@ async function retryChatTurn(turnId) {
     if (!target || !target.closest) return;
     const earlierBtn = target.closest('[data-chat-earlier]');
     if (earlierBtn) { loadEarlierChatMessages(); return; }
+    const replyBtn = target.closest('[data-chat-reply]');
+    if (replyBtn) { setChatReplyTarget(replyBtn.getAttribute('data-chat-reply')); return; }
     const foldBtn = target.closest('[data-chat-fold]');
     if (foldBtn) { toggleChatFold(foldBtn.getAttribute('data-chat-fold')); return; }
     const copyBtn = target.closest('[data-copy-code]');
