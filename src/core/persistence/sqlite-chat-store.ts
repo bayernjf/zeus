@@ -28,6 +28,8 @@ import {
   type ChatTrimEvent,
   type ChatTurn,
   type ChatTurnAttempt,
+  type ChatConversationLink,
+  type ChatTaskAnchorKind,
   type Conversation,
   type ConversationSummary,
   type CreateConversationInput,
@@ -167,6 +169,16 @@ function rowToMessage(row: Row): ChatMessage {
   };
 }
 
+function rowToConversationLink(row: Row): ChatConversationLink {
+  return {
+    conversationId: unknownText(row.conversation_id),
+    kind: unknownText(row.kind) as ChatConversationLink['kind'],
+    objectId: unknownText(row.object_id),
+    role: row.role === 'context' ? 'context' : 'primary',
+    createdAt: unknownText(row.created_at),
+  };
+}
+
 export class SqliteChatStore implements ChatStore {
   private readonly keepEvents: number;
   private readonly keepMessages: number;
@@ -276,6 +288,26 @@ export class SqliteChatStore implements ChatStore {
         conversation.updatedAt,
       );
     return conversation;
+  }
+
+  addConversationLink(input: Omit<ChatConversationLink, 'createdAt'>): ChatConversationLink {
+    const link: ChatConversationLink = { ...input, createdAt: this.now().toISOString() };
+    this.db.prepare(`INSERT INTO chat_conversation_links
+      (conversation_id, kind, object_id, role, created_at) VALUES (?, ?, ?, ?, ?)`).run(
+      link.conversationId, link.kind, link.objectId, link.role, link.createdAt,
+    );
+    return link;
+  }
+
+  listConversationLinks(conversationId: string): ChatConversationLink[] {
+    return (this.db.prepare('SELECT * FROM chat_conversation_links WHERE conversation_id = ? ORDER BY created_at, rowid')
+      .all(conversationId) as Row[]).map(rowToConversationLink);
+  }
+
+  getPrimaryConversationLink(kind: ChatTaskAnchorKind, objectId: string): ChatConversationLink | undefined {
+    const row = this.db.prepare(`SELECT * FROM chat_conversation_links
+      WHERE kind = ? AND object_id = ? AND role = 'primary'`).get(kind, objectId) as Row | undefined;
+    return row ? rowToConversationLink(row) : undefined;
   }
 
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined {
@@ -916,6 +948,7 @@ export class SqliteChatStore implements ChatStore {
       this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM chat_turns WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM chat_session_generations WHERE conversation_id = ?').run(id);
+      this.db.prepare('DELETE FROM chat_conversation_links WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
       this.db.exec('COMMIT');
     } catch (error) {

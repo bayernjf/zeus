@@ -103,6 +103,24 @@ export interface ConversationSummary extends Conversation {
   activeTurn: boolean;
 }
 
+export type ChatTaskAnchorKind = 'board_card' | 'org_task';
+
+export interface ChatTaskAnchor {
+  kind: ChatTaskAnchorKind;
+  objectId: string;
+  title: string;
+  status: string;
+  organizationId: string;
+}
+
+export interface ChatConversationLink {
+  conversationId: string;
+  kind: ChatTaskAnchorKind | 'meeting' | 'decision';
+  objectId: string;
+  role: 'primary' | 'context';
+  createdAt: string;
+}
+
 /** One-line, whitespace-normalized preview; never exposes the full message body. */
 export function conversationMessagePreview(content: string, maxChars = 140): string {
   const normalized = String(content || '').replace(/\s+/g, ' ').trim();
@@ -376,6 +394,9 @@ export interface ChatStore {
   listConversationSummaries(filter?: { employeeId?: string | undefined }): ConversationSummary[];
   getConversation(id: string): Conversation | undefined;
   createConversation(input: CreateConversationInput): Conversation;
+  addConversationLink(input: Omit<ChatConversationLink, 'createdAt'>): ChatConversationLink;
+  listConversationLinks(conversationId: string): ChatConversationLink[];
+  getPrimaryConversationLink(kind: ChatTaskAnchorKind, objectId: string): ChatConversationLink | undefined;
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined;
   listMessages(conversationId: string): ChatMessage[];
   listMessagesPage(conversationId: string, options: { before?: string | undefined; limit: number }): ChatMessagePage | null;
@@ -488,6 +509,7 @@ export class MemoryChatStore implements ChatStore {
   private readonly attempts = new Map<string, ChatTurnAttempt>();
   private readonly events = new Map<string, ChatEvent>();
   private readonly generations = new Map<string, ChatSessionGeneration>();
+  private readonly links = new Map<string, ChatConversationLink>();
   private readonly keepEvents: number;
   private readonly keepMessages: number;
   private readonly onTrim: ((trim: ChatTrimEvent) => void) | undefined;
@@ -558,6 +580,23 @@ export class MemoryChatStore implements ChatStore {
     this.messages.set(conversation.id, []);
     this.messageSeqByConversation.set(conversation.id, 0);
     return conversation;
+  }
+
+  addConversationLink(input: Omit<ChatConversationLink, 'createdAt'>): ChatConversationLink {
+    if (input.role === 'primary' && this.getPrimaryConversationLink(input.kind as ChatTaskAnchorKind, input.objectId)) {
+      throw new Error(`a primary task group already exists for ${input.kind}:${input.objectId}`);
+    }
+    const link: ChatConversationLink = { ...input, createdAt: this.now().toISOString() };
+    this.links.set(this.linkKey(link), link);
+    return link;
+  }
+
+  listConversationLinks(conversationId: string): ChatConversationLink[] {
+    return [...this.links.values()].filter(link => link.conversationId === conversationId);
+  }
+
+  getPrimaryConversationLink(kind: ChatTaskAnchorKind, objectId: string): ChatConversationLink | undefined {
+    return [...this.links.values()].find(link => link.role === 'primary' && link.kind === kind && link.objectId === objectId);
   }
 
   updateConversation(id: string, patch: UpdateConversationPatch): Conversation | undefined {
@@ -933,7 +972,14 @@ export class MemoryChatStore implements ChatStore {
     for (const [generationId, generation] of this.generations) {
       if (generation.conversationId === id) this.generations.delete(generationId);
     }
+    for (const [key, link] of this.links) {
+      if (link.conversationId === id) this.links.delete(key);
+    }
     return true;
+  }
+
+  private linkKey(link: ChatConversationLink): string {
+    return `${link.conversationId}:${link.kind}:${link.objectId}:${link.role}`;
   }
 
   /** Keep the newest `keepMessages` rows of one conversation; oldest are dropped. */
