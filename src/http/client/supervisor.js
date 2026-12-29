@@ -260,6 +260,52 @@
       "chat.anchor.board_card": "看板卡片",
       "chat.anchor.org_task": "组织任务",
       "chat.noAnchor": "未找到任务锚点",
+      "chat.upgrades": "升级",
+      "chat.upgradeTitle": "结构化升级与结果",
+      "chat.upgradeSources": "选择来源消息",
+      "chat.upgradeNoMessages": "当前没有可选消息，请先发送群消息。",
+      "chat.upgradeKind": "升级类型",
+      "chat.upgrade.kind.meeting": "会议",
+      "chat.upgrade.kind.decision": "决策",
+      "chat.upgrade.kind.execution": "执行任务",
+      "chat.upgrade.rationale": "理由",
+      "chat.upgrade.rationalePh": "为什么要升级这些消息",
+      "chat.upgrade.chosen": "采纳方案（每行一项）",
+      "chat.upgrade.rejected": "否决方案（每行一项）",
+      "chat.upgrade.goal": "目标",
+      "chat.upgrade.constraints": "约束",
+      "chat.upgrade.acceptance": "验收标准",
+      "chat.upgrade.assignee": "负责人",
+      "chat.upgrade.assigneePick": "选择负责人",
+      "chat.upgrade.title": "任务标题（可选）",
+      "chat.upgrade.submit": "发起升级",
+      "chat.upgrade.confirm": "确认创建任务",
+      "chat.upgrade.retry": "重试确认",
+      "chat.upgrade.cancel": "取消请求",
+      "chat.upgrade.created": "升级已创建",
+      "chat.upgrade.confirmed": "组织任务已创建（待派发）",
+      "chat.upgrade.cancelled": "升级请求已取消",
+      "chat.upgrade.failed": "操作失败：{msg}",
+      "chat.upgrade.needSources": "请至少选择一条来源消息",
+      "chat.upgrade.needRationale": "请填写升级理由",
+      "chat.upgrade.needDecision": "请填写采纳与否决方案",
+      "chat.upgrade.needExecution": "请填写目标、约束、验收标准与负责人",
+      "chat.upgrade.empty": "还没有升级记录",
+      "chat.upgrade.results": "结果回链",
+      "chat.upgrade.sourceCount": "{n} 条来源消息",
+      "chat.upgrade.target": "结果对象",
+      "chat.upgrade.error": "错误码：{code}",
+      "chat.upgrade.confirmHint": "确认后只创建待派发组织任务，不会自动执行。",
+      "chat.upgrade.ownerOnly": "只有任务群 Owner 可以发起或确认升级；其他成员只读。",
+      "chat.upgrade.jumpSource": "定位来源消息",
+      "chat.upgrade.status.requested": "待确认",
+      "chat.upgrade.status.completed": "已完成",
+      "chat.upgrade.status.failed": "失败",
+      "chat.upgrade.status.cancelled": "已取消",
+      "chat.upgrade.link.meeting": "会议",
+      "chat.upgrade.link.decision": "决策",
+      "chat.upgrade.link.org_task": "组织任务",
+      "chat.upgrade.link.board_card": "看板卡片",
       "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "成员",
@@ -1512,6 +1558,52 @@
       "chat.anchor.board_card": "Board card",
       "chat.anchor.org_task": "Org task",
       "chat.noAnchor": "Task anchor not found",
+      "chat.upgrades": "Upgrades",
+      "chat.upgradeTitle": "Structured upgrades and results",
+      "chat.upgradeSources": "Select source messages",
+      "chat.upgradeNoMessages": "No messages available; send a group message first.",
+      "chat.upgradeKind": "Upgrade type",
+      "chat.upgrade.kind.meeting": "Meeting",
+      "chat.upgrade.kind.decision": "Decision",
+      "chat.upgrade.kind.execution": "Execution task",
+      "chat.upgrade.rationale": "Rationale",
+      "chat.upgrade.rationalePh": "Why upgrade these messages",
+      "chat.upgrade.chosen": "Chosen options (one per line)",
+      "chat.upgrade.rejected": "Rejected options (one per line)",
+      "chat.upgrade.goal": "Goal",
+      "chat.upgrade.constraints": "Constraints",
+      "chat.upgrade.acceptance": "Acceptance criteria",
+      "chat.upgrade.assignee": "Assignee",
+      "chat.upgrade.assigneePick": "Choose assignee",
+      "chat.upgrade.title": "Task title (optional)",
+      "chat.upgrade.submit": "Create upgrade",
+      "chat.upgrade.confirm": "Confirm task",
+      "chat.upgrade.retry": "Retry confirmation",
+      "chat.upgrade.cancel": "Cancel request",
+      "chat.upgrade.created": "Upgrade created",
+      "chat.upgrade.confirmed": "Org task created (pending dispatch)",
+      "chat.upgrade.cancelled": "Upgrade request cancelled",
+      "chat.upgrade.failed": "Action failed: {msg}",
+      "chat.upgrade.needSources": "Select at least one source message",
+      "chat.upgrade.needRationale": "Enter a rationale",
+      "chat.upgrade.needDecision": "Enter chosen and rejected options",
+      "chat.upgrade.needExecution": "Enter goal, constraints, acceptance criteria and assignee",
+      "chat.upgrade.empty": "No upgrades yet",
+      "chat.upgrade.results": "Result backlinks",
+      "chat.upgrade.sourceCount": "{n} source messages",
+      "chat.upgrade.target": "Target object",
+      "chat.upgrade.error": "Error code: {code}",
+      "chat.upgrade.confirmHint": "Confirmation only creates a pending Org Task; it is not dispatched automatically.",
+      "chat.upgrade.ownerOnly": "Only a task-group owner can create or confirm upgrades; other members are read-only.",
+      "chat.upgrade.jumpSource": "Jump to source message",
+      "chat.upgrade.status.requested": "Requested",
+      "chat.upgrade.status.completed": "Completed",
+      "chat.upgrade.status.failed": "Failed",
+      "chat.upgrade.status.cancelled": "Cancelled",
+      "chat.upgrade.link.meeting": "Meeting",
+      "chat.upgrade.link.decision": "Decision",
+      "chat.upgrade.link.org_task": "Org task",
+      "chat.upgrade.link.board_card": "Board card",
       "chat.groupParticipantsSummary": "{n} participants · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "Member",
@@ -8803,6 +8895,7 @@ async function openChatEmployee(employeeId) {
     state.chatConversation = {
       ...(state.chatConversation || {}),
       ...((data && data.conversation) || {}),
+      ...(data && Array.isArray(data.upgrades) ? { upgrades: data.upgrades } : {}),
     };
     if (chatIsTaskGroup(state.chatConversation)) {
       setChatTaskGroupTurns(id, Array.isArray(data && data.activeTurns) ? data.activeTurns : []);
@@ -9978,7 +10071,132 @@ async function retryChatTurn(turnId) {
     renderChatThread();
   }
 
+  /** CHAT-UP-05: render structured upgrade create form, records and result backlinks. @param {any} conv @param {any} opts */
+  function renderChatUpgradeSection(conv, opts) {
+    const options = opts || {};
+    const isOwner = !!options.isOwner;
+    const allMessages = Array.isArray(options.messages) ? options.messages : [];
+    const messages = allMessages
+      .filter(/** @param {any} [m] */ m => m && m.id && m.role !== 'system' && m.senderKind !== 'system')
+      .slice(-20);
+    const members = Array.isArray(options.members) ? options.members : [];
+    const memberInfos = members.map(chatMemberInfo)
+      .filter(/** @param {any} [info] */ info => info && info.id && info.state === 'active');
+    const upgrades = Array.isArray(conv && conv.upgrades) ? conv.upgrades : [];
+    const links = Array.isArray(conv && conv.links) ? conv.links : [];
+    const seqById = new Map();
+    for (const m of allMessages) {
+      if (m && m.id) seqById.set(String(m.id), m.seq);
+    }
+    /** @param {any} m */
+    const senderOf = (m) => {
+      if (typeof chatMessageSenderName === 'function') return chatMessageSenderName(m);
+      return m.senderDisplayName || m.senderEmployeeId || m.senderPrincipalId || '';
+    };
+    /** @param {string} selected */
+    const assigneeSelect = (selected) => {
+      const selectedId = String(selected || '');
+      const optionsHtml = [`<option value="">${esc(t('chat.upgrade.assigneePick'))}</option>`].concat(
+        memberInfos.map(/** @param {any} [info] */ info =>
+          `<option value="${esc(info.id)}"${info.id === selectedId ? ' selected' : ''}>${esc(info.name)}${info.staffId && info.staffId !== info.id ? ' (' + esc(info.staffId) + ')' : ''}</option>`),
+      );
+      if (selectedId && !memberInfos.some(/** @param {any} [info] */ info => info.id === selectedId)) {
+        optionsHtml.push(`<option value="${esc(selectedId)}" selected>${esc(selectedId)}</option>`);
+      }
+      return '<select data-upgrade-field="assigneeEmployeeId" aria-label="' + esc(t('chat.upgrade.assignee')) + '">'
+        + optionsHtml.join('') + '</select>';
+    };
+    /** @param {any} ids */
+    const sourceButtons = (ids) => (Array.isArray(ids) ? ids : []).map(/** @param {any} [id] @param {number} [index] */ (id, index) => {
+      const seq = seqById.get(String(id));
+      const label = seq !== undefined ? '#' + String(seq) : '#' + String((index || 0) + 1);
+      return `<button type="button" class="btn small chat-upgrade-source-jump" data-upgrade-source-id="${esc(id)}" title="${esc(t('chat.upgrade.jumpSource'))}" aria-label="${esc(t('chat.upgrade.jumpSource'))}">${esc(label)}</button>`;
+    }).join('');
+    let html = '<section class="chat-group-section chat-upgrade-section" data-group-section="upgrades">'
+      + `<h4>${esc(t('chat.upgradeTitle'))}</h4>`;
+    if (!isOwner) {
+      html += `<div class="chat-upgrade-readonly">${esc(t('chat.upgrade.ownerOnly'))}</div>`;
+    } else {
+      html += '<div class="chat-upgrade-create" data-upgrade-create>'
+        + `<div class="chat-upgrade-field"><b>${esc(t('chat.upgradeSources'))}</b></div>`;
+      if (messages.length) {
+        html += '<div class="chat-upgrade-sources">' + messages.map(/** @param {any} [m] */ m => {
+          const content = String(m.content || '').replace(/\s+/g, ' ').trim().slice(0, 96);
+          const sender = senderOf(m);
+          return `<label class="chat-upgrade-source-option"><input type="checkbox" data-upgrade-source value="${esc(m.id)}">`
+            + `<span><b>#${esc(m.seq || '')} ${esc(sender)}</b> ${esc(content)}</span></label>`;
+        }).join('') + '</div>';
+      } else {
+        html += `<div class="chat-group-field">${esc(t('chat.upgradeNoMessages'))}</div>`;
+      }
+      html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgradeKind'))}</b><select data-upgrade-kind>`
+        + ['meeting', 'decision', 'execution'].map(/** @param {string} [kind] */ kind =>
+          `<option value="${kind}">${esc(t('chat.upgrade.kind.' + kind))}</option>`).join('')
+        + '</select></label>'
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.rationale'))}</b><textarea data-upgrade-rationale rows="2" placeholder="${esc(t('chat.upgrade.rationalePh'))}" aria-label="${esc(t('chat.upgrade.rationale'))}"></textarea></label>`
+        + '<div class="chat-upgrade-panel" data-upgrade-panel="decision" hidden>'
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.chosen'))}</b><textarea data-upgrade-field="chosen" rows="2" aria-label="${esc(t('chat.upgrade.chosen'))}"></textarea></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.rejected'))}</b><textarea data-upgrade-field="rejected" rows="2" aria-label="${esc(t('chat.upgrade.rejected'))}"></textarea></label>`
+        + '</div>'
+        + '<div class="chat-upgrade-panel" data-upgrade-panel="execution" hidden>'
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.goal'))}</b><input type="text" data-upgrade-field="goal" aria-label="${esc(t('chat.upgrade.goal'))}"></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.constraints'))}</b><input type="text" data-upgrade-field="constraints" aria-label="${esc(t('chat.upgrade.constraints'))}"></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><input type="text" data-upgrade-field="acceptance" aria-label="${esc(t('chat.upgrade.acceptance'))}"></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.assignee'))}</b>${assigneeSelect('')}</label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
+        + `<div class="chat-group-field">${esc(t('chat.upgrade.confirmHint'))}</div>`
+        + '</div>'
+        + `<button type="button" class="btn primary" data-upgrade-submit>${esc(t('chat.upgrade.submit'))}</button>`
+        + '</div>';
+    }
+    html += '<div class="chat-upgrade-list">';
+    if (!upgrades.length) html += `<div class="chat-group-field">${esc(t('chat.upgrade.empty'))}</div>`;
+    for (const up of upgrades) {
+      const kind = String(up.kind || 'meeting');
+      const status = String(up.status || 'requested');
+      const sourceIds = Array.isArray(up.messageIds) ? up.messageIds : [];
+      const target = up.targetObjectId || '';
+      const execution = up.execution && typeof up.execution === 'object' ? up.execution : {};
+      html += `<div class="chat-upgrade-card" data-upgrade-card="${esc(up.id)}" data-upgrade-kind="${esc(kind)}" data-upgrade-status="${esc(status)}">`
+        + '<div class="chat-upgrade-card-head">'
+        + `<span class="chat-upgrade-badge">${esc(tl('chat.upgrade.kind.' + kind, kind))}</span>`
+        + `<span class="chat-upgrade-badge status-${esc(status)}">${esc(tl('chat.upgrade.status.' + status, status))}</span>`
+        + (up.errorCode ? `<span class="chat-upgrade-badge bad">${esc(t('chat.upgrade.error', { code: up.errorCode }))}</span>` : '')
+        + '</div>'
+        + `<div class="chat-group-field">${esc(up.rationale || '')}</div>`
+        + (target ? `<div class="chat-upgrade-meta">${esc(t('chat.upgrade.target'))}: <code>${esc(target)}</code></div>` : '')
+        + `<div class="chat-upgrade-meta">${esc(t('chat.upgrade.sourceCount', { n: sourceIds.length }))}</div>`
+        + (sourceIds.length ? `<div class="chat-upgrade-sources-jump">${sourceButtons(sourceIds)}</div>` : '');
+      if (isOwner && kind === 'execution' && (status === 'requested' || status === 'failed')) {
+        html += '<div class="chat-upgrade-confirm-form" data-upgrade-confirm-form>'
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.goal'))}</b><input type="text" data-upgrade-field="goal" value="${esc(execution.goal || '')}" aria-label="${esc(t('chat.upgrade.goal'))}"></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.constraints'))}</b><input type="text" data-upgrade-field="constraints" value="${esc(execution.constraints || '')}" aria-label="${esc(t('chat.upgrade.constraints'))}"></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><input type="text" data-upgrade-field="acceptance" value="${esc(execution.acceptance || '')}" aria-label="${esc(t('chat.upgrade.acceptance'))}"></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.assignee'))}</b>${assigneeSelect(execution.assigneeEmployeeId || '')}</label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" value="${esc(execution.title || '')}" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
+          + '<div class="chat-upgrade-actions">'
+          + `<button type="button" class="btn primary" data-upgrade-confirm="${esc(up.id)}">${esc(status === 'failed' ? t('chat.upgrade.retry') : t('chat.upgrade.confirm'))}</button>`
+          + (status === 'requested' ? `<button type="button" class="btn" data-upgrade-cancel="${esc(up.id)}">${esc(t('chat.upgrade.cancel'))}</button>` : '')
+          + '</div>'
+          + `<div class="chat-group-field">${esc(t('chat.upgrade.confirmHint'))}</div></div>`;
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+    if (links.length) {
+      html += `<div class="chat-upgrade-links"><h4>${esc(t('chat.upgrade.results'))}</h4>`
+        + links.map(/** @param {any} [link] */ link => `<div class="chat-upgrade-link" data-upgrade-link-kind="${esc(link.kind || '')}" data-upgrade-link-id="${esc(link.objectId || '')}" data-upgrade-link-role="${esc(link.role || '')}">`
+          + `<span class="chat-upgrade-badge">${esc(tl('chat.upgrade.link.' + String(link.kind || ''), String(link.kind || '')))}</span>`
+          + `<code>${esc(link.objectId || '')}</code>`
+          + `<span class="chat-group-field">${esc(link.role || '')}</span></div>`).join('')
+        + '</div>';
+    }
+    html += '</section>';
+    return html;
+  }
+
   async function openChatGroupDialog() {
+    const focusUpgrades = arguments.length > 0 && !!arguments[0];
     const conversationId = state.chatConversationId;
     if (!conversationId || !chatIsTaskGroup(state.chatConversation)) return;
     closeChatGroupDialogs();
@@ -10075,6 +10293,7 @@ async function retryChatTurn(turnId) {
         }
       }
       html += '<div class="chat-group-error" role="alert" data-group-error></div></section>';
+      html += renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers });
       body.innerHTML = html;
       const addSel = body.querySelector('[data-group-add-employee]');
       const addPolicy = body.querySelector('[data-group-add-policy]');
@@ -10097,6 +10316,133 @@ async function retryChatTurn(turnId) {
       if (target.closest('[data-group-close]')) { close(); return; }
       const errorEl = mask.querySelector('[data-group-error]');
       const setError = /** @param {string} message */ (message) => { if (errorEl) errorEl.textContent = message || ''; };
+      const sourceJump = target.closest('[data-upgrade-source-id]');
+      if (sourceJump) {
+        const messageId = sourceJump.getAttribute('data-upgrade-source-id');
+        if (messageId) { close(); void jumpToChatMessage(messageId); }
+        return;
+      }
+      /** @param {any} root @param {string} name */
+      const upgradeFieldValue = (root, name) => {
+        const el = root && root.querySelector ? root.querySelector(`[data-upgrade-field="${name}"]`) : null;
+        return el ? String(el.value || '').trim() : '';
+      };
+      const upgradeSubmit = target.closest('[data-upgrade-submit]');
+      if (upgradeSubmit) {
+        const createEl = mask.querySelector('[data-upgrade-create]');
+        const kindEl = createEl ? createEl.querySelector('[data-upgrade-kind]') : null;
+        const rationaleEl = createEl ? createEl.querySelector('[data-upgrade-rationale]') : null;
+        const kind = kindEl ? String(kindEl.value || 'meeting') : 'meeting';
+        const rationale = rationaleEl ? String(rationaleEl.value || '').trim() : '';
+        const sources = createEl ? Array.from(createEl.querySelectorAll('[data-upgrade-source]:checked')).map(/** @param {any} [cb] */ cb => String(cb.value)) : [];
+        if (!sources.length) {
+          const message = t('chat.upgrade.needSources');
+          toast(message, 'bad'); setError(message); return;
+        }
+        if (!rationale) {
+          const message = t('chat.upgrade.needRationale');
+          toast(message, 'bad'); setError(message); return;
+        }
+        /** @type {Record<string, any>} */
+        const payload = {
+          kind, messageIds: sources, rationale,
+          idempotencyKey: (window.crypto && typeof window.crypto.randomUUID === 'function')
+            ? window.crypto.randomUUID()
+            : 'upgrade-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10),
+        };
+        if (kind === 'decision') {
+          const chosen = upgradeFieldValue(createEl, 'chosen').split(/\r?\n/).map(/** @param {string} v */ v => v.trim()).filter(Boolean);
+          const rejected = upgradeFieldValue(createEl, 'rejected').split(/\r?\n/).map(/** @param {string} v */ v => v.trim()).filter(Boolean);
+          if (!chosen.length || !rejected.length) {
+            const message = t('chat.upgrade.needDecision');
+            toast(message, 'bad'); setError(message); return;
+          }
+          payload.chosen = chosen;
+          payload.rejected = rejected;
+        }
+        let executionForm = null;
+        if (kind === 'execution') {
+          /** @type {Record<string, any>} */
+          const form = {
+            goal: upgradeFieldValue(createEl, 'goal'),
+            constraints: upgradeFieldValue(createEl, 'constraints'),
+            acceptance: upgradeFieldValue(createEl, 'acceptance'),
+            assigneeEmployeeId: upgradeFieldValue(createEl, 'assigneeEmployeeId'),
+          };
+          const title = upgradeFieldValue(createEl, 'title');
+          if (title) form.title = title;
+          if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
+            const message = t('chat.upgrade.needExecution');
+            toast(message, 'bad'); setError(message); return;
+          }
+          executionForm = form;
+        }
+        upgradeSubmit.disabled = true;
+        try {
+          const created = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades`, payload);
+          if (executionForm && created && created.upgrade && created.upgrade.id) {
+            await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(created.upgrade.id)}/confirm`, executionForm);
+          }
+          await loadChatThread();
+          renderInfo();
+          toast(kind === 'execution' ? t('chat.upgrade.confirmed') : t('chat.upgrade.created'), 'ok');
+        } catch (/** @type {any} */ e) {
+          const message = t('chat.upgrade.failed', { msg: e && e.message ? e.message : String(e) });
+          toast(message, 'bad'); setError(message);
+          try { await loadChatThread(); renderInfo(); } catch { /* keep dialog usable */ }
+        } finally {
+          if (upgradeSubmit.isConnected) upgradeSubmit.disabled = false;
+        }
+        return;
+      }
+      const upgradeConfirm = target.closest('[data-upgrade-confirm]');
+      if (upgradeConfirm) {
+        const upgradeId = upgradeConfirm.getAttribute('data-upgrade-confirm');
+        const card = upgradeConfirm.closest('[data-upgrade-card]');
+        if (!upgradeId || !card) return;
+        /** @type {Record<string, any>} */
+        const form = {
+          goal: upgradeFieldValue(card, 'goal'),
+          constraints: upgradeFieldValue(card, 'constraints'),
+          acceptance: upgradeFieldValue(card, 'acceptance'),
+          assigneeEmployeeId: upgradeFieldValue(card, 'assigneeEmployeeId'),
+        };
+        const title = upgradeFieldValue(card, 'title');
+        if (title) form.title = title;
+        if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
+          const message = t('chat.upgrade.needExecution');
+          toast(message, 'bad'); setError(message); return;
+        }
+        upgradeConfirm.disabled = true;
+        try {
+          await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/confirm`, form);
+          await loadChatThread();
+          renderInfo();
+          toast(t('chat.upgrade.confirmed'), 'ok');
+        } catch (/** @type {any} */ e) {
+          const message = t('chat.upgrade.failed', { msg: e && e.message ? e.message : String(e) });
+          toast(message, 'bad'); setError(message);
+          try { await loadChatThread(); renderInfo(); } catch { /* keep dialog usable */ }
+        }
+        return;
+      }
+      const upgradeCancel = target.closest('[data-upgrade-cancel]');
+      if (upgradeCancel) {
+        const upgradeId = upgradeCancel.getAttribute('data-upgrade-cancel');
+        if (!upgradeId) return;
+        upgradeCancel.disabled = true;
+        try {
+          await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/cancel`, {});
+          await loadChatThread();
+          renderInfo();
+          toast(t('chat.upgrade.cancelled'), 'ok');
+        } catch (/** @type {any} */ e) {
+          upgradeCancel.disabled = false;
+          const message = t('chat.upgrade.failed', { msg: e && e.message ? e.message : String(e) });
+          toast(message, 'bad'); setError(message);
+        }
+        return;
+      }
       const removeBtn = target.closest('[data-group-remove]');
       if (removeBtn) {
         const employeeId = removeBtn.getAttribute('data-group-remove');
@@ -10190,7 +10536,15 @@ async function retryChatTurn(turnId) {
 
     mask.addEventListener('change', async (ev) => {
       const target = /** @type {any} */ (ev.target);
-      if (!target || !target.matches || !target.matches('[data-group-policy]')) return;
+      if (!target || !target.matches) return;
+      if (target.matches('[data-upgrade-kind]')) {
+        const kind = String(target.value || 'meeting');
+        mask.querySelectorAll('[data-upgrade-panel]').forEach(/** @param {any} [panel] */ panel => {
+          panel.hidden = panel.getAttribute('data-upgrade-panel') !== kind;
+        });
+        return;
+      }
+      if (!target.matches('[data-group-policy]')) return;
       const employeeId = target.getAttribute('data-group-policy');
       if (!employeeId) return;
       const policy = target.value;
@@ -10227,6 +10581,10 @@ async function retryChatTurn(turnId) {
       if (mask.isConnected) toast(t('chat.loadFail', { msg: e.message }), 'bad');
     }
     renderInfo();
+    if (focusUpgrades) {
+      const upgradesSection = mask.querySelector('[data-group-section="upgrades"]');
+      if (upgradesSection && upgradesSection.scrollIntoView) upgradesSection.scrollIntoView({ block: 'start' });
+    }
     if (closeBtn && closeBtn.focus) closeBtn.focus();
   }
 
@@ -10456,6 +10814,7 @@ async function retryChatTurn(turnId) {
   $('chatNew').addEventListener('click', newChatConversation);
   if ($('chatNewGroup')) $('chatNewGroup').addEventListener('click', function () { openChatTaskGroupDialog(); });
   if ($('chatGroupInfoToggle')) $('chatGroupInfoToggle').addEventListener('click', function () { openChatGroupDialog(); });
+  if ($('chatGroupUpgradeToggle')) $('chatGroupUpgradeToggle').addEventListener('click', function () { openChatGroupDialog(true); });
   if ($('chatMentionToggle')) $('chatMentionToggle').addEventListener('click', function (/** @type {any} */ ev) {
     ev.stopPropagation();
     toggleChatMentionMenu();
