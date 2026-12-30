@@ -2888,7 +2888,7 @@ function confirmDialog(opts) {
     const o = typeof opts === 'string' ? { body: opts } : (opts || {});
     return new Promise(resolve => {
       const mask = document.createElement('div');
-      mask.className = 'dlg-mask';
+      mask.className = 'dlg-mask confirm-mask';
       mask.innerHTML = '<div class="dlg" role="alertdialog" aria-modal="true">'
         + (o.title ? '<div class="dlg-title"></div>' : '')
         + '<div class="dlg-body"></div>'
@@ -2907,7 +2907,7 @@ function confirmDialog(opts) {
         if (act === 'yes') done(true);
         if (act === 'no') done(false);
       });
-      $('dlgRoot').appendChild(mask);
+      document.body.appendChild(mask);
       mask.querySelector('[data-act="yes"]').focus();
     });
   }
