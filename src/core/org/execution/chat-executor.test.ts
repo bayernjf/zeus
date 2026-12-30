@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createChatTurnExecutor } from '../chat-turn-exec.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Json, OrgTask } from '../types.js';
 import type { ExecutorContext, ExecutionProgress } from './index.js';
-import { ChatOrgTaskExecutor, buildChatOrgTaskPrompt, parseChatOrgTaskPayload } from './chat-executor.js';
+import { ChatOrgTaskExecutor, buildChatOrgTaskPrompt, collectWorkspaceChanges, parseChatOrgTaskPayload } from './chat-executor.js';
 
 const AT = '2026-12-30T04:00:00.000Z';
 
@@ -193,5 +195,97 @@ describe('ChatOrgTaskExecutor', () => {
     });
     await expect(missing.run(makeContext(task({ id: 'task-chat-missing', employeeId: 'emp-1', payload: chatPayload as unknown as Json })).ctx))
       .rejects.toMatchObject({ kind: 'business' });
+  });
+});
+
+
+describe('ChatOrgTaskExecutor workspace binding', () => {
+  function initRepoWithWorktree(): { repo: string; worktree: string } {
+    const root = mkdtempSync(join(tmpdir(), 'zeus-chat-ws-exec-'));
+    const repo = join(root, 'repo');
+    const worktree = join(root, 'wt');
+    mkdirSync(repo, { recursive: true });
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'pipe' });
+    git(repo, 'init', '-q');
+    writeFileSync(join(repo, 'README.md'), 'base\n');
+    git(repo, 'add', 'README.md');
+    git(repo, 'commit', '-qm', 'init');
+    git(repo, 'worktree', 'add', '--detach', worktree, 'HEAD');
+    return { repo, worktree };
+  }
+
+  it('runs the runtime inside the task worktree, instructs commit discipline, and returns real git change summary', async () => {
+    const { repo, worktree } = initRepoWithWorktree();
+    const runsRoot = join(repo, '..', 'scratch-root');
+    let seenCwd = '';
+    let seenPrompt = '';
+    const spawn = vi.fn(async (command: string[], opts: { cwd: string }) => {
+      seenCwd = opts.cwd;
+      seenPrompt = command.join(' ');
+      writeFileSync(join(opts.cwd, 'README.md'), 'base\nchat workspace edit\n');
+      execFileSync('git', ['-c', 'user.email=bot@t', '-c', 'user.name=bot', 'add', 'README.md'], { cwd: opts.cwd });
+      execFileSync('git', ['-c', 'user.email=bot@t', '-c', 'user.name=bot', 'commit', '-qm', 'docs: update readme'], { cwd: opts.cwd });
+      writeFileSync(join(opts.cwd, 'notes.txt'), 'untracked note\n');
+      return ok('已在 worktree 修改 README 并提交');
+    });
+    const executor = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: (id: string) => ({ id, buildCommand: (text: string) => [id, '-p', text] }),
+      runsRoot,
+      defaultRuntime: 'doubao',
+    });
+    const ctx = makeContext(task({
+      workspaceBaseRepo: repo,
+      workspacePath: worktree,
+      payload: chatPayload as unknown as Json,
+    })).ctx;
+    const completion = await executor.run(ctx);
+    expect(seenCwd).toBe(worktree);
+    expect(seenPrompt).toContain('不要执行 git push');
+    expect(seenPrompt).toContain('git commit');
+    expect(existsSync(join(runsRoot, `org-task-${ctx.task.id}`))).toBe(false);
+    const res = completion.result as Record<string, unknown>;
+    expect(res.workspace).toEqual({ path: worktree, baseRepo: repo });
+    expect(res.workspaceChanges).toMatchObject({
+      path: worktree, baseRepo: repo, aheadCount: 1, uncommitted: false, untracked: true,
+    });
+    expect((res.workspaceChanges as { files: string[] }).files).toEqual(expect.arrayContaining(['README.md', 'notes.txt']));
+    expect(readFileSync(join(worktree, 'README.md'), 'utf8')).toContain('chat workspace edit');
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('base\n');
+    expect(collectWorkspaceChanges(worktree, repo).aheadCount).toBe(1);
+  });
+
+  it('fails closed when a workspace-bound task lacks its worktree path instead of using scratch', async () => {
+    const { repo } = initRepoWithWorktree();
+    const spawn = vi.fn(async () => ok('should not run'));
+    const executor = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: (id: string) => ({ id, buildCommand: (text: string) => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-chat-org-')),
+      defaultRuntime: 'doubao',
+    });
+    await expect(executor.run(makeContext(task({
+      workspaceBaseRepo: repo,
+      payload: chatPayload as unknown as Json,
+    })).ctx)).rejects.toMatchObject({ kind: 'business' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('createChatTurnExecutor honors cwdOverride and rejects missing override directories', async () => {
+    const seen: string[] = [];
+    const runner = createChatTurnExecutor({
+      spawn: async (_cmd, opts) => { seen.push(opts.cwd); return ok('done'); },
+      resolveAdapter: (id: string) => ({ id, buildCommand: (text: string) => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-turn-cwd-')),
+      defaultRuntime: 'doubao',
+    });
+    const conv = { id: 'cv-cwd', employeeId: 'emp-1', runtimeId: 'doubao', title: 't', createdAt: AT, updatedAt: AT };
+    await expect(runner.run({
+      conversation: conv, skills: [], history: [], userText: 'hi', cwdOverride: '/nonexistent/ws-dir-xyz',
+    })).rejects.toThrow(/does not exist/);
+    expect(seen).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), 'zeus-turn-real-'));
+    await runner.run({ conversation: conv, skills: [], history: [], userText: 'hi', cwdOverride: dir });
+    expect(seen).toEqual([dir]);
   });
 });

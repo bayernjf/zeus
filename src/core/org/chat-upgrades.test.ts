@@ -356,6 +356,52 @@ describe('CHAT-UP-04 execution confirmation helpers', () => {
     });
   });
 
+  it('parses optional workspaceRepo with baseRepo alias and carries it into form comparison and payload', () => {
+    const base = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    const withRepo = parseChatExecutionConfirmation({ ...base, workspaceRepo: '  /repo/zeus  ' });
+    expect(withRepo).toEqual({ ok: true, value: { ...base, workspaceRepo: '/repo/zeus' } });
+    expect(parseChatExecutionConfirmation({ ...base, baseRepo: '/repo/nudge' })).toEqual({
+      ok: true, value: { ...base, workspaceRepo: '/repo/nudge' },
+    });
+    expect(parseChatExecutionConfirmation({ ...base, workspaceRepo: '   ' })).toEqual({
+      ok: true, value: base,
+    });
+    expect(parseChatExecutionConfirmation({ ...base, workspaceRepo: 42 })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...base, workspaceRepo: 'x'.repeat(501) })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({
+      ...base, workspaceRepo: '/repo/a', baseRepo: '/repo/b',
+    })).toMatchObject({ ok: false });
+    expect(sameChatExecutionForm(base, base)).toBe(true);
+    expect(sameChatExecutionForm(base, { ...base, workspaceRepo: '/repo/a' })).toBe(false);
+    expect(sameChatExecutionForm(
+      { ...base, workspaceRepo: '/repo/a' }, { ...base, workspaceRepo: '/repo/a' },
+    )).toBe(true);
+    expect(sameChatExecutionForm(
+      { ...base, workspaceRepo: '/repo/a' }, { ...base, workspaceRepo: '/repo/b' },
+    )).toBe(false);
+
+    const store = new MemoryChatStore(() => NOW);
+    const conversation = store.createConversation({
+      employeeId: '', kind: 'task_group', runtimeId: '', title: '改代码群', organizationId: 'org-1',
+    });
+    const upgrade = {
+      id: 'upg-ws', conversationId: conversation.id, kind: 'execution' as const,
+      actorPrincipalId: 'prn-owner', idempotencyKey: 'exec-ws', rationale: '需要改文档',
+      messageIds: [], sourceSnapshot: {
+        version: 1 as const, conversationId: conversation.id, capturedAt: NOW.toISOString(),
+        messages: [], messageIds: [],
+      },
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), status: 'requested' as const,
+    };
+    const payload = buildChatExecutionTaskPayload({
+      upgrade,
+      form: { ...base, workspaceRepo: '/repo/zeus' },
+      conversationTitle: '改代码群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    }) as Record<string, unknown>;
+    expect(payload.workspaceRepo).toBe('/repo/zeus');
+  });
+
   it('rejects missing, blank, non-string, conflicting and overlong confirmation fields', () => {
     const valid = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
     expect(parseChatExecutionConfirmation(null)).toMatchObject({ ok: false });

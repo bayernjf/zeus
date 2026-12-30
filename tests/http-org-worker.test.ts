@@ -6,7 +6,9 @@
  * → done loop end to end.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -42,7 +44,7 @@ interface Stack {
   worker: TaskWorker;
 }
 
-async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2'): Promise<Stack> {
+async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2', opts: { workspaces?: GitWorktreeManager } = {}): Promise<Stack> {
   const signer = new Ed25519MemorySigner('zeus-rsk-org-worker');
   const policyStore = new MemoryPolicyStore();
   policyStore.put(DEFAULT_POLICY_V1);
@@ -63,6 +65,7 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2'):
     },
     retryPolicy: { ...FAST },
     taskDeadlineMs: 60_000,
+    ...(opts.workspaces ? { workspaces: opts.workspaces } : {}),
   });
   const worker = new TaskWorker({ org, executor });
   worker.start();
@@ -274,4 +277,96 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
       await stack.app.close();
     }
   });
+});
+
+
+describe('org task review HTTP routes (workspace accept / reject)', () => {
+  it('merges a committed chat worktree run via review/accept and releases on review/reject with conflict guardrails', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'zeus-org-review-repo-'));
+    const wsRoot = mkdtempSync(join(tmpdir(), 'zeus-org-review-root-'));
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'pipe' });
+    git(repo, 'init', '-q');
+    writeFileSync(join(repo, 'README.md'), 'base\n');
+    git(repo, 'add', 'README.md');
+    git(repo, 'commit', '-qm', 'init');
+    const workspaces = new GitWorktreeManager({ root: wsRoot, allowedRepos: [repo] });
+
+    let commitInRun = true;
+    let runSeq = 0;
+    const spawn = vi.fn((_cmd: string[], opts: { cwd: string }) => {
+      runSeq += 1;
+      writeFileSync(join(opts.cwd, 'README.md'), `base\nreview edit ${runSeq}\n`);
+      if (commitInRun) {
+        git(opts.cwd, 'add', 'README.md');
+        git(opts.cwd, 'commit', '-qm', 'docs: review edit');
+      }
+      return Promise.resolve({ exitCode: 0, output: '完成修改', timedOut: false, startedAt: '', completedAt: '', });
+    });
+    const chat = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: id => ({ id, buildCommand: text => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-chat-org-review-runs-')),
+      defaultRuntime: 'codex',
+      employeeProfile: id => Promise.resolve({ staffId: id, runtimeId: 'codex' }),
+    });
+    const executor = new RoutingOrgTaskExecutor({ chat });
+    const stack = await startStack(executor, 'D0', { workspaces });
+    try {
+      const makeBody = {
+        organizationId: stack.orgId, employeeId: stack.employeeId, title: 'chat-ws-pending',
+        workspace: { baseRepo: repo }, reviewRequired: true,
+        payload: {
+          source: 'chat_task_group', goal: '修改 README', constraints: '只改 README',
+          acceptance: 'README 已更新并提交',
+        },
+      };
+      // 1) Anonymous review accept -> 401; non-review task accept -> 409.
+      const pendingTask = await api(stack.port, '/api/v1/org/tasks', { method: 'POST', body: makeBody });
+      const pendingId = (pendingTask.body as OrgTask).id;
+      const anon = await fetch(`http://127.0.0.1:${stack.port}/api/v1/org/tasks/${pendingId}/review/accept`, { method: 'POST' });
+      expect(anon.status).toBe(401);
+      const earlyAccept = await api(stack.port, `/api/v1/org/tasks/${pendingId}/review/accept`, { method: 'POST' });
+      expect(earlyAccept.status).toBe(409);
+
+      // 2) Run a chat task to review, then accept: merges to base and settles done.
+      const created = await api(stack.port, '/api/v1/org/tasks', { method: 'POST', body: { ...makeBody, title: 'chat-ws-1' } });
+      const id = (created.body as OrgTask).id;
+      await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      const reviewing = await pollTask(stack.port, id, (t) => t.status === 'review');
+      expect(reviewing.result).toMatchObject({ workspaceChanges: { aheadCount: 1, uncommitted: false } });
+      const wtPath = reviewing.workspacePath!;
+      expect(existsSync(wtPath)).toBe(true);
+      const accepted = await api(stack.port, `/api/v1/org/tasks/${id}/review/accept`, { method: 'POST' });
+      expect(accepted.status).toBe(200);
+      expect((accepted.body as { task: OrgTask }).task.status).toBe('done');
+      expect(readFileSync(join(repo, 'README.md'), 'utf8')).toContain('review edit');
+      expect(existsSync(wtPath)).toBe(false);
+
+      // 3) Dirty worktree blocks accept with 409 details.workspaceMerge; reject releases back to pending.
+      commitInRun = false;
+      const dirtyCreated = await api(stack.port, '/api/v1/org/tasks', { method: 'POST', body: { ...makeBody, title: 'chat-ws-2' } });
+      const dirtyId = (dirtyCreated.body as OrgTask).id;
+      await api(stack.port, `/api/v1/org/tasks/${dirtyId}/dispatch`, { method: 'POST' });
+      const dirtyReview = await pollTask(stack.port, dirtyId, (t) => t.status === 'review');
+      const dirtyPath = dirtyReview.workspacePath!;
+      const blocked = await api(stack.port, `/api/v1/org/tasks/${dirtyId}/review/accept`, { method: 'POST' });
+      expect(blocked.status).toBe(409);
+      expect((blocked.body as { code: string }).code).toBe('TASK_CONFLICT');
+      expect((blocked.body as { details?: { workspaceMerge?: { status?: string } } }).details?.workspaceMerge?.status).toBe('dirty');
+      const rejected = await api(stack.port, `/api/v1/org/tasks/${dirtyId}/review/reject`, {
+        method: 'POST', body: { note: '重新提交改动' },
+      });
+      expect(rejected.status).toBe(200);
+      expect((rejected.body as { task: OrgTask }).task.status).toBe('pending');
+      expect(existsSync(dirtyPath)).toBe(false);
+
+      // Clean up the pending row created at step 1 so no dangling worker work remains.
+      await api(stack.port, `/api/v1/org/tasks/${pendingId}/cancel`, { method: 'POST' });
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+      for (const dir of [repo, wsRoot]) rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
 });
