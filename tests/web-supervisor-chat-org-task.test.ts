@@ -86,6 +86,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(failed).toContain('chat.orgTask.error:{}: org task payload does not declare &lt;b&gt;a supported arm&lt;/b&gt;');
     expect(failed).not.toContain('<b>a supported arm</b>');
     expect(failed).not.toContain('data-org-task-dispatch=');
+    expect(failed).toContain('data-org-task-retry="task-1"');
+    expect(failed).toContain('chat.orgTask.retry');
 
     const empty = sandbox.renderChatOrgTaskDetail(null, 'task-1');
     expect(empty).toContain('chat.orgTask.loading');
@@ -108,9 +110,12 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(loadFailed).toContain('chat.orgTask.loadFailed:{"msg":"404 gone"}');
 
     expect(HTML).toContain("api('GET', '/api/v1/org/tasks/' + encodeURIComponent(taskId))");
-    expect(HTML).toContain("api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', {})");
+    expect(HTML).toContain("api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', payload)");
+    expect(HTML).toContain("const payload = retry ? { retry: true } : {};");
     expect(HTML).toContain('renderChatOrgTaskDetail(task, taskId)');
     expect(HTML).toContain("target.closest('[data-org-task-dispatch]')");
+    expect(HTML).toContain("target.closest('[data-org-task-retry]')");
+    expect(HTML).toContain("chat.orgTask.retried");
     expect(HTML).toContain("target.closest('[data-org-task-refresh]')");
     expect(HTML).toContain('scheduleChatOrgTaskPoll(task)');
     expect(HTML).toContain('}, 1500);');
@@ -131,7 +136,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     const zh = sandbox.RES!['zh-CN']!;
     const en = sandbox.RES!.en!;
     const keys = [
-      'chat.orgTask.loading', 'chat.orgTask.refresh', 'chat.orgTask.dispatch', 'chat.orgTask.assignee',
+      'chat.orgTask.loading', 'chat.orgTask.refresh', 'chat.orgTask.dispatch', 'chat.orgTask.retry',
+      'chat.orgTask.retried', 'chat.orgTask.assignee',
       'chat.orgTask.updated', 'chat.orgTask.progress', 'chat.orgTask.result', 'chat.orgTask.error',
       'chat.orgTask.runningHint', 'chat.orgTask.dispatched', 'chat.orgTask.failed', 'chat.orgTask.loadFailed',
       'chat.orgTask.executorUnconfigured', 'chat.orgTask.status.pending', 'chat.orgTask.status.dispatched',

@@ -193,6 +193,48 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
     }
   });
 
+  it('reopens a failed task only when dispatch asks retry=true, then runs it again', async () => {
+    let runs = 0;
+    let fail = true;
+    const executor: OrgTaskExecutor = {
+      run: () => {
+        runs += 1;
+        if (fail) {
+          return Promise.reject(new Error('boom'));
+        }
+        return Promise.resolve({ outcome: 'complete', result: { attempt: runs } });
+      },
+    };
+    const stack = await startStack(executor, 'D0');
+    try {
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST', body: { organizationId: stack.orgId, title: '可重试任务', payload: {}, employeeId: stack.employeeId },
+      });
+      const id = (created.body as OrgTask).id;
+      await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      // Empty error message is not retryable, so wait for the bounded retry policy to settle failed.
+      const failed = await pollTask(stack.port, id, (t) => t.status === 'failed');
+      expect(failed.status).toBe('failed');
+      const runsAfterFailure = runs;
+
+      const plain = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      expect(plain.status).toBe(202);
+      expect((plain.body as { task: OrgTask }).task.status).toBe('failed');
+      expect(runs).toBe(runsAfterFailure);
+      fail = false;
+
+      const retried = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, {
+        method: 'POST', body: { retry: true },
+      });
+      expect(retried.status).toBe(202);
+      const done = await pollTask(stack.port, id, (t) => t.status === 'done');
+      expect(done.result).toEqual({ attempt: runsAfterFailure + 1 });
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+    }
+  });
+
   it('pauses at a D2 checkpoint, then resumes after approval to done', async () => {
     const executor: OrgTaskExecutor = {
       run: async (ctx) => {
