@@ -17,8 +17,10 @@ PR #326 合入 main 后，真实 8787 手机端（390×844）对任务群「M3 �
 ## 4. 验证
 
 - 全量 `npm test`：**394 文件 / 4329 项通过**；`npm run typecheck`、`npm run lint`（0 error / 1424 warning 基线）、`npm run build` 通过。
-- 真实 8787 复验待合入并发布后执行：使用已创建的 pending `task-mya7vvfx-07xrs` 完成「取消任务 → 确认 → cancelled」手机端闭环。
+- 真实 8787 手机 390×844 复验通过：打开任务群「M3 任务群真实使用验收」回链 pending `task-mya7vvfx-07xrs`，点击「取消任务」→ 确认框 `.dlg-mask.confirm-mask` 计算 `z-index: 90`、按钮中心命中 `BUTTON.btn danger` → 点击「确定」→ 宿主 `data-org-task-status="cancelled"`、取消按钮消失、确认框关闭；无横向溢出、0 pageerror。
 
 ## 5. 发布回填
 
-待 PR 合入 main 后补录 merge SHA、CI、备份与真实 8787 复验结果。
+- PR [#327](https://github.com/bayernjf/zeus/pull/327) 已合入 main（merge `cd74cc39`，PR CI 18/18、main CI run `52769627276` 9/9）。
+- 备份 `zeus-pre-pr327-merge-20261230-233650.sqlite/.env`（0600，integrity `ok`，备份时 10 会话 / 51 消息 / 5 升级 / 6 links / 67 org_tasks）；Node v22.23.4 重建 dist 后重启 8787 PID `34451 → 47845`；`/healthz` `/` `/supervisor` `/board` `/scheduled` 全 200，served HTML 含 `confirm-mask` 规则与 `data-org-task-cancel`。
+- 真实手机复验结果见 §4；真实库 10 会话 / 51 消息 / 5 升级 / 6 links / 67 org_tasks（`cancelled` 1），`.env` 未改。
