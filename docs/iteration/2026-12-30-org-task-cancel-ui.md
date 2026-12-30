@@ -22,3 +22,9 @@
 
 - 取消操作需要确认对话框，防止误触中止运行中的 Agent。
 - 该入口只在任务群 `org_task` 回链展示；其他组织任务页面沿用既有 API/CLI 入口。
+
+## 5. 发布验证（PR #326）
+
+- PR [#326](https://github.com/bayernjf/zeus/pull/326) 已合入 main（merge `85f89fc3`，main CI run `52751178907` 9/9）。
+- 备份 `zeus-pre-pr326-merge-20261230-221403.sqlite/.env`（0600，integrity `ok`，备份时 10 会话 / 51 消息 / 4 升级 / 5 links / 66 org_tasks）；Node v22.23.4 重建 dist 后重启 8787 PID `10464 → 34451`；`/healthz` `/` `/supervisor` `/board` `/scheduled` 全 200，served HTML 含 3 处 `data-org-task-cancel`。
+- 发布后真实 8787 手机 390×844 冒烟发现取消确认框被任务群弹层遮挡；修复见 [2026-12-30-org-task-cancel-confirm-layer.md](2026-12-30-org-task-cancel-confirm-layer.md)（PR [#327](https://github.com/bayernjf/zeus/pull/327) 已合入并复验）。
