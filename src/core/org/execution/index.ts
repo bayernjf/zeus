@@ -4,6 +4,14 @@
 export { runTask } from './runner.js';
 export { TemplateOrgTaskExecutor } from './template-executor.js';
 export type { TemplateOrgTaskExecutorOptions } from './template-executor.js';
+export { ChatOrgTaskExecutor, buildChatOrgTaskPrompt, parseChatOrgTaskPayload } from './chat-executor.js';
+export type {
+  ChatOrgTaskExecutorOptions,
+  ChatOrgTaskEmployeeLookup,
+  ChatOrgTaskEmployeeProfile,
+  ChatOrgTaskPayload,
+  ChatOrgTaskPromptInput,
+} from './chat-executor.js';
 export { RoutingOrgTaskExecutor, RoutingToolInvoker } from './router.js';
 export type {
   RoutingOrgTaskExecutorOptions,

@@ -199,6 +199,8 @@ export interface ChatTurnInput {
   userText: string;
   /** Per-turn override; falls back to the conversation's runtime. */
   runtimeId?: string | undefined;
+  /** External cancellation (org task worker deadline / cancel). */
+  signal?: AbortSignal | undefined;
 }
 
 export interface ChatTurnExecutor {
@@ -233,6 +235,12 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
     adapter.materialize?.(prompt, dir);
 
     const controller = new AbortController();
+    const outerSignal = input.signal;
+    const onOuterAbort = (): void => controller.abort();
+    if (outerSignal) {
+      if (outerSignal.aborted) controller.abort();
+      else outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       // M10c: the one-shot child gets base keys + its runtime's allow-list +
@@ -272,6 +280,7 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
       };
     } finally {
       clearTimeout(timer);
+      outerSignal?.removeEventListener('abort', onOuterAbort);
     }
   }
 

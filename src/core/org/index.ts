@@ -48,6 +48,7 @@ export type { ExpandedGoalStep } from './goal-templates.js';
 export { runTask, InMemoryActionStore } from './execution/index.js';
 export {
   TemplateOrgTaskExecutor,
+  ChatOrgTaskExecutor,
   RoutingOrgTaskExecutor,
   RoutingToolInvoker,
 } from './execution/index.js';
@@ -95,6 +96,11 @@ export type {
   SecretBackend,
   ResolvedCredential,
   TemplateOrgTaskExecutorOptions,
+  ChatOrgTaskExecutorOptions,
+  ChatOrgTaskEmployeeLookup,
+  ChatOrgTaskEmployeeProfile,
+  ChatOrgTaskPayload,
+  ChatOrgTaskPromptInput,
   RoutingOrgTaskExecutorOptions,
   RoutingToolInvokerOptions,
 } from './execution/index.js';

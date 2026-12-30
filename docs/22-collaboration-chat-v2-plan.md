@@ -374,7 +374,7 @@
 
 - 监督台 Meeting（`#view-meetings`）从只读升级为写面：新增新建会议表单（topic + maxRounds 1–5），open/proposing/challenging 阶段可提交发言（speakerId、kind、stance、claim、evidenceKind/ref/note；第 2 轮起含 challenge 与 rebuts），按轮次推进；converging 阶段展示全部 claims 并逐项选择 chosen/rejected、填写人类 `by` 与 rationale 形成决策；decided/archived/abandoned 仅展示已关闭提示；协议错误码映射为可读文案；纪要 .md 下载保留。`POST /api/v1/meetings/:id/proposals` 仍为 HTTP-only/CLI。
 - 任务群升级结果回链（Execution → org_task）：群信息中的 `org_task` 链接展示任务状态徽标、负责人、更新时间、运行进度或结果（JSON 折叠）；`pending` 状态提供手动「派发」按钮（`POST /api/v1/org/tasks/:id/dispatch`，成功后进入 running 并开始轮询），`running/dispatched/claimed` 每 1.5s 轮询到终态，失败/未配置执行器（`ORG_EXECUTOR_UNCONFIGURED`）展示可读错误与重试入口；不改变「确认后默认只创建 pending、不自动派发」契约。
-- 已知限制：chat-origin 任务 payload 无 `templateRef` / 受支持 `system` / `workflow` 等执行臂声明时，真实派发可能进入 `failed` 并由上述错误/结果回链如实展示；本轮未改后端执行臂映射。
+- 执行臂补齐（2026-12-30）：新增 `ChatOrgTaskExecutor` / `chat` 执行臂，路由条件为 `payload.source === "chat_task_group"` 或 `payload.system === "chat"`；以被指派员工 runtime（`employeeProfile` 解析，存在 `payload.runtimeId` 时校验一致）在 `ZEUS_CHAT_RUNS_DIR` 下私有 scratch 目录执行，prompt 组合员工 `systemPrompt`、`ExecutionTarget.skillInstructions` 与 payload 的 `goal/constraints/acceptance/rationale/sourceMessageIds`；复用聊天 one-shot spawn 的受限子环境、限流 fallback、banner 清理与输出上限；任务结果写为 `{arm:"chat",system:"chat",runtime,requestedRuntime,durationMs,exitCode,output}`，progress 记录 `chat:start` → `chat:done`。历史真实任务 `task-my8zv9r4-0wt2p` 在真实库隔离副本上 dispatch 进入 `done`；无新路由/迁移/env。
 - 验证与记录：全量 **393 文件 / 4318 项**、typecheck/lint（0 error / 1424 warning 基线）/build 过；隔离 serve:8789 + Playwright 390×844 走通新建→提案发言→推进→第 2 轮反驳→推进→收敛决策全流程，0 pageerror、无横向溢出；迭代记录 `docs/iteration/2026-12-30-meeting-write-and-org-task-dispatch.md`。
 
 ## 7. M4：通用自由群聊（延后候选）

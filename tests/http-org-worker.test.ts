@@ -5,7 +5,10 @@
  * GET /tasks/:id. Covers a D0 completion and the D2 pause → approve → resume
  * → done loop end to end.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { createHttpServer } from '../src/http/server.js';
 import { ExecutorRegistry } from '../src/registry/registry.js';
@@ -19,6 +22,8 @@ import {
   MemoryDecisionStore,
   OrgService,
   TaskWorker,
+  ChatOrgTaskExecutor,
+  RoutingOrgTaskExecutor,
   type OrgTask,
   type OrgTaskExecutor,
 } from '../src/core/index.js';
@@ -131,6 +136,57 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
 
       const done = await pollTask(stack.port, id, (t) => t.status === 'done');
       expect(done.result).toEqual({ listed: true });
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+    }
+  });
+
+
+  it('dispatches a chat_task_group org task through the routed chat arm to done', async () => {
+    const spawn = vi.fn(() => Promise.resolve({
+      exitCode: 0,
+      output: '{"type":"session","session_id":"1"}\n验收完成：报告已输出',
+      timedOut: false,
+      startedAt: '2026-12-30T04:00:00.000Z',
+      completedAt: '2026-12-30T04:00:05.000Z',
+    }));
+    const chat = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: id => ({ id, buildCommand: text => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-chat-org-http-')),
+      defaultRuntime: 'codex',
+      employeeProfile: id => Promise.resolve({ staffId: id, runtimeId: 'codex', systemPrompt: '测试员工' }),
+    });
+    const executor = new RoutingOrgTaskExecutor({ chat });
+    const stack = await startStack(executor, 'D0');
+    try {
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId,
+          title: '任务群执行任务',
+          employeeId: stack.employeeId,
+          payload: {
+            source: 'chat_task_group',
+            conversationId: 'cv_1',
+            upgradeId: 'upg_1',
+            conversationTitle: 'M3 任务群',
+            goal: '输出验收报告',
+            constraints: '只读',
+            acceptance: '报告包含结论',
+            rationale: '需要执行',
+            sourceMessageIds: ['msg_1'],
+          },
+        },
+      });
+      const id = (created.body as OrgTask).id;
+      const dispatched = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      expect(dispatched.status).toBe(202);
+      const done = await pollTask(stack.port, id, (t) => t.status === 'done');
+      expect(done.result).toMatchObject({ arm: 'chat', system: 'chat', runtime: 'codex' });
+      expect((done.result as { output?: string } | undefined)?.output).toContain('验收完成');
+      expect(spawn).toHaveBeenCalledTimes(1);
     } finally {
       stack.worker.stop();
       await stack.app.close();

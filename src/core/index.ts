@@ -298,6 +298,7 @@ export {
 // P0 built-in goal-template executor + payload-routed composite arms.
 export {
   TemplateOrgTaskExecutor,
+  ChatOrgTaskExecutor,
   RoutingOrgTaskExecutor,
   RoutingToolInvoker,
   ExecutorError,
@@ -332,6 +333,11 @@ export type {
   UpdateOrgGoalInput,
   TaskWorkerDeps,
   TemplateOrgTaskExecutorOptions,
+  ChatOrgTaskExecutorOptions,
+  ChatOrgTaskEmployeeLookup,
+  ChatOrgTaskEmployeeProfile,
+  ChatOrgTaskPayload,
+  ChatOrgTaskPromptInput,
   RoutingOrgTaskExecutorOptions,
   RoutingToolInvokerOptions,
   RosterServiceDeps,

@@ -291,24 +291,26 @@ describe('RoutingOrgTaskExecutor', () => {
     };
   }
 
-  it('routes template, agent-dev, and agent-world payloads to their arms', async () => {
+  it('routes template, agent-dev, chat, and agent-world payloads to their arms', async () => {
     const calls: string[] = [];
     const router = new RoutingOrgTaskExecutor({
       template: arm('template', calls),
       agentDev: arm('agent-dev', calls),
+      chat: arm('chat', calls),
       agentWorld: arm('agent-world', calls),
     });
 
     for (const payload of [
       { templateRef: 'weekly-report', stepId: 'collect' },
       { system: 'agent-dev', projectId: 'p' },
+      { source: 'chat_task_group', goal: 'g', constraints: 'c', acceptance: 'a' },
       { workflow: 'content', input: 'x' },
     ]) {
       const input = task({ id: `route-${calls.length}`, payload: payload as Json });
       const { ctx } = makeContext(input);
       await router.run(ctx);
     }
-    expect(calls).toEqual(['template', 'agent-dev', 'agent-world']);
+    expect(calls).toEqual(['template', 'agent-dev', 'chat', 'agent-world']);
   });
 
   it('fails when the payload names an arm that is not assembled', async () => {
