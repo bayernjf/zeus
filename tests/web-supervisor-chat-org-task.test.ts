@@ -116,6 +116,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("target.closest('[data-org-task-dispatch]')");
     expect(HTML).toContain("target.closest('[data-org-task-retry]')");
     expect(HTML).toContain("chat.orgTask.retried");
+    expect(HTML).toContain("target.closest('[data-org-task-cancel]')");
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/cancel'");
     expect(HTML).toContain("target.closest('[data-org-task-refresh]')");
     expect(HTML).toContain('scheduleChatOrgTaskPoll(task)');
     expect(HTML).toContain('}, 1500);');
@@ -137,7 +139,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     const en = sandbox.RES!.en!;
     const keys = [
       'chat.orgTask.loading', 'chat.orgTask.refresh', 'chat.orgTask.dispatch', 'chat.orgTask.retry',
-      'chat.orgTask.retried', 'chat.orgTask.assignee',
+      'chat.orgTask.retried', 'chat.orgTask.cancel', 'chat.orgTask.cancelConfirm', 'chat.orgTask.cancelled',
+      'chat.orgTask.cancelFailed', 'chat.orgTask.assignee',
       'chat.orgTask.updated', 'chat.orgTask.progress', 'chat.orgTask.result', 'chat.orgTask.error',
       'chat.orgTask.runningHint', 'chat.orgTask.dispatched', 'chat.orgTask.failed', 'chat.orgTask.loadFailed',
       'chat.orgTask.executorUnconfigured', 'chat.orgTask.status.pending', 'chat.orgTask.status.dispatched',
@@ -149,4 +152,19 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       expect(Object.hasOwn(en, key), `en ${key}`).toBe(true);
     }
   });
+  it('shows the cancel action only for active org task statuses', () => {
+    const sandbox = sandboxForOrgTasks();
+    for (const status of ['pending', 'dispatched', 'running', 'review', 'awaiting_decision']) {
+      const html = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status }, 'task-1');
+      expect(html, status).toContain('data-org-task-cancel="task-1"');
+      expect(html, status).toContain('chat.orgTask.cancel');
+    }
+    for (const status of ['done', 'failed', 'cancelled']) {
+      const html = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status }, 'task-1');
+      expect(html, status).not.toContain('data-org-task-cancel=');
+    }
+    expect(HTML).toContain("await confirmDialog({ body: t('chat.orgTask.cancelConfirm'), danger: true })");
+    expect(HTML).toContain("chatOrgTaskErrorText(e, 'chat.orgTask.cancelFailed')");
+  });
+
 });

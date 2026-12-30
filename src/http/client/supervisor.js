@@ -311,6 +311,10 @@
       "chat.orgTask.dispatch": "派发",
       "chat.orgTask.retry": "重新派发",
       "chat.orgTask.retried": "已重新派发任务",
+      "chat.orgTask.cancel": "取消任务",
+      "chat.orgTask.cancelConfirm": "确定取消这个任务？运行中的执行会被中止。",
+      "chat.orgTask.cancelled": "任务已取消",
+      "chat.orgTask.cancelFailed": "取消失败：{msg}",
       "chat.orgTask.assignee": "负责人",
       "chat.orgTask.updated": "更新时间",
       "chat.orgTask.progress": "当前阶段",
@@ -1693,6 +1697,10 @@
       "chat.orgTask.dispatch": "Dispatch",
       "chat.orgTask.retry": "Retry",
       "chat.orgTask.retried": "Task retried",
+      "chat.orgTask.cancel": "Cancel task",
+      "chat.orgTask.cancelConfirm": "Cancel this task? A running execution will be aborted.",
+      "chat.orgTask.cancelled": "Task cancelled",
+      "chat.orgTask.cancelFailed": "Cancel failed: {msg}",
       "chat.orgTask.assignee": "Assignee",
       "chat.orgTask.updated": "Updated",
       "chat.orgTask.progress": "Stage",
@@ -10694,6 +10702,8 @@ async function retryChatTurn(turnId) {
       try { resultText = typeof task.result === 'string' ? task.result : JSON.stringify(task.result, null, 2); }
       catch { resultText = String(task.result); }
     }
+    const cancellable = status === 'pending' || status === 'dispatched' || status === 'running'
+      || status === 'review' || status === 'awaiting_decision';
     let html = `<div class="chat-org-task-detail" data-org-task-detail="${esc(taskId)}" data-org-task-status="${esc(status)}">`
       + '<div class="chat-org-task-row">'
       + `<span class="st ${esc(cls)}">${esc(chatOrgTaskStatusLabel(status))}</span>`
@@ -10701,6 +10711,7 @@ async function retryChatTurn(turnId) {
       + (task.updatedAt ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.updated'))}: ${esc(String(task.updatedAt))}</span>` : '')
       + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button>` : '')
       + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button>` : '')
+      + (cancellable ? `<button type="button" class="btn small danger" data-org-task-cancel="${esc(taskId)}">${esc(t('chat.orgTask.cancel'))}</button>` : '')
       + `<button type="button" class="btn small" data-org-task-refresh="${esc(taskId)}">${esc(t('chat.orgTask.refresh'))}</button>`
       + '</div>';
     if ((status === 'running' || status === 'dispatched') && progress && progress.stage) {
@@ -10941,6 +10952,30 @@ async function retryChatTurn(turnId) {
           }
         } catch (/** @type {any} */ e) {
           const message = chatOrgTaskErrorText(e);
+          toast(message, 'bad');
+          updateChatOrgTaskHostError(taskId, message);
+        }
+        return;
+      }
+      const taskCancelBtn = /** @type {any} */ (target.closest('[data-org-task-cancel]'));
+      if (taskCancelBtn) {
+        const taskId = taskCancelBtn.getAttribute('data-org-task-cancel') || '';
+        if (!taskId) return;
+        if (!(await confirmDialog({ body: t('chat.orgTask.cancelConfirm'), danger: true }))) return;
+        taskCancelBtn.disabled = true;
+        try {
+          const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/cancel', {});
+          const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+          if (task) {
+            updateChatOrgTaskHost(task);
+            toast(t('chat.orgTask.cancelled'), 'ok');
+          } else {
+            const loaded = await loadChatOrgTaskIntoDialog(taskId, false);
+            if (loaded) updateChatOrgTaskHost(loaded);
+            toast(t('chat.orgTask.cancelled'), 'ok');
+          }
+        } catch (/** @type {any} */ e) {
+          const message = chatOrgTaskErrorText(e, 'chat.orgTask.cancelFailed');
           toast(message, 'bad');
           updateChatOrgTaskHostError(taskId, message);
         }
