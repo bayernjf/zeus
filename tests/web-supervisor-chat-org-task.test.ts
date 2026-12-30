@@ -164,6 +164,9 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       expect(html, status).not.toContain('data-org-task-cancel=');
     }
     expect(HTML).toContain("await confirmDialog({ body: t('chat.orgTask.cancelConfirm'), danger: true })");
+    expect(HTML).toContain('.dlg-mask.confirm-mask { z-index: 90; }');
+    expect(HTML).toContain("mask.className = 'dlg-mask confirm-mask'");
+    expect(HTML).toContain('document.body.appendChild(mask);');
     expect(HTML).toContain("chatOrgTaskErrorText(e, 'chat.orgTask.cancelFailed')");
   });
 
