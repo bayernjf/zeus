@@ -161,13 +161,20 @@ export async function dispatchTaskRoute(
   }
   try {
     const id = (request.params as { id: string }).id;
+    const body = request.body as { retry?: boolean } | undefined;
+    const retry = body?.retry === true;
+    const reopenFailed = (): void => {
+      if (retry && org.getTask(id).status === 'failed') org.retryTask(id);
+    };
     if (worker) {
       // Async: claim synchronously and persist the handoff, then execute on the
       // worker. Returns 202 with the running task; callers poll GET /tasks/:id.
+      reopenFailed();
       const claimed = org.claim(id);
       if (claimed.status === 'running') worker.enqueue(id);
       return reply.code(202).send({ task: claimed });
     }
+    reopenFailed();
     const res = await org.dispatch(id, executor);
     return reply.send(res);
   } catch (thrown) {

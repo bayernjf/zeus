@@ -309,6 +309,8 @@
       "chat.orgTask.loading": "加载任务状态…",
       "chat.orgTask.refresh": "刷新",
       "chat.orgTask.dispatch": "派发",
+      "chat.orgTask.retry": "重新派发",
+      "chat.orgTask.retried": "已重新派发任务",
       "chat.orgTask.assignee": "负责人",
       "chat.orgTask.updated": "更新时间",
       "chat.orgTask.progress": "当前阶段",
@@ -1689,6 +1691,8 @@
       "chat.orgTask.loading": "Loading task status…",
       "chat.orgTask.refresh": "Refresh",
       "chat.orgTask.dispatch": "Dispatch",
+      "chat.orgTask.retry": "Retry",
+      "chat.orgTask.retried": "Task retried",
       "chat.orgTask.assignee": "Assignee",
       "chat.orgTask.updated": "Updated",
       "chat.orgTask.progress": "Stage",
@@ -10696,6 +10700,7 @@ async function retryChatTurn(turnId) {
       + (task.employeeId ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.assignee'))}: <code>${esc(task.employeeId)}</code></span>` : '')
       + (task.updatedAt ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.updated'))}: ${esc(String(task.updatedAt))}</span>` : '')
       + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button>` : '')
+      + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button>` : '')
       + `<button type="button" class="btn small" data-org-task-refresh="${esc(taskId)}">${esc(t('chat.orgTask.refresh'))}</button>`
       + '</div>';
     if ((status === 'running' || status === 'dispatched') && progress && progress.stage) {
@@ -10912,19 +10917,25 @@ async function retryChatTurn(turnId) {
       const errorEl = mask.querySelector('[data-group-error]');
       const setError = /** @param {string} message */ (message) => { if (errorEl) errorEl.textContent = message || ''; };
       const taskDispatchBtn = /** @type {any} */ (target.closest('[data-org-task-dispatch]'));
-      if (taskDispatchBtn) {
-        const taskId = taskDispatchBtn.getAttribute('data-org-task-dispatch') || '';
+      const taskRetryBtn = /** @type {any} */ (target.closest('[data-org-task-retry]'));
+      if (taskDispatchBtn || taskRetryBtn) {
+        const retry = !!taskRetryBtn;
+        const taskId = (retry
+          ? taskRetryBtn.getAttribute('data-org-task-retry')
+          : taskDispatchBtn.getAttribute('data-org-task-dispatch')) || '';
         if (!taskId) return;
-        taskDispatchBtn.disabled = true;
+        (retry ? taskRetryBtn : taskDispatchBtn).disabled = true;
         try {
-          const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', {});
+          const payload = retry ? { retry: true } : {};
+          const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', payload);
           const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+          const doneKey = retry ? 'chat.orgTask.retried' : 'chat.orgTask.dispatched';
           if (task) {
             updateChatOrgTaskHost(task);
-            toast(t('chat.orgTask.dispatched'), 'ok');
+            toast(t(doneKey), 'ok');
             scheduleChatOrgTaskPoll(task);
           } else {
-            toast(t('chat.orgTask.dispatched'), 'ok');
+            toast(t(doneKey), 'ok');
             const loaded = await loadChatOrgTaskIntoDialog(taskId, false);
             if (loaded) scheduleChatOrgTaskPoll(loaded);
           }
