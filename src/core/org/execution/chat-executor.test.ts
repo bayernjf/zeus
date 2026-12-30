@@ -101,8 +101,11 @@ describe('ChatOrgTaskExecutor', () => {
   it('runs the employee runtime in a scratch dir with identity, skills, prompt and restricted env', async () => {
     const runsRoot = mkdtempSync(join(tmpdir(), 'zeus-chat-org-'));
     const spawn = vi.fn(async () => ok('{"type":"session","session_id":"1"}\n任务已完成：验收通过'));
-    const seen: { argv?: string[]; opts?: { cwd: string; env?: Record<string, string>; signal?: AbortSignal } } = {};
-    const actualSpawn = vi.fn(async (argv: string[], opts: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }) => {
+    const seen: {
+      argv?: string[];
+      opts?: { cwd: string; env?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number };
+    } = {};
+    const actualSpawn = vi.fn(async (argv: string[], opts: { cwd: string; env?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number }) => {
       seen.argv = argv;
       seen.opts = opts;
       return ok('{"type":"session","session_id":"1"}\n任务已完成：验收通过');
@@ -141,6 +144,7 @@ describe('ChatOrgTaskExecutor', () => {
       expect(existsSync(seen.opts?.cwd ?? '')).toBe(true);
       expect(seen.opts?.env?.ZEUS_BOARD_URL).toBe('http://127.0.0.1:8787');
       expect(seen.opts?.env?.ZEUS_INTERNAL_TOKEN).toBeUndefined();
+      expect(seen.opts?.timeoutMs).toBe(60_000);
     } finally {
       if (previous === undefined) delete process.env.ZEUS_INTERNAL_TOKEN;
       else process.env.ZEUS_INTERNAL_TOKEN = previous;

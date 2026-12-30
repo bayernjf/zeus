@@ -5,10 +5,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RETRY_POLICY,
+  MAX_ORG_TASK_DEADLINE_MS,
   backoffDelayMs,
   canRetry,
   deadlineExceeded,
   remainingBudgetMs,
+  resolveOrgTaskDeadlineMs,
   validateRetryPolicy,
 } from './backoff.js';
 
@@ -81,5 +83,26 @@ describe('validateRetryPolicy', () => {
   it('rejects factor below 1 and out-of-range jitter', () => {
     expect(validateRetryPolicy({ ...DEFAULT_RETRY_POLICY, factor: 0.5 })).toBeTruthy();
     expect(validateRetryPolicy({ ...DEFAULT_RETRY_POLICY, jitter: 2 })).toBeTruthy();
+  });
+});
+
+
+describe('resolveOrgTaskDeadlineMs', () => {
+  it('keeps the default when unset or blank and accepts positive integers', () => {
+    expect(resolveOrgTaskDeadlineMs(undefined)).toBeUndefined();
+    expect(resolveOrgTaskDeadlineMs('')).toBeUndefined();
+    expect(resolveOrgTaskDeadlineMs('  ')).toBeUndefined();
+    expect(resolveOrgTaskDeadlineMs('1800000')).toBe(1_800_000);
+    expect(resolveOrgTaskDeadlineMs(String(MAX_ORG_TASK_DEADLINE_MS))).toBe(MAX_ORG_TASK_DEADLINE_MS);
+  });
+
+  it('refuses non-positive, fractional and non-numeric values', () => {
+    for (const raw of ['0', '-1', '1.5', 'abc', 'NaN']) {
+      expect(() => resolveOrgTaskDeadlineMs(raw), raw).toThrow(/positive integer/);
+    }
+  });
+
+  it('refuses values above the 24h cap', () => {
+    expect(() => resolveOrgTaskDeadlineMs(String(MAX_ORG_TASK_DEADLINE_MS + 1))).toThrow(/<=/);
   });
 });
