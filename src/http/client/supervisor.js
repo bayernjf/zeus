@@ -10796,11 +10796,14 @@ async function retryChatTurn(turnId) {
     chatUpgradeReposPromise = api('GET', '/api/v1/apollo/repos').then((data) => {
       const repos = data && Array.isArray(data.repos) ? data.repos : [];
       chatUpgradeReposCache = repos
-        .filter((/** @type {any} */ r) => r && r.exists && r.branch && typeof r.repo === 'string')
-        .map((/** @type {any} */ r) => ({
-          repo: String(r.repo),
-          name: String(r.name || r.repo.split('/').filter(Boolean).pop() || r.repo),
-        }));
+        .filter((/** @type {any} */ r) => r && r.exists && r.branch && (typeof r.repo === 'string' || typeof r.path === 'string'))
+        .map((/** @type {any} */ r) => {
+          const repoPath = typeof r.repo === 'string' && r.repo ? String(r.repo) : String(r.path);
+          return {
+            repo: repoPath,
+            name: String(r.name || repoPath.split('/').filter(Boolean).pop() || repoPath),
+          };
+        });
       return chatUpgradeReposCache || [];
     }).catch(() => chatUpgradeReposCache || []).finally(() => {
       chatUpgradeReposPromise = null;

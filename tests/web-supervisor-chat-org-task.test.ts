@@ -171,6 +171,23 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
   });
 
 
+  it('maps /api/v1/apollo/repos path items into workspace options', async () => {
+    const sandbox = sandboxForOrgTasks();
+    sandbox.api = async () => ({
+      repos: [
+        { path: '/Users/x/git-e2e-test', name: 'git-e2e-test', exists: true, branch: 'main' },
+        { path: '/Users/x/missing', name: 'missing', exists: false, branch: null },
+        { repo: '/Users/x/legacy', exists: true, branch: 'dev' },
+      ],
+    });
+    const repos = await sandbox.loadChatUpgradeRepos();
+    expect(repos).toEqual([
+      { repo: '/Users/x/git-e2e-test', name: 'git-e2e-test' },
+      { repo: '/Users/x/legacy', name: 'legacy' },
+    ]);
+    expect(sandbox.renderChatUpgradeWorkspaceOptions('/Users/x/git-e2e-test')).toContain('value="/Users/x/git-e2e-test" selected');
+  });
+
   it('renders workspace repo select options escaped and passes workspaceRepo on confirm', () => {
     const sandbox = sandboxForOrgTasks();
     vm.runInContext('chatUpgradeReposCache = [{ repo: "/repos/alpha", name: "alpha<repo>" }, { repo: "/repos/beta", name: "beta" }];', sandbox);
