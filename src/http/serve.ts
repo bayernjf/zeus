@@ -69,6 +69,7 @@ import {
   RoutingToolInvoker,
   ApolloOrgTaskExecutor,
   ApolloToolInvoker,
+  ChatOrgTaskExecutor,
   SqliteApolloRunStore,
   SqliteApolloHandoffStore,
   SqliteKernelAuditStore,
@@ -709,6 +710,7 @@ async function main(): Promise<void> {
       agentWorld?: OrgTaskExecutor;
       agentDev?: OrgTaskExecutor;
       apollo?: OrgTaskExecutor;
+      chat?: OrgTaskExecutor;
     } = {};
     const armInvokers: {
       agentWorld?: ToolInvoker;
@@ -749,6 +751,38 @@ async function main(): Promise<void> {
       }
     }
 
+    // Chat-origin org tasks (task-group Execution upgrades) are not Apollo
+    // worktree tasks, templates, or external workflows. They run on the
+    // assigned employee's own runtime through the same one-shot chat spawn
+    // path, in a private scratch directory. Always assembled: this is the
+    // built-in execution closure for chat-origin tasks and needs no new env.
+    const chatOrgRunsRoot =
+      process.env.ZEUS_CHAT_RUNS_DIR?.trim()
+      || join(dbFile ? dirname(dbFile) : process.cwd(), 'chat-runs');
+    const chatOrgDefaultRuntime = process.env.ZEUS_CHAT_DEFAULT_RUNTIME?.trim() || 'doubao';
+    const chatOrgFallbackRaw =
+      process.env.ZEUS_CHAT_FALLBACK_RUNTIME === undefined
+        ? chatOrgDefaultRuntime === 'doubao'
+          ? 'codebuddy'
+          : 'doubao'
+        : process.env.ZEUS_CHAT_FALLBACK_RUNTIME.trim();
+    const chatOrgAllowlist = resolveChatAllowedRuntimes(
+      process.env.ZEUS_CHAT_ALLOWED_RUNTIMES,
+      runtimeRegistry.list().map(adapter => adapter.id),
+    );
+    const chatOrgFallback =
+      chatOrgFallbackRaw && chatOrgAllowlist.allowed.has(chatOrgFallbackRaw) ? chatOrgFallbackRaw : '';
+    const chatOrgBoardBaseUrl = `http://127.0.0.1:${process.env.ZEUS_PORT?.trim() || '8787'}`;
+    armExecutors.chat = new ChatOrgTaskExecutor({
+      spawn: hostSpawn,
+      resolveAdapter: id => runtimeRegistry.get(id),
+      runsRoot: chatOrgRunsRoot,
+      defaultRuntime: chatOrgDefaultRuntime,
+      fallbackRuntime: chatOrgFallback,
+      ...(rosterStore ? { employeeProfile: employeeProfileLookup(rosterStore) } : {}),
+      env: () => ({ ZEUS_BOARD_URL: chatOrgBoardBaseUrl }),
+    });
+
     if (useAgentWorld && agentWorldBaseUrl) {
       const secrets = createLocalSecretBackend();
       const client = new AgentWorldClient({ baseUrl: agentWorldBaseUrl });
@@ -777,7 +811,7 @@ async function main(): Promise<void> {
       }
     }
 
-    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev || armExecutors.apollo);
+    const hasExternalArm = Boolean(armExecutors.agentWorld || armExecutors.agentDev || armExecutors.apollo || armExecutors.chat);
     let templateExecutor: TemplateOrgTaskExecutor | undefined;
     const templateOrgRef = orgRef;
     if (hasExternalArm) {
@@ -838,6 +872,7 @@ async function main(): Promise<void> {
           ...(armExecutors.agentWorld ? ['agent-world'] : []),
           ...(armExecutors.agentDev ? ['agent-dev'] : []),
           ...(armExecutors.apollo ? ['apollo'] : []),
+          ...(armExecutors.chat ? ['chat'] : []),
           'template',
         ],
         agentWorldBaseUrl: agentWorldBaseUrl ?? null,

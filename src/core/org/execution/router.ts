@@ -8,6 +8,7 @@
  *   - `system: 'agent-dev'`  → AgentDevOrgTaskExecutor
  *   - `workflow` / `system: 'agent-world'` → AgentWorldOrgTaskExecutor
  *   - `system: 'apollo'`     → ApolloOrgTaskExecutor (local execution module)
+ *   - `source: 'chat_task_group'` / `system: 'chat'` → ChatOrgTaskExecutor
  *
  * Tool invocations are routed by the registered tool-name prefix. This keeps
  * `ctx.tool` authority (granted tools, grade raises, credentials) in the
@@ -27,6 +28,7 @@ export interface RoutingOrgTaskExecutorOptions {
   agentWorld?: OrgTaskExecutorV2;
   agentDev?: OrgTaskExecutorV2;
   apollo?: OrgTaskExecutorV2;
+  chat?: OrgTaskExecutorV2;
 }
 
 export interface RoutingToolInvokerOptions {
@@ -40,12 +42,14 @@ export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
   private readonly agentWorld: OrgTaskExecutorV2 | undefined;
   private readonly agentDev: OrgTaskExecutorV2 | undefined;
   private readonly apollo: OrgTaskExecutorV2 | undefined;
+  private readonly chat: OrgTaskExecutorV2 | undefined;
 
   constructor(opts: RoutingOrgTaskExecutorOptions) {
     this.template = opts.template;
     this.agentWorld = opts.agentWorld;
     this.agentDev = opts.agentDev;
     this.apollo = opts.apollo;
+    this.chat = opts.chat;
   }
 
   async run(ctx: ExecutorContext): Promise<ExecutorCompletion> {
@@ -68,6 +72,12 @@ export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
       }
       return this.apollo.run(ctx);
     }
+    if (payload?.system === 'chat' || payload?.source === 'chat_task_group') {
+      if (!this.chat) {
+        throw ExecutorError.business('chat executor is not assembled for this task');
+      }
+      return this.chat.run(ctx);
+    }
     if (payload?.system === 'agent-world' || typeof payload?.workflow === 'string') {
       if (!this.agentWorld) {
         throw ExecutorError.business('agent-world executor is not assembled for this task');
@@ -75,7 +85,7 @@ export class RoutingOrgTaskExecutor implements OrgTaskExecutorV2 {
       return this.agentWorld.run(ctx);
     }
     throw ExecutorError.business(
-      'org task payload does not declare a supported execution arm (templateRef, system=agent-dev, system=apollo, or workflow)',
+      'org task payload does not declare a supported execution arm (templateRef, system=agent-dev, system=apollo, source=chat_task_group, or workflow)',
       { detail: { taskId: ctx.task.id } },
     );
   }
