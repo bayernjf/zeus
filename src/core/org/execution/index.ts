@@ -45,6 +45,8 @@ export {
 export {
   DEFAULT_RETRY_POLICY,
   DEFAULT_TASK_DEADLINE_MS,
+  MAX_ORG_TASK_DEADLINE_MS,
+  resolveOrgTaskDeadlineMs,
   DEFAULT_MAX_DECISION_HOPS,
   backoffDelayMs,
   canRetry,

@@ -302,6 +302,8 @@ export {
   RoutingOrgTaskExecutor,
   RoutingToolInvoker,
   ExecutorError,
+  MAX_ORG_TASK_DEADLINE_MS,
+  resolveOrgTaskDeadlineMs,
 } from './org/index.js';
 export type {
   OrgServiceDeps,

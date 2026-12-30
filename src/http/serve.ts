@@ -58,6 +58,7 @@ import {
   TaskWorker,
   CronOrgScheduler,
   resolveOrgSchedulerIntervalMs,
+  resolveOrgTaskDeadlineMs,
   AgentWorldClient,
   AgentWorldToolInvoker,
   AgentWorldOrgTaskExecutor,
@@ -609,8 +610,15 @@ async function main(): Promise<void> {
     // in-memory store is the demo mode. Without an assembled adapter below,
     // dispatch returns 503 ORG_EXECUTOR_UNCONFIGURED rather than pretending to
     // execute.
+    let orgTaskDeadlineMs: number | undefined;
+    try {
+      orgTaskDeadlineMs = resolveOrgTaskDeadlineMs(process.env.ZEUS_ORG_TASK_DEADLINE_MS);
+    } catch (error) {
+      throw new RuntimeBootError(error instanceof Error ? error.message : String(error));
+    }
     const orgDeps: ConstructorParameters<typeof OrgService>[0] = {
       decisions: decisionService,
+      ...(orgTaskDeadlineMs !== undefined ? { taskDeadlineMs: orgTaskDeadlineMs } : {}),
       // Approval-authority checks only run when roster + decisions + employee id
       // are all present. Report every skip path (roster or decisions absent,
       // legacy position task) instead of failing open in silence.
