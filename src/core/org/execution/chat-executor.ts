@@ -11,7 +11,6 @@
  */
 import {
   createChatTurnExecutor,
-  DEFAULT_CHAT_TURN_TIMEOUT_MS,
   type ChatTurnResult,
   type ChatTurnRuntimeAdapter,
   type ChatTurnSpawn,
@@ -139,7 +138,7 @@ export class ChatOrgTaskExecutor implements OrgTaskExecutorV2 {
       ...payload,
       taskTitle: ctx.task.title,
     });
-    const timeoutMs = this.options.timeoutMs ?? DEFAULT_CHAT_TURN_TIMEOUT_MS;
+    const timeoutMs = Math.max(1, Math.min(this.options.timeoutMs ?? ctx.remainingMs, ctx.remainingMs));
     const now = this.options.now ?? (() => new Date());
     const runner = createChatTurnExecutor({
       spawn: this.options.spawn,

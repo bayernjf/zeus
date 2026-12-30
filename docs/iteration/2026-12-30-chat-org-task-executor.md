@@ -43,3 +43,9 @@
 - 真实 8787 页面派发：Playwright 本地账号登录并在 390×844 视口打开任务群「M3 任务群真实使用验收」群信息，点击 `task-my8zv9r4-0wt2p` 的派发按钮；任务进入 `running`，progress 记录 `chat:start`；真实 `doubao` CLI 实际启动并执行任务 prompt，但该旧任务目标是宽泛的「完成 Zeus M3 任务群真实使用验收并输出问题清单」，在 600s 任务截止内未结束，runner 中止并 settle `failed` / `failedKind=timeout`，error `execution exceeded the 600000ms task deadline (elapsed 599996ms)`；当前真实任务状态为 `failed`，未恢复为 pending，UI 结果回链按实际展示失败状态与错误。
 - 真实运行时简短验证：隔离 8789 + 真实 `data/zeus.sqlite` 副本 + 真实 `doubao` runtime，新建 concise `source=chat_task_group` 任务（目标「只回复 OK，不要调用工具」，员工 `emp-mxmmeq80-3fuw`）并 dispatch：约 59.4s 后 `done`，结果 `{arm:"chat", system:"chat", runtime:"doubao", requestedRuntime:"doubao", exitCode:0, output:"OK"}`，progress `chat:start` → `chat:done`；证明 chat 执行臂与真实 runtime 路径可完成，旧真实任务失败原因是任务本身超时而不是执行臂缺失。
 - 数据核对：真实库仍为 10 会话 / 51 消息 / 3 升级 / 4 links；真实任务 `task-my8zv9r4-0wt2p` 为唯一被派发的任务（pending → running → failed/timeout）；未新建真实任务/会话/升级；`data/chat-runs/org-task-task-my8zv9r4-0wt2p/...` 为空目录。
+
+## 6. 真实 8787 端到端闭环复验（简洁任务，2026-12-30）
+
+- 在真实 8787 手机 390×844 页面打开任务群「M3 任务群真实使用验收」，通过「升级」入口选择来源消息、kind=execution，填写目标「只回复 OK，不要调用任何工具，不要读取任何文件，不要运行任何命令」、约束「只输出 OK」、验收「输出 OK」、负责人 `emp-mxmmeq80-3fuw`、标题「真实 8787 任务群 Execution 升级冒烟」并提交；自动确认生成 Execution 升级 `upg_72224502-359e-49cf-ae96-19b14a3b87ba` 与 pending 组织任务 `task-my9uwv67-0ifiz`。
+- 在群信息结果回链中点击该任务的「派发」：真实 `doubao` runtime 执行约 **72.6s** 后任务 `done`，结果 `{arm:"chat", system:"chat", runtime:"doubao", requestedRuntime:"doubao", durationMs:71981, exitCode:0, output:"OK"}`；页面无横向溢出、0 pageerror。
+- 真实库状态：`task-my8zv9r4-0wt2p` 保持 `failed`（旧宽泛任务超时），新任务 `task-my9uwv67-0ifiz` 为 `done`；库内累计 4 条升级、5 条 links、66 个 org_tasks，10 会话/51 消息不变；服务 `/healthz` 200。

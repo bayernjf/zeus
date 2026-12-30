@@ -33,6 +33,27 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy = {
 /** Default task-level wall-clock deadline, milliseconds. */
 export const DEFAULT_TASK_DEADLINE_MS = 10 * 60_000;
 
+/** Operator cap for `ZEUS_ORG_TASK_DEADLINE_MS`: 24h keeps timers bounded. */
+export const MAX_ORG_TASK_DEADLINE_MS = 24 * 60 * 60_000;
+
+/**
+ * Parse an optional org task deadline override. Unset/blank keeps the default;
+ * non-positive, non-integer or absurdly large values refuse boot instead of
+ * silently disabling the runner deadline.
+ */
+export function resolveOrgTaskDeadlineMs(raw: string | undefined): number | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`ZEUS_ORG_TASK_DEADLINE_MS must be a positive integer, got ${JSON.stringify(raw)}`);
+  }
+  if (value > MAX_ORG_TASK_DEADLINE_MS) {
+    throw new Error(`ZEUS_ORG_TASK_DEADLINE_MS must be <= ${MAX_ORG_TASK_DEADLINE_MS} ms, got ${value}`);
+  }
+  return value;
+}
+
 /**
  * Default cap on distinct decision points a single task may traverse. A task
  * that chains more than this many (auto-decided or blocked) decisions is
