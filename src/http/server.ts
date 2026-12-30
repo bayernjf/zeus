@@ -31,7 +31,7 @@ import { advanceRoute as advanceMeetingRoute, conveneRoute as conveneMeetingRout
 import type { MeetingStore } from '../meeting/store.js';
 import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
-import { applyThresholdsRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSkillCatalogRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
+import { applyThresholdsRoute, acceptTaskReviewRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSkillCatalogRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, rejectTaskReviewRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
 import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, getBoardArtifactRoute, getBoardTaskRoute, listBoardArtifactsRoute, listBoardParticipantsRoute, listBoardTaskCommentsRoute, createBoardTaskCommentRoute, listBoardTasksRoute, moveBoardTaskRoute, patchBoardTaskRoute, rejectBoardReviewRoute, runBoardTaskRoute, syncBoardTaskRoute } from './board-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
@@ -1185,6 +1185,10 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         resumeTaskRoute(orgV1, orgExecutor, request, reply, orgTaskWorker));
       app.post('/api/v1/org/tasks/:id/cancel', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         cancelTaskRoute(orgV1, request, reply));
+      app.post('/api/v1/org/tasks/:id/review/accept', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        acceptTaskReviewRoute(orgV1, request, reply));
+      app.post('/api/v1/org/tasks/:id/review/reject', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        rejectTaskReviewRoute(orgV1, request, reply));
       app.post('/api/v1/org/policy/thresholds', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         applyThresholdsRoute(orgV1, request, reply));
       // F4.2: rule-derived candidates, the human review gate, and the catalog

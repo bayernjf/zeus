@@ -157,6 +157,8 @@ export interface ChatUpgradeExecutionForm {
   constraints: string;
   acceptance: string;
   assigneeEmployeeId: string;
+  /** Optional base repo binding; the task runs in an allow-listed git worktree of this repo. */
+  workspaceRepo?: string | undefined;
 }
 
 export interface ChatUpgradeSourceSnapshot {
@@ -746,6 +748,7 @@ export class MemoryChatStore implements ChatStore {
               constraints: input.execution.constraints,
               acceptance: input.execution.acceptance,
               assigneeEmployeeId: input.execution.assigneeEmployeeId,
+            ...(input.execution.workspaceRepo ? { workspaceRepo: input.execution.workspaceRepo } : {}),
             },
           }
         : {}),
@@ -773,6 +776,7 @@ export class MemoryChatStore implements ChatStore {
                 constraints: patch.execution.constraints,
                 acceptance: patch.execution.acceptance,
                 assigneeEmployeeId: patch.execution.assigneeEmployeeId,
+              ...(patch.execution.workspaceRepo ? { workspaceRepo: patch.execution.workspaceRepo } : {}),
               },
             }
           : {}),

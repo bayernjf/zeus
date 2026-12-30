@@ -25,6 +25,7 @@ export const CHAT_UPGRADE_DECISION_MAX_ITEMS = 20;
 export const CHAT_UPGRADE_DECISION_ITEM_MAX_CHARS = 500;
 export const CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS = 2000;
 export const CHAT_UPGRADE_EXECUTION_TITLE_MAX_CHARS = 200;
+export const CHAT_UPGRADE_EXECUTION_REPO_MAX_CHARS = 500;
 
 export interface ChatUpgradeDecisionActor {
   principalId: string;
@@ -447,6 +448,10 @@ export function parseChatExecutionConfirmation(
     record, ['assigneeEmployeeId', 'employeeId'], 'assigneeEmployeeId', 200, true,
   );
   if (!assignee.ok) return assignee;
+  const workspaceRepo = parseExecutionTextField(
+    record, ['workspaceRepo', 'baseRepo'], 'workspaceRepo', CHAT_UPGRADE_EXECUTION_REPO_MAX_CHARS, false,
+  );
+  if (!workspaceRepo.ok) return workspaceRepo;
   return {
     ok: true,
     value: {
@@ -455,6 +460,7 @@ export function parseChatExecutionConfirmation(
       constraints: constraints.value!,
       acceptance: acceptance.value!,
       assigneeEmployeeId: assignee.value!,
+      ...(workspaceRepo.value ? { workspaceRepo: workspaceRepo.value } : {}),
     },
   };
 }
@@ -464,7 +470,8 @@ export function sameChatExecutionForm(a: ChatUpgradeExecutionForm, b: ChatUpgrad
     && a.goal === b.goal
     && a.constraints === b.constraints
     && a.acceptance === b.acceptance
-    && a.assigneeEmployeeId === b.assigneeEmployeeId;
+    && a.assigneeEmployeeId === b.assigneeEmployeeId
+    && (a.workspaceRepo ?? '') === (b.workspaceRepo ?? '');
 }
 
 /**
@@ -486,6 +493,7 @@ export function buildChatExecutionTaskPayload(input: {
     constraints: input.form.constraints,
     acceptance: input.form.acceptance,
     assigneeEmployeeId: input.form.assigneeEmployeeId,
+    ...(input.form.workspaceRepo ? { workspaceRepo: input.form.workspaceRepo } : {}),
     rationale: input.upgrade.rationale,
     actor: {
       principalId: input.actor.principalId,

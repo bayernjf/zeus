@@ -380,6 +380,28 @@ export class OrgService {
         throw new OrgServiceError(EC.VALIDATION_FAILED, 'employee belongs to another organization');
       }
     }
+    let workspaceInput: CreateOrgTaskInput['workspace'];
+    if (input.workspace !== undefined) {
+      const ws = input.workspace as { baseRepo?: unknown; baseRef?: unknown; policy?: unknown };
+      if (!ws || typeof ws !== 'object' || typeof ws.baseRepo !== 'string' || ws.baseRepo.trim() === '') {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.baseRepo must be a non-empty string');
+      }
+      const baseRepo = ws.baseRepo.trim();
+      if (baseRepo.length > 500) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.baseRepo must be at most 500 characters');
+      }
+      if (ws.baseRef !== undefined && (typeof ws.baseRef !== 'string' || ws.baseRef.trim() === '')) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.baseRef must be a non-empty string');
+      }
+      if (ws.policy !== undefined && ws.policy !== 'archive' && ws.policy !== 'discard') {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.policy must be "archive" or "discard"');
+      }
+      workspaceInput = {
+        baseRepo,
+        ...(typeof ws.baseRef === 'string' ? { baseRef: ws.baseRef.trim() } : {}),
+        ...(ws.policy === 'archive' || ws.policy === 'discard' ? { policy: ws.policy } : {}),
+      };
+    }
     // Idempotent create: a repeat request with the same key (within the same
     // organization) returns the existing task instead of creating a duplicate.
     const idempotencyKey = input.idempotencyKey?.trim() || undefined;
@@ -402,11 +424,11 @@ export class OrgService {
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(dependsOn.length ? { dependsOn } : {}),
       ...(input.reviewRequired ? { reviewRequired: true } : {}),
-      ...(input.workspace
+      ...(workspaceInput
         ? {
-            workspaceBaseRepo: input.workspace.baseRepo,
-            ...(input.workspace.baseRef ? { workspaceBaseRef: input.workspace.baseRef } : {}),
-            workspacePolicy: input.workspace.policy ?? 'discard',
+            workspaceBaseRepo: workspaceInput.baseRepo,
+            ...(workspaceInput.baseRef ? { workspaceBaseRef: workspaceInput.baseRef } : {}),
+            workspacePolicy: workspaceInput.policy ?? 'discard',
           }
         : {}),
       status: 'pending',
@@ -1108,6 +1130,11 @@ export class OrgService {
   /** Delete a task row; false when it did not exist. Callers own evidence checks. */
   deleteTask(taskId: string): boolean {
     return this.store.deleteTask(taskId);
+  }
+
+  /** Whether an F1.2 workspace manager is assembled (tasks can run in worktrees). */
+  hasWorkspaceManager(): boolean {
+    return this.workspaces !== undefined;
   }
 
   /**

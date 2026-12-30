@@ -2,13 +2,14 @@
  * Chat-origin Org Task executor.
  *
  * Task-group Execution upgrades are created as ordinary org tasks with a
- * `source: "chat_task_group"` payload (goal / constraints / acceptance). They
- * do not carry an Apollo worktree, a template step, or an external workflow,
- * so the existing arms all reject them. This arm runs the task with the
- * assigned employee's own runtime in a private scratch directory, reusing the
- * same one-shot runtime spawn path as chat turns (restricted child env,
- * rate-limit fallback, banner stripping, output bounds).
+ * `source: "chat_task_group"` payload (goal / constraints / acceptance). Tasks
+ * with a `workspace` binding run in the task worktree already acquired by
+ * OrgService at claim time (`ctx.task.workspacePath`) and settle into `review`
+ * for human merge; tasks without a binding keep running in a private scratch
+ * directory and settle directly to `done`.
  */
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import {
   createChatTurnExecutor,
   type ChatTurnResult,
@@ -43,6 +44,83 @@ export type ChatOrgTaskEmployeeLookup = (
   employeeId: string,
 ) => Promise<ChatOrgTaskEmployeeProfile | null>;
 
+/** Real git change summary of a task worktree, linked back to the task group on settle. */
+export type WorkspaceChangeSummary = {
+  path: string;
+  baseRepo: string;
+  baseCommit: string;
+  headCommit: string;
+  aheadCount: number;
+  uncommitted: boolean;
+  untracked: boolean;
+  files: string[];
+  diffStat: string;
+  error?: string | undefined;
+};
+
+export type WorkspaceBinding = {
+  path: string;
+  baseRepo: string;
+};
+
+function gitOut(cwd: string, args: string[]): string {
+  return execFileSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    maxBuffer: 4 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+/**
+ * Summarize what a worktree run actually changed relative to its base repo:
+ * commits ahead of the base HEAD, tracked diff (committed + uncommitted vs
+ * merge-base), untracked files and uncommitted dirty flags (the two conditions
+ * that block `GitWorktreeManager.merge`). Read-only; never mutates git state.
+ */
+export function collectWorkspaceChanges(workspacePath: string, baseRepo: string): WorkspaceChangeSummary {
+  try {
+    const headCommit = gitOut(workspacePath, ['rev-parse', 'HEAD']).trim();
+    let baseCommit = headCommit;
+    try {
+      baseCommit = gitOut(baseRepo, ['rev-parse', 'HEAD']).trim() || headCommit;
+      baseCommit = gitOut(workspacePath, ['merge-base', 'HEAD', baseCommit]).trim() || baseCommit;
+    } catch { /* base repo unreadable: compare against worktree HEAD */ }
+    const aheadCount = Number(gitOut(workspacePath, ['rev-list', '--count', `${baseCommit}..HEAD`]).trim() || '0') || 0;
+    const uncommitted = gitOut(workspacePath, ['status', '--porcelain', '--untracked-files=no']).trim().length > 0;
+    const untrackedList = gitOut(workspacePath, ['ls-files', '--others', '--exclude-standard'])
+      .split('\n').map(line => line.trim()).filter(Boolean);
+    const trackedFiles = gitOut(workspacePath, ['diff', '--name-only', baseCommit])
+      .split('\n').map(line => line.trim()).filter(Boolean);
+    const files = Array.from(new Set([...trackedFiles, ...untrackedList])).slice(0, 200);
+    const diffStat = gitOut(workspacePath, ['diff', '--stat', baseCommit]).trim().slice(0, 4000);
+    return {
+      path: workspacePath,
+      baseRepo,
+      baseCommit,
+      headCommit,
+      aheadCount,
+      uncommitted,
+      untracked: untrackedList.length > 0,
+      files,
+      diffStat,
+    };
+  } catch (error) {
+    return {
+      path: workspacePath,
+      baseRepo,
+      baseCommit: '',
+      headCommit: '',
+      aheadCount: 0,
+      uncommitted: false,
+      untracked: false,
+      files: [],
+      diffStat: '',
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export interface ChatOrgTaskExecutorOptions {
   spawn: ChatTurnSpawn;
   resolveAdapter: (id: string) => ChatTurnRuntimeAdapter | undefined;
@@ -53,6 +131,8 @@ export interface ChatOrgTaskExecutorOptions {
   env?: (() => Record<string, string>) | undefined;
   timeoutMs?: number | undefined;
   now?: (() => Date) | undefined;
+  /** Test seam for worktree change summarization; defaults to real read-only git commands. */
+  inspectWorkspace?: ((workspacePath: string, baseRepo: string) => WorkspaceChangeSummary) | undefined;
 }
 
 function requirePayloadText(value: Record<string, unknown>, field: string): string {
@@ -96,7 +176,7 @@ export interface ChatOrgTaskPromptInput extends ChatOrgTaskPayload {
   taskTitle: string;
 }
 
-export function buildChatOrgTaskPrompt(input: ChatOrgTaskPromptInput): string {
+export function buildChatOrgTaskPrompt(input: ChatOrgTaskPromptInput, workspace?: WorkspaceBinding): string {
   const lines = [
     '[任务执行]',
     `标题：${input.title || input.taskTitle}`,
@@ -108,6 +188,17 @@ export function buildChatOrgTaskPrompt(input: ChatOrgTaskPromptInput): string {
     ...(input.sourceMessageIds?.length ? [`来源消息：${input.sourceMessageIds.join(', ')}`] : []),
     '请直接执行该任务，完成后给出结果、验证依据与遗留风险。',
   ];
+  if (workspace) {
+    lines.push(
+      '',
+      '[工作区要求]',
+      `当前工作目录是基线仓库 ${workspace.baseRepo} 的隔离 git worktree：${workspace.path}。`,
+      '- 所有文件读取与修改只在该 worktree 目录内进行，不要改动基线仓库或其他目录中的文件。',
+      '- 不要执行 git push，不要切换或新建分支，不要 merge/rebase 外部基线分支。',
+      '- 完成修改并做必要自检后，用 `git add <相关文件>` 和 `git commit -m "<清晰的英文提交信息>"` 提交你的改动；不要把临时文件或构建产物混入提交。',
+      '- 若确实无法提交，必须在最终回复中明确说明未提交原因与修改过的文件路径。',
+    );
+  }
   return lines.join('\n');
 }
 
@@ -134,10 +225,22 @@ export class ChatOrgTaskExecutor implements OrgTaskExecutorV2 {
       .filter(Boolean)
       .join('\n\n');
     const systemPrompt = [employee?.systemPrompt?.trim(), skillText].filter(Boolean).join('\n\n');
+    const workspaceBaseRepo = ctx.task.workspaceBaseRepo?.trim() || undefined;
+    const workspacePath = ctx.task.workspacePath?.trim() || undefined;
+    // Fail closed: a workspace-bound task must never silently fall back to a scratch dir.
+    if ((workspaceBaseRepo && !workspacePath) || (workspacePath && !existsSync(workspacePath))) {
+      throw ExecutorError.business(
+        `chat executor: task workspace is not available (repo=${workspaceBaseRepo ?? 'unset'}, path=${workspacePath ?? 'unset'})`,
+        { detail: { taskId: ctx.task.id, workspaceBaseRepo, workspacePath } },
+      );
+    }
+    const workspace = workspacePath && workspaceBaseRepo
+      ? { path: workspacePath, baseRepo: workspaceBaseRepo }
+      : undefined;
     const userText = buildChatOrgTaskPrompt({
       ...payload,
       taskTitle: ctx.task.title,
-    });
+    }, workspace);
     const timeoutMs = Math.max(1, Math.min(this.options.timeoutMs ?? ctx.remainingMs, ctx.remainingMs));
     const now = this.options.now ?? (() => new Date());
     const runner = createChatTurnExecutor({
@@ -172,6 +275,7 @@ export class ChatOrgTaskExecutor implements OrgTaskExecutorV2 {
         userText,
         runtimeId,
         signal: ctx.signal,
+        ...(workspace ? { cwdOverride: workspace.path } : {}),
       })) as unknown as Json)) as unknown as ChatTurnResult;
     } catch (error) {
       if (error instanceof ExecutorError) throw error;
@@ -190,6 +294,37 @@ export class ChatOrgTaskExecutor implements OrgTaskExecutorV2 {
         durationMs: result.durationMs,
       },
     });
+    let workspaceChanges: WorkspaceChangeSummary | undefined;
+    if (workspace) {
+      try {
+        const inspect = this.options.inspectWorkspace ?? collectWorkspaceChanges;
+        workspaceChanges = inspect(workspace.path, workspace.baseRepo);
+      } catch (error) {
+        workspaceChanges = {
+          path: workspace.path,
+          baseRepo: workspace.baseRepo,
+          baseCommit: '',
+          headCommit: '',
+          aheadCount: 0,
+          uncommitted: false,
+          untracked: false,
+          files: [],
+          diffStat: '',
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      ctx.reportProgress({
+        stage: 'chat:workspace',
+        data: {
+          arm: 'chat',
+          taskId: ctx.task.id,
+          path: workspace.path,
+          aheadCount: workspaceChanges.aheadCount,
+          fileCount: workspaceChanges.files.length,
+          uncommitted: workspaceChanges.uncommitted,
+        },
+      });
+    }
     return {
       outcome: 'complete',
       result: {
@@ -200,7 +335,8 @@ export class ChatOrgTaskExecutor implements OrgTaskExecutorV2 {
         durationMs: result.durationMs,
         exitCode: result.exitCode,
         output: result.output,
-      },
+        ...(workspace && workspaceChanges ? { workspace, workspaceChanges } : {}),
+      } as unknown as Json,
     };
   }
 }

@@ -1915,6 +1915,49 @@ function executionConversationTitle(conversation: Conversation): string {
   return title && title !== DEFAULT_CONVERSATION_TITLE ? title : '群聊执行任务';
 }
 
+/**
+ * Validate the optional Execution `workspaceRepo` binding against the server
+ * allow-list before any Org Task is created. Returns the canonical repo path so
+ * the stored form, idempotent replay comparison and worktree manager all agree
+ * on one realpath. Fails closed when the process has no worktree manager wired.
+ */
+function validateExecutionWorkspace(
+  deps: ChatDeps,
+  form: ChatUpgradeExecutionForm,
+): { form: ChatUpgradeExecutionForm; error?: undefined } | { form?: undefined; error: { status: number; code: string; message: string } } {
+  if (!form.workspaceRepo) return { form };
+  const allowed = deps.workspaceAllowedRepos?.() ?? [];
+  if (allowed.length === 0) {
+    return {
+      error: {
+        status: 503,
+        code: 'CHAT_UPGRADE_EXECUTION_WORKSPACE_UNAVAILABLE',
+        message: 'workspace repo binding is disabled: ZEUS_WORKSPACE_ALLOWED_REPOS is not configured',
+      },
+    };
+  }
+  const canonical = resolveAllowedRepo(form.workspaceRepo, allowed);
+  if (!canonical) {
+    return {
+      error: {
+        status: 400,
+        code: 'CHAT_UPGRADE_EXECUTION_REPO_NOT_ALLOWED',
+        message: 'workspaceRepo must be one of the server allow-listed repositories',
+      },
+    };
+  }
+  if (!deps.org || !deps.org.hasWorkspaceManager()) {
+    return {
+      error: {
+        status: 503,
+        code: 'CHAT_UPGRADE_EXECUTION_WORKSPACE_UNAVAILABLE',
+        message: 'workspace repo binding is unavailable: no worktree manager is configured on this server',
+      },
+    };
+  }
+  return { form: { ...form, workspaceRepo: canonical } };
+}
+
 function validateExecutionAssignee(
   deps: ChatDeps,
   conversation: Conversation,
@@ -1973,6 +2016,9 @@ async function materializeExecutionUpgrade(
       payload: buildChatExecutionTaskPayload({ upgrade, form, conversationTitle, actor }),
       employeeId: form.assigneeEmployeeId,
       idempotencyKey: `chat-upgrade:${upgrade.id}`,
+      ...(form.workspaceRepo
+        ? { workspace: { baseRepo: form.workspaceRepo }, reviewRequired: true }
+        : {}),
     });
   } catch {
     try {
@@ -2214,7 +2260,9 @@ export async function confirmChatExecutionUpgradeRoute(
   if (!parsedForm.ok) {
     return reply.code(400).send({ code: 'CHAT_UPGRADE_EXECUTION_INVALID', message: parsedForm.message });
   }
-  const form = parsedForm.value;
+  const wsCheck = validateExecutionWorkspace(deps, parsedForm.value);
+  if (wsCheck.error) return reply.code(wsCheck.error.status).send({ code: wsCheck.error.code, message: wsCheck.error.message });
+  const form = wsCheck.form;
   const assignee = validateExecutionAssignee(deps, conversation, form);
   if (!assignee.ok) return reply.code(assignee.status).send({ code: assignee.code, message: assignee.message });
   if (!deps.org) {

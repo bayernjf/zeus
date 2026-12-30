@@ -202,6 +202,41 @@ export async function cancelTaskRoute(
   }
 }
 
+/**
+ * Human review of an org task parked in `review` (e.g. a workspace-bound task):
+ * accept merges the task worktree HEAD back into the base branch and marks it
+ * `done`; a merge block returns 409 TASK_CONFLICT with `details.workspaceMerge`.
+ */
+export async function acceptTaskReviewRoute(
+  org: OrgService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const task = org.acceptTaskReview(id);
+    return reply.send({ task });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+/** Reject a review: discard/release the worktree and reopen the task to `pending`. */
+export async function rejectTaskReviewRoute(
+  org: OrgService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = request.body as { note?: string } | undefined;
+    const task = org.rejectTaskReview(id, typeof body?.note === 'string' ? body.note : undefined);
+    return reply.send({ task });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
 export async function resumeTaskRoute(
   org: OrgService,
   executor: OrgTaskExecutor | undefined,
