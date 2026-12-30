@@ -1,6 +1,6 @@
 # 聊天源任务执行臂：任务群 Execution 组织任务真实派发（2026-12-30）
 
-状态：dev 已落码并完成本地验证，待创建 dev→main PR
+状态：已随 PR [#323](https://github.com/bayernjf/zeus/pull/323) 合入 main 并完成发布验证（2026-12-30）
 关联：`handoff.md` M3-UX-02；`docs/feature-inventory.md` v1.59；`docs/22-collaboration-chat-v2-plan.md` 执行臂补齐节
 
 ## 1. 起点
@@ -31,4 +31,15 @@
 ## 4. 已知限制
 
 - chat 执行臂在私有 scratch 目录运行，不签出仓库，不适合需要改代码/提交 PR 的任务；这类任务需在 Execution 确认/派发中指定 Apollo workspace（后续迭代再补 UI 字段与策略）。
-- 运行消耗员工 runtime 额度；真实 8787 上点击派发 `task-my8zv9r4-0wt2p` 会实际调用 `doubao` CLI，本轮仅在隔离真实库副本用 fake runtime 验证，未替代用户点击真实任务。
+- 真实 8787 上点击派发 `task-my8zv9r4-0wt2p` 已实际调用 `doubao` CLI；该旧任务目标宽泛，在 600s 任务截止内未完成并超时失败，见第 5 节；简短 chat-origin 任务已在隔离真实 runtime 验证可 done。
+
+
+## 5. 提交与发布
+
+- 提交：`c34c1db7 feat(org): add chat-origin task execution arm`、`a1052895 test(org): cover chat task execution arm`、`d8626b2e docs(chat): record chat-origin execution arm`。
+- 合并：`dev → main` PR [#323](https://github.com/bayernjf/zeus/pull/323) 以 merge commit `311d6aab`（2026-12-30T02:25:33Z）合入；PR CI 18/18 success；main CI run [52662687083](https://github.com/bayernjf/zeus/actions/runs/52662687083) 9/9 success。
+- 发布：备份 `~/000mycodes-backups/zeus/zeus-pre-pr323-merge-20261230-103003.sqlite`（integrity ok；53 迁移 / 10 会话 / 51 消息 / 3 升级；备份时 `task-my8zv9r4-0wt2p` 为 pending）+ 同名前缀 `.env`（0600）；Node v22.23.4 `npm run build` exit 0；`launchctl kickstart -k gui/$(id -u)/com.bayjf.zeus.tier0.serve`，PID 42066 → 28573。
+- 8787 探测：`/healthz` `/` `/supervisor` `/board` `/scheduled` 全 200；启动日志 `arms:["apollo","chat","template"]`；匿名 `POST /api/v1/org/tasks/task-my8zv9r4-0wt2p/dispatch` 返回 401。
+- 真实 8787 页面派发：Playwright 本地账号登录并在 390×844 视口打开任务群「M3 任务群真实使用验收」群信息，点击 `task-my8zv9r4-0wt2p` 的派发按钮；任务进入 `running`，progress 记录 `chat:start`；真实 `doubao` CLI 实际启动并执行任务 prompt，但该旧任务目标是宽泛的「完成 Zeus M3 任务群真实使用验收并输出问题清单」，在 600s 任务截止内未结束，runner 中止并 settle `failed` / `failedKind=timeout`，error `execution exceeded the 600000ms task deadline (elapsed 599996ms)`；当前真实任务状态为 `failed`，未恢复为 pending，UI 结果回链按实际展示失败状态与错误。
+- 真实运行时简短验证：隔离 8789 + 真实 `data/zeus.sqlite` 副本 + 真实 `doubao` runtime，新建 concise `source=chat_task_group` 任务（目标「只回复 OK，不要调用工具」，员工 `emp-mxmmeq80-3fuw`）并 dispatch：约 59.4s 后 `done`，结果 `{arm:"chat", system:"chat", runtime:"doubao", requestedRuntime:"doubao", exitCode:0, output:"OK"}`，progress `chat:start` → `chat:done`；证明 chat 执行臂与真实 runtime 路径可完成，旧真实任务失败原因是任务本身超时而不是执行臂缺失。
+- 数据核对：真实库仍为 10 会话 / 51 消息 / 3 升级 / 4 links；真实任务 `task-my8zv9r4-0wt2p` 为唯一被派发的任务（pending → running → failed/timeout）；未新建真实任务/会话/升级；`data/chat-runs/org-task-task-my8zv9r4-0wt2p/...` 为空目录。
