@@ -3262,6 +3262,9 @@ const state = {
     chatOrgTaskStripReviewId: '',
     chatOrgTaskPrecheckOpenId: '',
     chatOrgTaskPrecheckCache: {},
+    chatOrgTaskPrecheckMeta: {},
+    chatOrgTaskPrecheckFailed: {},
+    chatOrgTaskPrecheckInflight: {},
     chatOrgTaskPrecheckVersion: 0,
     chatOrgTaskStripRefreshing: false,
     // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
@@ -8713,6 +8716,7 @@ async function deleteChatConversation(conversationId) {
     if (chatOrgTaskStripItems(conv, state.chatOrgTaskDetails || {}).some(item => !item.task)) {
       void refreshChatOrgTaskStrip(true);
     } else {
+      void ensureChatOrgTaskPreflights(conv.id);
       scheduleChatOrgTaskStripPoll();
     }
   }
@@ -9525,6 +9529,9 @@ async function selectChatConversation(conversationId) {
     state.chatOrgTaskStripReviewId = '';
     state.chatOrgTaskPrecheckOpenId = '';
     state.chatOrgTaskPrecheckCache = {};
+    state.chatOrgTaskPrecheckMeta = {};
+    state.chatOrgTaskPrecheckFailed = {};
+    state.chatOrgTaskPrecheckInflight = {};
     state.chatReplyTo = null;
     state.chatMentionOpen = false;
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
@@ -12165,6 +12172,110 @@ async function retryChatTurn(turnId) {
     if (closeBtn && closeBtn.focus) closeBtn.focus();
   }
 
+  /**
+   * Signature of the task fields that affect dispatch preflight. Auto-preflight reuses
+   * cached results until the task's updatedAt/assignment/workspace changes.
+   * @param {any} task
+   */
+  function chatOrgTaskPrecheckKey(task) {
+    if (!task || typeof task !== 'object') return '';
+    return [
+      String(task.status || ''),
+      String(task.updatedAt || ''),
+      String(task.employeeId || ''),
+      String(task.workspaceBaseRepo || ''),
+    ].join('|');
+  }
+
+  /**
+   * Store a preflight result for a task and remember which task signature it belongs to.
+   * @param {string} taskId @param {any} preflight @param {any} task
+   */
+  function rememberChatOrgTaskPreflight(taskId, preflight, task) {
+    const id = String(taskId || '');
+    if (!id || !preflight || typeof preflight.ready !== 'boolean') return;
+    if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+    state.chatOrgTaskPrecheckCache[id] = preflight;
+    if (!state.chatOrgTaskPrecheckMeta) state.chatOrgTaskPrecheckMeta = {};
+    state.chatOrgTaskPrecheckMeta[id] = chatOrgTaskPrecheckKey(task);
+    if (state.chatOrgTaskPrecheckFailed) delete state.chatOrgTaskPrecheckFailed[id];
+    if (state.chatOrgTaskPrecheckInflight) delete state.chatOrgTaskPrecheckInflight[id];
+  }
+
+  /**
+   * Auto-run read-only dispatch preflight for all pending tasks in the current task group
+   * (bounded concurrency, cached by task signature, skipped for non-pending/open edits).
+   * Populates state.chatOrgTaskPrecheckCache so the strip chips render without clicking.
+   * @param {string} convId
+   */
+  async function ensureChatOrgTaskPreflights(convId) {
+    if (!convId || state.chatConversationId !== convId || !chatIsTaskGroup(state.chatConversation)) return false;
+    const items = chatOrgTaskStripItems(state.chatConversation, state.chatOrgTaskDetails || {});
+    if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+    if (!state.chatOrgTaskPrecheckMeta) state.chatOrgTaskPrecheckMeta = {};
+    if (!state.chatOrgTaskPrecheckFailed) state.chatOrgTaskPrecheckFailed = {};
+    if (!state.chatOrgTaskPrecheckInflight) state.chatOrgTaskPrecheckInflight = {};
+    const cache = state.chatOrgTaskPrecheckCache;
+    const meta = state.chatOrgTaskPrecheckMeta;
+    const failed = state.chatOrgTaskPrecheckFailed;
+    const inflight = state.chatOrgTaskPrecheckInflight;
+    /** @type {{ id: string, key: string }[]} */
+    const queue = [];
+    for (const item of items) {
+      const id = item.id;
+      const task = item.task;
+      if (!task) continue;
+      if (item.status !== 'pending') {
+        delete cache[id];
+        delete meta[id];
+        delete failed[id];
+        continue;
+      }
+      if (String(state.chatOrgTaskPrecheckOpenId || '') === id) continue;
+      const key = chatOrgTaskPrecheckKey(task);
+      if (meta[id] === key && cache[id] && typeof cache[id].ready === 'boolean') continue;
+      if (failed[id] === key) continue;
+      if (inflight[id] === key) continue;
+      queue.push({ id, key });
+    }
+    if (!queue.length) return false;
+    let cursor = 0;
+    let changed = false;
+    const worker = async () => {
+      while (cursor < queue.length) {
+        const entry = queue[cursor++];
+        if (!entry) continue;
+        if (state.chatConversationId !== convId) return;
+        const current = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[entry.id] : null;
+        if (!current || current.status !== 'pending' || chatOrgTaskPrecheckKey(current) !== entry.key) continue;
+        inflight[entry.id] = entry.key;
+        try {
+          const fetched = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(entry.id) + '/preflight');
+          if (state.chatConversationId !== convId) return;
+          const latest = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[entry.id] : null;
+          if (!latest || latest.status !== 'pending' || chatOrgTaskPrecheckKey(latest) !== entry.key) continue;
+          if (fetched && typeof fetched.ready === 'boolean') {
+            rememberChatOrgTaskPreflight(entry.id, fetched, latest);
+            changed = true;
+          } else {
+            failed[entry.id] = entry.key;
+          }
+        } catch {
+          if (state.chatConversationId === convId) failed[entry.id] = entry.key;
+        } finally {
+          if (inflight[entry.id] === entry.key) delete inflight[entry.id];
+        }
+      }
+    };
+    const workers = Math.min(3, queue.length);
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+    if (changed && state.chatConversationId === convId && chatIsTaskGroup(state.chatConversation)) {
+      state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
+      renderChatOrgTaskStrip();
+    }
+    return changed;
+  }
+
   function renderChatOrgTaskStrip() {
     const el = $('chatOrgTaskStrip');
     if (el) {
@@ -12445,13 +12556,15 @@ async function retryChatTurn(turnId) {
       state.chatOrgTaskStripReviewId = '';
       if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
       if (preflightOpt && typeof preflightOpt.ready === 'boolean') {
-        state.chatOrgTaskPrecheckCache[id] = preflightOpt;
+        rememberChatOrgTaskPreflight(id, preflightOpt, state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null);
         try { if (typeof loadChatUpgradeRepos === 'function') await loadChatUpgradeRepos(); } catch { /* optional repo list */ }
         if (String(state.chatOrgTaskPrecheckOpenId || '') !== id) return true;
         state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
         renderChatOrgTaskStrip();
       } else {
         delete state.chatOrgTaskPrecheckCache[id];
+        if (state.chatOrgTaskPrecheckMeta) delete state.chatOrgTaskPrecheckMeta[id];
+        if (state.chatOrgTaskPrecheckFailed) delete state.chatOrgTaskPrecheckFailed[id];
         state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
         renderChatOrgTaskStrip();
         let loadError = '';
@@ -12459,8 +12572,7 @@ async function retryChatTurn(turnId) {
           try { if (typeof loadChatUpgradeRepos === 'function') await loadChatUpgradeRepos(); } catch { /* optional repo list */ }
           const fetched = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/preflight');
           if (fetched && typeof fetched.ready === 'boolean') {
-            if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
-            state.chatOrgTaskPrecheckCache[id] = fetched;
+            rememberChatOrgTaskPreflight(id, fetched, state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null);
           }
         } catch (/** @type {any} */ e) {
           loadError = chatOrgTaskErrorText(e);
@@ -12504,6 +12616,7 @@ async function retryChatTurn(turnId) {
         if (result && typeof result.ready === 'boolean') {
           if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
           state.chatOrgTaskPrecheckCache[id] = result;
+          if (state.chatOrgTaskPrecheckMeta) delete state.chatOrgTaskPrecheckMeta[id];
           applyChatOrgTaskPrecheckResult(panel, result);
           renderChatOrgTaskStrip();
         }
@@ -12528,8 +12641,7 @@ async function retryChatTurn(turnId) {
           state.chatOrgTaskDetails[id] = savedTask;
         }
         if (savedPreflight) {
-          if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
-          state.chatOrgTaskPrecheckCache[id] = savedPreflight;
+          rememberChatOrgTaskPreflight(id, savedPreflight, savedTask || (state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null));
         }
         state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
         renderChatOrgTaskStrip();
@@ -12551,6 +12663,9 @@ async function retryChatTurn(turnId) {
         const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/dispatch', { patch });
         const taskRes = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
         state.chatOrgTaskPrecheckOpenId = '';
+        if (state.chatOrgTaskPrecheckCache) delete state.chatOrgTaskPrecheckCache[id];
+        if (state.chatOrgTaskPrecheckMeta) delete state.chatOrgTaskPrecheckMeta[id];
+        if (state.chatOrgTaskPrecheckFailed) delete state.chatOrgTaskPrecheckFailed[id];
         applyChatOrgTaskInlineResult(taskRes, id, 'running');
         toast(t('chat.orgTask.dispatched'), 'ok');
         if (state.chatConversationId && typeof fetchChatConversationDetail === 'function') {
@@ -12561,8 +12676,7 @@ async function retryChatTurn(turnId) {
         const message = chatOrgTaskErrorText(e);
         const blocked = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
         if (blocked) {
-          if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
-          state.chatOrgTaskPrecheckCache[id] = blocked;
+          rememberChatOrgTaskPreflight(id, blocked, state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null);
           applyChatOrgTaskPrecheckResult(panel, blocked);
           renderChatOrgTaskStrip();
           toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
@@ -12647,6 +12761,7 @@ async function retryChatTurn(turnId) {
       state.chatOrgTaskStripRefreshing = false;
     }
     if (state.chatConversationId !== convId) return;
+    await ensureChatOrgTaskPreflights(convId);
     renderChatOrgTaskStrip();
     scheduleChatOrgTaskStripPoll();
   }
