@@ -253,6 +253,9 @@ describe('ChatOrgTaskExecutor workspace binding', () => {
     expect(readFileSync(join(worktree, 'README.md'), 'utf8')).toContain('chat workspace edit');
     expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('base\n');
     expect(collectWorkspaceChanges(worktree, repo).aheadCount).toBe(1);
+    const summary = collectWorkspaceChanges(worktree, repo);
+    expect(summary.diffPatch).toContain('+chat workspace edit');
+    expect(summary.diffPatch).toContain('@@ -1 +1,2 @@');
   });
 
   it('fails closed when a workspace-bound task lacks its worktree path instead of using scratch', async () => {

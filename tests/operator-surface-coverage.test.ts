@@ -186,6 +186,8 @@ const HTTP_ONLY: Record<string, string> = {
     'Tier0 PRD §6.2 / T-M1-06: cross-system decision intake; the calling agent system opens the decision and zeus records it, no local operator face planned',
   'POST /api/v1/org/tasks/:id/resume':
     'Tier0 PRD §4.4 / design-org-model-phase3: operator resume after a decision settles; same bearer-only face as dispatch',
+  'POST /api/v1/org/tasks/:id/review/reject':
+    'M3 P1 workspace review (CHAT-REVIEW-01): API-only primitive to discard worktree and return to pending without dispatching; the supervisor Reject & rerun dialog uses POST /api/v1/org/tasks/:id/dispatch {retry:true[,patch]} to reject and re-dispatch atomically',
   'PUT /api/v1/policy':
     'Tier0 PRD §6.2 / T-M1-06: versioned policy administration over the bearer API; low-frequency high-blast-radius config action, no operator deck planned',
   'POST /api/v1/decision-webhooks':

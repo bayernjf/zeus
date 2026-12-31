@@ -327,13 +327,19 @@
       "chat.orgTask.workspaceUncommitted": "有未提交改动（验收合并可能被阻止，可驳回重跑）",
       "chat.orgTask.workspaceUntracked": "含未跟踪文件（需提交才会合入）",
       "chat.orgTask.workspaceDiffStat": "查看 diff 统计",
+      "chat.orgTask.workspaceDiffPatch": "查看代码改动 (diff)",
       "chat.orgTask.reviewAccept": "验收合并",
       "chat.orgTask.reviewReject": "驳回重跑",
       "chat.orgTask.reviewAcceptConfirm": "确认将 worktree 的提交合并回基线仓库？合并成功后任务转为已完成并清理工作区。",
-      "chat.orgTask.reviewRejectConfirm": "确认驳回？本次未合并的 worktree 改动将被丢弃，工作区释放后任务回到「待派发」，可修改后重新派发。",
+      "chat.orgTask.reviewRejectConfirm": "确认驳回并按原指令重跑？本次未合并的 worktree 改动将被丢弃，任务会立即重新派发。",
       "chat.orgTask.reviewAccepted": "已验收合并到基线，任务已完成",
       "chat.orgTask.reviewRejected": "已驳回，任务回到待派发",
       "chat.orgTask.reviewFailed": "操作失败：{msg}",
+      "chat.orgTask.rejectEditTitle": "驳回并重跑任务",
+      "chat.orgTask.rejectEditHint": "本次未合并的 worktree 改动将被丢弃并重新签出干净工作区。可修改下方字段后保存重跑，或点「原样重跑」按原指令重跑；截止时间选默认会清除自定义截止时间。",
+      "chat.orgTask.rejectSubmit": "保存修改并重跑",
+      "chat.orgTask.rejectOriginal": "原样重跑",
+      "chat.orgTask.rejectedRerunning": "已驳回并重新派发任务",
       "chat.orgTask.deadlineLabel": "截止时间",
       "chat.orgTask.deadlineMinutes": "{m} 分钟（任务级）",
       "chat.orgTask.retryEdit": "修改后重试",
@@ -1741,13 +1747,19 @@
       "chat.orgTask.workspaceUncommitted": "Uncommitted changes present (merge may be blocked; you can reject to rerun)",
       "chat.orgTask.workspaceUntracked": "Includes untracked files (must be committed to merge)",
       "chat.orgTask.workspaceDiffStat": "Show diff stat",
+      "chat.orgTask.workspaceDiffPatch": "Show code diff",
       "chat.orgTask.reviewAccept": "Approve & merge",
-      "chat.orgTask.reviewReject": "Reject & reopen",
+      "chat.orgTask.reviewReject": "Reject & rerun",
       "chat.orgTask.reviewAcceptConfirm": "Merge the worktree commits back into the base repo? On success the task becomes done and the worktree is cleaned up.",
-      "chat.orgTask.reviewRejectConfirm": "Reject this review? Unmerged worktree changes will be discarded and the task returns to pending for another run.",
+      "chat.orgTask.reviewRejectConfirm": "Reject and rerun with the original instructions? Unmerged worktree changes will be discarded and the task is dispatched again immediately.",
       "chat.orgTask.reviewAccepted": "Merged into base; task done",
       "chat.orgTask.reviewRejected": "Rejected; task returned to pending",
       "chat.orgTask.reviewFailed": "Action failed: {msg}",
+      "chat.orgTask.rejectEditTitle": "Reject and rerun task",
+      "chat.orgTask.rejectEditHint": "Unmerged worktree changes will be discarded and a clean worktree acquired. Edit fields below and save to rerun, or click \"Rerun as-is\" to rerun unchanged. Default deadline clears a custom task deadline.",
+      "chat.orgTask.rejectSubmit": "Save edits & rerun",
+      "chat.orgTask.rejectOriginal": "Rerun as-is",
+      "chat.orgTask.rejectedRerunning": "Rejected and dispatched again",
       "chat.orgTask.deadlineLabel": "Deadline",
       "chat.orgTask.deadlineMinutes": "{m} min (task override)",
       "chat.orgTask.retryEdit": "Edit & retry",
@@ -10745,6 +10757,22 @@ async function retryChatTurn(turnId) {
     return t(prefixKey || 'chat.orgTask.failed', { msg: raw });
   }
 
+  /** Render a unified diff with escaped per-line classes (XSS-safe). @param {string} patch */
+  function renderWorkspaceDiffPatch(patch) {
+    const lines = String(patch || '').split('\n');
+    let html = '';
+    for (const line of lines) {
+      let cls = '';
+      if (line.startsWith('+++') || line.startsWith('---')) cls = 'diff-meta';
+      else if (line.startsWith('+')) cls = 'diff-add';
+      else if (line.startsWith('-')) cls = 'diff-del';
+      else if (line.startsWith('@@')) cls = 'diff-hunk';
+      else if (line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('new file') || line.startsWith('... [diff')) cls = 'diff-meta';
+      html += `<span class="diff-line${cls ? ' ' + cls : ''}">${esc(line || ' ')}\n</span>`;
+    }
+    return `<pre class="chat-org-task-result chat-workspace-diff-pre">${html}</pre>`;
+  }
+
   /** @param {any} task @param {string} id @param {string} [errorMessage] */
   function renderChatOrgTaskDetail(task, id, errorMessage) {
     const taskId = task && task.id ? String(task.id) : String(id || '');
@@ -10805,6 +10833,7 @@ async function retryChatTurn(turnId) {
         if (files.length > 30) html += `<div class="chat-org-task-meta">+${esc(String(files.length - 30))}</div>`;
       }
       if (wsChanges.diffStat) html += `<details class="chat-org-task-result-wrap"><summary>${esc(t('chat.orgTask.workspaceDiffStat'))}</summary><pre class="chat-org-task-result">${esc(String(wsChanges.diffStat))}</pre></details>`;
+      if (wsChanges.diffPatch && String(wsChanges.diffPatch).trim()) html += `<details class="chat-org-task-result-wrap chat-workspace-diff"${status === 'review' ? ' open' : ''} data-org-task-diff-patch="${esc(taskId)}"><summary>${esc(t('chat.orgTask.workspaceDiffPatch'))}</summary>${renderWorkspaceDiffPatch(String(wsChanges.diffPatch))}</details>`;
       html += '</div>';
     }
     if (resultText) html += `<details class="chat-org-task-result-wrap"${wsChanges ? '' : ' open'}><summary>${esc(t('chat.orgTask.result'))}</summary><pre class="chat-org-task-result">${esc(resultText)}</pre></details>`;
@@ -10923,9 +10952,10 @@ async function retryChatTurn(turnId) {
       }
     };
 
-    /** Open an edit-and-retry dialog for a failed org task; keeps user input on errors. */
-    /** @param {string} taskId */
-    const openChatOrgTaskRetryDialog = async (taskId) => {
+    /** Open an edit-and-retry dialog for a failed or review org task; keeps user input on errors. */
+    /** @param {string} taskId @param {string} [mode] */
+    const openChatOrgTaskRetryDialog = async (taskId, mode) => {
+      const isReviewReject = mode === 'review';
       if (!taskId) return;
       document.querySelectorAll('.dlg-mask.retry-edit-mask').forEach(el => el.remove());
       let task;
@@ -10935,7 +10965,7 @@ async function retryChatTurn(turnId) {
         toast(chatOrgTaskErrorText(e), 'bad');
         return;
       }
-      if (!task || !task.id || task.status !== 'failed') {
+      if (!task || !task.id || (isReviewReject ? task.status !== 'review' : task.status !== 'failed')) {
         toast(t('chat.orgTask.reviewFailed', { msg: String(task && task.status ? task.status : '') }), 'bad');
         return;
       }
@@ -10944,8 +10974,8 @@ async function retryChatTurn(turnId) {
       const hasChatGoal = typeof payloadObj.goal === 'string';
       const retryMask = document.createElement('div');
       retryMask.className = 'dlg-mask retry-edit-mask';
-      let html = `<div class="dlg chat-upgrade-create" role="dialog" aria-modal="true" data-retry-dialog="${esc(taskIdStr)}">`
-        + `<div class="dlg-title">${esc(t('chat.orgTask.retryEditTitle'))}</div>`
+      let html = `<div class="dlg chat-upgrade-create" role="dialog" aria-modal="true" data-retry-dialog="${esc(taskIdStr)}" data-retry-mode="${isReviewReject ? 'review' : 'failed'}">`
+        + `<div class="dlg-title">${esc(t(isReviewReject ? 'chat.orgTask.rejectEditTitle' : 'chat.orgTask.retryEditTitle'))}</div>`
         + `<div class="chat-upgrade-field"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-retry-field="title" maxlength="200" value="${esc(task.title || '')}"></div>`;
       if (hasChatGoal) {
         html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.goal'))}</b><textarea data-retry-field="goal" rows="2">${esc(payloadObj.goal)}</textarea></label>`
@@ -10954,9 +10984,11 @@ async function retryChatTurn(turnId) {
       }
       const deadlineMs = typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
       html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-retry-field="deadlineMinutes">${renderDeadlineMinutesOptions(deadlineMs)}</select></label>`
-        + `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryEditHint'))}</div>`
+        + `<div class="chat-org-task-hint">${esc(t(isReviewReject ? 'chat.orgTask.rejectEditHint' : 'chat.orgTask.retryEditHint'))}</div>`
         + '<div class="chat-org-task-error" role="alert" data-retry-error></div>'
-        + `<div class="chat-upgrade-actions"><button type="button" class="btn primary" data-retry-submit>${esc(t('chat.orgTask.retrySubmit'))}</button><button type="button" class="btn" data-retry-close>${esc(t('dlg.cancel'))}</button></div>`
+        + `<div class="chat-upgrade-actions"><button type="button" class="btn primary" data-retry-submit>${esc(t(isReviewReject ? 'chat.orgTask.rejectSubmit' : 'chat.orgTask.retrySubmit'))}</button>`
+        + (isReviewReject ? `<button type="button" class="btn" data-retry-original>${esc(t('chat.orgTask.rejectOriginal'))}</button>` : '')
+        + `<button type="button" class="btn" data-retry-close>${esc(t('dlg.cancel'))}</button></div>`
         + '</div>';
       retryMask.innerHTML = html;
       const fieldVal = (/** @type {string} */ name) => {
@@ -10969,12 +11001,41 @@ async function retryChatTurn(turnId) {
         window.removeEventListener('keydown', onRetryKey, true);
         if (retryMask.parentNode) retryMask.parentNode.removeChild(retryMask);
       };
+      const applyReturnedTask = async (/** @type {any} */ result) => {
+        closeRetryDialog();
+        const returned = result && result.task && result.task.id ? result.task : null;
+        toast(t(isReviewReject ? 'chat.orgTask.rejectedRerunning' : 'chat.orgTask.retried'), 'ok');
+        if (returned) {
+          updateChatOrgTaskHost(returned);
+          scheduleChatOrgTaskPoll(returned);
+        } else {
+          const loaded = await loadChatOrgTaskIntoDialog(taskIdStr, false);
+          if (loaded) scheduleChatOrgTaskPoll(loaded);
+        }
+      };
       /** @param {KeyboardEvent} ev */
       const onRetryKey = (ev) => { if (ev.key === 'Escape' && !document.querySelector('.dlg-mask.confirm-mask')) closeRetryDialog(); };
-      retryMask.addEventListener('click', (ev) => {
+      retryMask.addEventListener('click', async (ev) => {
         const tgt = /** @type {any} */ (ev.target);
         if (!tgt || !tgt.closest) return;
         if (ev.target === retryMask || tgt.closest('[data-retry-close]')) { closeRetryDialog(); return; }
+        const originalBtn = tgt.closest('[data-retry-original]');
+        if (originalBtn) {
+          if (!(await confirmDialog({ body: t('chat.orgTask.reviewRejectConfirm'), danger: true }))) return;
+          originalBtn.disabled = true;
+          const submitBtnOrig = /** @type {HTMLButtonElement | null} */ (retryMask.querySelector('[data-retry-submit]'));
+          if (submitBtnOrig) submitBtnOrig.disabled = true;
+          setRetryError('');
+          try {
+            const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true });
+            await applyReturnedTask(result);
+          } catch (/** @type {any} */ e) {
+            setRetryError(chatOrgTaskErrorText(e));
+            if (originalBtn.isConnected) originalBtn.disabled = false;
+            if (submitBtnOrig && submitBtnOrig.isConnected) submitBtnOrig.disabled = false;
+          }
+          return;
+        }
         const submitBtn = tgt.closest('[data-retry-submit]');
         if (!submitBtn) return;
         const titleVal = fieldVal('title');
@@ -10993,18 +11054,7 @@ async function retryChatTurn(turnId) {
         submitBtn.disabled = true;
         setRetryError('');
         api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch })
-          .then(async (/** @type {any} */ result) => {
-            closeRetryDialog();
-            const returned = result && result.task && result.task.id ? result.task : null;
-            toast(t('chat.orgTask.retried'), 'ok');
-            if (returned) {
-              updateChatOrgTaskHost(returned);
-              scheduleChatOrgTaskPoll(returned);
-            } else {
-              const loaded = await loadChatOrgTaskIntoDialog(taskIdStr, false);
-              if (loaded) scheduleChatOrgTaskPoll(loaded);
-            }
-          })
+          .then(applyReturnedTask)
           .catch((/** @type {any} */ e) => {
             setRetryError(chatOrgTaskErrorText(e));
             if (submitBtn.isConnected) submitBtn.disabled = false;
@@ -11235,27 +11285,27 @@ async function retryChatTurn(turnId) {
       }
       const taskReviewAcceptBtn = target.closest('[data-org-task-review-accept]');
       const taskReviewRejectBtn = target.closest('[data-org-task-review-reject]');
-      if (taskReviewAcceptBtn || taskReviewRejectBtn) {
-        const isAccept = !!taskReviewAcceptBtn;
-        const btn = /** @type {any} */ (isAccept ? taskReviewAcceptBtn : taskReviewRejectBtn);
-        const taskId = (isAccept
-          ? btn.getAttribute('data-org-task-review-accept')
-          : btn.getAttribute('data-org-task-review-reject')) || '';
+      if (taskReviewRejectBtn) {
+        const rejectTaskId = taskReviewRejectBtn.getAttribute('data-org-task-review-reject') || '';
+        if (rejectTaskId) void openChatOrgTaskRetryDialog(rejectTaskId, 'review');
+        return;
+      }
+      if (taskReviewAcceptBtn) {
+        const taskId = taskReviewAcceptBtn.getAttribute('data-org-task-review-accept') || '';
         if (!taskId) return;
-        if (!(await confirmDialog({ body: t(isAccept ? 'chat.orgTask.reviewAcceptConfirm' : 'chat.orgTask.reviewRejectConfirm'), danger: !isAccept }))) return;
+        if (!(await confirmDialog({ body: t('chat.orgTask.reviewAcceptConfirm'), danger: false }))) return;
+        const btn = /** @type {any} */ (taskReviewAcceptBtn);
         btn.disabled = true;
         try {
-          const result = isAccept
-            ? await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/accept', {})
-            : await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/reject', {});
+          const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/accept', {});
           const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
           if (task) {
             updateChatOrgTaskHost(task);
-            toast(t(isAccept ? 'chat.orgTask.reviewAccepted' : 'chat.orgTask.reviewRejected'), 'ok');
+            toast(t('chat.orgTask.reviewAccepted'), 'ok');
           } else {
             const loaded = await loadChatOrgTaskIntoDialog(taskId, false);
             if (loaded) updateChatOrgTaskHost(loaded);
-            toast(t(isAccept ? 'chat.orgTask.reviewAccepted' : 'chat.orgTask.reviewRejected'), 'ok');
+            toast(t('chat.orgTask.reviewAccepted'), 'ok');
           }
           await loadChatOrgTaskLinks();
         } catch (/** @type {any} */ e) {
