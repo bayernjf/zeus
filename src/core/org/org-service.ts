@@ -1251,6 +1251,21 @@ export class OrgService {
   preflightTask(taskId: string, patch?: PendingOrgTaskPatch): OrgTaskPreflightResult {
     const task = this.getTask(taskId);
     const candidate = patch !== undefined ? this.applyPendingTaskPatch(task, patch) : task;
+    return this.evaluatePreflight(task, candidate, false);
+  }
+
+  /**
+   * Side-effect-free retry readiness preview for a failed/review task. Applies
+   * an optional RetryOrgTaskPatch to a candidate copy (never mutating the task
+   * or its worktree) and runs the same dispatch gates as pending preflight.
+   */
+  preflightRetryTask(taskId: string, patch?: RetryOrgTaskPatch): OrgTaskPreflightResult {
+    const task = this.getTask(taskId);
+    const candidate = this.applyRetryTaskPatch(task, patch);
+    return this.evaluatePreflight(task, candidate, true);
+  }
+
+  private evaluatePreflight(task: OrgTask, candidate: OrgTask, retry: boolean): OrgTaskPreflightResult {
     const p = candidate.payload && typeof candidate.payload === 'object' && !Array.isArray(candidate.payload)
       ? (candidate.payload as Record<string, unknown>)
       : {};
@@ -1273,7 +1288,15 @@ export class OrgService {
       acceptance: typeof p.acceptance === 'string' ? p.acceptance : '',
     };
     const mode: 'workspace' | 'chat' = candidate.workspaceBaseRepo ? 'workspace' : 'chat';
-    if (task.status !== 'pending' || task.archived) {
+    if (retry) {
+      if (task.archived || (task.status !== 'failed' && task.status !== 'review')) {
+        const check: OrgTaskPreflightCheck = {
+          id: 'status', severity: 'error', code: 'TASK_NOT_RETRYABLE', orgCode: EC.TASK_CONFLICT, retryable: false,
+          message: `task ${task.id} is not failed or review (status=${task.status})`, params: { status: String(task.status) },
+        };
+        return { taskId: task.id, status: task.status, ready: false, mode, effective: baseEffective, checks: [check], blockers: [check], warnings: [] };
+      }
+    } else if (task.status !== 'pending' || task.archived) {
       const check: OrgTaskPreflightCheck = {
         id: 'status', severity: 'error', code: 'TASK_NOT_PENDING', orgCode: EC.TASK_CONFLICT, retryable: false,
         message: `task ${task.id} is not pending (status=${task.status})`, params: { status: String(task.status) },
@@ -1653,6 +1676,18 @@ export class OrgService {
       ...(overrides.payload !== undefined ? { payload: overrides.payload } : {}),
       ...(overrides.feedback !== undefined ? { feedback: overrides.feedback } : {}),
     });
+  }
+
+  /** Apply a validated retry/reject patch to a candidate copy without touching the task or workspace. */
+  private applyRetryTaskPatch(task: OrgTask, patch?: RetryOrgTaskPatch): OrgTask {
+    if (patch === undefined) return task;
+    const overrides = this.normalizeOperatorTaskPatch(task, patch);
+    if (overrides.title === task.title && overrides.payload === undefined) return task;
+    return {
+      ...task,
+      title: overrides.title,
+      ...(overrides.payload !== undefined ? { payload: overrides.payload } : {}),
+    };
   }
 
   /** Validate and normalize an operator retry/reject patch without mutating state. */
