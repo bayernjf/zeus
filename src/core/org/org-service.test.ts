@@ -1426,3 +1426,95 @@ describe('CHAT-REVIEW-01 reject review with operator patch', () => {
     }
   });
 });
+
+describe('CHAT-RETRY-FEEDBACK-01 rerun context snapshot for chat retries and review rejects', () => {
+  it('injects prior failure/output and operator feedback into rerunContext and validates feedback without side effects', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zeus-rerun-fb-'));
+    const ws1 = join(dir, 'ws-review');
+    mkdirSync(ws1);
+    const releasedPaths: string[] = [];
+    const workspaces = {
+      acquire: () => ({ path: join(dir, 'ws-next') }),
+      release: (p: string) => { releasedPaths.push(p); },
+      archive: (p: string) => p,
+    } as never;
+    let seq = 0;
+    let orgId = '';
+    const store = new MemoryOrgStore();
+    const emp = (o: string): Employee => ({
+      format: 'zeus-employee', version: 1, id: 'emp-fb', organizationId: o, teamId: 't', staffId: 'fb001',
+      name: 'Fb', nameNorm: 'fb', type: 'agent', status: 'active', profile: { runtimeId: 'doubao' },
+      createdAt: '2026-12-31T00:00:00.000Z', updatedAt: '2026-12-31T00:00:00.000Z',
+    });
+    try {
+      const service = new OrgService({
+        store, workspaces, roster: { getEmployee: () => emp(orgId), listEmployees: o => [emp(o)] },
+        clock: () => '2026-12-31T00:00:00.000Z', newId: p => `${p}-${++seq}`,
+        retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
+      });
+      orgId = service.createOrganization({ name: 'fb-org', scaleTier: 'small' }).id;
+      const created = service.createTask({
+        organizationId: orgId, title: '反馈重跑任务', employeeId: 'emp-fb', workspace: { baseRepo: '/fake/repo' },
+        payload: { system: 'chat', source: 'chat_task_group', goal: '改文档', constraints: '只改 docs', acceptance: '已提交', deadlineMs: 60_000 },
+      });
+
+      // 1. Failed chat task: feedback-only patch carries priorError and prior goal.
+      store.putTask({
+        ...service.getTask(created.id), status: 'failed',
+        error: 'chat runtime "doubao" failed: runtime "doubao" exited 1: missing FOO_ENV token',
+      });
+      const retried = service.retryTask(created.id, { feedback: '请改读 ~/.config/app.env 里的 FOO_ENV' });
+      expect(retried.status).toBe('pending');
+      const p1 = retried.payload as Record<string, unknown>;
+      expect(p1.goal).toBe('改文档');
+      expect(p1.rerunContext).toMatchObject({
+        priorStatus: 'failed',
+        feedback: '请改读 ~/.config/app.env 里的 FOO_ENV',
+      });
+      expect(String((p1.rerunContext as Record<string, unknown>).priorError)).toContain('missing FOO_ENV token');
+      expect(retried.error).toBeUndefined();
+
+      // 2. Rerun without patch must NOT carry stale feedback from the previous round.
+      store.putTask({
+        ...retried, status: 'failed',
+        error: 'chat runtime "doubao" failed: timed out after 60s',
+      });
+      const retriedPlain = service.retryTask(created.id);
+      const rc2 = (retriedPlain.payload as Record<string, unknown>).rerunContext as Record<string, unknown>;
+      expect(rc2.feedback).toBeUndefined();
+      expect(String(rc2.priorError)).toContain('timed out after 60s');
+
+      // 3. Review reject: invalid feedback must NOT release worktree or leave review.
+      store.putTask({
+        ...service.getTask(created.id), status: 'review', workspacePath: ws1,
+        result: { output: 'first draft written into README.md' },
+      });
+      for (const badFeedback of ['   ', 'x'.repeat(2001)]) {
+        expect(() => service.rejectTaskReview(created.id, undefined, { feedback: badFeedback }))
+          .toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+        expect(service.getTask(created.id).status).toBe('review');
+      }
+      expect(releasedPaths).toEqual([]);
+
+      // 4. Review reject with note only: note becomes feedback and priorOutput is captured.
+      const rejectedNote = service.rejectTaskReview(created.id, '不要写到 README，请写到 docs/guide.md');
+      expect(rejectedNote.status).toBe('pending');
+      expect(releasedPaths).toEqual([ws1]);
+      expect((rejectedNote.payload as Record<string, unknown>).rerunContext).toMatchObject({
+        priorStatus: 'review',
+        priorOutput: 'first draft written into README.md',
+        feedback: '不要写到 README，请写到 docs/guide.md',
+      });
+
+      // 5. Non-chat tasks never get rerunContext even with feedback.
+      const nonChat = service.createTask({
+        organizationId: orgId, title: '非 chat 任务', payload: { goal: 'plain' },
+      });
+      store.putTask({ ...service.getTask(nonChat.id), status: 'failed', error: 'boom' });
+      const nonChatRetry = service.retryTask(nonChat.id, { feedback: 'plain feedback' });
+      expect((nonChatRetry.payload as Record<string, unknown>).rerunContext).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

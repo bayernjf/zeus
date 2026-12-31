@@ -353,6 +353,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       'chat.orgTask.reviewAccepted', 'chat.orgTask.reviewRejected', 'chat.orgTask.reviewFailed',
       'chat.orgTask.workspaceDiffPatch', 'chat.orgTask.rejectEditTitle', 'chat.orgTask.rejectEditHint',
       'chat.orgTask.rejectSubmit', 'chat.orgTask.rejectOriginal', 'chat.orgTask.rejectedRerunning',
+      'chat.orgTask.retryFeedback', 'chat.orgTask.retryFeedbackHint', 'chat.orgTask.lastRunFeedback',
     ];
     for (const key of keys) {
       expect(typeof zh[key] === 'string' && zh[key].length > 0, `zh ${key}`).toBe(true);
@@ -378,5 +379,24 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true }");
     expect(HTML).toContain('.chat-workspace-diff-pre .diff-add');
     expect(HTML).toContain('.chat-workspace-diff-pre .diff-del');
+  });
+
+  it('CHAT-RETRY-FEEDBACK-01 renders feedback input in retry dialog and last rerun feedback in detail card', () => {
+    const sandbox = sandboxForOrgTasks();
+    const withFb = sandbox.renderChatOrgTaskDetail({
+      id: 'task-9', status: 'running',
+      payload: { source: 'chat_task_group', goal: 'g', rerunContext: { priorStatus: 'failed', feedback: '先跑通最小测试路径' } },
+    }, 'task-9');
+    expect(withFb).toContain('data-org-task-rerun-feedback="task-9"');
+    expect(withFb).toContain('先跑通最小测试路径');
+    expect(withFb).toContain('chat.orgTask.lastRunFeedback');
+
+    const noFb = sandbox.renderChatOrgTaskDetail({ id: 'task-9', status: 'failed', payload: { goal: 'g' } }, 'task-9');
+    expect(noFb).not.toContain('data-org-task-rerun-feedback');
+
+    expect(HTML).toContain('data-retry-field="feedback"');
+    expect(HTML).toContain("const feedbackVal = fieldVal('feedback');");
+    expect(HTML).toContain('if (feedbackVal) patch.feedback = feedbackVal;');
+    expect(HTML).toContain("t('chat.orgTask.retryFeedbackHint')");
   });
 });
