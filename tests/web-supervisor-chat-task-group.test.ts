@@ -203,6 +203,7 @@ describe('CHAT-TG-06 task-group VM behavior', () => {
       stopChatOrgTaskStripPoll: () => {},
       scheduleChatOrgTaskStripPoll: () => {},
       refreshChatOrgTaskStrip: () => Promise.resolve(),
+      ensureChatOrgTaskPreflights: () => Promise.resolve(false),
     };
     vm.createContext(sandbox);
     vm.runInContext(`${slice('function chatIsHumanConversation(', 'function chatFallbackFor(')}`, sandbox);
