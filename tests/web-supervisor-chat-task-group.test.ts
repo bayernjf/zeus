@@ -198,6 +198,11 @@ describe('CHAT-TG-06 task-group VM behavior', () => {
       t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
       esc,
       chatEmployeeInitial: (name: string) => String(name || '?').slice(0, 1).toUpperCase(),
+      chatOrgTaskStripItems: () => [{ task: { status: 'done' } }],
+      renderChatOrgTaskStrip: () => {},
+      stopChatOrgTaskStripPoll: () => {},
+      scheduleChatOrgTaskStripPoll: () => {},
+      refreshChatOrgTaskStrip: () => Promise.resolve(),
     };
     vm.createContext(sandbox);
     vm.runInContext(`${slice('function chatIsHumanConversation(', 'function chatFallbackFor(')}`, sandbox);

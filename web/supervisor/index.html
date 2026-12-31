@@ -936,6 +936,17 @@
   .chat-group-agent-status { min-width: 0; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
   .chat-group-banner-actions { grid-area: action; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
   .chat-group-banner .btn { min-height: 44px; }
+  .chat-org-task-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .chat-org-task-strip[hidden] { display: none; }
+  .chat-org-task-strip-label { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .chat-org-task-strip-done-summary { font-size: 12px; color: var(--text-3); }
+  .chat-org-task-strip-pill { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+  .chat-org-task-strip-pill[data-status="review"], .chat-org-task-strip-pill[data-status="awaiting_decision"] { border-color: var(--warn); }
+  .chat-org-task-strip-pill[data-status="done"], .chat-org-task-strip-pill[data-status="cancelled"] { opacity: 0.78; }
+  .chat-org-task-strip-title { border: 0; background: transparent; padding: 0 2px; margin: 0; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; min-height: 28px; }
+  .chat-org-task-strip-title:hover { color: var(--accent); text-decoration: underline; }
+  .chat-org-task-strip-toggle { border: 0; background: transparent; padding: 4px 6px; margin: 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; min-height: 28px; }
+  .chat-org-task-flash { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; transition: outline-color 0.2s ease; }
   .chat-compose-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
   .chat-compose-toolbar[hidden] { display: none; }
   .chat-mention-toggle { min-height: 44px; padding: 0 12px; }
@@ -1033,6 +1044,9 @@
   @media (max-width: 760px) {
     .chat-group-banner { padding: 9px 12px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "sub" "action"; }
     .chat-group-banner-actions { justify-content: flex-start; }
+    .chat-org-task-strip { padding: 8px 12px; }
+    .chat-org-task-strip-title { max-width: 170px; }
+    .chat-org-task-strip .btn, .chat-org-task-strip-toggle { min-height: 44px; }
     .chat-upgrade-card-head { align-items: flex-start; }
     .chat-group-anchor-title { max-width: calc(100vw - 150px); }
     .chat-group-mask { align-items: flex-end; padding: 0; }
@@ -1343,6 +1357,7 @@
               <button type="button" class="btn small" id="chatGroupInfoToggle" aria-haspopup="dialog" data-i18n="chat.groupInfo">群信息</button>
             </div>
           </div>
+          <div class="chat-org-task-strip" id="chatOrgTaskStrip" role="region" aria-label="组织任务状态" hidden></div>
           <div class="chat-search-bar" id="chatSearchBar">
             <form class="chat-search" id="chatSearchForm" role="search">
               <input type="search" id="chatSearchInput" data-i18n-ph="chat.searchPlaceholder" data-i18n-aria="chat.searchPlaceholder" aria-label="搜索本会话消息" placeholder="搜索本会话消息">
