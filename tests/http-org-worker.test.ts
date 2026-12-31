@@ -500,3 +500,55 @@ describe('CHAT-REVIEW-01 review diff snapshot and atomic edited rerun via dispat
     }
   }, 20000);
 });
+
+describe('CHAT-RETRY-FEEDBACK-01 failed retry feedback reaches the spawned agent prompt', () => {
+  it('passes prior error text and operator feedback in the next run command prompt via /dispatch retry', async () => {
+    const prompts: string[] = [];
+    let seq = 0;
+    const spawn = vi.fn((cmd: string[]) => {
+      prompts.push(cmd.join('\n'));
+      seq += 1;
+      if (seq === 1) {
+        return Promise.resolve({ exitCode: 1, output: 'fatal: missing FOO_ENV token', timedOut: false, startedAt: '', completedAt: '' });
+      }
+      return Promise.resolve({ exitCode: 0, output: 'fixed and verified', timedOut: false, startedAt: '', completedAt: '' });
+    });
+    const chat = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: id => ({ id, buildCommand: text => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-fb-runs-')),
+      defaultRuntime: 'codex',
+      employeeProfile: id => Promise.resolve({ staffId: id, runtimeId: 'codex' }),
+    });
+    const executor = new RoutingOrgTaskExecutor({ chat });
+    const stack = await startStack(executor, 'D0');
+    try {
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId, employeeId: stack.employeeId, title: '失败重试反馈透传',
+          payload: { source: 'chat_task_group', goal: '验证环境变量读取', constraints: '不改仓库', acceptance: '命令退出码为 0' },
+        },
+      });
+      const id = (created.body as OrgTask).id;
+      await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      const failed = await pollTask(stack.port, id, t => t.status === 'failed');
+      expect(String(failed.error)).toContain('missing FOO_ENV token');
+      expect(prompts[0]).not.toContain('上一轮执行与复核反馈');
+
+      const rerun = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, {
+        method: 'POST',
+        body: { retry: true, patch: { feedback: '请读取 ~/.config/app.env 中的 FOO_ENV' } },
+      });
+      expect(rerun.status).toBe(202);
+      const done = await pollTask(stack.port, id, t => t.status === 'done');
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain('操作者 / 人审反馈：请读取 ~/.config/app.env 中的 FOO_ENV');
+      expect(prompts[1]).toContain('missing FOO_ENV token');
+      expect((done.payload as { rerunContext?: { feedback?: string } }).rerunContext?.feedback).toBe('请读取 ~/.config/app.env 中的 FOO_ENV');
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+    }
+  }, 20000);
+});
