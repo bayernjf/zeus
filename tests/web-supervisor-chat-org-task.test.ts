@@ -34,7 +34,7 @@ function sandboxForOrgTasks(): Record<string, any> {
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems;`, sandbox);
   return sandbox;
 }
 
@@ -146,6 +146,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       'chat.orgTask.executorUnconfigured', 'chat.orgTask.status.pending', 'chat.orgTask.status.dispatched',
       'chat.orgTask.status.running', 'chat.orgTask.status.review', 'chat.orgTask.status.awaiting_decision',
       'chat.orgTask.status.done', 'chat.orgTask.status.failed', 'chat.orgTask.status.cancelled',
+      'chat.orgTask.stripTitle', 'chat.orgTask.stripShowDone', 'chat.orgTask.stripHideDone', 'chat.orgTask.stripGoReview',
+      'chat.orgTask.stripToastReview', 'chat.orgTask.stripToastFailed', 'chat.orgTask.stripToastDone',
     ];
     for (const key of keys) {
       expect(Object.hasOwn(zh, key), `zh ${key}`).toBe(true);
@@ -432,5 +434,150 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain('await jumpToChatMessage(messageId);');
     expect(HTML).toContain('await openChatSearchHit({ id: messageId, conversationId: convId });');
     expect(HTML).toContain('.chat-org-task-spec-body');
+  });
+
+  it('CHAT-TASK-STRIP-01 renders ordered persistent task strip with dispatch/review actions and collapses done tasks', () => {
+    const sandbox = sandboxForOrgTasks();
+    const conv = {
+      id: 'g-strip', kind: 'task_group',
+      links: [
+        { kind: 'org_task', objectId: 't-done', role: 'context' },
+        { kind: 'org_task', objectId: 't-pending', role: 'context' },
+        { kind: 'org_task', objectId: 't-running', role: 'context' },
+        { kind: 'org_task', objectId: 't-review', role: 'context' },
+        { kind: 'meeting', objectId: 'm-1', role: 'context' },
+        { kind: 'org_task', objectId: 't-done', role: 'context' },
+      ],
+    };
+    const tasks = {
+      't-done': { id: 't-done', status: 'done', title: '已完成任务' },
+      't-pending': { id: 't-pending', status: 'pending', title: '待派发 <script>alert(1)</script>' },
+      't-running': { id: 't-running', status: 'running', title: '正在写代码' },
+      't-review': { id: 't-review', status: 'review', title: '待人审任务' },
+    };
+    const items = sandbox.chatOrgTaskStripItems(conv, tasks);
+    expect(items.map((it: any) => it.id)).toEqual(['t-running', 't-review', 't-pending', 't-done']);
+
+    const html = sandbox.renderChatOrgTaskStripHtml(conv, tasks, false);
+    expect(html).toContain('chat.orgTask.stripTitle');
+    expect(html).toContain('(4)');
+    expect(html).toContain('data-org-task-strip-pill="t-running"');
+    expect(html).toContain('data-org-task-strip-pill="t-review"');
+    expect(html).toContain('data-org-task-strip-dispatch="t-pending"');
+    expect(html).not.toContain('data-org-task-strip-dispatch="t-running"');
+    expect(html).toContain('data-org-task-strip-open="t-review"');
+    expect(html).toContain('chat.orgTask.stripGoReview');
+    expect(html).toContain('data-org-task-strip-toggle="1"');
+    expect(html).toContain('chat.orgTask.stripShowDone');
+    expect(html).not.toContain('data-org-task-strip-pill="t-done"');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
+
+    const expanded = sandbox.renderChatOrgTaskStripHtml(conv, tasks, true);
+    expect(expanded).toContain('data-org-task-strip-pill="t-done"');
+    expect(expanded).toContain('chat.orgTask.stripHideDone');
+
+    // All finished: collapsed strip shows summary instead of disappearing
+    const allDoneConv = { id: 'g2', kind: 'task_group', links: [{ kind: 'org_task', objectId: 't-done', role: 'context' }] };
+    const allDoneHtml = sandbox.renderChatOrgTaskStripHtml(allDoneConv, tasks, false);
+    expect(allDoneHtml).toContain('chat-org-task-strip-done-summary');
+    expect(allDoneHtml).toContain('data-org-task-strip-toggle="1"');
+
+    // Unknown (unloaded) tasks still render loading placeholder and do not throw
+    const loadingHtml = sandbox.renderChatOrgTaskStripHtml(conv, {}, false);
+    expect(loadingHtml).toContain('data-org-task-strip-pill="t-running" data-status="loading"');
+    expect(loadingHtml).toContain('chat.orgTask.loading');
+
+    // Non-task-group or no org_task links returns empty (hides strip)
+    expect(sandbox.renderChatOrgTaskStripHtml({ kind: 'agent_dm', links: conv.links }, tasks)).toBe('');
+    expect(sandbox.renderChatOrgTaskStripHtml({ kind: 'task_group', links: [{ kind: 'meeting', objectId: 'm-1' }] }, {})).toBe('');
+
+    // Static HTML and runtime wiring
+    expect(HTML).toContain('id="chatOrgTaskStrip"');
+    expect(HTML).toContain('function scheduleChatOrgTaskStripPoll()');
+    expect(HTML).toContain('async function refreshChatOrgTaskStrip(silent)');
+    expect(HTML).toContain("toast(t('chat.orgTask.stripToastReview', { title }), 'ok');");
+    expect(HTML).toContain("toast(t('chat.orgTask.stripToastFailed', { title }), 'bad');");
+    expect(HTML).toContain("toast(t('chat.orgTask.stripToastDone', { title }), 'ok');");
+    expect(HTML).toContain('if (taskId) await openChatGroupDialog({ taskId });');
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', {}");
+    expect(HTML).toContain('stopChatOrgTaskStripPoll();');
+    expect(HTML).toContain('void refreshChatOrgTaskStrip(true);');
+    expect(HTML).toContain('.chat-org-task-strip-pill');
+    expect(HTML).not.toMatch(/\.chat-org-task-strip[^{]*\{[^}]*font-size:\s*(?:[0-9]|1[01])px/);
+  });
+
+  it('CHAT-TASK-STRIP-01 runtime poll updates cache, toasts status transitions while dialog closed and stops on terminal states', async () => {
+    const timers: Array<{ cb: () => void; ms: number }> = [];
+    const toasts: Array<{ msg: string; kind: string }> = [];
+    let nextStatus = 'running';
+    const stripEl = { hidden: true, innerHTML: '' };
+    const conv = { id: 'g-live', kind: 'task_group', links: [{ kind: 'org_task', objectId: 'task-live', role: 'context' }] };
+    const runtimeSandbox: Record<string, any> = {
+      state: {
+        view: 'chat', chatConversationId: 'g-live', chatConversation: conv,
+        chatOrgTaskDetails: {}, chatOrgTaskStripSeen: {}, chatOrgTaskStripTimer: null,
+        chatOrgTaskStripExpandDone: false, chatOrgTaskStripRefreshing: false,
+      },
+      $: (id: string) => (id === 'chatOrgTaskStrip' ? stripEl : null),
+      chatIsTaskGroup: (c: any) => !!(c && c.kind === 'task_group'),
+      esc,
+      tl: (key: string, raw: string) => `${key}(${raw})`,
+      chatOrgTaskStatusLabel: (status: string) => `label-${status}`,
+      chatOrgTaskStatusClass: (status: string) => (status === 'done' ? 'ok' : status === 'review' ? 'warn' : 'info'),
+      api: async (_method: string, url: string) => {
+        expect(url).toBe('/api/v1/org/tasks/task-live');
+        return { id: 'task-live', status: nextStatus, title: '状态条实时任务' };
+      },
+      toast: (msg: string, kind: string) => { toasts.push({ msg, kind }); },
+      setTimeout: (cb: () => void, ms: number) => { timers.push({ cb, ms }); return timers.length; },
+      clearTimeout: () => {},
+      document: { hidden: false },
+      console,
+      Promise,
+      encodeURIComponent,
+    };
+    runtimeSandbox.t = (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`;
+    vm.createContext(runtimeSandbox);
+    const sliceCode = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function renderChatOrgTaskStrip() {', 'async function openChatTaskGroupDialog()');
+    vm.runInContext(`${sliceCode}
+      this.renderChatOrgTaskStrip = renderChatOrgTaskStrip;
+      this.scheduleChatOrgTaskStripPoll = scheduleChatOrgTaskStripPoll;
+      this.refreshChatOrgTaskStrip = refreshChatOrgTaskStrip;
+      this.stopChatOrgTaskStripPoll = stopChatOrgTaskStripPoll;
+    `, runtimeSandbox);
+
+    // Initial silent refresh populates cache without toast and schedules 3000ms running poll
+    await runtimeSandbox.refreshChatOrgTaskStrip(true);
+    expect(stripEl.hidden).toBe(false);
+    expect(stripEl.innerHTML).toContain('label-running');
+    expect(toasts).toHaveLength(0);
+    expect(timers).toHaveLength(1);
+    expect(timers[0]!.ms).toBe(3000);
+
+    // Duplicate schedule call does not reset or duplicate pending timer
+    runtimeSandbox.scheduleChatOrgTaskStripPoll();
+    expect(timers).toHaveLength(1);
+
+    // Simulate dialog closed (only strip timer running): task transitions to review
+    nextStatus = 'review';
+    const firstTick = timers[0]!.cb;
+    await firstTick();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(stripEl.innerHTML).toContain('label-review');
+    expect(toasts).toEqual([{ msg: 'chat.orgTask.stripToastReview:{"title":"状态条实时任务"}', kind: 'ok' }]);
+    expect(runtimeSandbox.state.chatOrgTaskStripTimer).toBe(2);
+
+    // Transition review -> done toasts and stops polling because all linked tasks are terminal
+    nextStatus = 'done';
+    const secondTimer = timers.findIndex((tm, idx) => idx > 0);
+    expect(secondTimer).toBeGreaterThan(0);
+    await timers[secondTimer]!.cb();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(toasts).toHaveLength(2);
+    expect(toasts[1]!.msg).toContain('chat.orgTask.stripToastDone');
+    expect(toasts[1]!.kind).toBe('ok');
+    expect(runtimeSandbox.state.chatOrgTaskStripTimer).toBeNull();
+    expect(stripEl.innerHTML).toContain('chat-org-task-strip-done-summary');
   });
 });
