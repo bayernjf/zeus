@@ -110,3 +110,9 @@ M3 体验闭环后，组织任务截止时间只由环境变量 `ZEUS_ORG_TASK_D
 
 - `src/core/org/org-service.test.ts` 新增 1 项确定性测试（fake `release` 对残留目录始终抛错，确保测试不依赖目录恰好被删掉）：chat 任务带残留脏目录失败后重试，重开结果不含 `workspacePath`，随后 `dispatch` 触发新的 `acquire` 且 executor 拿到新目录；同用例对照非 chat 任务重试仍保留原 `workspacePath`。
 - 全量测试更新为 **394 文件 / 4350 项**（+1），文件数不变；`npm run doc:anchors` 161 个锚点 0 漂移。
+
+**8787 真实交叉实测（2026-12-31）**：
+
+- 任务 `task-myb0hjzn-0w2om` 绑定 `git-e2e-test` 并通过 confirm API 设 `deadlineMs: 1000`，UI 派发后真实超时 failed（`execution exceeded the 1000ms task deadline (elapsed 1002ms)`）。
+- UI 打开「修改后重试」弹窗：截止时间预填为默认项（不沿用 1000ms 自定义值），改为标题/目标/约束/验收并选 15 分钟（`deadlineMs` 变为 900000）后保存重跑，真实到 `review`，`aheadCount: 1`。
+- UI 点「验收合并」后任务进 `done`，基线 `git-e2e-test` `main` 新增 merge commit `a7ad5da`（含子提交 `9b25112`），`docs/cross-retry-check.md` 内容 `cross retry ok` 已入库且基线工作区干净，0 pageerror。截图在 `materials/zh/org-task-deadline-retry-2026-12-31/cross-01..03-*.png`。
