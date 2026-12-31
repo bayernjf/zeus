@@ -490,7 +490,7 @@ export function sameChatExecutionForm(a: ChatUpgradeExecutionForm, b: ChatUpgrad
  * human-confirmed form and provenance; task state stays owned by OrgService.
  */
 export function buildChatExecutionTaskPayload(input: {
-  upgrade: ChatUpgrade;
+  upgrade: Pick<ChatUpgrade, 'id' | 'conversationId' | 'rationale' | 'messageIds'>;
   form: ChatUpgradeExecutionForm;
   conversationTitle: string;
   actor: ChatUpgradeDecisionActor;

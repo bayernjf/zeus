@@ -1039,6 +1039,10 @@
   .chat-upgrade-badge.status-failed, .chat-upgrade-badge.bad { border-color: var(--bad, var(--line)); }
   .chat-upgrade-meta { color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
   .chat-upgrade-sources-jump, .chat-upgrade-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .chat-upgrade-precheck { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 2px; }
+  .chat-upgrade-precheck-result { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .chat-upgrade-precheck-result[data-upgrade-precheck-verdict="blocked"] { border-color: var(--st-bad-line); }
+  .chat-upgrade-precheck-result[data-upgrade-precheck-verdict="ready"] { border-color: var(--st-ok-line); }
   .chat-upgrade-readonly { color: var(--text-2); font-size: 12px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
   .chat-upgrade-link { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
   .chat-group-badge { padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--bg); font: 12px/18px var(--mono); white-space: nowrap; }

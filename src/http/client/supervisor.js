@@ -302,6 +302,11 @@
       "chat.upgrade.target": "结果对象",
       "chat.upgrade.error": "错误码：{code}",
       "chat.upgrade.confirmHint": "确认后只创建待派发组织任务，不会自动执行。",
+      "chat.upgrade.precheck": "预检",
+      "chat.upgrade.precheckHint": "选择员工、仓库和截止时间后自动预检，确认前还会再次校验。",
+      "chat.upgrade.precheckReady": "预检通过，可以确认创建任务。",
+      "chat.upgrade.precheckBlocked": "预检未通过，已阻止提交；请修正阻塞项后再确认。",
+      "chat.upgrade.precheckFailed": "预检失败：{msg}",
       "chat.upgrade.ownerOnly": "只有任务群 Owner 可以发起或确认升级；其他成员只读。",
       "chat.upgrade.jumpSource": "定位来源消息",
       "chat.upgrade.status.requested": "待确认",
@@ -1792,6 +1797,11 @@
       "chat.upgrade.target": "Target object",
       "chat.upgrade.error": "Error code: {code}",
       "chat.upgrade.confirmHint": "Confirmation only creates a pending Org Task; it is not dispatched automatically.",
+      "chat.upgrade.precheck": "Preflight",
+      "chat.upgrade.precheckHint": "Preflight runs automatically after choosing assignee, workspace or deadline, and again before confirmation.",
+      "chat.upgrade.precheckReady": "Preflight passed; ready to confirm.",
+      "chat.upgrade.precheckBlocked": "Preflight failed and submission was blocked. Fix the blocking checks and try again.",
+      "chat.upgrade.precheckFailed": "Preflight failed: {msg}",
       "chat.upgrade.ownerOnly": "Only a task-group owner can create or confirm upgrades; other members are read-only.",
       "chat.upgrade.jumpSource": "Jump to source message",
       "chat.upgrade.status.requested": "Requested",
@@ -3266,6 +3276,7 @@ const state = {
     chatOrgTaskPrecheckFailed: {},
     chatOrgTaskPrecheckInflight: {},
     chatOrgTaskPrecheckVersion: 0,
+    chatUpgradePrechecks: {},
     chatOrgTaskStripRefreshing: false,
     // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
     chatSkillEmptyKey: '',
@@ -9532,6 +9543,7 @@ async function selectChatConversation(conversationId) {
     state.chatOrgTaskPrecheckMeta = {};
     state.chatOrgTaskPrecheckFailed = {};
     state.chatOrgTaskPrecheckInflight = {};
+    state.chatUpgradePrechecks = {};
     state.chatReplyTo = null;
     state.chatMentionOpen = false;
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
@@ -10855,6 +10867,7 @@ async function retryChatTurn(turnId) {
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.workspaceRepo'))}</b><select data-upgrade-field="workspaceRepo" aria-label="${esc(t('chat.upgrade.workspaceRepo'))}">${renderChatUpgradeWorkspaceOptions('')}</select></label>`
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-upgrade-field="deadlineMinutes" aria-label="${esc(t('chat.upgrade.deadline'))}">${renderDeadlineMinutesOptions(undefined)}</select></label>`
         + `<div class="chat-org-task-hint">${esc(t('chat.upgrade.workspaceHint'))}</div>`
+        + `<div class="chat-upgrade-precheck" data-upgrade-precheck-box="create">${renderChatUpgradePrecheckHtml('create', null)}</div>`
         + `<div class="chat-group-field">${esc(t('chat.upgrade.confirmHint'))}</div>`
         + '</div>'
         + `<button type="button" class="btn primary" data-upgrade-submit>${esc(t('chat.upgrade.submit'))}</button>`
@@ -10887,7 +10900,9 @@ async function retryChatTurn(turnId) {
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" value="${esc(execution.title || '')}" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.workspaceRepo'))}</b><select data-upgrade-field="workspaceRepo" aria-label="${esc(t('chat.upgrade.workspaceRepo'))}">${renderChatUpgradeWorkspaceOptions(execution.workspaceRepo)}</select></label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-upgrade-field="deadlineMinutes" aria-label="${esc(t('chat.upgrade.deadline'))}">${renderDeadlineMinutesOptions(execution.deadlineMs)}</select></label>`
+          + `<div class="chat-upgrade-precheck" data-upgrade-precheck-box="${esc(up.id)}">${renderChatUpgradePrecheckHtml(up.id, chatUpgradeExecutionFormFromFields(execution))}</div>`
           + '<div class="chat-upgrade-actions">'
+          + `<button type="button" class="btn" data-upgrade-preflight="${esc(up.id)}">${esc(t('chat.upgrade.precheck'))}</button>`
           + `<button type="button" class="btn primary" data-upgrade-confirm="${esc(up.id)}">${esc(status === 'failed' ? t('chat.upgrade.retry') : t('chat.upgrade.confirm'))}</button>`
           + (status === 'requested' ? `<button type="button" class="btn" data-upgrade-cancel="${esc(up.id)}">${esc(t('chat.upgrade.cancel'))}</button>` : '')
           + '</div>'
@@ -10915,6 +10930,105 @@ async function retryChatTurn(turnId) {
     }
     html += '</section>';
     return html;
+  }
+
+  /**
+   * Normalize an execution form object for upgrade preflight. Returns null until
+   * the four required fields are present, matching the confirm form gate.
+   * @param {any} raw
+   */
+  function chatUpgradeExecutionFormFromFields(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const goal = String(raw.goal || '').trim();
+    const constraints = String(raw.constraints || '').trim();
+    const acceptance = String(raw.acceptance || '').trim();
+    const assigneeEmployeeId = String(raw.assigneeEmployeeId || '').trim();
+    if (!goal || !constraints || !acceptance || !assigneeEmployeeId) return null;
+    /** @type {Record<string, any>} */
+    const form = { goal, constraints, acceptance, assigneeEmployeeId };
+    const title = String(raw.title || '').trim();
+    if (title) form.title = title;
+    const workspaceRepo = String(raw.workspaceRepo || '').trim();
+    if (workspaceRepo) form.workspaceRepo = workspaceRepo;
+    if (typeof raw.deadlineMs === 'number' && raw.deadlineMs > 0) form.deadlineMs = raw.deadlineMs;
+    return form;
+  }
+
+  /**
+   * Read the execution confirmation fields from a rendered create panel or upgrade card.
+   * @param {any} root
+   */
+  function chatUpgradeExecutionFormFrom(root) {
+    if (!root || !root.querySelector) return null;
+    const read = (/** @type {string} */ name) => {
+      const el = root.querySelector('[data-upgrade-field="' + name + '"]');
+      return el ? String(el.value || '').trim() : '';
+    };
+    const deadlineMinutes = read('deadlineMinutes');
+    return chatUpgradeExecutionFormFromFields({
+      goal: read('goal'),
+      constraints: read('constraints'),
+      acceptance: read('acceptance'),
+      assigneeEmployeeId: read('assigneeEmployeeId'),
+      title: read('title'),
+      workspaceRepo: read('workspaceRepo'),
+      ...(deadlineMinutes ? { deadlineMs: Number(deadlineMinutes) * 60000 } : {}),
+    });
+  }
+
+  /** @param {any} form */
+  function chatUpgradePrecheckKey(form) {
+    if (!form || typeof form !== 'object') return '';
+    return JSON.stringify([
+      String(form.goal || ''),
+      String(form.constraints || ''),
+      String(form.acceptance || ''),
+      String(form.assigneeEmployeeId || ''),
+      String(form.title || ''),
+      String(form.workspaceRepo || ''),
+      Number(form.deadlineMs || 0),
+    ]);
+  }
+
+  /**
+   * Cache entry whose key still matches the current form; stale edits fall back
+   * to the hint/checking state until the new preflight responds.
+   * @param {string} upgradeId @param {any} form
+   */
+  function chatUpgradePrecheckEntry(upgradeId, form) {
+    if (!form) return null;
+    const entries = (typeof state !== 'undefined' && state && state.chatUpgradePrechecks && typeof state.chatUpgradePrechecks === 'object')
+      ? state.chatUpgradePrechecks
+      : {};
+    const entry = entries[String(upgradeId || '')];
+    if (!entry || entry.key !== chatUpgradePrecheckKey(form)) return null;
+    return entry;
+  }
+
+  /**
+   * Render the inline Execution form preflight state: hint when incomplete,
+   * checking while a request is in flight, structured blockers/warnings when
+   * the server replied, and an error line when the preview request itself failed.
+   * @param {string} upgradeId @param {any} form
+   */
+  function renderChatUpgradePrecheckHtml(upgradeId, form) {
+    if (!form) {
+      return `<div class="chat-org-task-hint" data-upgrade-precheck-hint="1">${esc(t('chat.upgrade.precheckHint'))}</div>`;
+    }
+    const entry = chatUpgradePrecheckEntry(upgradeId, form);
+    if (!entry || entry.status === 'loading') {
+      return `<div class="chat-org-task-hint" data-upgrade-precheck-loading="1">${esc(t('chat.orgTask.precheckChecking'))}</div>`;
+    }
+    if (entry.status === 'error') {
+      return `<div class="chat-org-task-error" role="alert" data-upgrade-precheck-error="1">${esc(t('chat.upgrade.precheckFailed', { msg: entry.message || '' }))}</div>`;
+    }
+    const preflight = entry.preflight;
+    const ready = !!(preflight && preflight.ready === true);
+    const result = typeof renderChatOrgTaskPrecheckResultHtml === 'function'
+      ? renderChatOrgTaskPrecheckResultHtml(preflight)
+      : `<div class="chat-org-task-hint">${esc(String(entry.message || ''))}</div>`;
+    return `<div class="chat-upgrade-precheck-result" data-upgrade-precheck-verdict="${ready ? 'ready' : 'blocked'}">${result}`
+      + `<div class="chat-org-task-hint">${esc(t(ready ? 'chat.upgrade.precheckReady' : 'chat.upgrade.precheckBlocked'))}</div></div>`;
   }
 
   /** @param {string} status */
@@ -11620,6 +11734,74 @@ async function retryChatTurn(turnId) {
         void loadChatOrgTaskIntoDialog(taskId, true);
       }
     };
+    const findUpgradePrecheckBox = (/** @type {string} */ upgradeId) => {
+      const boxes = mask.querySelectorAll('[data-upgrade-precheck-box]');
+      for (const box of boxes) {
+        if (box.getAttribute('data-upgrade-precheck-box') === String(upgradeId)) return box;
+      }
+      return null;
+    };
+    const upgradePrecheckRootForm = (/** @type {string} */ upgradeId) => {
+      if (String(upgradeId) === 'create') {
+        return chatUpgradeExecutionFormFrom(mask.querySelector('[data-upgrade-create]'));
+      }
+      const cards = mask.querySelectorAll('[data-upgrade-card]');
+      for (const card of cards) {
+        if (card.getAttribute('data-upgrade-card') === String(upgradeId)) return chatUpgradeExecutionFormFrom(card);
+      }
+      return null;
+    };
+    const refreshUpgradePrecheckBox = (/** @type {string} */ upgradeId, /** @type {any} */ fallbackForm) => {
+      const box = findUpgradePrecheckBox(upgradeId);
+      if (!box) return;
+      const form = fallbackForm !== undefined ? fallbackForm : upgradePrecheckRootForm(upgradeId);
+      const html = renderChatUpgradePrecheckHtml(String(upgradeId), form);
+      if (box.innerHTML !== html) box.innerHTML = html;
+    };
+    /**
+     * Ask the conversation-level draft preflight endpoint about an execution
+     * form. Caches by form signature so auto-change checks do not duplicate
+     * requests; confirmation paths pass { force: true } for a fresh verdict.
+     * @param {string} upgradeId @param {any} form @param {{ force?: boolean }} [opts]
+     */
+    const preflightUpgradeForm = async (upgradeId, form, opts) => {
+      const id = String(upgradeId || '');
+      if (!id || !form) return null;
+      const options = opts || {};
+      const key = chatUpgradePrecheckKey(form);
+      if (!state.chatUpgradePrechecks) state.chatUpgradePrechecks = {};
+      const cached = state.chatUpgradePrechecks[id];
+      if (!options.force && cached && cached.key === key && (cached.status === 'ready' || cached.status === 'error')) return cached;
+      state.chatUpgradePrechecks[id] = { key, status: 'loading' };
+      refreshUpgradePrecheckBox(id, form);
+      try {
+        const result = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/execution-preflight`, form);
+        const preflight = result && result.preflight && typeof result.preflight.ready === 'boolean' ? result.preflight : null;
+        if (!preflight) throw new Error('invalid preflight response');
+        state.chatUpgradePrechecks[id] = { key, status: 'ready', preflight };
+        refreshUpgradePrecheckBox(id, form);
+        return state.chatUpgradePrechecks[id];
+      } catch (/** @type {any} */ e) {
+        const message = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? String(e.message) : String(e));
+        state.chatUpgradePrechecks[id] = { key, status: 'error', message };
+        refreshUpgradePrecheckBox(id, form);
+        return state.chatUpgradePrechecks[id];
+      }
+    };
+    const ensureUpgradePrechecks = () => {
+      const conv = state.chatConversation;
+      if (!conv || conv.id !== conversationId || !chatIsTaskGroup(conv)) return;
+      const upgrades = Array.isArray(conv.upgrades) ? conv.upgrades : [];
+      for (const up of upgrades) {
+        if (!up || up.kind !== 'execution' || (up.status !== 'requested' && up.status !== 'failed')) continue;
+        const id = String(up.id || '');
+        if (!id) continue;
+        const form = chatUpgradeExecutionFormFromFields(up.execution);
+        if (!form) continue;
+        if (chatUpgradePrecheckEntry(id, form)) continue;
+        void preflightUpgradeForm(id, form, {});
+      }
+    };
     const renderInfo = () => {
       if (!mask.isConnected) return;
       const conv = state.chatConversation;
@@ -11712,6 +11894,7 @@ async function retryChatTurn(turnId) {
       html += renderChatUpgradeSection(conv, { isOwner, messages: state.chatMessages || [], members: activeMembers, orgTasks });
       body.innerHTML = html;
       loadChatOrgTaskLinks();
+      ensureUpgradePrechecks();
       const addSel = body.querySelector('[data-group-add-employee]');
       const addPolicy = body.querySelector('[data-group-add-policy]');
       if (addSel && addPolicy) {
@@ -11873,6 +12056,26 @@ async function retryChatTurn(turnId) {
         const el = root && root.querySelector ? root.querySelector(`[data-upgrade-field="${name}"]`) : null;
         return el ? String(el.value || '').trim() : '';
       };
+      const upgradePreflightBlockedText = (/** @type {any} */ entry) => {
+        if (entry && entry.status === 'ready' && entry.preflight && entry.preflight.ready === false) return t('chat.upgrade.precheckBlocked');
+        return t('chat.upgrade.precheckFailed', { msg: entry && entry.message ? String(entry.message) : '' });
+      };
+      const upgradePreflightBtn = target.closest('[data-upgrade-preflight]');
+      if (upgradePreflightBtn) {
+        const upgradeId = upgradePreflightBtn.getAttribute('data-upgrade-preflight') || '';
+        const card = upgradePreflightBtn.closest('[data-upgrade-card]');
+        if (!upgradeId || !card) return;
+        const form = chatUpgradeExecutionFormFrom(card);
+        if (!form) {
+          const message = t('chat.upgrade.needExecution');
+          toast(message, 'bad'); setError(message); return;
+        }
+        upgradePreflightBtn.disabled = true;
+        setError('');
+        await preflightUpgradeForm(upgradeId, form, { force: true });
+        if (upgradePreflightBtn.isConnected) upgradePreflightBtn.disabled = false;
+        return;
+      }
       const upgradeSubmit = target.closest('[data-upgrade-submit]');
       if (upgradeSubmit) {
         const createEl = mask.querySelector('[data-upgrade-create]');
@@ -11908,31 +12111,29 @@ async function retryChatTurn(turnId) {
         }
         let executionForm = null;
         if (kind === 'execution') {
-          /** @type {Record<string, any>} */
-          const form = {
-            goal: upgradeFieldValue(createEl, 'goal'),
-            constraints: upgradeFieldValue(createEl, 'constraints'),
-            acceptance: upgradeFieldValue(createEl, 'acceptance'),
-            assigneeEmployeeId: upgradeFieldValue(createEl, 'assigneeEmployeeId'),
-          };
-          const title = upgradeFieldValue(createEl, 'title');
-          if (title) form.title = title;
-          const workspaceRepo = upgradeFieldValue(createEl, 'workspaceRepo');
-          if (workspaceRepo) form.workspaceRepo = workspaceRepo;
-          const deadlineMinutes = upgradeFieldValue(createEl, 'deadlineMinutes');
-          if (deadlineMinutes) form.deadlineMs = Number(deadlineMinutes) * 60000;
-          if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
+          const form = chatUpgradeExecutionFormFrom(createEl);
+          if (!form) {
             const message = t('chat.upgrade.needExecution');
             toast(message, 'bad'); setError(message); return;
           }
           executionForm = form;
         }
         upgradeSubmit.disabled = true;
+        setError('');
         try {
+          if (executionForm) {
+            const entry = await preflightUpgradeForm('create', executionForm, { force: true });
+            if (!entry || entry.status !== 'ready' || !entry.preflight || entry.preflight.ready !== true) {
+              const message = upgradePreflightBlockedText(entry);
+              toast(message, 'bad'); setError(message);
+              return;
+            }
+          }
           const created = await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades`, payload);
           if (executionForm && created && created.upgrade && created.upgrade.id) {
             await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(created.upgrade.id)}/confirm`, executionForm);
           }
+          if (state.chatUpgradePrechecks) delete state.chatUpgradePrechecks.create;
           await fetchChatConversationDetail(conversationId);
           renderInfo();
           toast(kind === 'execution' ? t('chat.upgrade.confirmed') : t('chat.upgrade.created'), 'ok');
@@ -11951,31 +12152,36 @@ async function retryChatTurn(turnId) {
         const upgradeId = upgradeConfirm.getAttribute('data-upgrade-confirm');
         const card = upgradeConfirm.closest('[data-upgrade-card]');
         if (!upgradeId || !card) return;
-        /** @type {Record<string, any>} */
-        const form = {
-          goal: upgradeFieldValue(card, 'goal'),
-          constraints: upgradeFieldValue(card, 'constraints'),
-          acceptance: upgradeFieldValue(card, 'acceptance'),
-          assigneeEmployeeId: upgradeFieldValue(card, 'assigneeEmployeeId'),
-        };
-        const title = upgradeFieldValue(card, 'title');
-        if (title) form.title = title;
-        const workspaceRepo = upgradeFieldValue(card, 'workspaceRepo');
-        if (workspaceRepo) form.workspaceRepo = workspaceRepo;
-        const deadlineMinutes = upgradeFieldValue(card, 'deadlineMinutes');
-        if (deadlineMinutes) form.deadlineMs = Number(deadlineMinutes) * 60000;
-        if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
+        const form = chatUpgradeExecutionFormFrom(card);
+        if (!form) {
           const message = t('chat.upgrade.needExecution');
           toast(message, 'bad'); setError(message); return;
         }
         upgradeConfirm.disabled = true;
+        setError('');
         try {
+          const entry = await preflightUpgradeForm(upgradeId, form, { force: true });
+          if (!entry || entry.status !== 'ready' || !entry.preflight || entry.preflight.ready !== true) {
+            const message = upgradePreflightBlockedText(entry);
+            toast(message, 'bad'); setError(message);
+            if (upgradeConfirm.isConnected) upgradeConfirm.disabled = false;
+            return;
+          }
           await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/confirm`, form);
           await fetchChatConversationDetail(conversationId);
           renderInfo();
           void refreshChatOrgTaskStrip(true);
           toast(t('chat.upgrade.confirmed'), 'ok');
         } catch (/** @type {any} */ e) {
+          const blockedPreflight = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean'
+            ? e.body.details.preflight
+            : null;
+          if (blockedPreflight) {
+            if (!state.chatUpgradePrechecks) state.chatUpgradePrechecks = {};
+            state.chatUpgradePrechecks[String(upgradeId)] = {
+              key: chatUpgradePrecheckKey(form), status: 'ready', preflight: blockedPreflight,
+            };
+          }
           const errMsg = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? e.message : String(e));
           const message = t('chat.upgrade.failed', { msg: errMsg });
           toast(message, 'bad'); setError(message);
@@ -12100,6 +12306,34 @@ async function retryChatTurn(turnId) {
         mask.querySelectorAll('[data-upgrade-panel]').forEach(/** @param {any} [panel] */ panel => {
           panel.hidden = panel.getAttribute('data-upgrade-panel') !== kind;
         });
+        return;
+      }
+      if (target.matches('[data-upgrade-field]')) {
+        const card = target.closest('[data-upgrade-card]');
+        if (card) {
+          const upgradeId = card.getAttribute('data-upgrade-card') || '';
+          if (!upgradeId) return;
+          const form = chatUpgradeExecutionFormFrom(card);
+          if (!form) {
+            if (state.chatUpgradePrechecks) delete state.chatUpgradePrechecks[upgradeId];
+            refreshUpgradePrecheckBox(upgradeId, null);
+            return;
+          }
+          await preflightUpgradeForm(upgradeId, form, {});
+          return;
+        }
+        const createEl = target.closest('[data-upgrade-create]');
+        if (createEl) {
+          if (!target.closest('[data-upgrade-panel="execution"]')) return;
+          const form = chatUpgradeExecutionFormFrom(createEl);
+          if (!form) {
+            if (state.chatUpgradePrechecks) delete state.chatUpgradePrechecks.create;
+            refreshUpgradePrecheckBox('create', null);
+            return;
+          }
+          await preflightUpgradeForm('create', form, {});
+          return;
+        }
         return;
       }
       if (!target.matches('[data-group-policy]')) return;

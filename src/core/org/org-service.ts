@@ -361,7 +361,11 @@ export class OrgService {
 
   // ── Tasks ───────────────────────────────────────────────────────────────
 
-  createTask(input: CreateOrgTaskInput): OrgTask {
+  private normalizeTaskCreateInput(input: CreateOrgTaskInput): {
+    title: string;
+    normalizedPayload: Json;
+    workspaceInput: CreateOrgTaskInput['workspace'];
+  } {
     this.getOrganization(input.organizationId);
     const title = requireString(input.title, 'title');
     if (input.payload === undefined) {
@@ -418,6 +422,11 @@ export class OrgService {
         ...(ws.policy === 'archive' || ws.policy === 'discard' ? { policy: ws.policy } : {}),
       };
     }
+    return { title, normalizedPayload, workspaceInput };
+  }
+
+  createTask(input: CreateOrgTaskInput): OrgTask {
+    const { title, normalizedPayload, workspaceInput } = this.normalizeTaskCreateInput(input);
     // Idempotent create: a repeat request with the same key (within the same
     // organization) returns the existing task instead of creating a duplicate.
     const idempotencyKey = input.idempotencyKey?.trim() || undefined;
@@ -454,6 +463,41 @@ export class OrgService {
     };
     this.store.putTask(task);
     return this.store.getTask(id)!;
+  }
+
+  /**
+   * Side-effect-free preflight for a not-yet-created task (e.g. an Execution
+   * upgrade form). Validates and builds the same candidate shape createTask
+   * would persist, runs every dispatch preflight check, and writes nothing.
+   */
+  preflightDraftTask(input: CreateOrgTaskInput): OrgTaskPreflightResult {
+    const { title, normalizedPayload, workspaceInput } = this.normalizeTaskCreateInput(input);
+    const dependsOn = this.normalizeTaskDependencies(input.dependsOn, input.organizationId);
+    const now = this.clock();
+    const candidate: OrgTask = {
+      format: 'zeus-org-task',
+      version: 1,
+      id: 'draft',
+      organizationId: input.organizationId,
+      title,
+      payload: normalizedPayload,
+      ...(input.requiredSkill ? { requiredSkill: input.requiredSkill } : {}),
+      ...(input.employeeId ? { employeeId: input.employeeId } : {}),
+      ...(dependsOn.length ? { dependsOn } : {}),
+      ...(input.reviewRequired ? { reviewRequired: true } : {}),
+      ...(workspaceInput
+        ? {
+            workspaceBaseRepo: workspaceInput.baseRepo,
+            ...(workspaceInput.baseRef ? { workspaceBaseRef: workspaceInput.baseRef } : {}),
+            workspacePolicy: workspaceInput.policy ?? 'discard',
+          }
+        : {}),
+      status: 'pending',
+      transitions: [{ status: 'pending', at: now }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    return this.evaluatePreflight(candidate, candidate, false);
   }
 
   /**
