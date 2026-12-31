@@ -1639,6 +1639,49 @@ describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-0
     expect(() => svc.updatePendingTask(t.id, { title: 'x' })).toThrowError(expect.objectContaining({ code: 'TASK_CONFLICT' }));
   });
 
+  it('preflightRetryTask gates failed/review tasks and previews retry patches without side effects', () => {
+    const { svc, store, orgId, acquire } = makePreflightService({ withWorkspace: true });
+    const t = svc.createTask({
+      organizationId: orgId, title: 'retry', employeeId: 'emp-a',
+      workspace: { baseRepo: '/repo/good' },
+      payload: chatPayload({ constraints: '' }),
+    });
+    const failed = { ...store.getTask(t.id)!, status: 'failed' as const, error: 'boom' };
+    store.putTask(failed);
+    const before = store.getTask(t.id)!;
+
+    // Missing chat payload fields block retry until the patch supplies them.
+    const missing = svc.preflightRetryTask(t.id);
+    expect(missing.ready).toBe(false);
+    expect(missing.blockers.map(b => b.code)).toEqual(['PAYLOAD_FIELDS_MISSING']);
+    expect(missing.status).toBe('failed');
+    const fixed = svc.preflightRetryTask(t.id, { constraints: '只改文档', goal: '新目标' });
+    expect(fixed.ready).toBe(true);
+    expect(fixed.effective.goal).toBe('新目标');
+    expect(fixed.effective.constraints).toBe('只改文档');
+    expect(store.getTask(t.id)).toEqual(before);
+    expect(acquire).not.toHaveBeenCalled();
+
+    // Bad workspace, disabled employee and invalid patch are reported without mutation.
+    store.putTask({ ...before, workspaceBaseRepo: '/repo/bad' });
+    expect(svc.preflightRetryTask(t.id, { constraints: '只改文档' }).blockers.some(b => b.code === 'WORKSPACE_REPO_NOT_ALLOWED')).toBe(true);
+    store.putTask({ ...before, workspaceBaseRepo: '/repo/good', employeeId: 'emp-off' });
+    expect(svc.preflightRetryTask(t.id, { constraints: '只改文档' }).blockers.some(b => b.code === 'EMPLOYEE_INACTIVE')).toBe(true);
+    store.putTask(before);
+    expect(() => svc.preflightRetryTask(t.id, { goal: '   ' })).toThrowError(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    expect(store.getTask(t.id)).toEqual(before);
+
+    // Review is retryable through the same gate; pending/archived are not retryable.
+    store.putTask({ ...before, status: 'review' });
+    expect(svc.preflightRetryTask(t.id, { constraints: '只改文档' }).ready).toBe(true);
+    expect(store.getTask(t.id)!.status).toBe('review');
+    store.putTask({ ...before, status: 'pending' });
+    expect(svc.preflightRetryTask(t.id).blockers[0]!.code).toBe('TASK_NOT_RETRYABLE');
+    store.putTask({ ...before, status: 'failed', archived: true });
+    expect(svc.preflightRetryTask(t.id).blockers[0]!.code).toBe('TASK_NOT_RETRYABLE');
+    expect(acquire).not.toHaveBeenCalled();
+  });
+
   it('preflightTask previews candidate patches without persisting or acquiring a worktree', () => {
     const { svc, orgId, acquire } = makePreflightService({ withWorkspace: true });
     const t = svc.createTask({ organizationId: orgId, title: 'w', employeeId: 'emp-a', workspace: { baseRepo: '/repo/good' }, payload: chatPayload() });
