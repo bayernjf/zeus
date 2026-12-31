@@ -55,6 +55,7 @@ export type WorkspaceChangeSummary = {
   untracked: boolean;
   files: string[];
   diffStat: string;
+  diffPatch: string;
   error?: string | undefined;
 };
 
@@ -62,6 +63,8 @@ export type WorkspaceBinding = {
   path: string;
   baseRepo: string;
 };
+
+const MAX_DIFF_PATCH_CHARS = 48_000;
 
 function gitOut(cwd: string, args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], {
@@ -94,6 +97,15 @@ export function collectWorkspaceChanges(workspacePath: string, baseRepo: string)
       .split('\n').map(line => line.trim()).filter(Boolean);
     const files = Array.from(new Set([...trackedFiles, ...untrackedList])).slice(0, 200);
     const diffStat = gitOut(workspacePath, ['diff', '--stat', baseCommit]).trim().slice(0, 4000);
+    // Persist a bounded unified diff snapshot so reviewers can inspect the actual
+    // code changes in the UI (and keep it after the worktree is released on merge).
+    let diffPatch = '';
+    try {
+      const rawPatch = gitOut(workspacePath, ['diff', '--no-color', '--unified=3', baseCommit]);
+      diffPatch = rawPatch.length > MAX_DIFF_PATCH_CHARS
+        ? `${rawPatch.slice(0, MAX_DIFF_PATCH_CHARS)}\n... [diff truncated at ${MAX_DIFF_PATCH_CHARS} chars]`
+        : rawPatch;
+    } catch { /* keep the summary even when a very large patch exceeds git buffer */ }
     return {
       path: workspacePath,
       baseRepo,
@@ -104,6 +116,7 @@ export function collectWorkspaceChanges(workspacePath: string, baseRepo: string)
       untracked: untrackedList.length > 0,
       files,
       diffStat,
+      diffPatch,
     };
   } catch (error) {
     return {
@@ -116,6 +129,7 @@ export function collectWorkspaceChanges(workspacePath: string, baseRepo: string)
       untracked: false,
       files: [],
       diffStat: '',
+      diffPatch: '',
       error: error instanceof Error ? error.message : String(error),
     };
   }
@@ -310,6 +324,7 @@ export class ChatOrgTaskExecutor implements OrgTaskExecutorV2 {
           untracked: false,
           files: [],
           diffStat: '',
+          diffPatch: '',
           error: error instanceof Error ? error.message : String(error),
         };
       }

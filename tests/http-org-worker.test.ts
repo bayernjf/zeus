@@ -420,3 +420,83 @@ describe('org task review HTTP routes (workspace accept / reject)', () => {
     }
   }, 20000);
 });
+
+describe('CHAT-REVIEW-01 review diff snapshot and atomic edited rerun via dispatch', () => {
+  it('persists diffPatch in review, supports atomic {retry:true, patch} from review, and rejects invalid patch without touching review state', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'zeus-review-edit-repo-'));
+    const wsRoot = mkdtempSync(join(tmpdir(), 'zeus-review-edit-root-'));
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'pipe' });
+    git(repo, 'init', '-q');
+    writeFileSync(join(repo, 'README.md'), 'base\n');
+    git(repo, 'add', 'README.md');
+    git(repo, 'commit', '-qm', 'init');
+    const workspaces = new GitWorktreeManager({ root: wsRoot, allowedRepos: [repo] });
+
+    let runSeq = 0;
+    const spawn = vi.fn((_cmd: string[], opts: { cwd: string }) => {
+      runSeq += 1;
+      writeFileSync(join(opts.cwd, 'README.md'), runSeq === 1 ? 'base\nwrong version\n' : 'base\nright version\n');
+      git(opts.cwd, 'add', 'README.md');
+      git(opts.cwd, 'commit', '-qm', `docs: run ${runSeq}`);
+      return Promise.resolve({ exitCode: 0, output: 'done', timedOut: false, startedAt: '', completedAt: '' });
+    });
+    const chat = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: id => ({ id, buildCommand: text => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-review-edit-runs-')),
+      defaultRuntime: 'codex',
+      employeeProfile: id => Promise.resolve({ staffId: id, runtimeId: 'codex' }),
+    });
+    const executor = new RoutingOrgTaskExecutor({ chat });
+    const stack = await startStack(executor, 'D0', { workspaces });
+    try {
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId, employeeId: stack.employeeId, title: 'review 修改重跑集成',
+          workspace: { baseRepo: repo }, reviewRequired: true,
+          payload: { source: 'chat_task_group', goal: '初版目标', constraints: '只改 README', acceptance: 'README 已更新并提交' },
+        },
+      });
+      const id = (created.body as OrgTask).id;
+      await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      const firstReview = await pollTask(stack.port, id, t => t.status === 'review');
+      const wc1 = (firstReview.result as { workspaceChanges?: { diffPatch?: string } })?.workspaceChanges;
+      expect(wc1?.diffPatch).toContain('+wrong version');
+      const firstWt = firstReview.workspacePath!;
+      expect(existsSync(firstWt)).toBe(true);
+
+      // Invalid patch via dispatch from review -> 400 and stays in review with worktree intact.
+      const bad = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, {
+        method: 'POST', body: { retry: true, patch: { goal: '' } },
+      });
+      expect(bad.status).toBe(400);
+      expect((bad.body as { code: string }).code).toBe('VALIDATION_FAILED');
+      expect(existsSync(firstWt)).toBe(true);
+
+      // Valid edited rerun from review -> discards old worktree, applies patch and runs immediately.
+      const rerun = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, {
+        method: 'POST', body: { retry: true, patch: { goal: '修正为 right version', deadlineMs: 900_000 } },
+      });
+      expect(rerun.status).toBe(202);
+      expect((rerun.body as { task: OrgTask }).task.status).not.toBe('review');
+
+      const secondReview = await pollTask(stack.port, id, t => t.status === 'review' && (t.payload as { goal?: string })?.goal === '修正为 right version');
+      expect(existsSync(firstWt)).toBe(true); // re-acquired clean checkout at same path for same taskId
+      const wc2 = (secondReview.result as { workspaceChanges?: { diffPatch?: string } })?.workspaceChanges;
+      expect(wc2?.diffPatch).toContain('+right version');
+      expect(wc2?.diffPatch).not.toContain('wrong version');
+      expect((secondReview.payload as { deadlineMs?: number }).deadlineMs).toBe(900_000);
+
+      const accepted = await api(stack.port, `/api/v1/org/tasks/${id}/review/accept`, { method: 'POST' });
+      expect(accepted.status).toBe(200);
+      expect(readFileSync(join(repo, 'README.md'), 'utf8')).toContain('right version');
+      expect(readFileSync(join(repo, 'README.md'), 'utf8')).not.toContain('wrong version');
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+      for (const dir of [repo, wsRoot]) rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
+});

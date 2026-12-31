@@ -229,6 +229,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
           aheadCount: 2, uncommitted: 1, untracked: 3,
           files: ['docs/a.md', '<img src=x onerror=1>'],
           diffStat: ' docs/a.md | 2 +-\n<script>alert(1)</script>',
+          diffPatch: '--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-old <script>alert(2)</script>\n+new line',
         },
       },
     }, 'task-1');
@@ -247,6 +248,12 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(review).not.toContain('<script>alert(1)</script>');
     expect(review).toContain('/tmp/ws/&lt;b&gt;x&lt;/b&gt;');
     expect(review).toContain('<details class="chat-org-task-result-wrap"><summary>');
+    expect(review).toContain('data-org-task-diff-patch="task-1"');
+    expect(review).toContain('chat.orgTask.workspaceDiffPatch');
+    expect(review).toContain('<span class="diff-line diff-add">+new line\n</span>');
+    expect(review).toContain('<span class="diff-line diff-del">-old &lt;script&gt;alert(2)&lt;/script&gt;\n</span>');
+    expect(review).not.toContain('<script>alert(2)</script>');
+    expect(review).toContain('chat-workspace-diff" open');
     expect(review).toContain('data-org-task-cancel="task-1"');
 
     const reviewNoChanges = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'review' }, 'task-1');
@@ -269,8 +276,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("target.closest('[data-org-task-review-accept]')");
     expect(HTML).toContain("target.closest('[data-org-task-review-reject]')");
     expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/accept'");
-    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/reject'");
-    expect(HTML).toContain("confirmDialog({ body: t(isAccept ? 'chat.orgTask.reviewAcceptConfirm' : 'chat.orgTask.reviewRejectConfirm'), danger: !isAccept })");
+    expect(HTML).toContain("openChatOrgTaskRetryDialog(rejectTaskId, 'review')");
+    expect(HTML).toContain("confirmDialog({ body: t('chat.orgTask.reviewAcceptConfirm'), danger: false })");
     expect(HTML).toContain('.chat-workspace-summary');
     expect(HTML).toContain('.chat-workspace-files');
   });
@@ -344,10 +351,32 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       'chat.orgTask.workspaceDiffStat', 'chat.orgTask.reviewAccept', 'chat.orgTask.reviewReject',
       'chat.orgTask.reviewAcceptConfirm', 'chat.orgTask.reviewRejectConfirm',
       'chat.orgTask.reviewAccepted', 'chat.orgTask.reviewRejected', 'chat.orgTask.reviewFailed',
+      'chat.orgTask.workspaceDiffPatch', 'chat.orgTask.rejectEditTitle', 'chat.orgTask.rejectEditHint',
+      'chat.orgTask.rejectSubmit', 'chat.orgTask.rejectOriginal', 'chat.orgTask.rejectedRerunning',
     ];
     for (const key of keys) {
       expect(typeof zh[key] === 'string' && zh[key].length > 0, `zh ${key}`).toBe(true);
       expect(typeof en[key] === 'string' && en[key].length > 0, `en ${key}`).toBe(true);
     }
+  });
+
+  it('CHAT-REVIEW-01 wires review reject-edit dialog mode, original rerun action, and review-only diff open state', () => {
+    const sandbox = sandboxForOrgTasks();
+    const doneWithDiff = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'done', result: { workspaceChanges: { aheadCount: 1, files: ['a.md'], diffPatch: '+done line' } },
+    }, 'task-1');
+    expect(doneWithDiff).toContain('data-org-task-diff-patch="task-1"');
+    expect(doneWithDiff).toContain('<details class="chat-org-task-result-wrap chat-workspace-diff" data-org-task-diff-patch="task-1">');
+    expect(doneWithDiff).not.toContain('chat-workspace-diff" open');
+    expect(doneWithDiff).not.toContain('data-org-task-review-reject=');
+
+    expect(HTML).toContain('const isReviewReject = mode === \'review\';');
+    expect(HTML).toContain('data-retry-original');
+    expect(HTML).toContain('data-retry-mode="${isReviewReject ? \'review\' : \'failed\'}"');
+    expect(HTML).toContain("openChatOrgTaskRetryDialog(rejectTaskId, 'review')");
+    expect(HTML).toContain("confirmDialog({ body: t('chat.orgTask.reviewRejectConfirm'), danger: true })");
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true }");
+    expect(HTML).toContain('.chat-workspace-diff-pre .diff-add');
+    expect(HTML).toContain('.chat-workspace-diff-pre .diff-del');
   });
 });

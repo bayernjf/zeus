@@ -1285,7 +1285,7 @@ export class OrgService {
    * it back in `pending` for another claim. This mirrors apollo's
    * `rejectRun` → `queued` path without introducing a second task model.
    */
-  rejectTaskReview(taskId: string, note?: string): OrgTask {
+  rejectTaskReview(taskId: string, note?: string, patch?: RetryOrgTaskPatch): OrgTask {
     const task = this.getTask(taskId);
     if (task.archived) {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is archived and cannot be reviewed`);
@@ -1293,6 +1293,9 @@ export class OrgService {
     if (task.status !== 'review') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not in review (status=${task.status})`);
     }
+    // Validate operator edits BEFORE releasing the worktree so a rejected patch
+    // leaves the review state and workspace untouched.
+    const overrides = patch !== undefined ? this.normalizeOperatorTaskPatch(task, patch) : undefined;
     this.settleWorkspace(task);
     // A-3: a rejected run is re-claimed on the next dispatch, and the runner
     // replays its durable action cache. Without clearing it the re-run would
@@ -1308,7 +1311,11 @@ export class OrgService {
       failedKind: _failedKind,
       ...rest
     } = task;
-    const pending = this.transition(rest, 'pending', note?.trim() || 'review rejected');
+    const baseNote = note?.trim() || (overrides ? 'review rejected (with operator edits)' : 'review rejected');
+    const target = overrides
+      ? { ...rest, title: overrides.title, ...(overrides.payload !== undefined ? { payload: overrides.payload } : {}) }
+      : rest;
+    const pending = this.transition(target, 'pending', baseNote);
     return this.store.getTask(pending.id)!;
   }
 
@@ -1359,6 +1366,16 @@ export class OrgService {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not failed (status=${task.status})`);
     }
     if (patch === undefined) return this.reopenForPipeline(task, 'pipeline retry');
+    const overrides = this.normalizeOperatorTaskPatch(task, patch);
+    const note = overrides.edited ? 'pipeline retry (with operator edits)' : 'pipeline retry';
+    return this.reopenForPipeline(task, note, { title: overrides.title, ...(overrides.payload !== undefined ? { payload: overrides.payload } : {}) });
+  }
+
+  /** Validate and normalize an operator retry/reject patch without mutating state. */
+  private normalizeOperatorTaskPatch(
+    task: OrgTask,
+    patch: RetryOrgTaskPatch,
+  ): { title: string; payload?: Json; edited: boolean } {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'retry patch must be an object');
     }
@@ -1395,8 +1412,8 @@ export class OrgService {
       if (patch.title !== undefined) nextObj.title = nextTitle;
       nextPayload = nextObj as Json;
     }
-    const note = hasBodyPatch || patch.title !== undefined ? 'pipeline retry (with operator edits)' : 'pipeline retry';
-    return this.reopenForPipeline(task, note, { title: nextTitle, ...(nextPayload !== undefined ? { payload: nextPayload } : {}) });
+    const edited = hasBodyPatch || patch.title !== undefined;
+    return { title: nextTitle, ...(nextPayload !== undefined ? { payload: nextPayload } : {}), edited };
   }
 
   /** Resolve the per-task wall-clock deadline (payload.deadlineMs) or server default. */
