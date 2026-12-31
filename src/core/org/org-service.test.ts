@@ -1682,6 +1682,38 @@ describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-0
     expect(acquire).not.toHaveBeenCalled();
   });
 
+  it('preflightDraftTask validates and preflights a not-yet-created task without side effects', () => {
+    const { svc, orgId, acquire } = makePreflightService({ withWorkspace: true });
+    const before = svc.listTasks().length;
+    const valid = svc.preflightDraftTask({
+      organizationId: orgId, title: 'draft', employeeId: 'emp-a', payload: chatPayload(), deadlineMs: 300_000,
+    });
+    expect(valid).toMatchObject({ taskId: 'draft', status: 'pending', ready: true, mode: 'chat' });
+    expect(valid.effective.deadlineMs).toBe(300_000);
+    expect(valid.warnings.map(w => w.code)).toEqual(['NO_WORKSPACE_CHAT_ONLY']);
+    expect(svc.listTasks()).toHaveLength(before);
+
+    const human = svc.preflightDraftTask({
+      organizationId: orgId, title: 'human draft', employeeId: 'emp-h', payload: chatPayload(),
+    });
+    expect(human.ready).toBe(false);
+    expect(human.blockers.some(b => b.code === 'EMPLOYEE_HUMAN')).toBe(true);
+    expect(svc.listTasks()).toHaveLength(before);
+
+    const wsDraft = svc.preflightDraftTask({
+      organizationId: orgId, title: 'ws draft', employeeId: 'emp-a',
+      workspace: { baseRepo: '/repo/bad' }, payload: chatPayload(),
+    });
+    expect(wsDraft.ready).toBe(false);
+    expect(wsDraft.blockers.some(b => b.code === 'WORKSPACE_REPO_NOT_ALLOWED')).toBe(true);
+    expect(acquire).not.toHaveBeenCalled();
+
+    expect(() => svc.preflightDraftTask({
+      organizationId: orgId, title: 'bad deadline', employeeId: 'emp-a', payload: chatPayload(), deadlineMs: 10,
+    })).toThrowError(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    expect(svc.listTasks()).toHaveLength(before);
+  });
+
   it('preflightTask previews candidate patches without persisting or acquiring a worktree', () => {
     const { svc, orgId, acquire } = makePreflightService({ withWorkspace: true });
     const t = svc.createTask({ organizationId: orgId, title: 'w', employeeId: 'emp-a', workspace: { baseRepo: '/repo/good' }, payload: chatPayload() });

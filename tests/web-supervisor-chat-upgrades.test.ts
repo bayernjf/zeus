@@ -106,6 +106,11 @@ describe('CHAT-UP-05 task-group upgrade UI markup and contracts', () => {
     expect(dialog).toContain("principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(created.upgrade.id)}/confirm`, executionForm)");
     expect(dialog).toContain("principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/confirm`, form)");
     expect(dialog).toContain("principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/cancel`, {})");
+    expect(dialog).toContain('/execution-preflight');
+    expect(dialog).toContain('chatUpgradeExecutionFormFrom(card)');
+    expect(dialog).toContain('preflightUpgradeForm');
+    expect(dialog).toContain('ensureUpgradePrechecks();');
+    expect(SCRIPT).toContain("if (target.matches('[data-upgrade-field]'))");
     expect(dialog).toContain("t('chat.upgrade.needSources')");
     expect(dialog).toContain("t('chat.upgrade.needRationale')");
     expect(dialog).toContain("t('chat.upgrade.needDecision')");
@@ -137,12 +142,16 @@ describe('CHAT-UP-05 task-group upgrade UI markup and contracts', () => {
     expect(html).toContain('data-upgrade-field="assigneeEmployeeId"');
     expect(html).toContain('data-upgrade-field="title"');
     expect(html).toContain('data-upgrade-submit');
+    expect(html).toContain('data-upgrade-precheck-box="create"');
+    expect(html).toContain('chat.upgrade.precheckHint');
     expect(html).toContain('data-upgrade-card="up-m"');
     expect(html).toContain('data-upgrade-kind="meeting" data-upgrade-status="completed"');
     expect(html).toContain('data-upgrade-card="up-d"');
     expect(html).toContain('data-upgrade-card="up-e" data-upgrade-kind="execution" data-upgrade-status="requested"');
     expect(html).toContain('data-upgrade-confirm="up-e"');
     expect(html).toContain('data-upgrade-cancel="up-e"');
+    expect(html).toContain('data-upgrade-preflight="up-e"');
+    expect(html).toContain('data-upgrade-precheck-box="up-e"');
     expect(html).toContain('value="完成灰度"');
     expect(html).toContain('value="agent-1" selected');
     expect(html).toContain('data-upgrade-card="up-f" data-upgrade-kind="execution" data-upgrade-status="failed"');
@@ -159,6 +168,56 @@ describe('CHAT-UP-05 task-group upgrade UI markup and contracts', () => {
     expect(html).toContain('data-upgrade-link-kind="decision" data-upgrade-link-id="dec_1" data-upgrade-link-role="context"');
     expect(html).toContain('data-upgrade-link-kind="org_task" data-upgrade-link-id="task-1" data-upgrade-link-role="context"');
     expect(html).toContain('data-upgrade-link-kind="board_card" data-upgrade-link-id="b-001" data-upgrade-link-role="primary"');
+  });
+
+  it('renders execution preflight states and keeps stale form results hidden', () => {
+    const sandbox: Record<string, any> = {
+      esc,
+      t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
+      state: { chatUpgradePrechecks: {} },
+      renderChatOrgTaskPrecheckResultHtml: (preflight: any) => `<div data-stub-preflight>${String(preflight.ready)}</div>`,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+      `${slice('function chatUpgradeExecutionFormFromFields(', 'function chatOrgTaskStatusLabel(')}`
+      + ' this.chatUpgradeExecutionFormFromFields = chatUpgradeExecutionFormFromFields;'
+      + ' this.chatUpgradePrecheckKey = chatUpgradePrecheckKey;'
+      + ' this.renderChatUpgradePrecheckHtml = renderChatUpgradePrecheckHtml;',
+      sandbox,
+    );
+    const form = sandbox.chatUpgradeExecutionFormFromFields({
+      goal: '目标', constraints: '约束', acceptance: '验收',
+      assigneeEmployeeId: 'agent-1', workspaceRepo: '/repo/a', deadlineMs: 300000,
+    });
+    expect(form).toEqual({
+      goal: '目标', constraints: '约束', acceptance: '验收',
+      assigneeEmployeeId: 'agent-1', workspaceRepo: '/repo/a', deadlineMs: 300000,
+    });
+    expect(sandbox.chatUpgradeExecutionFormFromFields({ goal: '目标' })).toBeNull();
+
+    const hint = sandbox.renderChatUpgradePrecheckHtml('up-1', null);
+    expect(hint).toContain('chat.upgrade.precheckHint');
+    expect(hint).toContain('data-upgrade-precheck-hint');
+
+    const key = sandbox.chatUpgradePrecheckKey(form);
+    sandbox.state.chatUpgradePrechecks['up-1'] = { key, status: 'ready', preflight: { ready: true, checks: [] } };
+    const ready = sandbox.renderChatUpgradePrecheckHtml('up-1', form);
+    expect(ready).toContain('data-upgrade-precheck-verdict="ready"');
+    expect(ready).toContain('chat.upgrade.precheckReady');
+    expect(ready).toContain('data-stub-preflight');
+
+    sandbox.state.chatUpgradePrechecks['up-1'] = { key, status: 'ready', preflight: { ready: false, checks: [] } };
+    const blocked = sandbox.renderChatUpgradePrecheckHtml('up-1', form);
+    expect(blocked).toContain('data-upgrade-precheck-verdict="blocked"');
+    expect(blocked).toContain('chat.upgrade.precheckBlocked');
+
+    const stale = sandbox.renderChatUpgradePrecheckHtml('up-1', { ...form, workspaceRepo: '/repo/b' });
+    expect(stale).toContain('data-upgrade-precheck-loading');
+
+    sandbox.state.chatUpgradePrechecks['up-1'] = { key, status: 'error', message: 'offline' };
+    const failed = sandbox.renderChatUpgradePrecheckHtml('up-1', form);
+    expect(failed).toContain('data-upgrade-precheck-error');
+    expect(failed).toContain('chat.upgrade.precheckFailed');
   });
 
   it('keeps non-owners read-only and still shows source trace and backlinks', () => {

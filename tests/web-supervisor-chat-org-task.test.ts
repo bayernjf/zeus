@@ -211,8 +211,9 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
 
     expect(HTML).toContain('data-upgrade-field="workspaceRepo"');
     expect(HTML).toContain('renderChatUpgradeWorkspaceOptions(execution.workspaceRepo)');
-    expect(HTML).toContain('const workspaceRepo = upgradeFieldValue(createEl, \'workspaceRepo\');');
-    expect(HTML).toContain('const workspaceRepo = upgradeFieldValue(card, \'workspaceRepo\');');
+    expect(HTML).toContain('const form = chatUpgradeExecutionFormFrom(createEl);');
+    expect(HTML).toContain('chatUpgradeExecutionFormFrom(card)');
+    expect(HTML).toContain("const workspaceRepo = String(raw.workspaceRepo || '').trim();");
     expect(HTML).toContain('if (workspaceRepo) form.workspaceRepo = workspaceRepo;');
     expect(HTML).toContain("api('GET', '/api/v1/apollo/repos')");
     expect(HTML).toContain('loadChatUpgradeRepos().then(');
@@ -313,8 +314,10 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     });
     expect(formHtml).toContain('data-upgrade-field="deadlineMinutes"');
 
-    expect(HTML).toContain("upgradeFieldValue(createEl, 'deadlineMinutes')");
-    expect(HTML).toContain("upgradeFieldValue(card, 'deadlineMinutes')");
+    expect(HTML).toContain("const deadlineMinutes = read('deadlineMinutes');");
+    expect(HTML).toContain("...(deadlineMinutes ? { deadlineMs: Number(deadlineMinutes) * 60000 } : {})");
+    expect(HTML).toContain('chatUpgradeExecutionFormFrom(createEl)');
+    expect(HTML).toContain('chatUpgradeExecutionFormFrom(card)');
     expect(HTML).toContain("target.closest('[data-org-task-retry-edit]')");
     expect(HTML).toContain('data-retry-dialog');
     expect(HTML).toContain('data-retry-field="goal"');
