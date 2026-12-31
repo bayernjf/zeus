@@ -372,6 +372,13 @@
       "chat.orgTask.status.done": "已完成",
       "chat.orgTask.status.failed": "失败",
       "chat.orgTask.status.cancelled": "已取消",
+      "chat.orgTask.stripTitle": "组织任务",
+      "chat.orgTask.stripShowDone": "显示已完成 ({n})",
+      "chat.orgTask.stripHideDone": "收起已完成",
+      "chat.orgTask.stripGoReview": "去验收",
+      "chat.orgTask.stripToastReview": "任务待人审：{title}",
+      "chat.orgTask.stripToastFailed": "任务失败：{title}",
+      "chat.orgTask.stripToastDone": "任务已完成：{title}",
       "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "成员",
@@ -1797,6 +1804,13 @@
       "chat.orgTask.status.done": "Done",
       "chat.orgTask.status.failed": "Failed",
       "chat.orgTask.status.cancelled": "Cancelled",
+      "chat.orgTask.stripTitle": "Org tasks",
+      "chat.orgTask.stripShowDone": "Show done ({n})",
+      "chat.orgTask.stripHideDone": "Hide done",
+      "chat.orgTask.stripGoReview": "Review",
+      "chat.orgTask.stripToastReview": "Task ready for review: {title}",
+      "chat.orgTask.stripToastFailed": "Task failed: {title}",
+      "chat.orgTask.stripToastDone": "Task completed: {title}",
       "chat.groupParticipantsSummary": "{n} participants · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "Member",
@@ -3126,7 +3140,10 @@ const state = {
     chatMentionItems: [],
     chatMentionIndex: 0,
     chatMentionOpen: false,
-    chatGroupPollTimer: null,
+    chatOrgTaskStripTimer: null,
+    chatOrgTaskStripSeen: {},
+    chatOrgTaskStripExpandDone: false,
+    chatOrgTaskStripRefreshing: false,
     // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
     chatSkillEmptyKey: '',
     // M10a a5: the live turn being streamed into the chat log, or null.
@@ -7959,11 +7976,26 @@ function chatEffectiveRuntime(conversation, employee) {
   function chatTaskGroupAgentStatusText(conversationId) {
     const active = chatTaskGroupTurns(conversationId)
       .filter(/** @param {any} [turn] */ turn => turn.status === 'running' || turn.status === 'queued');
-    return active.map(/** @param {any} [turn] */ turn =>
+    const parts = active.map(/** @param {any} [turn] */ turn =>
       t('chat.agentStatus', {
         name: turn.name,
         status: t(turn.status === 'queued' ? 'chat.agentQueued' : 'chat.agentRunning'),
-      })).join(' · ');
+      }));
+    if (state.chatConversation && state.chatConversation.id === conversationId
+        && chatIsTaskGroup(state.chatConversation) && state.chatOrgTaskDetails) {
+      const links = Array.isArray(state.chatConversation.links) ? state.chatConversation.links : [];
+      for (const link of links) {
+        if (!link || link.kind !== 'org_task' || !link.objectId) continue;
+        const task = state.chatOrgTaskDetails[String(link.objectId)];
+        if (task && task.status === 'running') {
+          parts.push(t('chat.agentStatus', {
+            name: String(task.title || link.objectId).slice(0, 40),
+            status: t('chat.orgTask.status.running'),
+          }));
+        }
+      }
+    }
+    return parts.join(' · ');
   }
 
   /** @param {any} [conversationId] @param {any} [turns] */
@@ -8517,6 +8549,8 @@ async function deleteChatConversation(conversationId) {
     const conv = state.chatConversation;
     if (!chatIsTaskGroup(conv)) {
       banner.hidden = true;
+      stopChatOrgTaskStripPoll();
+      renderChatOrgTaskStrip();
       return;
     }
     banner.hidden = false;
@@ -8555,6 +8589,12 @@ async function deleteChatConversation(conversationId) {
     const infoBtn = $('chatGroupInfoToggle');
     if (infoBtn) infoBtn.textContent = t('chat.groupInfo');
     scheduleChatTaskGroupPoll();
+    renderChatOrgTaskStrip();
+    if (chatOrgTaskStripItems(conv, state.chatOrgTaskDetails || {}).some(item => !item.task)) {
+      void refreshChatOrgTaskStrip(true);
+    } else {
+      scheduleChatOrgTaskStripPoll();
+    }
   }
 
   // 6.18: 会话导出（Markdown）。走 apiText 同一条鉴权 fetch，文件名从 content-disposition 取。
@@ -9360,6 +9400,8 @@ async function selectChatConversation(conversationId) {
     }
     stopChatStream();
     if (state.chatGroupPollTimer) { clearTimeout(state.chatGroupPollTimer); state.chatGroupPollTimer = null; }
+    stopChatOrgTaskStripPoll();
+    state.chatOrgTaskStripExpandDone = false;
     state.chatReplyTo = null;
     state.chatMentionOpen = false;
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
@@ -10934,9 +10976,89 @@ async function retryChatTurn(turnId) {
     }
   }
 
+  /** @param {string} [status] */
+  function chatOrgTaskStripRank(status) {
+    if (status === 'running' || status === 'dispatched' || status === 'claimed') return 0;
+    if (status === 'review' || status === 'awaiting_decision') return 1;
+    if (status === 'done') return 4;
+    if (status === 'failed') return 3;
+    if (status === 'cancelled') return 5;
+    return 2;
+  }
+
+  /**
+   * Build ordered strip items for org tasks linked to a task-group conversation.
+   * @param {any} conversation @param {Record<string, any>} tasksById
+   */
+  function chatOrgTaskStripItems(conversation, tasksById) {
+    const links = conversation && Array.isArray(conversation.links) ? conversation.links : [];
+    /** @type {string[]} */
+    const ids = [];
+    for (const link of links) {
+      if (!link || link.kind !== 'org_task' || !link.objectId) continue;
+      const id = String(link.objectId);
+      if (!ids.includes(id)) ids.push(id);
+    }
+    const map = tasksById || {};
+    return ids.map((id, index) => {
+      const task = map[id] || null;
+      const status = task && task.status ? String(task.status) : '';
+      return { id, task, status, rank: chatOrgTaskStripRank(status), index, updatedAt: task && task.updatedAt ? String(task.updatedAt) : '' };
+    }).sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? 1 : -1;
+      return a.index - b.index;
+    });
+  }
+
+  /**
+   * Render inner HTML of the persistent org-task status strip (sandbox-safe, escapes all text).
+   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone]
+   */
+  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone) {
+    if (!conversation || conversation.kind !== 'task_group') return '';
+    const items = chatOrgTaskStripItems(conversation, tasksById || {});
+    if (!items.length) return '';
+    const doneItems = items.filter(item => item.status === 'done' || item.status === 'cancelled');
+    const activeItems = items.filter(item => item.status !== 'done' && item.status !== 'cancelled');
+    const visible = expandDone ? activeItems.concat(doneItems) : activeItems;
+    let html = `<span class="chat-org-task-strip-label">${esc(t('chat.orgTask.stripTitle'))} (${items.length})</span>`;
+    if (!visible.length) {
+      html += `<span class="chat-org-task-strip-done-summary">${esc(t('chat.orgTask.status.done'))} ${doneItems.length}</span>`;
+    }
+    for (const item of visible) {
+      const id = item.id;
+      const task = item.task;
+      const status = item.status;
+      const badge = status
+        ? `<span class="st ${esc(chatOrgTaskStatusClass(status))}">${esc(chatOrgTaskStatusLabel(status))}</span>`
+        : `<span class="st info">${esc(t('chat.orgTask.loading'))}</span>`;
+      const rawTitle = task && task.title ? String(task.title)
+        : (task && task.payload && typeof task.payload.goal === 'string' && task.payload.goal.trim() ? task.payload.goal.trim() : id);
+      const title = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
+      html += `<div class="chat-org-task-strip-pill" data-org-task-strip-pill="${esc(id)}" data-status="${esc(status || 'loading')}">`
+        + badge
+        + `<button type="button" class="chat-org-task-strip-title" data-org-task-strip-open="${esc(id)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(title)}</button>`;
+      if (status === 'pending') {
+        html += `<button type="button" class="btn small" data-org-task-strip-dispatch="${esc(id)}">${esc(t('chat.orgTask.dispatch'))}</button>`;
+      } else if (status === 'review' || status === 'awaiting_decision') {
+        html += `<button type="button" class="btn small primary" data-org-task-strip-open="${esc(id)}">${esc(t('chat.orgTask.stripGoReview'))}</button>`;
+      }
+      html += '</div>';
+    }
+    if (doneItems.length) {
+      const toggleLabel = expandDone ? t('chat.orgTask.stripHideDone') : t('chat.orgTask.stripShowDone', { n: doneItems.length });
+      html += `<button type="button" class="chat-org-task-strip-toggle" data-org-task-strip-toggle="1">${esc(toggleLabel)}</button>`;
+    }
+    return html;
+  }
+
   async function openChatGroupDialog() {
     loadChatUpgradeRepos().then(() => { try { populateChatUpgradeWorkspaceSelects(); } catch { /* dialog closed */ } }).catch(() => {});
-    const focusUpgrades = arguments.length > 0 && !!arguments[0];
+    const openOpts = (arguments[0] && typeof arguments[0] === 'object') ? arguments[0] : {};
+    const focusUpgrades = arguments.length > 0 && (typeof arguments[0] === 'object' ? !!openOpts.upgrades : !!arguments[0]);
+    const focusTaskId = openOpts.taskId ? String(openOpts.taskId) : '';
+    let focusTaskFlashed = false;
     const conversationId = state.chatConversationId;
     if (!conversationId || !chatIsTaskGroup(state.chatConversation)) return;
     closeChatGroupDialogs();
@@ -11481,6 +11603,7 @@ async function retryChatTurn(turnId) {
           await principalApi('POST', `/api/v1/chat/conversations/${encodeURIComponent(conversationId)}/upgrades/${encodeURIComponent(upgradeId)}/confirm`, form);
           await fetchChatConversationDetail(conversationId);
           renderInfo();
+          void refreshChatOrgTaskStrip(true);
           toast(t('chat.upgrade.confirmed'), 'ok');
         } catch (/** @type {any} */ e) {
           const errMsg = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? e.message : String(e));
@@ -11656,7 +11779,124 @@ async function retryChatTurn(turnId) {
       const upgradesSection = mask.querySelector('[data-group-section="upgrades"]');
       if (upgradesSection && upgradesSection.scrollIntoView) upgradesSection.scrollIntoView({ block: 'start' });
     }
+    if (focusTaskId) {
+      const scrollToFocusTask = () => {
+        if (!mask.isConnected) return;
+        const hosts = mask.querySelectorAll('[data-org-task-host]');
+        for (const host of hosts) {
+          if (host.getAttribute('data-org-task-host') !== focusTaskId) continue;
+          if (host.scrollIntoView) host.scrollIntoView({ block: 'center' });
+          if (!focusTaskFlashed) {
+            focusTaskFlashed = true;
+            const card = host.querySelector('[data-org-task-detail]') || host;
+            card.classList.add('chat-org-task-flash');
+            setTimeout(() => { try { card.classList.remove('chat-org-task-flash'); } catch { /* noop */ } }, 1800);
+          }
+          break;
+        }
+      };
+      scrollToFocusTask();
+      setTimeout(scrollToFocusTask, 350);
+      setTimeout(scrollToFocusTask, 1200);
+    }
     if (closeBtn && closeBtn.focus) closeBtn.focus();
+  }
+
+  function renderChatOrgTaskStrip() {
+    const el = $('chatOrgTaskStrip');
+    if (!el) return;
+    if (!chatIsTaskGroup(state.chatConversation)) {
+      if (el.innerHTML) el.innerHTML = '';
+      el.hidden = true;
+      return;
+    }
+    const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone);
+    if (!html) {
+      if (el.innerHTML) el.innerHTML = '';
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    const agentStatusEl = $('chatGroupAgentStatus');
+    if (agentStatusEl && state.chatConversation && chatIsTaskGroup(state.chatConversation)) {
+      const statusText = chatTaskGroupAgentStatusText(state.chatConversation.id);
+      agentStatusEl.textContent = statusText;
+      agentStatusEl.hidden = !statusText;
+    }
+  }
+
+  function stopChatOrgTaskStripPoll() {
+    if (state.chatOrgTaskStripTimer) {
+      clearTimeout(state.chatOrgTaskStripTimer);
+      state.chatOrgTaskStripTimer = null;
+    }
+  }
+
+  function chatOrgTaskStripDelayMs() {
+    const items = chatOrgTaskStripItems(state.chatConversation, state.chatOrgTaskDetails || {});
+    if (!items.length) return 0;
+    if (items.some(item => item.status === 'running' || item.status === 'dispatched' || item.status === 'claimed')) return 3000;
+    if (items.some(item => !item.task || item.status === 'pending' || item.status === 'review' || item.status === 'awaiting_decision')) return 6000;
+    return 0;
+  }
+
+  function scheduleChatOrgTaskStripPoll() {
+    if (state.chatOrgTaskStripTimer) return;
+    if (!chatIsTaskGroup(state.chatConversation) || state.view !== 'chat') return;
+    const delay = chatOrgTaskStripDelayMs();
+    if (!delay) return;
+    state.chatOrgTaskStripTimer = setTimeout(async function () {
+      state.chatOrgTaskStripTimer = null;
+      if (!chatIsTaskGroup(state.chatConversation)) return;
+      if (document.hidden) {
+        scheduleChatOrgTaskStripPoll();
+        return;
+      }
+      await refreshChatOrgTaskStrip(false);
+    }, delay);
+  }
+
+  /** @param {boolean} [silent] */
+  async function refreshChatOrgTaskStrip(silent) {
+    if (state.chatOrgTaskStripRefreshing || !chatIsTaskGroup(state.chatConversation)) {
+      scheduleChatOrgTaskStripPoll();
+      return;
+    }
+    const convId = state.chatConversationId;
+    const items = chatOrgTaskStripItems(state.chatConversation, state.chatOrgTaskDetails || {});
+    state.chatOrgTaskStripRefreshing = true;
+    try {
+      await Promise.all(items.map(async item => {
+        try {
+          const task = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(item.id));
+          if (task && task.id) {
+            if (!state.chatOrgTaskDetails) state.chatOrgTaskDetails = {};
+            state.chatOrgTaskDetails[String(task.id)] = task;
+            const status = task.status ? String(task.status) : '';
+            const seenKey = String(convId) + ':' + item.id;
+            const prev = state.chatOrgTaskStripSeen ? state.chatOrgTaskStripSeen[seenKey] : undefined;
+            if (!state.chatOrgTaskStripSeen) state.chatOrgTaskStripSeen = {};
+            state.chatOrgTaskStripSeen[seenKey] = status;
+            if (!silent && prev !== undefined && prev !== status) {
+              const title = String(task.title || item.id).slice(0, 40);
+              if (status === 'review' && prev !== 'review') {
+                toast(t('chat.orgTask.stripToastReview', { title }), 'ok');
+              } else if (status === 'failed' && prev !== 'failed') {
+                toast(t('chat.orgTask.stripToastFailed', { title }), 'bad');
+              } else if (status === 'done' && prev !== 'done') {
+                toast(t('chat.orgTask.stripToastDone', { title }), 'ok');
+              }
+            }
+          }
+        } catch { /* keep cached snapshot; next tick retries */ }
+      }));
+    } finally {
+      state.chatOrgTaskStripRefreshing = false;
+    }
+    if (state.chatConversationId !== convId) return;
+    renderChatOrgTaskStrip();
+    scheduleChatOrgTaskStripPoll();
   }
 
   async function openChatTaskGroupDialog() {
@@ -11885,6 +12125,44 @@ async function retryChatTurn(turnId) {
   $('chatNew').addEventListener('click', newChatConversation);
   if ($('chatNewGroup')) $('chatNewGroup').addEventListener('click', function () { openChatTaskGroupDialog(); });
   if ($('chatGroupInfoToggle')) $('chatGroupInfoToggle').addEventListener('click', function () { openChatGroupDialog(); });
+  if ($('chatOrgTaskStrip')) $('chatOrgTaskStrip').addEventListener('click', async function (/** @type {any} */ ev) {
+    const target = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!target) return;
+    const stripToggle = target.closest('[data-org-task-strip-toggle]');
+    if (stripToggle) {
+      state.chatOrgTaskStripExpandDone = !state.chatOrgTaskStripExpandDone;
+      renderChatOrgTaskStrip();
+      return;
+    }
+    const stripDispatch = target.closest('[data-org-task-strip-dispatch]');
+    if (stripDispatch) {
+      const taskId = stripDispatch.getAttribute('data-org-task-strip-dispatch') || '';
+      if (!taskId) return;
+      stripDispatch.disabled = true;
+      try {
+        const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', {});
+        const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+        if (task) {
+          if (!state.chatOrgTaskDetails) state.chatOrgTaskDetails = {};
+          state.chatOrgTaskDetails[String(task.id)] = task;
+        }
+        toast(t('chat.orgTask.dispatched'), 'ok');
+        renderChatOrgTaskStrip();
+        stopChatOrgTaskStripPoll();
+        scheduleChatOrgTaskStripPoll();
+        if (state.chatConversationId) void fetchChatConversationDetail(state.chatConversationId).then(() => renderChatGroupBanner()).catch(() => {});
+      } catch (/** @type {any} */ e) {
+        toast(chatOrgTaskErrorText(e), 'bad');
+        if (stripDispatch.isConnected) stripDispatch.disabled = false;
+      }
+      return;
+    }
+    const stripOpen = target.closest('[data-org-task-strip-open]');
+    if (stripOpen) {
+      const taskId = stripOpen.getAttribute('data-org-task-strip-open') || '';
+      if (taskId) await openChatGroupDialog({ taskId });
+    }
+  });
   if ($('chatGroupUpgradeToggle')) $('chatGroupUpgradeToggle').addEventListener('click', function () { openChatGroupDialog(true); });
   if ($('chatMentionToggle')) $('chatMentionToggle').addEventListener('click', function (/** @type {any} */ ev) {
     ev.stopPropagation();
