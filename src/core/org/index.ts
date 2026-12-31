@@ -214,6 +214,9 @@ export type {
   OrgTaskOutcome,
   CreateOrganizationInput,
   CreateOrgTaskInput,
+  PendingOrgTaskPatch,
+  OrgTaskPreflightCheck,
+  OrgTaskPreflightResult,
   OrgGoal,
   OrgGoalPeriod,
   OrgGoalStatus,
@@ -233,5 +236,6 @@ export type {
   AcquiredWorkspace,
   WorkspaceManager,
   WorkspacePolicy,
+  WorkspaceValidationResult,
   WorkspaceRequest,
 } from './workspace/manager.js';

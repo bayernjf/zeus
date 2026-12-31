@@ -276,6 +276,56 @@ export interface RetryOrgTaskPatch {
   feedback?: string;
 }
 
+/** Operator edits applied to a task still in `pending` before dispatch. */
+export interface PendingOrgTaskPatch {
+  title?: string;
+  goal?: string;
+  constraints?: string;
+  acceptance?: string;
+  /** Milliseconds; null clears the task override back to the server default. */
+  deadlineMs?: number | null;
+  /** Base repo to bind; null or empty string clears the binding (chat/command-only mode). */
+  workspaceBaseRepo?: string | null;
+  /** Employee id to assign; must resolve to an employee in the same organization. */
+  employeeId?: string;
+}
+
+export interface OrgTaskPreflightCheck {
+  id: 'status' | 'dependencies' | 'assignee' | 'sop' | 'workspace' | 'payload' | 'deadline';
+  severity: 'ok' | 'warning' | 'error';
+  code: string;
+  message: string;
+  params?: Record<string, string | number>;
+  /** Original claim()/OrgService error code when the check mirrors a claim gate. */
+  orgCode?: string;
+  retryable?: boolean;
+  details?: Record<string, unknown>;
+}
+
+export interface OrgTaskPreflightResult {
+  taskId: string;
+  status: OrgTaskStatus;
+  ready: boolean;
+  mode: 'workspace' | 'chat';
+  effective: {
+    title: string;
+    employeeId: string;
+    employeeName: string;
+    staffId: string;
+    runtimeId: string;
+    workspaceBaseRepo: string;
+    deadlineMs: number | null;
+    effectiveDeadlineMs: number;
+    defaultDeadlineMs: number;
+    goal: string;
+    constraints: string;
+    acceptance: string;
+  };
+  checks: OrgTaskPreflightCheck[];
+  blockers: OrgTaskPreflightCheck[];
+  warnings: OrgTaskPreflightCheck[];
+}
+
 /** F5.1: create a goal record (flat intent, no OKR hierarchy). */
 export interface CreateOrgGoalInput {
   organizationId: string;
@@ -341,6 +391,8 @@ export const ORG_ERROR_CODES = {
   EMPLOYEE_INACTIVE: 'EMPLOYEE_INACTIVE',
   /** F5.3: a task's declared dependencies have not all settled `done`. */
   TASK_BLOCKED: 'TASK_BLOCKED',
+  /** Dispatch refused by preflight before claim so the task remains pending. */
+  TASK_PREFLIGHT_BLOCKED: 'TASK_PREFLIGHT_BLOCKED',
   /** Phase-2: roster team id does not exist. */
   TEAM_NOT_FOUND: 'TEAM_NOT_FOUND',
   /** Phase-2: a team name already exists in the org (normalized). */

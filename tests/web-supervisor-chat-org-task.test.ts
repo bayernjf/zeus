@@ -34,7 +34,7 @@ function sandboxForOrgTasks(): Record<string, any> {
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText;`, sandbox);
   return sandbox;
 }
 
@@ -846,4 +846,309 @@ describe('CHAT-STRIP-REVIEW-01 inline review panel in org task strip', () => {
   });
 });
 
+});
+
+
+describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', () => {
+  const pendingTask = {
+    id: 'task-pc', organizationId: 'org-1', title: '预检任务 <b>x</b>', status: 'pending',
+    employeeId: 'emp-a', workspaceBaseRepo: '/bad/repo',
+    payload: {
+      source: 'chat_task_group', goal: '写文档', constraints: '只改 docs', acceptance: '文件已提交',
+      deadlineMs: 900000, runtimeId: 'codex',
+    },
+  };
+  const blockedPreflight = {
+    taskId: 'task-pc', status: 'pending', ready: false, mode: 'workspace',
+    effective: { employeeId: 'emp-a', employeeName: 'Alpha', staffId: 'tst001', runtimeId: 'codex', workspaceBaseRepo: '/bad/repo', deadlineMs: 900000, effectiveDeadlineMs: 900000, defaultDeadlineMs: 600000 },
+    checks: [
+      { id: 'dependencies', severity: 'ok', code: 'DEPENDENCIES_OK', message: 'ok' },
+      { id: 'assignee', severity: 'ok', code: 'ASSIGNEE_OK', message: 'Alpha', params: { name: 'Alpha', runtime: 'codex' } },
+      { id: 'workspace', severity: 'error', code: 'WORKSPACE_REPO_NOT_ALLOWED', orgCode: 'WORKSPACE_REPO_NOT_ALLOWED', message: 'repo not allowed', params: { repo: '/bad/repo' } },
+      { id: 'payload', severity: 'ok', code: 'PAYLOAD_OK', message: 'ok' },
+      { id: 'deadline', severity: 'ok', code: 'DEADLINE_OVERRIDE', message: '15 min', params: { m: 15 } },
+    ],
+    blockers: [{ id: 'workspace', severity: 'error', code: 'WORKSPACE_REPO_NOT_ALLOWED', message: 'repo not allowed', params: { repo: '/bad/repo' } }],
+    warnings: [],
+  };
+  const readyPreflight = {
+    ...blockedPreflight,
+    ready: true,
+    checks: blockedPreflight.checks.map(c => (c.id === 'workspace'
+      ? { id: 'workspace', severity: 'ok', code: 'WORKSPACE_OK', message: 'ready', params: { repo: '/repo/good' } }
+      : c)),
+    blockers: [],
+  };
+
+  it('localizes preflight checks by code with raw fallback and renders verdict/checks', () => {
+    const sb = sandboxForOrgTasks();
+    expect(sb.chatOrgTaskPrecheckCheckText({ id: 'workspace', severity: 'error', code: 'WORKSPACE_REPO_NOT_ALLOWED', params: { repo: '/bad' }, message: 'raw message' }))
+      .toBe('chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_ALLOWED:{"repo":"/bad"}');
+    // The page t() returns the bare key when a translation is missing: fall back to the server message then.
+    const sbRawKey = sandboxForOrgTasks();
+    sbRawKey.t = (key: string) => key;
+    expect(sbRawKey.chatOrgTaskPrecheckCheckText({ code: 'UNKNOWN_FUTURE_CODE', message: 'fallback <msg>' })).toBe('fallback <msg>');
+    expect(sbRawKey.chatOrgTaskPrecheckCheckText({ code: 'WORKSPACE_OK', params: { repo: '/r' }, message: 'raw fallback' })).toBe('raw fallback');
+    expect(sb.chatOrgTaskPrecheckCheckText(null)).toBe('');
+
+    expect(sb.renderChatOrgTaskPrecheckResultHtml(null)).toContain('chat.orgTask.precheckChecking:{}');
+    const blockedHtml = sb.renderChatOrgTaskPrecheckResultHtml(blockedPreflight);
+    expect(blockedHtml).toContain('data-precheck-verdict="blocked"');
+    expect(blockedHtml).toContain('data-check-severity="error"');
+    expect(blockedHtml).toContain('data-check-code="WORKSPACE_REPO_NOT_ALLOWED"');
+    expect(blockedHtml).toContain('chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_ALLOWED:{&quot;repo&quot;:&quot;/bad/repo&quot;}');
+    expect(blockedHtml).toContain('chat.orgTask.precheckModeWorkspace:{}');
+    expect(blockedHtml).toContain('chat.orgTask.precheckBlockedBadge:{}');
+    const readyHtml = sb.renderChatOrgTaskPrecheckResultHtml(readyPreflight);
+    expect(readyHtml).toContain('data-precheck-verdict="ready"');
+    expect(readyHtml).toContain('data-check-code="WORKSPACE_OK"');
+    const chatWarn = sb.renderChatOrgTaskPrecheckResultHtml({
+      taskId: 'task-pc', ready: true, mode: 'chat',
+      checks: [{ id: 'workspace', severity: 'warning', code: 'NO_WORKSPACE_CHAT_ONLY', message: 'chat only' }], blockers: [], warnings: [{ code: 'NO_WORKSPACE_CHAT_ONLY' }],
+    });
+    expect(chatWarn).toContain('chat.orgTask.precheckModeChat:{}');
+    expect(chatWarn).toContain('data-check-severity="warning"');
+  });
+
+  it('renders inline precheck form fields, repo/employee options and action buttons', () => {
+    const sb = sandboxForOrgTasks();
+    const employees = [
+      { id: 'emp-human', name: 'Human <x>', staffId: 'h001', type: 'human', status: 'active', organizationId: 'org-1' },
+      { id: 'emp-a', name: 'Alpha', staffId: 'tst001', type: 'agent', status: 'active', organizationId: 'org-1' },
+      { id: 'emp-other', name: 'OtherOrg', staffId: 'o001', type: 'agent', status: 'active', organizationId: 'org-2' },
+    ];
+    const repos = [{ repo: '/repo/good', name: 'good<repo>' }, { repo: '/repo/other', name: 'other' }];
+    const html = sb.renderChatOrgTaskPrecheckHtml(pendingTask, 'task-pc', blockedPreflight, employees, repos);
+    expect(html).toContain('data-org-task-precheck-card="task-pc"');
+    expect(html).toContain('data-precheck-field="title"');
+    expect(html).toContain('value="预检任务 &lt;b&gt;x&lt;/b&gt;"');
+    expect(html).toContain('data-precheck-field="employeeId"');
+    expect(html).toContain('value="emp-a" selected');
+    expect(html).not.toContain('emp-other');
+    expect(html).toContain('Human &lt;x&gt;');
+    expect(html).toContain('data-precheck-field="workspaceRepo"');
+    expect(html).toContain('value="/bad/repo" selected');
+    expect(html).toContain('value="/repo/good"');
+    expect(html).toContain('good&lt;repo&gt;');
+    expect(html).toContain('data-precheck-field="deadlineMinutes"');
+    expect(html).toContain('<option value="15" selected>chat.upgrade.deadlineMinutes:{&quot;m&quot;:15}</option>');
+    expect(html).toContain('data-precheck-field="goal"');
+    expect(html).toContain('写文档');
+    expect(html).toContain('data-org-task-precheck-save-dispatch="task-pc"');
+    expect(html).toContain('data-org-task-precheck-save="task-pc"');
+    expect(html).toContain('data-org-task-precheck-preview="task-pc"');
+    expect(html).toContain('data-org-task-precheck-close="task-pc"');
+    expect(html).toContain('data-check-severity="error"');
+    expect(html).not.toContain('<b>x</b>');
+    expect(html).not.toContain('<repo>');
+
+    // Non-chat payload skips goal fields, keeps a checking placeholder and preserves an unknown employee id
+    const nonChat = sb.renderChatOrgTaskPrecheckHtml({ id: 'task-apollo', status: 'pending', title: 'Apollo task', payload: {}, employeeId: 'emp-missing' }, 'task-apollo', null, [], []);
+    expect(nonChat).toContain('data-precheck-checking="1"');
+    expect(nonChat).not.toContain('data-precheck-field="goal"');
+    expect(nonChat).toContain('value="emp-missing" selected');
+  });
+
+  it('shows preflight chip and config button on pending strip pills, and wires detail + endpoints', () => {
+    const sb = sandboxForOrgTasks();
+    const conv = { id: 'g-pc', kind: 'task_group', links: [{ kind: 'org_task', objectId: 'task-pc', role: 'context' }] };
+    const tasks = { 'task-pc': pendingTask };
+    const plain = sb.renderChatOrgTaskStripHtml(conv, tasks, false);
+    expect(plain).toContain('data-org-task-strip-precheck="task-pc"');
+    expect(plain).toContain('chat.orgTask.stripPrecheckConfig:{}');
+    expect(plain).not.toContain('chat-org-task-precheck-chip');
+
+    const blockedStrip = sb.renderChatOrgTaskStripHtml(conv, tasks, false, '', { 'task-pc': blockedPreflight }, 'task-pc');
+    expect(blockedStrip).toContain('chat-org-task-precheck-chip bad');
+    expect(blockedStrip).toContain('chat.orgTask.stripPrecheckChipBlock:{&quot;n&quot;:1}');
+    expect(blockedStrip).toContain('data-inline-open="true"');
+    expect(blockedStrip).toContain('aria-expanded="true"');
+
+    const readyStrip = sb.renderChatOrgTaskStripHtml(conv, tasks, false, '', { 'task-pc': readyPreflight });
+    expect(readyStrip).toContain('chat-org-task-precheck-chip ok');
+    expect(readyStrip).toContain('chat.orgTask.stripPrecheckChipOk:{}');
+
+    const warnStrip = sb.renderChatOrgTaskStripHtml(conv, tasks, false, '', { 'task-pc': { ready: false, blockers: [], warnings: [{ code: 'NO_WORKSPACE_CHAT_ONLY' }] } });
+    expect(warnStrip).toContain('chat-org-task-precheck-chip warn');
+    expect(warnStrip).toContain('chat.orgTask.stripPrecheckChipWarn:{}');
+
+    const detail = sb.renderChatOrgTaskDetail(pendingTask, 'task-pc');
+    expect(detail).toContain('data-org-task-precheck="task-pc"');
+    expect(HTML).toContain('id="chatOrgTaskInlinePrecheck"');
+    expect(HTML).toContain('.chat-org-task-precheck-chip');
+    expect(HTML).toContain("api('PATCH', '/api/v1/org/tasks/' + encodeURIComponent(id), { patch })");
+    expect(HTML).toContain("api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/preflight', { patch })");
+    expect(HTML).toContain("api('GET', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/preflight')");
+    expect(HTML).toContain("target.closest('[data-org-task-precheck]')");
+    expect(HTML).toContain("target.closest('[data-org-task-strip-precheck]')");
+    expect(HTML).toContain("target.closest('[data-org-task-precheck-save-dispatch]')");
+    expect(HTML).toContain('handleChatOrgTaskPrecheckAction');
+  });
+
+  function makePrecheckRuntime(opts: { task?: Record<string, any>; apiFn: (method: string, url: string, body?: any) => Promise<any> }) {
+    const timers: Array<{ cb: () => void; ms: number }> = [];
+    const toasts: Array<{ msg: string; kind: string }> = [];
+    const calls: Array<{ method: string; url: string; body: any }> = [];
+    const task = opts.task || pendingTask;
+    const conv = { id: 'g-pc', kind: 'task_group', links: [{ kind: 'org_task', objectId: task.id, role: 'context' }] };
+    const stripEl: Record<string, any> = { hidden: true, innerHTML: '' };
+    let panelHtml = '';
+    let panelWrites = 0;
+    const errBox = { textContent: '' };
+    const resultBox = { innerHTML: '' };
+    const fields: { title: { value: string }; employeeId: { value: string }; workspaceRepo: { value: string }; deadlineMinutes: { value: string }; goal: { value: string }; constraints: { value: string }; acceptance: { value: string } } = {
+      title: { value: String(task.title || '') },
+      employeeId: { value: String(task.employeeId || '') },
+      workspaceRepo: { value: String(task.workspaceBaseRepo || '') },
+      deadlineMinutes: { value: '15' },
+      goal: { value: String(task.payload.goal || '') },
+      constraints: { value: String(task.payload.constraints || '') },
+      acceptance: { value: String(task.payload.acceptance || '') },
+    };
+    const buttons = [{ disabled: false }, { disabled: false }, { disabled: false }];
+    const precheckPanelEl: Record<string, any> = {
+      hidden: true,
+      dataset: {},
+      get innerHTML() { return panelHtml; },
+      set innerHTML(v: string) { panelHtml = v; panelWrites++; },
+      querySelector: (sel: string) => {
+        if (sel === '[data-precheck-result]') return resultBox;
+        if (sel === '[data-precheck-error]') return errBox;
+        const m = /data-precheck-field="([^"]+)"/.exec(sel);
+        if (m) return (fields as Record<string, { value: string }>)[m[1]!] || null;
+        return null;
+      },
+      querySelectorAll: (sel: string) => (sel === '[data-inline-action-btn]' ? buttons : []),
+      scrollIntoView: () => {},
+    };
+    const sandbox: Record<string, any> = {
+      state: {
+        view: 'chat', chatConversationId: conv.id, chatConversation: conv,
+        chatOrgTaskDetails: { [task.id]: task }, chatOrgTaskStripSeen: {}, chatOrgTaskStripTimer: null,
+        chatOrgTaskStripExpandDone: false, chatOrgTaskStripRefreshing: false, chatOrgTaskStripReviewId: '',
+        chatOrgTaskPrecheckOpenId: '', chatOrgTaskPrecheckCache: {}, chatOrgTaskPrecheckVersion: 0,
+        chatEmployees: [{ id: String(task.employeeId || 'emp-a'), name: 'Alpha', staffId: 'tst001', type: 'agent', status: 'active', organizationId: String(task.organizationId || 'org-1') }],
+      },
+      $: (id: string) => (id === 'chatOrgTaskStrip' ? stripEl : (id === 'chatOrgTaskInlinePrecheck' ? precheckPanelEl : null)),
+      chatIsTaskGroup: (c: any) => !!(c && c.kind === 'task_group'),
+      chatOrgTaskStatusLabel: (status: string) => `label-${status}`,
+      chatOrgTaskStatusClass: (status: string) => (status === 'pending' ? 'warn' : status === 'done' ? 'ok' : 'info'),
+      renderDeadlineMinutesOptions: (ms?: number) => `<option value="">default</option><option value="15"${ms === 900000 ? ' selected' : ''}>15m</option>`,
+      chatOrgTaskErrorText: (e: any, key?: string) => `${key || 'err'}:${String(e && e.message ? e.message : e)}`,
+      toast: (msg: string, kind: string) => { toasts.push({ msg, kind }); },
+      esc,
+      t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
+      tl: (key: string, raw: string) => `${key}(${raw})`,
+      api: async (method: string, url: string, body?: unknown) => { calls.push({ method, url, body }); return opts.apiFn(method, url, body); },
+      setTimeout: (cb: () => void, ms: number) => { timers.push({ cb, ms }); return timers.length; },
+      clearTimeout: () => {},
+      document: { hidden: false },
+      console,
+      Promise,
+      encodeURIComponent,
+    };
+    vm.createContext(sandbox);
+    const code = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function renderChatOrgTaskStrip() {', 'async function openChatTaskGroupDialog()');
+    vm.runInContext(`${code}
+      this.renderChatOrgTaskStrip = renderChatOrgTaskStrip;
+      this.handleChatOrgTaskPrecheckAction = handleChatOrgTaskPrecheckAction;
+    `, sandbox);
+    return { sandbox, stripEl, precheckPanelEl, panelStats: () => ({ writes: panelWrites }), errBox, resultBox, fields, buttons, toasts, calls };
+  }
+
+  it('opens preflight from strip, previews edits in place, saves and save-dispatches with literal routes', async () => {
+    const saveTask = { ...pendingTask, title: '预检任务已改', workspaceBaseRepo: '/repo/good', updatedAt: '2026-12-31T10:00:00.000Z' };
+    const { sandbox, stripEl, precheckPanelEl, panelStats, resultBox, fields, calls, toasts } = makePrecheckRuntime({
+      apiFn: async (method, url) => {
+        if (method === 'GET' && url === '/api/v1/org/tasks/task-pc/preflight') return blockedPreflight;
+        if (method === 'POST' && url === '/api/v1/org/tasks/task-pc/preflight') return readyPreflight;
+        if (method === 'PATCH' && url === '/api/v1/org/tasks/task-pc') return { task: saveTask, preflight: readyPreflight };
+        if (method === 'POST' && url === '/api/v1/org/tasks/task-pc/dispatch') return { task: { ...saveTask, status: 'running' } };
+        throw new Error('unexpected ' + method + ' ' + url);
+      },
+    });
+
+    await sandbox.handleChatOrgTaskPrecheckAction('toggle', 'task-pc');
+    expect(sandbox.state.chatOrgTaskPrecheckOpenId).toBe('task-pc');
+    expect(precheckPanelEl.hidden).toBe(false);
+    expect(precheckPanelEl.innerHTML).toContain('data-org-task-precheck-card="task-pc"');
+    expect(precheckPanelEl.innerHTML).toContain('chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_ALLOWED:{&quot;repo&quot;:&quot;/bad/repo&quot;}');
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipBlock:{&quot;n&quot;:1}');
+    expect(stripEl.innerHTML).toContain('aria-expanded="true"');
+    const writesAfterOpen = panelStats().writes;
+    expect(writesAfterOpen).toBeGreaterThanOrEqual(1);
+
+    // Repeated strip renders keep the panel DOM untouched (typed draft preserved)
+    sandbox.renderChatOrgTaskStrip();
+    sandbox.renderChatOrgTaskStrip();
+    expect(panelStats().writes).toBe(writesAfterOpen);
+
+    // Operator edits: retitle and pick the allow-listed repo before previewing
+    fields.title.value = '预检任务已改';
+    fields.workspaceRepo.value = '/repo/good';
+
+    // Preview posts the edited patch, updates the result box in place and refreshes the strip chip
+    const expectedPatch = { title: '预检任务已改', goal: '写文档', constraints: '只改 docs', acceptance: '文件已提交', deadlineMs: 900000, workspaceBaseRepo: '/repo/good', employeeId: 'emp-a' };
+    const previewOk = await sandbox.handleChatOrgTaskPrecheckAction('preview', 'task-pc', precheckPanelEl);
+    expect(previewOk).toBe(true);
+    const previewCall = calls.find(c => c.method === 'POST' && c.url === '/api/v1/org/tasks/task-pc/preflight');
+    expect(previewCall && previewCall.body).toEqual({ patch: expectedPatch });
+    expect(resultBox.innerHTML).toContain('data-precheck-verdict="ready"');
+    expect(panelStats().writes).toBe(writesAfterOpen);
+    expect(sandbox.state.chatOrgTaskPrecheckCache['task-pc'].ready).toBe(true);
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipOk:{}');
+
+    // Save patches the pending task, updates details + cache and re-renders with saved values
+    const saveOk = await sandbox.handleChatOrgTaskPrecheckAction('save', 'task-pc', precheckPanelEl);
+    expect(saveOk).toBe(true);
+    const patchCall = calls.find(c => c.method === 'PATCH' && c.url === '/api/v1/org/tasks/task-pc');
+    expect(patchCall && patchCall.body).toEqual({ patch: expectedPatch });
+    expect(sandbox.state.chatOrgTaskDetails['task-pc'].workspaceBaseRepo).toBe('/repo/good');
+    expect(sandbox.state.chatOrgTaskPrecheckCache['task-pc'].ready).toBe(true);
+    expect(panelStats().writes).toBe(writesAfterOpen + 1);
+    expect(toasts[toasts.length - 1]!.msg).toContain('chat.orgTask.precheckSaved');
+
+    // Save & dispatch posts the patch to /dispatch, task goes running, panel closes and polling resumes
+    const dispatchOk = await sandbox.handleChatOrgTaskPrecheckAction('save-dispatch', 'task-pc', precheckPanelEl);
+    expect(dispatchOk).toBe(true);
+    const dispatchCall = calls.find(c => c.method === 'POST' && c.url === '/api/v1/org/tasks/task-pc/dispatch');
+    expect(dispatchCall && dispatchCall.body).toEqual({ patch: expectedPatch });
+    expect(sandbox.state.chatOrgTaskDetails['task-pc'].status).toBe('running');
+    expect(sandbox.state.chatOrgTaskPrecheckOpenId).toBe('');
+    expect(precheckPanelEl.hidden).toBe(true);
+    expect(toasts[toasts.length - 1]!.msg).toContain('chat.orgTask.dispatched');
+  });
+
+  it('keeps the draft and restores buttons when save-dispatch is blocked by preflight', async () => {
+    const blockedErr = { message: 'repo not allowed', body: { code: 'WORKSPACE_REPO_NOT_ALLOWED', message: 'repo not allowed', details: { preflight: blockedPreflight } } };
+    const { sandbox, precheckPanelEl, resultBox, errBox, fields, buttons, stripEl } = makePrecheckRuntime({
+      apiFn: async (method, url) => {
+        if (method === 'GET' && url === '/api/v1/org/tasks/task-pc/preflight') return blockedPreflight;
+        if (method === 'POST' && url === '/api/v1/org/tasks/task-pc/dispatch') throw blockedErr;
+        throw new Error('unexpected ' + method + ' ' + url);
+      },
+    });
+    await sandbox.handleChatOrgTaskPrecheckAction('open', 'task-pc');
+    fields.workspaceRepo.value = '/still/bad';
+    const ok = await sandbox.handleChatOrgTaskPrecheckAction('save-dispatch', 'task-pc', precheckPanelEl);
+    expect(ok).toBe(false);
+    expect(resultBox.innerHTML).toContain('data-check-code="WORKSPACE_REPO_NOT_ALLOWED"');
+    expect(errBox.textContent).toContain('err:repo not allowed');
+    expect(buttons.every(b => b.disabled === false)).toBe(true);
+    expect(sandbox.state.chatOrgTaskDetails['task-pc'].status).toBe('pending');
+    expect(sandbox.state.chatOrgTaskPrecheckOpenId).toBe('task-pc');
+    expect(precheckPanelEl.hidden).toBe(false);
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipBlock:{&quot;n&quot;:1}');
+  });
+
+  it('refuses to preview when required chat fields are blank', async () => {
+    const { sandbox, precheckPanelEl, errBox, fields, calls } = makePrecheckRuntime({
+      apiFn: async () => { throw new Error('should not call'); },
+    });
+    fields.goal.value = '   ';
+    const ok = await sandbox.handleChatOrgTaskPrecheckAction('preview', 'task-pc', precheckPanelEl);
+    expect(ok).toBe(false);
+    expect(errBox.textContent).toContain('chat.orgTask.retryNeedFields');
+    expect(calls).toEqual([]);
+  });
 });

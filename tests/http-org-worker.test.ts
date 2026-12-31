@@ -552,3 +552,125 @@ describe('CHAT-RETRY-FEEDBACK-01 failed retry feedback reaches the spawned agent
     }
   }, 20000);
 });
+
+
+describe('CHAT-DISPATCH-PRECHECK-01 pending preflight and patch HTTP routes', () => {
+  it('previews, patches and preflights pending tasks over HTTP, blocking bad repos without failing them', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'zeus-precheck-good-'));
+    const outsideRepo = mkdtempSync(join(tmpdir(), 'zeus-precheck-outside-'));
+    const wsRoot = mkdtempSync(join(tmpdir(), 'zeus-precheck-root-'));
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'pipe' });
+    for (const dir of [repo, outsideRepo]) {
+      git(dir, 'init', '-q');
+      writeFileSync(join(dir, 'README.md'), 'base\n');
+      git(dir, 'add', 'README.md');
+      git(dir, 'commit', '-qm', 'init');
+    }
+    const workspaces = new GitWorktreeManager({ root: wsRoot, allowedRepos: [repo] });
+    let spawnSeq = 0;
+    const spawn = vi.fn((_cmd: string[], opts: { cwd: string }) => {
+      writeFileSync(join(opts.cwd, 'precheck.txt'), `precheck beta ${++spawnSeq}\n`);
+      git(opts.cwd, 'add', 'precheck.txt');
+      git(opts.cwd, 'commit', '-qm', 'docs: precheck beta');
+      return Promise.resolve({ exitCode: 0, output: '完成修改', timedOut: false, startedAt: '', completedAt: '' });
+    });
+    const chat = new ChatOrgTaskExecutor({
+      spawn: spawn as never,
+      resolveAdapter: id => ({ id, buildCommand: text => [id, '-p', text] }),
+      runsRoot: mkdtempSync(join(tmpdir(), 'zeus-precheck-runs-')),
+      defaultRuntime: 'codex',
+      employeeProfile: id => Promise.resolve({ staffId: id, runtimeId: 'codex' }),
+    });
+    const executor = new RoutingOrgTaskExecutor({ chat });
+    const stack = await startStack(executor, 'D0', { workspaces });
+    try {
+      const makePayload = { source: 'chat_task_group', goal: '写 precheck.txt', constraints: '只改 precheck.txt', acceptance: 'precheck.txt 已提交' };
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: { organizationId: stack.orgId, employeeId: stack.employeeId, title: 'bad repo task', workspace: { baseRepo: outsideRepo }, reviewRequired: true, payload: makePayload },
+      });
+      const id = (created.body as OrgTask).id;
+
+      const anon = await fetch(`http://127.0.0.1:${stack.port}/api/v1/org/tasks/${id}/preflight`);
+      expect(anon.status).toBe(401);
+
+      const pre = await api(stack.port, `/api/v1/org/tasks/${id}/preflight`);
+      expect(pre.status).toBe(200);
+      const preBody = pre.body as { ready: boolean; mode: string; blockers: Array<{ code: string }> };
+      expect(preBody.ready).toBe(false);
+      expect(preBody.mode).toBe('workspace');
+      expect(preBody.blockers.some(b => b.code === 'WORKSPACE_REPO_NOT_ALLOWED')).toBe(true);
+
+      // Direct dispatch is gated by preflight and leaves the task pending (no claim failWorkspace).
+      const blocked = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST', body: {} });
+      expect(blocked.status).toBe(409);
+      expect((blocked.body as { code: string }).code).toBe('WORKSPACE_REPO_NOT_ALLOWED');
+      expect((blocked.body as { details: { preflight: { ready: boolean } } }).details.preflight.ready).toBe(false);
+      const stillPending = (await api(stack.port, `/api/v1/org/tasks/${id}`)).body as OrgTask;
+      expect(stillPending.status).toBe('pending');
+      expect(stillPending.workspacePath).toBeUndefined();
+
+      // Candidate preview via POST /preflight does not persist.
+      const preview = await api(stack.port, `/api/v1/org/tasks/${id}/preflight`, { method: 'POST', body: { patch: { workspaceBaseRepo: repo } } });
+      expect((preview.body as { ready: boolean }).ready).toBe(true);
+      expect(((await api(stack.port, `/api/v1/org/tasks/${id}`)).body as OrgTask).workspaceBaseRepo).toBe(outsideRepo);
+
+      // PATCH saves edits and returns fresh preflight; binding repo enables reviewRequired.
+      const patched = await api(stack.port, `/api/v1/org/tasks/${id}`, {
+        method: 'PATCH',
+        body: { patch: { workspaceBaseRepo: repo, deadlineMs: 120_000, goal: '写入 precheck beta' } },
+      });
+      expect(patched.status).toBe(200);
+      const patchedBody = patched.body as { task: OrgTask; preflight: { ready: boolean; effective: { effectiveDeadlineMs: number } } };
+      expect(patchedBody.task.workspaceBaseRepo).toBe(repo);
+      expect(patchedBody.task.reviewRequired).toBe(true);
+      expect(patchedBody.preflight.ready).toBe(true);
+      expect(patchedBody.preflight.effective.effectiveDeadlineMs).toBe(120_000);
+
+      // Valid task dispatches into review, and PATCH on non-pending is refused with 409.
+      const dispatched = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST', body: {} });
+      expect(dispatched.status).toBe(202);
+      const reviewing = await pollTask(stack.port, id, t => t.status === 'review');
+      expect(JSON.stringify(reviewing.result)).toContain('precheck beta');
+      const patchLate = await api(stack.port, `/api/v1/org/tasks/${id}`, { method: 'PATCH', body: { patch: { goal: 'too late' } } });
+      expect(patchLate.status).toBe(409);
+      expect((patchLate.body as { code: string }).code).toBe('TASK_CONFLICT');
+      const accepted = await api(stack.port, `/api/v1/org/tasks/${id}/review/accept`, { method: 'POST', body: {} });
+      expect(accepted.status).toBe(200);
+      expect(readFileSync(join(repo, 'precheck.txt'), 'utf8')).toContain('precheck beta');
+
+      // Missing chat payload field blocks at preflight (400) and task stays pending; atomic patch+dispatch works.
+      const incomplete = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId, employeeId: stack.employeeId, title: 'incomplete',
+          workspace: { baseRepo: repo }, reviewRequired: true,
+          payload: { source: 'chat_task_group', goal: '只写 beta2' },
+        },
+      });
+      const incId = (incomplete.body as OrgTask).id;
+      const badPatch = await api(stack.port, `/api/v1/org/tasks/${incId}/dispatch`, { method: 'POST', body: { patch: { goal: '   ' } } });
+      expect(badPatch.status).toBe(400);
+      expect(((await api(stack.port, `/api/v1/org/tasks/${incId}`)).body as OrgTask).status).toBe('pending');
+      const preBlocked = await api(stack.port, `/api/v1/org/tasks/${incId}/dispatch`, { method: 'POST', body: {} });
+      expect(preBlocked.status).toBe(400);
+      expect((preBlocked.body as { code: string }).code).toBe('PAYLOAD_FIELDS_MISSING');
+      expect(((await api(stack.port, `/api/v1/org/tasks/${incId}`)).body as OrgTask).status).toBe('pending');
+
+      const atomic = await api(stack.port, `/api/v1/org/tasks/${incId}/dispatch`, {
+        method: 'POST',
+        body: { patch: { constraints: '只改 precheck.txt', acceptance: 'precheck.txt 已提交', deadlineMs: 180_000 } },
+      });
+      expect(atomic.status).toBe(202);
+      expect(((await api(stack.port, `/api/v1/org/tasks/${incId}`)).body as OrgTask).payload).toMatchObject({ constraints: '只改 precheck.txt', deadlineMs: 180_000 });
+      await pollTask(stack.port, incId, t => t.status === 'review').catch(async () => { throw new Error(JSON.stringify((await api(stack.port, `/api/v1/org/tasks/${incId}`)).body)); });
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(outsideRepo, { recursive: true, force: true });
+      rmSync(wsRoot, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

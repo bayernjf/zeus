@@ -5,7 +5,8 @@
  * Routes (the legacy department/position surface was retired in P3-07;
  * dispatch is by employeeId only — design-org-model-phase3 §六.7):
  *   POST/GET /api/v1/org/organizations[/:id]
- *   POST/GET /api/v1/org/tasks, GET /api/v1/org/tasks/:id
+ *   POST/GET /api/v1/org/tasks, GET/PATCH /api/v1/org/tasks/:id
+ *   GET/POST /api/v1/org/tasks/:id/preflight
  *   POST     /api/v1/org/tasks/:id/dispatch | /resume
  *   POST     /api/v1/org/policy/thresholds
  *   POST/GET /api/v1/org/goals, GET/PATCH/DELETE /api/v1/org/goals/:id
@@ -30,7 +31,7 @@ import {
   type UpdateOrgGoalInput,
 } from '../core/index.js';
 import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
-import type { RetryOrgTaskPatch } from '../core/org/types.js';
+import type { PendingOrgTaskPatch, RetryOrgTaskPatch, OrgTaskPreflightCheck, OrgTaskPreflightResult } from '../core/org/types.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
@@ -42,6 +43,7 @@ export function statusForOrgError(code: string): number {
   if (code === 'NO_MATCHING_POSITION' || code === 'POSITION_UNBOUND') return 409;
   if (code === 'SOP_MISSING' || code === 'SOP_INCOMPATIBLE') return 409;
   if (code === 'TASK_BLOCKED') return 409;
+  if (code === 'TASK_PREFLIGHT_BLOCKED') return 409;
   if (code === 'HIERARCHY_CYCLE' || code === 'REPORT_TO_CYCLE') return 409;
   if (code.endsWith('_CONFLICT') || code === 'TASK_CONFLICT') return 409;
   return 400;
@@ -145,6 +147,62 @@ export async function getTaskRoute(org: OrgService, request: FastifyRequest, rep
   }
 }
 
+function preflightBlockerStatus(check: OrgTaskPreflightCheck): number {
+  if (check.code === 'PAYLOAD_FIELDS_MISSING') return 400;
+  if (check.code.startsWith('WORKSPACE_')) return 409;
+  if (check.orgCode) return statusForOrgError(check.orgCode);
+  return 409;
+}
+
+function sendPreflightBlocked(reply: FastifyReply, preflight: OrgTaskPreflightResult): FastifyReply {
+  const primary = preflight.blockers[0];
+  if (!primary) {
+    return reply.code(409).send({
+      code: 'TASK_PREFLIGHT_BLOCKED',
+      message: 'task preflight blocked dispatch',
+      retryable: false,
+      details: { preflight },
+    });
+  }
+  return reply.code(preflightBlockerStatus(primary)).send({
+    code: primary.orgCode || primary.code || 'TASK_PREFLIGHT_BLOCKED',
+    message: primary.message,
+    retryable: primary.retryable ?? false,
+    details: { ...(primary.details ?? {}), preflight },
+  });
+}
+
+/** Side-effect-free dispatch readiness read; POST variant previews a candidate PendingOrgTaskPatch. */
+export async function preflightTaskRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = request.body as { patch?: PendingOrgTaskPatch } | undefined;
+    const patch = body && typeof body === 'object' && !Array.isArray(body) ? body.patch : undefined;
+    if (patch !== undefined && (!patch || typeof patch !== 'object' || Array.isArray(patch))) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object', retryable: false });
+    }
+    return reply.send(org.preflightTask(id, patch));
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+/** Operator edit of a pending task before dispatch; returns the updated task plus its fresh preflight. */
+export async function updateTaskRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = request.body as { patch?: PendingOrgTaskPatch } | undefined;
+    const patch = body && typeof body === 'object' && !Array.isArray(body) ? body.patch : undefined;
+    if (patch === undefined || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch is required and must be an object', retryable: false });
+    }
+    const task = org.updatePendingTask(id, patch);
+    return reply.send({ task, preflight: org.preflightTask(task.id) });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
 /** Dispatch needs the assembled executor; the server passes it in explicitly. */
 export async function dispatchTaskRoute(
   org: OrgService,
@@ -162,11 +220,22 @@ export async function dispatchTaskRoute(
   }
   try {
     const id = (request.params as { id: string }).id;
-    const body = request.body as { retry?: boolean; patch?: RetryOrgTaskPatch } | undefined;
+    const body = request.body as { retry?: boolean; patch?: PendingOrgTaskPatch & RetryOrgTaskPatch } | undefined;
     const retry = body?.retry === true;
     const retryPatch = body?.patch;
-    if (retry && retryPatch !== undefined && (!retryPatch || typeof retryPatch !== 'object' || Array.isArray(retryPatch))) {
+    if (retryPatch !== undefined && (!retryPatch || typeof retryPatch !== 'object' || Array.isArray(retryPatch))) {
       return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object when retrying', retryable: false });
+    }
+    if (!retry) {
+      const current = org.getTask(id);
+      if (current.status === 'pending' && !current.archived) {
+        // Pending tasks may carry operator edits and are gated by side-effect-free
+        // preflight before claim: blockers return a structured 4xx and leave the
+        // task pending instead of claim failing its workspace into `failed`.
+        if (retryPatch !== undefined) org.updatePendingTask(id, retryPatch);
+        const preflight = org.preflightTask(id);
+        if (!preflight.ready) return sendPreflightBlocked(reply, preflight);
+      }
     }
     const reopenFailed = (): void => {
       if (!retry) return;

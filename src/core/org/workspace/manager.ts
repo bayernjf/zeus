@@ -22,6 +22,14 @@ export interface AcquiredWorkspace {
 
 export type WorkspacePolicy = 'archive' | 'discard';
 
+export type WorkspaceValidationResult =
+  | { ok: true; repo: string }
+  | {
+      ok: false;
+      code: 'WORKSPACE_REPO_MISSING' | 'WORKSPACE_REPO_NOT_ALLOWED' | 'WORKSPACE_REPO_NOT_GIT' | 'WORKSPACE_BASE_REF_INVALID';
+      message: string;
+    };
+
 /** Outcome of folding a reviewed workspace back into its base checkout. */
 export type WorkspaceMergeStatus =
   | 'merged'
@@ -52,6 +60,12 @@ export interface WorkspaceMergeResult {
 export interface WorkspaceManager {
   /** Create the isolated workspace; throws when the repo is not allowed. */
   acquire(request: WorkspaceRequest): AcquiredWorkspace;
+  /**
+   * Side-effect-free check of baseRepo / baseRef before dispatch: verifies the
+   * same allow-list and git repository rules as `acquire` without creating a
+   * worktree directory. Optional for non-git or in-memory test managers.
+   */
+  validate?(request: WorkspaceRequest): WorkspaceValidationResult;
   /** Pack the workspace and remove it; returns the artifact path. */
   archive(path: string): string;
   /** Remove the workspace without keeping anything. */
