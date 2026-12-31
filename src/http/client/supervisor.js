@@ -278,6 +278,9 @@
       "chat.upgrade.workspaceRepo": "绑定工作区仓库（可选）",
       "chat.upgrade.workspaceRepoNone": "不绑定仓库（仅对话/命令）",
       "chat.upgrade.workspaceHint": "绑定后任务在隔离 git worktree 修改代码并提交，完成后需在此人工验收合并回主仓。",
+      "chat.upgrade.deadline": "截止时间",
+      "chat.upgrade.deadlineDefault": "默认（使用服务配置）",
+      "chat.upgrade.deadlineMinutes": "{m} 分钟",
       "chat.upgrade.assignee": "负责人",
       "chat.upgrade.assigneePick": "选择负责人",
       "chat.upgrade.title": "任务标题（可选）",
@@ -331,6 +334,14 @@
       "chat.orgTask.reviewAccepted": "已验收合并到基线，任务已完成",
       "chat.orgTask.reviewRejected": "已驳回，任务回到待派发",
       "chat.orgTask.reviewFailed": "操作失败：{msg}",
+      "chat.orgTask.deadlineLabel": "截止时间",
+      "chat.orgTask.deadlineMinutes": "{m} 分钟（任务级）",
+      "chat.orgTask.retryEdit": "修改后重试",
+      "chat.orgTask.retryEditTitle": "修改后重新派发任务",
+      "chat.orgTask.retryEditHint": "修改仅作用于本次重试，保存后立即重开并派发。截止时间选默认会清除该任务此前的自定义截止时间。",
+      "chat.orgTask.retrySubmit": "保存并重新派发",
+      "chat.orgTask.retryNeedFields": "请填写任务标题，以及完整的目标、约束与验收标准",
+      "chat.orgTask.titleField": "任务标题",
       "chat.orgTask.cancelFailed": "取消失败：{msg}",
       "chat.orgTask.assignee": "负责人",
       "chat.orgTask.updated": "更新时间",
@@ -1681,6 +1692,9 @@
       "chat.upgrade.workspaceRepo": "Bind workspace repo (optional)",
       "chat.upgrade.workspaceRepoNone": "No repo (chat / command only)",
       "chat.upgrade.workspaceHint": "When bound, the task edits code and commits in an isolated git worktree; review and merge here to land changes.",
+      "chat.upgrade.deadline": "Task deadline",
+      "chat.upgrade.deadlineDefault": "Default (server setting)",
+      "chat.upgrade.deadlineMinutes": "{m} min",
       "chat.upgrade.assignee": "Assignee",
       "chat.upgrade.assigneePick": "Choose assignee",
       "chat.upgrade.title": "Task title (optional)",
@@ -1734,6 +1748,14 @@
       "chat.orgTask.reviewAccepted": "Merged into base; task done",
       "chat.orgTask.reviewRejected": "Rejected; task returned to pending",
       "chat.orgTask.reviewFailed": "Action failed: {msg}",
+      "chat.orgTask.deadlineLabel": "Deadline",
+      "chat.orgTask.deadlineMinutes": "{m} min (task override)",
+      "chat.orgTask.retryEdit": "Edit & retry",
+      "chat.orgTask.retryEditTitle": "Edit task and retry",
+      "chat.orgTask.retryEditHint": "Edits apply to this retry only and run immediately on save. Choosing Default clears any previous task-level deadline override.",
+      "chat.orgTask.retrySubmit": "Save & dispatch",
+      "chat.orgTask.retryNeedFields": "Enter a task title and fill in goal, constraints and acceptance",
+      "chat.orgTask.titleField": "Task title",
       "chat.orgTask.cancelFailed": "Cancel failed: {msg}",
       "chat.orgTask.assignee": "Assignee",
       "chat.orgTask.updated": "Updated",
@@ -10637,6 +10659,7 @@ async function retryChatTurn(turnId) {
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.assignee'))}</b>${assigneeSelect('')}</label>`
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.workspaceRepo'))}</b><select data-upgrade-field="workspaceRepo" aria-label="${esc(t('chat.upgrade.workspaceRepo'))}">${renderChatUpgradeWorkspaceOptions('')}</select></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-upgrade-field="deadlineMinutes" aria-label="${esc(t('chat.upgrade.deadline'))}">${renderDeadlineMinutesOptions(undefined)}</select></label>`
         + `<div class="chat-org-task-hint">${esc(t('chat.upgrade.workspaceHint'))}</div>`
         + `<div class="chat-group-field">${esc(t('chat.upgrade.confirmHint'))}</div>`
         + '</div>'
@@ -10669,6 +10692,7 @@ async function retryChatTurn(turnId) {
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.assignee'))}</b>${assigneeSelect(execution.assigneeEmployeeId || '')}</label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" value="${esc(execution.title || '')}" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.workspaceRepo'))}</b><select data-upgrade-field="workspaceRepo" aria-label="${esc(t('chat.upgrade.workspaceRepo'))}">${renderChatUpgradeWorkspaceOptions(execution.workspaceRepo)}</select></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-upgrade-field="deadlineMinutes" aria-label="${esc(t('chat.upgrade.deadline'))}">${renderDeadlineMinutesOptions(execution.deadlineMs)}</select></label>`
           + '<div class="chat-upgrade-actions">'
           + `<button type="button" class="btn primary" data-upgrade-confirm="${esc(up.id)}">${esc(status === 'failed' ? t('chat.upgrade.retry') : t('chat.upgrade.confirm'))}</button>`
           + (status === 'requested' ? `<button type="button" class="btn" data-upgrade-cancel="${esc(up.id)}">${esc(t('chat.upgrade.cancel'))}</button>` : '')
@@ -10747,7 +10771,7 @@ async function retryChatTurn(turnId) {
       + (task.employeeId ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.assignee'))}: <code>${esc(task.employeeId)}</code></span>` : '')
       + (task.updatedAt ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.updated'))}: ${esc(String(task.updatedAt))}</span>` : '')
       + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button>` : '')
-      + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button>` : '')
+      + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button><button type="button" class="btn small" data-org-task-retry-edit="${esc(taskId)}">${esc(t('chat.orgTask.retryEdit'))}</button>` : '')
       + (status === 'review' ? `<button type="button" class="btn small primary" data-org-task-review-accept="${esc(taskId)}">${esc(t('chat.orgTask.reviewAccept'))}</button><button type="button" class="btn small" data-org-task-review-reject="${esc(taskId)}">${esc(t('chat.orgTask.reviewReject'))}</button>` : '')
       + (cancellable ? `<button type="button" class="btn small danger" data-org-task-cancel="${esc(taskId)}">${esc(t('chat.orgTask.cancel'))}</button>` : '')
       + `<button type="button" class="btn small" data-org-task-refresh="${esc(taskId)}">${esc(t('chat.orgTask.refresh'))}</button>`
@@ -10756,6 +10780,10 @@ async function retryChatTurn(turnId) {
       html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.progress'))}: ${esc(String(progress.stage))}${progress.percent !== undefined && progress.percent !== null ? ' (' + esc(String(progress.percent)) + '%)' : ''}</div>`;
     } else if (status === 'running' || status === 'dispatched') {
       html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.runningHint'))}</div>`;
+    }
+    const taskPayloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : null;
+    if (taskPayloadObj && typeof taskPayloadObj.deadlineMs === 'number' && taskPayloadObj.deadlineMs > 0) {
+      html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.deadlineLabel'))}: ${esc(t('chat.orgTask.deadlineMinutes', { m: String(Math.round(taskPayloadObj.deadlineMs / 60000)) }))}</div>`;
     }
     if (task.error) html += `<div class="chat-org-task-error" role="alert">${esc(t('chat.orgTask.error'))}: ${esc(String(task.error))}</div>`;
     const resultObj = task.result && typeof task.result === 'object' && !Array.isArray(task.result) ? task.result : null;
@@ -10811,6 +10839,18 @@ async function retryChatTurn(turnId) {
     return chatUpgradeReposPromise;
   }
 
+  /** @param {unknown} [selectedMs] */
+  function renderDeadlineMinutesOptions(selectedMs) {
+    const raw = typeof selectedMs === 'number' && Number.isFinite(selectedMs) && selectedMs > 0 ? Math.round(selectedMs / 60000) : 0;
+    const preset = [5, 10, 15, 20, 30, 60, 120, 240];
+    const mins = raw && preset.indexOf(raw) < 0 ? [...preset, raw].sort((a, b) => a - b) : preset;
+    let out = `<option value="">${esc(t('chat.upgrade.deadlineDefault'))}</option>`;
+    for (const m of mins) {
+      out += `<option value="${m}"${m === raw ? ' selected' : ''}>${esc(t('chat.upgrade.deadlineMinutes', { m }))}</option>`;
+    }
+    return out;
+  }
+
   /** @param {string} [selected] */
   function renderChatUpgradeWorkspaceOptions(selected) {
     const repos = chatUpgradeReposCache || [];
@@ -10856,6 +10896,7 @@ async function retryChatTurn(turnId) {
     const close = () => {
       for (const timer of chatOrgTaskTimers.values()) clearTimeout(timer);
       chatOrgTaskTimers.clear();
+      document.querySelectorAll('.dlg-mask.retry-edit-mask').forEach(el => el.remove());
       if (mask.parentNode) mask.parentNode.removeChild(mask);
     };
     const body = mask.querySelector('.dlg-body');
@@ -10880,6 +10921,99 @@ async function retryChatTurn(turnId) {
       for (const host of hosts) {
         if (host.getAttribute('data-org-task-host') === taskId) host.innerHTML = renderChatOrgTaskDetail(cached || null, taskId, message);
       }
+    };
+
+    /** Open an edit-and-retry dialog for a failed org task; keeps user input on errors. */
+    /** @param {string} taskId */
+    const openChatOrgTaskRetryDialog = async (taskId) => {
+      if (!taskId) return;
+      document.querySelectorAll('.dlg-mask.retry-edit-mask').forEach(el => el.remove());
+      let task;
+      try {
+        task = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(taskId));
+      } catch (/** @type {any} */ e) {
+        toast(chatOrgTaskErrorText(e), 'bad');
+        return;
+      }
+      if (!task || !task.id || task.status !== 'failed') {
+        toast(t('chat.orgTask.reviewFailed', { msg: String(task && task.status ? task.status : '') }), 'bad');
+        return;
+      }
+      const taskIdStr = String(task.id);
+      const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
+      const hasChatGoal = typeof payloadObj.goal === 'string';
+      const retryMask = document.createElement('div');
+      retryMask.className = 'dlg-mask retry-edit-mask';
+      let html = `<div class="dlg chat-upgrade-create" role="dialog" aria-modal="true" data-retry-dialog="${esc(taskIdStr)}">`
+        + `<div class="dlg-title">${esc(t('chat.orgTask.retryEditTitle'))}</div>`
+        + `<div class="chat-upgrade-field"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-retry-field="title" maxlength="200" value="${esc(task.title || '')}"></div>`;
+      if (hasChatGoal) {
+        html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.goal'))}</b><textarea data-retry-field="goal" rows="2">${esc(payloadObj.goal)}</textarea></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.constraints'))}</b><textarea data-retry-field="constraints" rows="2">${esc(typeof payloadObj.constraints === 'string' ? payloadObj.constraints : '')}</textarea></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><textarea data-retry-field="acceptance" rows="2">${esc(typeof payloadObj.acceptance === 'string' ? payloadObj.acceptance : '')}</textarea></label>`;
+      }
+      const deadlineMs = typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
+      html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-retry-field="deadlineMinutes">${renderDeadlineMinutesOptions(deadlineMs)}</select></label>`
+        + `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryEditHint'))}</div>`
+        + '<div class="chat-org-task-error" role="alert" data-retry-error></div>'
+        + `<div class="chat-upgrade-actions"><button type="button" class="btn primary" data-retry-submit>${esc(t('chat.orgTask.retrySubmit'))}</button><button type="button" class="btn" data-retry-close>${esc(t('dlg.cancel'))}</button></div>`
+        + '</div>';
+      retryMask.innerHTML = html;
+      const fieldVal = (/** @type {string} */ name) => {
+        const el = retryMask.querySelector(`[data-retry-field="${name}"]`);
+        return el && 'value' in el ? String(el.value || '').trim() : '';
+      };
+      const errBox = /** @type {HTMLElement | null} */ (retryMask.querySelector('[data-retry-error]'));
+      const setRetryError = (/** @type {string} */ msg) => { if (errBox) errBox.textContent = msg || ''; };
+      const closeRetryDialog = () => {
+        window.removeEventListener('keydown', onRetryKey, true);
+        if (retryMask.parentNode) retryMask.parentNode.removeChild(retryMask);
+      };
+      /** @param {KeyboardEvent} ev */
+      const onRetryKey = (ev) => { if (ev.key === 'Escape' && !document.querySelector('.dlg-mask.confirm-mask')) closeRetryDialog(); };
+      retryMask.addEventListener('click', (ev) => {
+        const tgt = /** @type {any} */ (ev.target);
+        if (!tgt || !tgt.closest) return;
+        if (ev.target === retryMask || tgt.closest('[data-retry-close]')) { closeRetryDialog(); return; }
+        const submitBtn = tgt.closest('[data-retry-submit]');
+        if (!submitBtn) return;
+        const titleVal = fieldVal('title');
+        const goalVal = fieldVal('goal');
+        const constraintsVal = fieldVal('constraints');
+        const acceptanceVal = fieldVal('acceptance');
+        if (!titleVal || (hasChatGoal && (!goalVal || !constraintsVal || !acceptanceVal))) {
+          setRetryError(t(hasChatGoal ? 'chat.orgTask.retryNeedFields' : 'chat.orgTask.titleField'));
+          return;
+        }
+        /** @type {Record<string, any>} */
+        const patch = { title: titleVal };
+        if (hasChatGoal) { patch.goal = goalVal; patch.constraints = constraintsVal; patch.acceptance = acceptanceVal; }
+        const dl = fieldVal('deadlineMinutes');
+        patch.deadlineMs = dl ? Number(dl) * 60000 : null;
+        submitBtn.disabled = true;
+        setRetryError('');
+        api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch })
+          .then(async (/** @type {any} */ result) => {
+            closeRetryDialog();
+            const returned = result && result.task && result.task.id ? result.task : null;
+            toast(t('chat.orgTask.retried'), 'ok');
+            if (returned) {
+              updateChatOrgTaskHost(returned);
+              scheduleChatOrgTaskPoll(returned);
+            } else {
+              const loaded = await loadChatOrgTaskIntoDialog(taskIdStr, false);
+              if (loaded) scheduleChatOrgTaskPoll(loaded);
+            }
+          })
+          .catch((/** @type {any} */ e) => {
+            setRetryError(chatOrgTaskErrorText(e));
+            if (submitBtn.isConnected) submitBtn.disabled = false;
+          });
+      });
+      document.body.appendChild(retryMask);
+      window.addEventListener('keydown', onRetryKey, true);
+      const firstInput = retryMask.querySelector('[data-retry-field="title"]');
+      if (firstInput && typeof firstInput.focus === 'function') firstInput.focus();
     };
     /** @param {string} taskId @param {boolean} [silent] */
     const loadChatOrgTaskIntoDialog = async (taskId, silent) => {
@@ -11041,6 +11175,12 @@ async function retryChatTurn(turnId) {
       const setError = /** @param {string} message */ (message) => { if (errorEl) errorEl.textContent = message || ''; };
       const taskDispatchBtn = /** @type {any} */ (target.closest('[data-org-task-dispatch]'));
       const taskRetryBtn = /** @type {any} */ (target.closest('[data-org-task-retry]'));
+      const taskRetryEditBtn = /** @type {any} */ (target.closest('[data-org-task-retry-edit]'));
+      if (taskRetryEditBtn) {
+        const editTaskId = taskRetryEditBtn.getAttribute('data-org-task-retry-edit') || '';
+        if (editTaskId) void openChatOrgTaskRetryDialog(editTaskId);
+        return;
+      }
       if (taskDispatchBtn || taskRetryBtn) {
         const retry = !!taskRetryBtn;
         const taskId = (retry
@@ -11192,6 +11332,8 @@ async function retryChatTurn(turnId) {
           if (title) form.title = title;
           const workspaceRepo = upgradeFieldValue(createEl, 'workspaceRepo');
           if (workspaceRepo) form.workspaceRepo = workspaceRepo;
+          const deadlineMinutes = upgradeFieldValue(createEl, 'deadlineMinutes');
+          if (deadlineMinutes) form.deadlineMs = Number(deadlineMinutes) * 60000;
           if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
             const message = t('chat.upgrade.needExecution');
             toast(message, 'bad'); setError(message); return;
@@ -11233,6 +11375,8 @@ async function retryChatTurn(turnId) {
         if (title) form.title = title;
         const workspaceRepo = upgradeFieldValue(card, 'workspaceRepo');
         if (workspaceRepo) form.workspaceRepo = workspaceRepo;
+        const deadlineMinutes = upgradeFieldValue(card, 'deadlineMinutes');
+        if (deadlineMinutes) form.deadlineMs = Number(deadlineMinutes) * 60000;
         if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
           const message = t('chat.upgrade.needExecution');
           toast(message, 'bad'); setError(message); return;

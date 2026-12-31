@@ -304,6 +304,7 @@
   /* 确认对话框（替代 window.confirm：可承载关键参数、键盘可达、E2E 可断言） */
   .dlg-mask { position: fixed; inset: 0; background: var(--mask-bg); display: flex; align-items: center; justify-content: center; z-index: 60; }
   .dlg-mask.confirm-mask { z-index: 90; }
+  .dlg-mask.retry-edit-mask { z-index: 88; }
   .dlg { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; width: 440px; max-width: calc(100vw - 32px); box-shadow: 0 8px 32px var(--shadow); }
   .dlg .dlg-title { padding: 12px 16px; font-size: 13px; font-weight: 650; border-bottom: 1px solid var(--line-soft); }
   .dlg .dlg-body { padding: 12px 16px; font-size: 13px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
