@@ -59,7 +59,8 @@ import {
   type OrgTaskProgress,
   type PositionBudget,
   type ScaleTier,
-  type UpdateOrgGoalInput, type RetryOrgTaskPatch } from './types.js';
+  type UpdateOrgGoalInput, type RetryOrgTaskPatch,
+  type PendingOrgTaskPatch, type OrgTaskPreflightCheck, type OrgTaskPreflightResult } from './types.js';
 import { fitPositionToSop, sopBySkill, sopByWorkflow } from './sop/index.js';
 import type { PositionSop } from './sop/index.js';
 import { goalTemplateById } from './goal-templates.js';
@@ -818,10 +819,10 @@ export class OrgService {
    *     channel-bound and skip this gate entirely.
    * Every failure leaves the task pending with unmatchedReason recorded.
    */
-  private assertSopFits(
+  private evaluateSopFit(
     task: OrgTask,
     subject: { id: string; allowedTools: readonly string[]; decisionScope: Grade },
-  ): void {
+  ): { ok: true } | { ok: false; code: string; reason: string; details: Record<string, unknown> } {
     let sop: PositionSop | undefined = task.requiredSkill ? sopBySkill(task.requiredSkill) : undefined;
     if (!sop) {
       const workflow = typeof task.payload === 'object' && task.payload !== null
@@ -831,15 +832,16 @@ export class OrgService {
         sop = sopByWorkflow(workflow);
         if (!sop) {
           const reason = `no SOP catalogued for workflow "${workflow}" (skill ${task.requiredSkill ?? '(none)'})`;
-          this.persistUnmatched(task.id, reason);
-          throw new OrgServiceError(EC.SOP_MISSING, reason, {
-            retryable: false,
+          return {
+            ok: false,
+            code: EC.SOP_MISSING,
+            reason,
             details: { workflow, ...(task.requiredSkill ? { skill: task.requiredSkill } : {}) },
-          });
+          };
         }
       }
     }
-    if (!sop) return;
+    if (!sop) return { ok: true };
 
     const fit = fitPositionToSop({ allowedTools: [...subject.allowedTools], decisionScope: subject.decisionScope }, sop);
     if (!fit.ok) {
@@ -848,17 +850,29 @@ export class OrgService {
         ...(fit.scopeGap ? [`decisionScope ${subject.decisionScope} below SOP minimum ${fit.scopeGap}`] : []),
       ];
       const reason = `${subject.id} cannot execute SOP ${sop.skillId} (${sop.workflow}): ${gaps.join('; ')}`;
-      this.persistUnmatched(task.id, reason);
-      throw new OrgServiceError(EC.SOP_INCOMPATIBLE, reason, {
-        retryable: false,
+      return {
+        ok: false,
+        code: EC.SOP_INCOMPATIBLE,
+        reason,
         details: {
           skillId: sop.skillId,
           workflow: sop.workflow,
           ...(fit.missingTools.length ? { missingTools: fit.missingTools } : {}),
           ...(fit.scopeGap ? { requiredScope: fit.scopeGap } : {}),
         },
-      });
+      };
     }
+    return { ok: true };
+  }
+
+  private assertSopFits(
+    task: OrgTask,
+    subject: { id: string; allowedTools: readonly string[]; decisionScope: Grade },
+  ): void {
+    const result = this.evaluateSopFit(task, subject);
+    if (result.ok) return;
+    this.persistUnmatched(task.id, result.reason);
+    throw new OrgServiceError(result.code, result.reason, { retryable: false, details: result.details });
   }
 
   /**
@@ -1140,6 +1154,257 @@ export class OrgService {
     };
     this.store.putTask(next);
     return this.store.getTask(taskId)!;
+  }
+
+  /**
+   * Pure normalization for pending-task operator edits. Used by both
+   * `updatePendingTask` and `preflightTask` so a dry-run preview evaluates the
+   * exact task object that saving would persist. Does not write the store.
+   */
+  private applyPendingTaskPatch(task: OrgTask, patch: PendingOrgTaskPatch): OrgTask {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'pending task patch must be an object');
+    }
+    const cleanText = (value: unknown, label: string, maxChars: number): string => {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > maxChars) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, `${label} must be a non-empty string of at most ${maxChars} characters`);
+      }
+      return value.trim();
+    };
+    const currentPayload = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload)
+      ? (task.payload as Record<string, unknown>)
+      : null;
+    if (!currentPayload) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'this task has a non-object payload and cannot patch config fields');
+    }
+    const nextPayload: Record<string, unknown> = { ...currentPayload };
+    const next: OrgTask = { ...task };
+    if (patch.title !== undefined) {
+      next.title = cleanText(patch.title, 'title', 200);
+      nextPayload.title = next.title;
+    }
+    if (patch.goal !== undefined) nextPayload.goal = cleanText(patch.goal, 'goal', 2000);
+    if (patch.constraints !== undefined) nextPayload.constraints = cleanText(patch.constraints, 'constraints', 2000);
+    if (patch.acceptance !== undefined) nextPayload.acceptance = cleanText(patch.acceptance, 'acceptance', 2000);
+    if (patch.deadlineMs !== undefined) {
+      if (patch.deadlineMs === null) {
+        delete nextPayload.deadlineMs;
+      } else {
+        const problem = validateTaskDeadlineMs(patch.deadlineMs);
+        if (problem) throw new OrgServiceError(EC.VALIDATION_FAILED, problem);
+        nextPayload.deadlineMs = patch.deadlineMs;
+      }
+    }
+    if (patch.workspaceBaseRepo !== undefined) {
+      if (patch.workspaceBaseRepo === null || (typeof patch.workspaceBaseRepo === 'string' && patch.workspaceBaseRepo.trim() === '')) {
+        delete next.workspaceBaseRepo;
+        delete next.workspaceBaseRef;
+        delete next.workspacePolicy;
+        delete nextPayload.workspaceRepo;
+      } else if (typeof patch.workspaceBaseRepo !== 'string' || patch.workspaceBaseRepo.trim().length > 500) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspaceBaseRepo must be a string of at most 500 characters or null');
+      } else {
+        const repo = patch.workspaceBaseRepo.trim();
+        next.workspaceBaseRepo = repo;
+        if (!next.workspacePolicy) next.workspacePolicy = 'discard';
+        nextPayload.workspaceRepo = repo;
+        // A bound repo must pass human review before merge instead of auto-settling.
+        next.reviewRequired = true;
+      }
+    }
+    if (patch.employeeId !== undefined) {
+      const employeeId = cleanText(patch.employeeId, 'employeeId', 200);
+      const employee = this.resolveEmployee(employeeId);
+      if (employee.organizationId !== task.organizationId) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'employee belongs to another organization');
+      }
+      next.employeeId = employee.id;
+      delete next.assignedAgentId;
+      const runtimeId = employee.profile?.runtimeId?.trim();
+      if (runtimeId) nextPayload.runtimeId = runtimeId;
+      else delete nextPayload.runtimeId;
+    }
+    delete next.unmatchedReason;
+    next.updatedAt = this.clock();
+    next.payload = nextPayload as Json;
+    return next;
+  }
+
+  /** Update a pending task's config in place; refuses any non-pending status with TASK_CONFLICT. */
+  updatePendingTask(taskId: string, patch: PendingOrgTaskPatch): OrgTask {
+    const task = this.getTask(taskId);
+    if (task.archived || task.status !== 'pending') {
+      throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not pending (status=${task.status})`);
+    }
+    const next = this.applyPendingTaskPatch(task, patch);
+    this.store.putTask(next);
+    return this.store.getTask(taskId)!;
+  }
+
+  /**
+   * Side-effect-free dispatch readiness check for a pending task. Mirrors the
+   * `claim()` gates (dependencies → employeePlan → SOP fit → workspace) without
+   * acquiring a worktree, persisting unmatchedReason or changing status, and
+   * additionally checks executor-time chat payload/runtime requirements that
+   * otherwise only fail after the run has already started.
+   */
+  preflightTask(taskId: string, patch?: PendingOrgTaskPatch): OrgTaskPreflightResult {
+    const task = this.getTask(taskId);
+    const candidate = patch !== undefined ? this.applyPendingTaskPatch(task, patch) : task;
+    const p = candidate.payload && typeof candidate.payload === 'object' && !Array.isArray(candidate.payload)
+      ? (candidate.payload as Record<string, unknown>)
+      : {};
+    const rawOverride = p.deadlineMs;
+    const deadlineOverride = typeof rawOverride === 'number' && validateTaskDeadlineMs(rawOverride) === null ? rawOverride : null;
+    const effectiveDeadlineMs = deadlineOverride ?? this.taskDeadlineMs;
+    const initialEmployee = candidate.employeeId ? this.roster?.getEmployee(candidate.employeeId) : undefined;
+    const baseEffective = {
+      title: candidate.title,
+      employeeId: candidate.employeeId ?? '',
+      employeeName: initialEmployee?.name ?? '',
+      staffId: initialEmployee?.staffId ?? '',
+      runtimeId: initialEmployee?.profile?.runtimeId?.trim() ?? '',
+      workspaceBaseRepo: candidate.workspaceBaseRepo ?? '',
+      deadlineMs: deadlineOverride,
+      effectiveDeadlineMs,
+      defaultDeadlineMs: this.taskDeadlineMs,
+      goal: typeof p.goal === 'string' ? p.goal : '',
+      constraints: typeof p.constraints === 'string' ? p.constraints : '',
+      acceptance: typeof p.acceptance === 'string' ? p.acceptance : '',
+    };
+    const mode: 'workspace' | 'chat' = candidate.workspaceBaseRepo ? 'workspace' : 'chat';
+    if (task.status !== 'pending' || task.archived) {
+      const check: OrgTaskPreflightCheck = {
+        id: 'status', severity: 'error', code: 'TASK_NOT_PENDING', orgCode: EC.TASK_CONFLICT, retryable: false,
+        message: `task ${task.id} is not pending (status=${task.status})`, params: { status: String(task.status) },
+      };
+      return { taskId: task.id, status: task.status, ready: false, mode, effective: baseEffective, checks: [check], blockers: [check], warnings: [] };
+    }
+
+    const checks: OrgTaskPreflightCheck[] = [];
+    // 1. Dependency gate (same order as claim()).
+    const blockedBy = (candidate.dependsOn ?? []).filter(dependencyId => {
+      const dependency = this.store.getTask(dependencyId);
+      return !dependency || dependency.status !== 'done';
+    });
+    checks.push(blockedBy.length
+      ? { id: 'dependencies', severity: 'error', code: 'TASK_BLOCKED', orgCode: EC.TASK_BLOCKED, retryable: true, details: { blockedBy }, message: `task blocked by dependencies: ${blockedBy.join(', ')}`, params: { ids: blockedBy.join(', ') } }
+      : { id: 'dependencies', severity: 'ok', code: 'DEPENDENCIES_OK', message: 'all dependencies are done or none declared', params: {} });
+
+    // 2. Employee / execution plan gates (mirror employeePlan() messages and orgCodes).
+    const employee = initialEmployee;
+    let plan: ReturnType<OrgService['employeePlan']> | undefined;
+    let assigneeCheck: OrgTaskPreflightCheck;
+    if (!candidate.employeeId) {
+      assigneeCheck = { id: 'assignee', severity: 'error', code: 'EMPLOYEE_REQUIRED', orgCode: EC.VALIDATION_FAILED, retryable: false, message: `task ${candidate.id} names no employee`, params: {} };
+    } else if (!employee) {
+      assigneeCheck = { id: 'assignee', severity: 'error', code: 'EMPLOYEE_NOT_FOUND', orgCode: EC.EMPLOYEE_NOT_FOUND, retryable: false, message: `employee not found: ${candidate.employeeId}`, params: {} };
+    } else if (employee.organizationId !== candidate.organizationId) {
+      assigneeCheck = { id: 'assignee', severity: 'error', code: 'EMPLOYEE_ORG_MISMATCH', orgCode: EC.VALIDATION_FAILED, retryable: false, message: `employee ${employee.staffId} belongs to another organization`, params: { name: employee.name } };
+    } else if (employee.status !== 'active') {
+      assigneeCheck = { id: 'assignee', severity: 'error', code: 'EMPLOYEE_INACTIVE', orgCode: EC.EMPLOYEE_INACTIVE, retryable: false, message: `employee ${employee.staffId} (${employee.name}) is disabled and cannot run tasks`, params: { name: employee.name } };
+    } else if (employee.type !== 'agent') {
+      assigneeCheck = { id: 'assignee', severity: 'error', code: 'EMPLOYEE_HUMAN', orgCode: EC.VALIDATION_FAILED, retryable: false, message: `employee ${employee.staffId} (${employee.name}) is human; humans review cards, they do not execute them`, params: { name: employee.name } };
+    } else if (!employee.profile?.runtimeId?.trim()) {
+      assigneeCheck = { id: 'assignee', severity: 'error', code: 'RUNTIME_MISSING', orgCode: EC.VALIDATION_FAILED, retryable: false, message: `employee ${employee.staffId} has no profile.runtimeId`, params: { name: employee.name } };
+    } else {
+      try {
+        plan = this.employeePlan(candidate);
+        assigneeCheck = { id: 'assignee', severity: 'ok', code: 'ASSIGNEE_OK', message: `${employee.name} (${plan.agentId})`, params: { name: employee.name, runtime: plan.agentId } };
+      } catch (err) {
+        const problem = err instanceof Error ? err.message : String(err);
+        assigneeCheck = { id: 'assignee', severity: 'error', code: 'SKILL_UNRESOLVED', orgCode: err instanceof OrgServiceError ? err.code : EC.VALIDATION_FAILED, retryable: false, message: problem, params: { msg: problem, name: employee.name } };
+      }
+    }
+    checks.push(assigneeCheck);
+    baseEffective.runtimeId = plan?.agentId ?? baseEffective.runtimeId;
+    if (employee && plan) baseEffective.staffId = employee.staffId;
+
+    // 3. SOP authority fit (pure evaluation, no unmatchedReason persistence).
+    if (plan && employee) {
+      const sopResult = this.evaluateSopFit(candidate, {
+        id: `employee ${employee.staffId}`,
+        allowedTools: plan.target.allowedTools,
+        decisionScope: plan.target.decisionScope ?? 'D2',
+      });
+      checks.push(sopResult.ok
+        ? { id: 'sop', severity: 'ok', code: 'SOP_OK', message: 'SOP fit', params: {} }
+        : { id: 'sop', severity: 'error', code: sopResult.code, orgCode: sopResult.code, retryable: false, details: sopResult.details, message: sopResult.reason, params: { msg: sopResult.reason } });
+    }
+
+    // 4. Workspace dry-run (no worktree directory created).
+    if (!candidate.workspaceBaseRepo) {
+      checks.push({
+        id: 'workspace', severity: 'warning', code: 'NO_WORKSPACE_CHAT_ONLY',
+        message: 'no workspace repo bound: task runs in a temporary directory and will not modify a baseline repository', params: {},
+      });
+    } else if (!this.workspaces) {
+      checks.push({
+        id: 'workspace', severity: 'error', code: 'WORKSPACE_MANAGER_UNAVAILABLE', orgCode: 'WORKSPACE_MANAGER_UNAVAILABLE', retryable: false,
+        message: 'no workspace manager configured', params: { repo: candidate.workspaceBaseRepo },
+      });
+    } else {
+      const validation = this.workspaces.validate?.({
+        organizationId: candidate.organizationId,
+        taskId: candidate.id,
+        baseRepo: candidate.workspaceBaseRepo,
+        ...(candidate.workspaceBaseRef ? { baseRef: candidate.workspaceBaseRef } : {}),
+      });
+      if (validation && !validation.ok) {
+        checks.push({
+          id: 'workspace', severity: 'error', code: validation.code, orgCode: validation.code, retryable: false,
+          message: validation.message, params: { repo: candidate.workspaceBaseRepo },
+        });
+      } else {
+        checks.push({
+          id: 'workspace', severity: 'ok', code: 'WORKSPACE_OK',
+          message: `workspace repo ready: ${candidate.workspaceBaseRepo}`, params: { repo: candidate.workspaceBaseRepo },
+        });
+      }
+    }
+
+    // 5. Executor-time chat payload checks (failures that otherwise only surface mid-run).
+    const isChatTask = p.system === 'chat' || p.source === 'chat_task_group';
+    if (isChatTask) {
+      const missing = (['goal', 'constraints', 'acceptance'] as const).filter(field => {
+        const value = p[field];
+        return typeof value !== 'string' || value.trim() === '';
+      });
+      if (missing.length) {
+        checks.push({
+          id: 'payload', severity: 'error', code: 'PAYLOAD_FIELDS_MISSING', retryable: false,
+          message: `chat task payload missing non-empty fields: ${missing.join(', ')}`, params: { fields: missing.join(', ') },
+        });
+      } else if (plan && plan.agentId && typeof p.runtimeId === 'string' && p.runtimeId.trim() && p.runtimeId.trim() !== plan.agentId) {
+        checks.push({
+          id: 'payload', severity: 'error', code: 'RUNTIME_MISMATCH', retryable: false,
+          message: `employee runs on "${plan.agentId}" but task payload names "${p.runtimeId.trim()}"`,
+          params: { employeeRuntime: plan.agentId, payloadRuntime: p.runtimeId.trim() },
+        });
+      } else {
+        checks.push({ id: 'payload', severity: 'ok', code: 'PAYLOAD_OK', message: 'chat payload fields valid', params: {} });
+      }
+    }
+
+    // 6. Effective wall-clock deadline (informational).
+    checks.push({
+      id: 'deadline', severity: 'ok', code: deadlineOverride !== null ? 'DEADLINE_OVERRIDE' : 'DEADLINE_DEFAULT',
+      message: `effective deadline ${Math.round(effectiveDeadlineMs / 60000)} min`,
+      params: { m: Math.round(effectiveDeadlineMs / 60000) },
+    });
+
+    const blockers = checks.filter(item => item.severity === 'error');
+    const warnings = checks.filter(item => item.severity === 'warning');
+    return {
+      taskId: task.id,
+      status: task.status,
+      ready: blockers.length === 0,
+      mode,
+      effective: baseEffective,
+      checks,
+      blockers,
+      warnings,
+    };
   }
 
   /** Delete a task row; false when it did not exist. Callers own evidence checks. */

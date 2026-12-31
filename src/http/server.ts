@@ -31,7 +31,7 @@ import { advanceRoute as advanceMeetingRoute, conveneRoute as conveneMeetingRout
 import type { MeetingStore } from '../meeting/store.js';
 import type { DecisionWebhookStore } from '../core/decision-service/webhook.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
-import { applyThresholdsRoute, acceptTaskReviewRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSkillCatalogRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, promoteExperienceRoute, rejectTaskReviewRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTeamRoute } from './org-v1.js';
+import { applyThresholdsRoute, acceptTaskReviewRoute, cancelTaskRoute, createEmployeeRoute, createOrganizationRoute, createTaskRoute, createTeamRoute, dispatchTaskRoute, getOrganizationRoute, getTaskRoute, createGoalRoute, deleteGoalRoute, getGoalRoute, listEmployeesRoute, listExperienceRoute, listGoalsRoute, listOrganizationsRoute, listSkillCatalogRoute, listSopsRoute, listTasksRoute, listTeamsRoute, listGoalTemplatesRoute, preflightTaskRoute, promoteExperienceRoute, rejectTaskReviewRoute, resumeTaskRoute, updateEmployeeRoute, updateGoalRoute, updateTaskRoute, updateTeamRoute } from './org-v1.js';
 import { acceptBoardReviewRoute, createBoardTaskRoute, deleteBoardTaskRoute, getBoardArtifactRoute, getBoardTaskRoute, listBoardArtifactsRoute, listBoardParticipantsRoute, listBoardTaskCommentsRoute, createBoardTaskCommentRoute, listBoardTasksRoute, moveBoardTaskRoute, patchBoardTaskRoute, rejectBoardReviewRoute, runBoardTaskRoute, syncBoardTaskRoute } from './board-v1.js';
 import type { BoardCommentRouteDeps } from './board-v1.js';
 import { cancelQueuedScheduledEventDeliveriesRoute, cancelScheduledEventDeliveryRoute, createScheduledPromptRoute, deleteScheduledPromptRoute, getScheduledPromptRoute, exportScheduledPromptRunRoute, listScheduledPromptRunsRoute, listScheduledPromptsRoute, parseScheduledPromptTextRoute, patchScheduledPromptRoute, receiveScheduledWebhookRoute, runScheduledPromptRoute } from './scheduled-prompts-v1.js';
@@ -1179,6 +1179,12 @@ export async function createHttpServer(deps: HttpDeps): Promise<FastifyInstance>
         listTasksRoute(orgV1, request, reply));
       app.get('/api/v1/org/tasks/:id', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
         getTaskRoute(orgV1, request, reply));
+      app.get('/api/v1/org/tasks/:id/preflight', { preHandler: requireServiceScope('zeus:org:read') }, (request: FastifyRequest, reply: FastifyReply) =>
+        preflightTaskRoute(orgV1, request, reply));
+      app.post('/api/v1/org/tasks/:id/preflight', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        preflightTaskRoute(orgV1, request, reply));
+      app.patch('/api/v1/org/tasks/:id', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
+        updateTaskRoute(orgV1, request, reply));
       app.post('/api/v1/org/tasks/:id/dispatch', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
         dispatchTaskRoute(orgV1, orgExecutor, request, reply, orgTaskWorker));
       app.post('/api/v1/org/tasks/:id/resume', { preHandler: requireServiceScope('zeus:org:write') }, (request: FastifyRequest, reply: FastifyReply) =>
