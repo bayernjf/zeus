@@ -354,6 +354,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       'chat.orgTask.workspaceDiffPatch', 'chat.orgTask.rejectEditTitle', 'chat.orgTask.rejectEditHint',
       'chat.orgTask.rejectSubmit', 'chat.orgTask.rejectOriginal', 'chat.orgTask.rejectedRerunning',
       'chat.orgTask.retryFeedback', 'chat.orgTask.retryFeedbackHint', 'chat.orgTask.lastRunFeedback',
+      'chat.orgTask.specSummary', 'chat.orgTask.viewSourceMessages',
     ];
     for (const key of keys) {
       expect(typeof zh[key] === 'string' && zh[key].length > 0, `zh ${key}`).toBe(true);
@@ -398,5 +399,38 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("const feedbackVal = fieldVal('feedback');");
     expect(HTML).toContain('if (feedbackVal) patch.feedback = feedbackVal;');
     expect(HTML).toContain("t('chat.orgTask.retryFeedbackHint')");
+  });
+
+  it('CHAT-REVIEW-SPEC-01 renders goal/constraints/acceptance spec block and wires source message jump button', () => {
+    const sandbox = sandboxForOrgTasks();
+    const html = sandbox.renderChatOrgTaskDetail({
+      id: 'task-spec-1', status: 'review',
+      payload: {
+        source: 'chat_task_group', goal: '把 <script>alert(1)</script> 写入文档',
+        constraints: '只改 docs/spec.md', acceptance: '文件含 beta 且已提交',
+        sourceMessageIds: ['msg_001', 'msg_002'], conversationId: 'cv_123',
+      },
+    }, 'task-spec-1');
+    expect(html).toContain('data-org-task-spec="task-spec-1" open');
+    expect(html).toContain('chat.orgTask.specSummary');
+    expect(html).toContain('chat.upgrade.goal');
+    expect(html).toContain('chat.upgrade.constraints');
+    expect(html).toContain('chat.upgrade.acceptance');
+    expect(html).toContain('文件含 beta 且已提交');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('data-org-task-source-msg="msg_001"');
+    expect(html).toContain('data-org-task-source-conv="cv_123"');
+    expect(html).toContain('(2)');
+
+    const nonSpec = sandbox.renderChatOrgTaskDetail({ id: 'task-raw', status: 'done' }, 'task-raw');
+    expect(nonSpec).not.toContain('data-org-task-spec=');
+    expect(nonSpec).not.toContain('data-org-task-source-msg=');
+
+    expect(HTML).toContain('data-org-task-source-msg');
+    expect(HTML).toContain("const taskSourceBtn = target.closest('[data-org-task-source-msg]');");
+    expect(HTML).toContain('await jumpToChatMessage(messageId);');
+    expect(HTML).toContain('await openChatSearchHit({ id: messageId, conversationId: convId });');
+    expect(HTML).toContain('.chat-org-task-spec-body');
   });
 });
