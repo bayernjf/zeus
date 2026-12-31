@@ -169,7 +169,10 @@ export async function dispatchTaskRoute(
       return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object when retrying', retryable: false });
     }
     const reopenFailed = (): void => {
-      if (retry && org.getTask(id).status === 'failed') org.retryTask(id, retryPatch);
+      if (!retry) return;
+      const currentStatus = org.getTask(id).status;
+      if (currentStatus === 'failed') org.retryTask(id, retryPatch);
+      else if (currentStatus === 'review') org.rejectTaskReview(id, undefined, retryPatch);
     };
     if (worker) {
       // Async: claim synchronously and persist the handoff, then execute on the
@@ -226,7 +229,7 @@ export async function acceptTaskReviewRoute(
   }
 }
 
-/** Reject a review: discard/release the worktree and reopen the task to `pending`. */
+/** Reject a review: discard/release the worktree and reopen the task to `pending` (optional operator patch). */
 export async function rejectTaskReviewRoute(
   org: OrgService,
   request: FastifyRequest,
@@ -234,8 +237,11 @@ export async function rejectTaskReviewRoute(
 ): Promise<unknown> {
   try {
     const id = (request.params as { id: string }).id;
-    const body = request.body as { note?: string } | undefined;
-    const task = org.rejectTaskReview(id, typeof body?.note === 'string' ? body.note : undefined);
+    const body = request.body as { note?: string; patch?: RetryOrgTaskPatch } | undefined;
+    if (body?.patch !== undefined && (!body.patch || typeof body.patch !== 'object' || Array.isArray(body.patch))) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object', retryable: false });
+    }
+    const task = org.rejectTaskReview(id, typeof body?.note === 'string' ? body.note : undefined, body?.patch);
     return reply.send({ task });
   } catch (thrown) {
     return sendOrgError(reply, thrown);
