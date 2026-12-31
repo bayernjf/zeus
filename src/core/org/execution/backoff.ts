@@ -35,6 +35,23 @@ export const DEFAULT_TASK_DEADLINE_MS = 10 * 60_000;
 
 /** Operator cap for `ZEUS_ORG_TASK_DEADLINE_MS`: 24h keeps timers bounded. */
 export const MAX_ORG_TASK_DEADLINE_MS = 24 * 60 * 60_000;
+/** Minimum per-task deadline (1s) to reject accidental near-zero budgets. */
+export const MIN_TASK_DEADLINE_MS = 1000;
+
+/**
+ * Validate a per-task deadline override (milliseconds). `undefined` / `null` /
+ * empty string means "use server default". Returns an error message or null.
+ */
+export function validateTaskDeadlineMs(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < MIN_TASK_DEADLINE_MS) {
+    return `deadlineMs must be an integer >= ${MIN_TASK_DEADLINE_MS} (at least 1s)`;
+  }
+  if (value > MAX_ORG_TASK_DEADLINE_MS) {
+    return `deadlineMs must be <= ${MAX_ORG_TASK_DEADLINE_MS} (24h)`;
+  }
+  return null;
+}
 
 /**
  * Parse an optional org task deadline override. Unset/blank keeps the default;

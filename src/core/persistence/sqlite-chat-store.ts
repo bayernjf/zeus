@@ -251,6 +251,9 @@ function rowToChatUpgrade(row: Row): ChatUpgrade {
             ...(typeof record.workspaceRepo === 'string' && record.workspaceRepo
               ? { workspaceRepo: record.workspaceRepo }
               : {}),
+            ...(typeof record.deadlineMs === 'number' && record.deadlineMs > 0
+              ? { deadlineMs: record.deadlineMs }
+              : {}),
           };
         }
       }
@@ -443,6 +446,7 @@ export class SqliteChatStore implements ChatStore {
               acceptance: input.execution.acceptance,
               assigneeEmployeeId: input.execution.assigneeEmployeeId,
             ...(input.execution.workspaceRepo ? { workspaceRepo: input.execution.workspaceRepo } : {}),
+            ...(input.execution.deadlineMs ? { deadlineMs: input.execution.deadlineMs } : {}),
             },
           }
         : {}),
@@ -491,6 +495,7 @@ export class SqliteChatStore implements ChatStore {
               acceptance: patch.execution.acceptance,
               assigneeEmployeeId: patch.execution.assigneeEmployeeId,
             ...(patch.execution.workspaceRepo ? { workspaceRepo: patch.execution.workspaceRepo } : {}),
+            ...(patch.execution.deadlineMs ? { deadlineMs: patch.execution.deadlineMs } : {}),
             },
           }
         : {}),

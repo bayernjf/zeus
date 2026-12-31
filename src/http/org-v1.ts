@@ -30,6 +30,7 @@ import {
   type UpdateOrgGoalInput,
 } from '../core/index.js';
 import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
+import type { RetryOrgTaskPatch } from '../core/org/types.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
@@ -161,10 +162,14 @@ export async function dispatchTaskRoute(
   }
   try {
     const id = (request.params as { id: string }).id;
-    const body = request.body as { retry?: boolean } | undefined;
+    const body = request.body as { retry?: boolean; patch?: RetryOrgTaskPatch } | undefined;
     const retry = body?.retry === true;
+    const retryPatch = body?.patch;
+    if (retry && retryPatch !== undefined && (!retryPatch || typeof retryPatch !== 'object' || Array.isArray(retryPatch))) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object when retrying', retryable: false });
+    }
     const reopenFailed = (): void => {
-      if (retry && org.getTask(id).status === 'failed') org.retryTask(id);
+      if (retry && org.getTask(id).status === 'failed') org.retryTask(id, retryPatch);
     };
     if (worker) {
       // Async: claim synchronously and persist the handoff, then execute on the

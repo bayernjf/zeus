@@ -2019,6 +2019,7 @@ async function materializeExecutionUpgrade(
       ...(form.workspaceRepo
         ? { workspace: { baseRepo: form.workspaceRepo }, reviewRequired: true }
         : {}),
+      ...(form.deadlineMs !== undefined ? { deadlineMs: form.deadlineMs } : {}),
     });
   } catch {
     try {

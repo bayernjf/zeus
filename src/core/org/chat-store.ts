@@ -159,6 +159,8 @@ export interface ChatUpgradeExecutionForm {
   assigneeEmployeeId: string;
   /** Optional base repo binding; the task runs in an allow-listed git worktree of this repo. */
   workspaceRepo?: string | undefined;
+  /** Optional per-task wall-clock deadline in ms (1000..86400000). */
+  deadlineMs?: number | undefined;
 }
 
 export interface ChatUpgradeSourceSnapshot {
@@ -749,6 +751,7 @@ export class MemoryChatStore implements ChatStore {
               acceptance: input.execution.acceptance,
               assigneeEmployeeId: input.execution.assigneeEmployeeId,
             ...(input.execution.workspaceRepo ? { workspaceRepo: input.execution.workspaceRepo } : {}),
+            ...(input.execution.deadlineMs ? { deadlineMs: input.execution.deadlineMs } : {}),
             },
           }
         : {}),
@@ -777,6 +780,7 @@ export class MemoryChatStore implements ChatStore {
                 acceptance: patch.execution.acceptance,
                 assigneeEmployeeId: patch.execution.assigneeEmployeeId,
               ...(patch.execution.workspaceRepo ? { workspaceRepo: patch.execution.workspaceRepo } : {}),
+              ...(patch.execution.deadlineMs ? { deadlineMs: patch.execution.deadlineMs } : {}),
               },
             }
           : {}),

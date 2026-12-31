@@ -6,6 +6,7 @@
  * messages at request time so later target objects can trace back to the exact
  * evidence even if chat retention later trims rows.
  */
+import { validateTaskDeadlineMs } from './execution/backoff.js';
 import {
   CHAT_UPGRADE_KINDS,
   type ChatMessage,
@@ -452,6 +453,14 @@ export function parseChatExecutionConfirmation(
     record, ['workspaceRepo', 'baseRepo'], 'workspaceRepo', CHAT_UPGRADE_EXECUTION_REPO_MAX_CHARS, false,
   );
   if (!workspaceRepo.ok) return workspaceRepo;
+  const rawDeadline = record.deadlineMs;
+  let deadlineMs: number | undefined;
+  if (rawDeadline !== undefined && rawDeadline !== null && rawDeadline !== '') {
+    const num = typeof rawDeadline === 'number' ? rawDeadline : (typeof rawDeadline === 'string' && rawDeadline.trim() ? Number(rawDeadline) : NaN);
+    const problem = validateTaskDeadlineMs(num);
+    if (problem) return { ok: false, message: problem };
+    deadlineMs = num;
+  }
   return {
     ok: true,
     value: {
@@ -461,6 +470,7 @@ export function parseChatExecutionConfirmation(
       acceptance: acceptance.value!,
       assigneeEmployeeId: assignee.value!,
       ...(workspaceRepo.value ? { workspaceRepo: workspaceRepo.value } : {}),
+      ...(deadlineMs !== undefined ? { deadlineMs } : {}),
     },
   };
 }
@@ -471,7 +481,8 @@ export function sameChatExecutionForm(a: ChatUpgradeExecutionForm, b: ChatUpgrad
     && a.constraints === b.constraints
     && a.acceptance === b.acceptance
     && a.assigneeEmployeeId === b.assigneeEmployeeId
-    && (a.workspaceRepo ?? '') === (b.workspaceRepo ?? '');
+    && (a.workspaceRepo ?? '') === (b.workspaceRepo ?? '')
+    && (a.deadlineMs ?? 0) === (b.deadlineMs ?? 0);
 }
 
 /**
@@ -494,6 +505,7 @@ export function buildChatExecutionTaskPayload(input: {
     acceptance: input.form.acceptance,
     assigneeEmployeeId: input.form.assigneeEmployeeId,
     ...(input.form.workspaceRepo ? { workspaceRepo: input.form.workspaceRepo } : {}),
+    ...(input.form.deadlineMs ? { deadlineMs: input.form.deadlineMs } : {}),
     rationale: input.upgrade.rationale,
     actor: {
       principalId: input.actor.principalId,
