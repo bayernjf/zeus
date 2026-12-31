@@ -172,16 +172,19 @@ function sendPreflightBlocked(reply: FastifyReply, preflight: OrgTaskPreflightRe
   });
 }
 
-/** Side-effect-free dispatch readiness read; POST variant previews a candidate PendingOrgTaskPatch. */
+/** Side-effect-free dispatch readiness read; POST previews a PendingOrgTaskPatch or a retry {retry:true, patch} candidate. */
 export async function preflightTaskRoute(org: OrgService, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
   try {
     const id = (request.params as { id: string }).id;
-    const body = request.body as { patch?: PendingOrgTaskPatch } | undefined;
+    const body = request.body as { patch?: PendingOrgTaskPatch | RetryOrgTaskPatch; retry?: boolean } | undefined;
     const patch = body && typeof body === 'object' && !Array.isArray(body) ? body.patch : undefined;
     if (patch !== undefined && (!patch || typeof patch !== 'object' || Array.isArray(patch))) {
       return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object', retryable: false });
     }
-    return reply.send(org.preflightTask(id, patch));
+    if (body && typeof body === 'object' && body.retry === true) {
+      return reply.send(org.preflightRetryTask(id, patch as RetryOrgTaskPatch | undefined));
+    }
+    return reply.send(org.preflightTask(id, patch as PendingOrgTaskPatch | undefined));
   } catch (thrown) {
     return sendOrgError(reply, thrown);
   }
@@ -226,8 +229,8 @@ export async function dispatchTaskRoute(
     if (retryPatch !== undefined && (!retryPatch || typeof retryPatch !== 'object' || Array.isArray(retryPatch))) {
       return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object when retrying', retryable: false });
     }
+    const current = org.getTask(id);
     if (!retry) {
-      const current = org.getTask(id);
       if (current.status === 'pending' && !current.archived) {
         // Pending tasks may carry operator edits and are gated by side-effect-free
         // preflight before claim: blockers return a structured 4xx and leave the
@@ -236,6 +239,11 @@ export async function dispatchTaskRoute(
         const preflight = org.preflightTask(id);
         if (!preflight.ready) return sendPreflightBlocked(reply, preflight);
       }
+    } else if (current.status === 'failed' || current.status === 'review') {
+      // Retry/reject is gated by the same side-effect-free preflight before the
+      // task is reopened: blockers leave failed/review state and worktree intact.
+      const preflight = org.preflightRetryTask(id, retryPatch);
+      if (!preflight.ready) return sendPreflightBlocked(reply, preflight);
     }
     const reopenFailed = (): void => {
       if (!retry) return;
