@@ -38,7 +38,7 @@ M3 体验闭环后，组织任务截止时间只由环境变量 `ZEUS_ORG_TASK_D
   - 文本字段校验：`title` trim 非空且 ≤200；`goal/constraints/acceptance` trim 非空且 ≤2000（与 `CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS` 对齐）。`goal/constraints/acceptance/deadlineMs` 任一存在要求 `task.payload` 为非数组对象。
   - `deadlineMs: null` 删除 `payload.deadlineMs`（回落服务默认）；`deadlineMs` 为数字则校验后写入。
   - `patch.title` 同时更新 `task.title` 与 `payload.title`（`parseChatOrgTaskPayload` 每次从 `payload` 读取字段，二者需同步）。
-  - 先完成全部校验再调 `reopenForPipeline(task, note, { title, payload })`，非法补丁抛出异常时任务保持 `failed` 不变（原子性）；重开时清空 actionStore、result/error/failedKind/outcome/runId/decisionId，保留已存在的 `worktreePath`。
+  - 先完成全部校验再调 `reopenForPipeline(task, note, { title, payload })`，非法补丁抛出异常时任务保持 `failed` 不变（原子性）；重开时清空 actionStore、result/error/failedKind/outcome/runId/decisionId；worktree 字段 `workspacePath` 仅对非 chat 任务且目录仍存在时保留，chat 任务重开前先经 `settleWorkspace` 尝试释放残留目录且不继承旧 `workspacePath`（避免下次派发复用脏 worktree）。
 - HTTP `dispatchTaskRoute`（`src/http/org-v1.ts`）：body 扩展为 `{ retry?: boolean; patch?: RetryOrgTaskPatch }`。`retry && patch` 非非数组对象时直接回 400 `{ code: 'VALIDATION_FAILED', retryable: false }`；`reopenFailed()` 在同步与 worker 两条路径中均调用 `org.retryTask(id, retryPatch)`，`sendOrgError` 把 `VALIDATION_FAILED` 映射为 400、`TASK_CONFLICT` 映射为 409。仅 `retry === true` 且当前任务为 `failed` 时才触发重开（与非重试 `dispatch` 对非 pending 幂等返回的原行为一致）。
 - 前端「修改后重试」弹窗：
   - failed 任务详情在「重新派发」旁新增 `data-org-task-retry-edit` 按钮；详情卡有任务级 `deadlineMs` 时显示 meta「截止时间：{m} 分钟（任务级）」。
@@ -90,3 +90,23 @@ M3 体验闭环后，组织任务截止时间只由环境变量 `ZEUS_ORG_TASK_D
 - 非 chat 任务（无 `payload.goal`）「修改后重试」弹窗只编辑标题与截止时间；如后续需要编辑非 chat payload 其他字段，需按任务类型扩展表单 schema。
 - 本机移动视口验收使用 Playwright 设备模拟，未在物理 iPhone/Android 真机上复测。
 - 本地 `dev` 提交未 push、未建 PR；`dev → main` 合并发布仍需用户明确授权并遵守 `../bayjf/docs/GIT-CONVENTION.md` §9 发布流程（见本仓 `AGENTS.md` 全局 Git 规范节）。
+
+## 6. 交叉加固：chat 代码任务重试的 worktree 残留隔离（2026-12-31 追加）
+
+发布后交叉走查 P1（worktree）× P2（重试）组合时发现一个边缘但真实的状态残留问题：
+
+- `settleWorkspace` 对清理失败做了 `try/catch` 容错（注释「leave the directory for manual inspection」），当 `git worktree remove` 与兜底删除均失败时，磁盘目录仍在、`task.workspacePath` 也未清除。
+- 原 `reopenForPipeline` 只检查 `workspacePath && existsSync(workspacePath)` 就把路径写回新任务；下一次 `dispatch` 看到 `existing.workspacePath` 存在便直接复用该目录而不重新 `acquire`。
+- 该「保留旧 worktree」语义原本面向多步 DAG 流水线（重跑会重置到已完成前缀 commit），但 chat 代码任务为单次执行、重跑不做 git reset，会直接在残留未提交改动/半截文件上继续修改，导致二次产物混入旧改动。
+
+修复（仅改动 `org-service.ts` 的 `reopenForPipeline`）：
+
+- 以与 `RoutingOrgTaskExecutor` 完全相同的条件识别 chat 任务（`payload.system === 'chat'` 或 `payload.source === 'chat_task_group'`）。
+- chat 任务重开（含 `retryTask` 带补丁重试、无补丁重试及 `reopenTask`）前，先调用 `this.settleWorkspace(task)` 再尝试释放一次残留目录，并在新任务对象中**不写回旧 `workspacePath`**。下次 `dispatch` 自然走 `workspaces.acquire` 从基线 HEAD 签出干净 worktree。
+- 非 chat 任务完全保留原 `existsSync(workspacePath)` 继承逻辑，DAG 前缀续跑行为不变。
+- 同步修正上文把字段 `workspacePath` 误写为 `worktreePath` 的笔误。
+
+验证：
+
+- `src/core/org/org-service.test.ts` 新增 1 项确定性测试（fake `release` 对残留目录始终抛错，确保测试不依赖目录恰好被删掉）：chat 任务带残留脏目录失败后重试，重开结果不含 `workspacePath`，随后 `dispatch` 触发新的 `acquire` 且 executor 拿到新目录；同用例对照非 chat 任务重试仍保留原 `workspacePath`。
+- 全量测试更新为 **394 文件 / 4350 项**（+1），文件数不变；`npm run doc:anchors` 161 个锚点 0 漂移。
