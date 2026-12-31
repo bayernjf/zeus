@@ -1360,3 +1360,69 @@ describe('CHAT-WS retry worktree isolation (P1 x P2 cross path)', () => {
     }
   });
 });
+
+describe('CHAT-REVIEW-01 reject review with operator patch', () => {
+  it('applies validated edits and releases worktree, while invalid patch keeps review state and workspace untouched', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zeus-reject-patch-'));
+    const ws1 = join(dir, 'ws-review');
+    mkdirSync(ws1);
+    const releasedPaths: string[] = [];
+    const workspaces = {
+      acquire: () => ({ path: join(dir, 'ws-next') }),
+      release: (p: string) => { releasedPaths.push(p); },
+      archive: (p: string) => p,
+    } as never;
+    let seq = 0;
+    let orgId = '';
+    const store = new MemoryOrgStore();
+    const emp = (o: string): Employee => ({
+      format: 'zeus-employee', version: 1, id: 'emp-rp', organizationId: o, teamId: 't', staffId: 'rp001',
+      name: 'Rp', nameNorm: 'rp', type: 'agent', status: 'active', profile: { runtimeId: 'doubao' },
+      createdAt: '2026-12-31T00:00:00.000Z', updatedAt: '2026-12-31T00:00:00.000Z',
+    });
+    try {
+      const service = new OrgService({
+        store, workspaces, roster: { getEmployee: () => emp(orgId), listEmployees: o => [emp(o)] },
+        clock: () => '2026-12-31T00:00:00.000Z', newId: p => `${p}-${++seq}`,
+        retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
+      });
+      orgId = service.createOrganization({ name: 'rp-org', scaleTier: 'small' }).id;
+      const created = service.createTask({
+        organizationId: orgId, title: '原 review 标题', employeeId: 'emp-rp', workspace: { baseRepo: '/fake/repo' },
+        payload: { system: 'chat', source: 'chat_task_group', goal: 'g1', constraints: 'c1', acceptance: 'a1', deadlineMs: 60_000 },
+      });
+      store.putTask({ ...service.getTask(created.id), status: 'review', workspacePath: ws1, result: { old: true } });
+
+      // Invalid patch: must fail before releasing worktree or transitioning status.
+      for (const bad of [{ goal: '' }, { deadlineMs: 50 }, { title: ' ' }]) {
+        expect(() => service.rejectTaskReview(created.id, undefined, bad as never))
+          .toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+        expect(service.getTask(created.id).status).toBe('review');
+      }
+      expect(releasedPaths).toEqual([]);
+      expect(existsSync(ws1)).toBe(true);
+
+      // Valid patch: release worktree, clear old result and apply operator edits.
+      const rejected = service.rejectTaskReview(created.id, undefined, {
+        title: '修改后的驳回任务', goal: 'g2-修改目标', deadlineMs: 900_000,
+      });
+      expect(rejected.status).toBe('pending');
+      expect(rejected.title).toBe('修改后的驳回任务');
+      expect(rejected.result).toBeUndefined();
+      expect('workspacePath' in rejected).toBe(false);
+      expect(releasedPaths).toEqual([ws1]);
+      const p = rejected.payload as Record<string, unknown>;
+      expect(p.goal).toBe('g2-修改目标');
+      expect(p.constraints).toBe('c1');
+      expect(p.deadlineMs).toBe(900_000);
+
+      // Plain reject without patch keeps legacy behavior and note.
+      store.putTask({ ...service.getTask(created.id), status: 'review' });
+      const plain = service.rejectTaskReview(created.id, 'operator note');
+      expect(plain.status).toBe('pending');
+      expect((plain.payload as Record<string, unknown>).goal).toBe('g2-修改目标');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
