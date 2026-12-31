@@ -34,7 +34,7 @@ function sandboxForOrgTasks(): Record<string, any> {
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml;`, sandbox);
   return sandbox;
 }
 
@@ -580,4 +580,270 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(runtimeSandbox.state.chatOrgTaskStripTimer).toBeNull();
     expect(stripEl.innerHTML).toContain('chat-org-task-strip-done-summary');
   });
+
+describe('CHAT-STRIP-REVIEW-01 inline review panel in org task strip', () => {
+  const reviewTask = {
+    id: 'task-rv',
+    status: 'review',
+    title: '修改配置 <b>高亮</b>',
+    workspaceBaseRepo: '/repo/demo',
+    payload: {
+      goal: '把 channel 改为 <img src=x onerror=alert(1)>',
+      constraints: '不要改其他文件',
+      acceptance: '输出 gamma',
+      deadlineMs: 600000,
+    },
+    result: {
+      workspaceChanges: {
+        baseRepo: '/repo/demo',
+        aheadCount: 2,
+        files: ['docs/a.md', 'src/config.ts'],
+        diffStat: ' 2 files changed',
+        diffPatch: '+channel = gamma\n-old = 1\n<script>alert(1)</script>',
+      },
+    },
+  };
+
+  it('renders inline review toggle on strip pills and escapes inline review panel html', () => {
+    const sandbox = sandboxForOrgTasks();
+    const conv = { id: 'g-strip-rv', kind: 'task_group', links: [{ kind: 'org_task', objectId: 'task-rv', role: 'context' }] };
+    const closedHtml = sandbox.renderChatOrgTaskStripHtml(conv, { 'task-rv': reviewTask }, false, '');
+    expect(closedHtml).toContain('data-org-task-strip-review-diff="task-rv"');
+    expect(closedHtml).toContain('aria-expanded="false"');
+    expect(closedHtml).toContain('chat.orgTask.stripViewDiff');
+    expect(closedHtml).not.toContain('data-inline-open="true"');
+
+    const openHtml = sandbox.renderChatOrgTaskStripHtml(conv, { 'task-rv': reviewTask }, false, 'task-rv');
+    expect(openHtml).toContain('aria-expanded="true"');
+    expect(openHtml).toContain('chat.orgTask.stripHideDiff');
+    expect(openHtml).toContain('data-inline-open="true"');
+    expect(openHtml).toContain('data-org-task-strip-open="task-rv"');
+
+    const html = sandbox.renderChatOrgTaskInlineReviewHtml(reviewTask, 'task-rv');
+    expect(html).toContain('data-org-task-inline-review="task-rv"');
+    expect(html).toContain('data-org-task-strip-accept="task-rv"');
+    expect(html).toContain('data-org-task-strip-reject-toggle="task-rv"');
+    expect(html).toContain('data-org-task-strip-reject-submit="task-rv"');
+    expect(html).toContain('data-org-task-strip-reject-original="task-rv"');
+    expect(html).toContain('data-strip-reject-box hidden');
+    expect(html).toContain('data-strip-reject-field="feedback"');
+    expect(html).toContain('data-strip-reject-field="deadlineMinutes"');
+    expect(html).toContain('data-org-task-strip-open="task-rv"');
+    expect(html).toContain('data-org-task-strip-inline-diff="task-rv"');
+    expect(html).toContain('diff-add');
+    expect(html).toContain('docs/a.md');
+    expect(html).toContain('chat.orgTask.specSummary');
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;img src=x');
+
+    // Non-review status does not expose accept/reject buttons; missing diff shows fallback output
+    const doneHtml = sandbox.renderChatOrgTaskInlineReviewHtml({ ...reviewTask, status: 'done' }, 'task-rv');
+    expect(doneHtml).not.toContain('data-org-task-strip-accept');
+    expect(doneHtml).toContain('data-org-task-strip-open="task-rv"');
+    const noDiffHtml = sandbox.renderChatOrgTaskInlineReviewHtml({
+      id: 'task-nodiff', status: 'review', title: 'no diff', result: '纯文本结果 <b>x</b>',
+    }, 'task-nodiff');
+    expect(noDiffHtml).toContain('data-org-task-strip-inline-nodiff="task-nodiff"');
+    expect(noDiffHtml).toContain('纯文本结果 &lt;b&gt;x&lt;/b&gt;');
+    expect(HTML).toContain('id="chatOrgTaskInlineReview"');
+  });
+
+  function makeInlineRuntime(opts: { task?: Record<string, any>; apiFn?: (method: string, url: string, body?: unknown) => Promise<unknown>; confirmResult?: boolean } = {}) {
+    const timers: Array<{ cb: () => void; ms: number }> = [];
+    const toasts: Array<{ msg: string; kind: string }> = [];
+    const calls: Array<{ method: string; url: string; body: unknown }> = [];
+    const stripEl = { hidden: true, innerHTML: '' };
+    const task = opts.task || reviewTask;
+    const conv = { id: 'g-rv', kind: 'task_group', links: [{ kind: 'org_task', objectId: task.id, role: 'context' }] };
+    let panelHtml = '';
+    let panelWrites = 0;
+    const panelEl: Record<string, any> = {
+      hidden: true,
+      dataset: {},
+      get innerHTML() { return panelHtml; },
+      set innerHTML(v: string) { panelHtml = v; panelWrites++; },
+    };
+    const sandbox: Record<string, any> = {
+      state: {
+        view: 'chat', chatConversationId: conv.id, chatConversation: conv,
+        chatOrgTaskDetails: { [task.id]: task }, chatOrgTaskStripSeen: {}, chatOrgTaskStripTimer: null,
+        chatOrgTaskStripExpandDone: false, chatOrgTaskStripRefreshing: false, chatOrgTaskStripReviewId: '',
+      },
+      $: (id: string) => (id === 'chatOrgTaskStrip' ? stripEl : (id === 'chatOrgTaskInlineReview' ? panelEl : null)),
+      chatIsTaskGroup: (c: any) => !!(c && c.kind === 'task_group'),
+      chatOrgTaskStatusLabel: (status: string) => `label-${status}`,
+      chatOrgTaskStatusClass: (status: string) => (status === 'review' ? 'warn' : status === 'done' ? 'ok' : 'info'),
+      renderWorkspaceDiffPatch: (patch: string) => `<pre>${esc(patch)}</pre>`,
+      renderDeadlineMinutesOptions: () => '<option value="10">10m</option>',
+      chatOrgTaskErrorText: (e: any, key?: string) => `${key || 'err'}:${String(e && e.message ? e.message : e)}`,
+      esc,
+      t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
+      tl: (key: string, raw: string) => `${key}(${raw})`,
+      toast: (msg: string, kind: string) => { toasts.push({ msg, kind }); },
+      confirmDialog: async () => opts.confirmResult !== false,
+      api: async (method: string, url: string, body?: unknown) => {
+        calls.push({ method, url, body });
+        if (opts.apiFn) return opts.apiFn(method, url, body);
+        return { id: task.id, status: 'done', title: task.title };
+      },
+      setTimeout: (cb: () => void, ms: number) => { timers.push({ cb, ms }); return timers.length; },
+      clearTimeout: () => {},
+      document: { hidden: false },
+      console,
+      Promise,
+      encodeURIComponent,
+    };
+    vm.createContext(sandbox);
+    const code = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function renderChatOrgTaskStrip() {', 'async function openChatTaskGroupDialog()');
+    vm.runInContext(`${code}
+      this.renderChatOrgTaskStrip = renderChatOrgTaskStrip;
+      this.refreshChatOrgTaskStrip = refreshChatOrgTaskStrip;
+      this.handleChatOrgTaskInlineReviewAction = handleChatOrgTaskInlineReviewAction;
+    `, sandbox);
+    return { sandbox, stripEl, panelEl, panelStats: () => ({ writes: panelWrites }), toasts, timers, calls };
+  }
+
+  it('opens inline review panel and keeps panel DOM untouched across polls until status changes', async () => {
+    let serverStatus = 'review';
+    const { sandbox, stripEl, panelEl, panelStats } = makeInlineRuntime({
+      apiFn: async (_method, url) => {
+        expect(url).toBe('/api/v1/org/tasks/task-rv');
+        return { ...reviewTask, status: serverStatus };
+      },
+    });
+
+    await sandbox.handleChatOrgTaskInlineReviewAction('toggle', 'task-rv');
+    expect(sandbox.state.chatOrgTaskStripReviewId).toBe('task-rv');
+    expect(panelEl.hidden).toBe(false);
+    expect(panelEl.innerHTML).toContain('data-org-task-inline-review="task-rv"');
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripHideDiff');
+    expect(panelStats().writes).toBe(1);
+
+    // Repeated polls while still in review never reassign innerHTML (typed feedback & scroll preserved)
+    await sandbox.refreshChatOrgTaskStrip(true);
+    await sandbox.refreshChatOrgTaskStrip(true);
+    expect(panelStats().writes).toBe(1);
+
+    // Toggle off collapses and clears panel
+    await sandbox.handleChatOrgTaskInlineReviewAction('toggle', 'task-rv');
+    expect(panelEl.hidden).toBe(true);
+    expect(panelEl.innerHTML).toBe('');
+    expect(sandbox.state.chatOrgTaskStripReviewId).toBe('');
+
+    // Reopen, then status leaves review -> auto close without dialog
+    await sandbox.handleChatOrgTaskInlineReviewAction('toggle', 'task-rv');
+    expect(panelEl.hidden).toBe(false);
+    serverStatus = 'running';
+    await sandbox.refreshChatOrgTaskStrip(true);
+    expect(panelEl.hidden).toBe(true);
+    expect(sandbox.state.chatOrgTaskStripReviewId).toBe('');
+  });
+
+  it('handles inline accept, reject-submit patch/validation and reject-original via existing endpoints', async () => {
+    const btnA = { disabled: false };
+    const btnB = { disabled: false };
+    const errBox = { textContent: '' };
+    const moreBox = { open: false };
+    const rejectBox = { hidden: true, querySelector: (sel: string) => (sel.includes('feedback') ? feedbackEl : null) };
+    let focused = false;
+    const feedbackEl = { value: '请改为 gamma', focus: () => { focused = true; } };
+    const toggleBtn = { attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
+    const fields: Record<string, { value: string }> = {
+      feedback: feedbackEl,
+      title: { value: '新标题' },
+      goal: { value: '把 channel 改为 gamma' },
+      constraints: { value: '只改配置' },
+      acceptance: { value: '输出 gamma' },
+      deadlineMinutes: { value: '30' },
+    };
+    const panelMock = {
+      querySelector: (sel: string) => {
+        if (sel === '[data-strip-reject-error]') return errBox;
+        if (sel === '[data-strip-reject-more]') return moreBox;
+        if (sel === '[data-strip-reject-box]') return rejectBox;
+        if (sel === '[data-org-task-strip-reject-toggle]') return toggleBtn;
+        const m = sel.match(/^\[data-strip-reject-field="([^"]+)"\]$/);
+        return m ? fields[m[1]!] || null : null;
+      },
+      querySelectorAll: (sel: string) => (sel === '[data-inline-action-btn]' ? [btnA, btnB] : []),
+    };
+
+    // 1. reject-toggle opens box and focuses feedback
+    const { sandbox: sbToggle } = makeInlineRuntime();
+    await sbToggle.handleChatOrgTaskInlineReviewAction('reject-toggle', 'task-rv', panelMock);
+    expect(rejectBox.hidden).toBe(false);
+    expect(focused).toBe(true);
+    expect(toggleBtn.attrs['aria-expanded']).toBe('true');
+
+    // 2. reject-submit validation blocks missing goal and opens advanced fields
+    fields.goal!.value = '';
+    const { sandbox: sbVal, calls: valCalls } = makeInlineRuntime();
+    const okVal = await sbVal.handleChatOrgTaskInlineReviewAction('reject-submit', 'task-rv', panelMock);
+    expect(okVal).toBe(false);
+    expect(valCalls).toHaveLength(0);
+    expect(errBox.textContent).toContain('chat.orgTask.retryNeedFields');
+    expect(moreBox.open).toBe(true);
+
+    // 3. reject-submit posts retry+patch with feedback & deadline and updates cache/timer
+    fields.goal!.value = '把 channel 改为 gamma';
+    const { sandbox: sbRej, calls: rejCalls, toasts: rejToasts, timers: rejTimers, stripEl: rejStrip } = makeInlineRuntime({
+      apiFn: async () => ({ id: 'task-rv', status: 'running', title: '新标题' }),
+    });
+    sbRej.state.chatOrgTaskStripReviewId = 'task-rv';
+    const okRej = await sbRej.handleChatOrgTaskInlineReviewAction('reject-submit', 'task-rv', panelMock);
+    expect(okRej).toBe(true);
+    expect(rejCalls).toEqual([{
+      method: 'POST',
+      url: '/api/v1/org/tasks/task-rv/dispatch',
+      body: {
+        retry: true,
+        patch: {
+          title: '新标题', goal: '把 channel 改为 gamma', constraints: '只改配置', acceptance: '输出 gamma',
+          deadlineMs: 1800000, feedback: '请改为 gamma',
+        },
+      },
+    }]);
+    expect(sbRej.state.chatOrgTaskDetails['task-rv'].status).toBe('running');
+    expect(sbRej.state.chatOrgTaskStripReviewId).toBe('');
+    expect(sbRej.state.chatOrgTaskStripSeen['g-rv:task-rv']).toBe('running');
+    expect(rejToasts[rejToasts.length - 1]).toEqual({ msg: 'chat.orgTask.rejectedRerunning:{}', kind: 'ok' });
+    expect(rejTimers[rejTimers.length - 1]!.ms).toBe(3000);
+    expect(rejStrip.innerHTML).toContain('label-running');
+
+    // 4. reject-original posts { retry: true }
+    const { sandbox: sbOrig, calls: origCalls } = makeInlineRuntime({
+      apiFn: async () => ({ id: 'task-rv', status: 'running', title: '修改配置' }),
+    });
+    const okOrig = await sbOrig.handleChatOrgTaskInlineReviewAction('reject-original', 'task-rv', panelMock);
+    expect(okOrig).toBe(true);
+    expect(origCalls).toEqual([{ method: 'POST', url: '/api/v1/org/tasks/task-rv/dispatch', body: { retry: true } }]);
+
+    // 5. accept posts review/accept, updates done state, stops polling when all terminal
+    const { sandbox: sbAcc, calls: accCalls, toasts: accToasts } = makeInlineRuntime({
+      apiFn: async () => ({ id: 'task-rv', status: 'done', title: '修改配置' }),
+    });
+    sbAcc.state.chatOrgTaskStripReviewId = 'task-rv';
+    const okAcc = await sbAcc.handleChatOrgTaskInlineReviewAction('accept', 'task-rv', panelMock);
+    expect(okAcc).toBe(true);
+    expect(accCalls).toEqual([{ method: 'POST', url: '/api/v1/org/tasks/task-rv/review/accept', body: {} }]);
+    expect(sbAcc.state.chatOrgTaskDetails['task-rv'].status).toBe('done');
+    expect(sbAcc.state.chatOrgTaskStripTimer).toBeNull();
+    expect(accToasts[accToasts.length - 1]!.kind).toBe('ok');
+
+    // 6. accept failure re-enables buttons and keeps task in review
+    const { sandbox: sbFail, panelEl: failPanel } = makeInlineRuntime({
+      apiFn: async () => { throw new Error('merge conflict'); },
+    });
+    await sbFail.handleChatOrgTaskInlineReviewAction('toggle', 'task-rv');
+    expect(failPanel.hidden).toBe(false);
+    const okFail = await sbFail.handleChatOrgTaskInlineReviewAction('accept', 'task-rv', panelMock);
+    expect(okFail).toBe(false);
+    expect(btnA.disabled).toBe(false);
+    expect(btnB.disabled).toBe(false);
+    expect(sbFail.state.chatOrgTaskDetails['task-rv'].status).toBe('review');
+    expect(failPanel.hidden).toBe(false);
+  });
+});
+
 });

@@ -379,6 +379,15 @@
       "chat.orgTask.stripToastReview": "任务待人审：{title}",
       "chat.orgTask.stripToastFailed": "任务失败：{title}",
       "chat.orgTask.stripToastDone": "任务已完成：{title}",
+      "chat.orgTask.stripViewDiff": "查看 diff",
+      "chat.orgTask.stripHideDiff": "收起 diff",
+      "chat.orgTask.stripOpenDetail": "完整详情",
+      "chat.orgTask.stripInlineReviewAria": "任务内联验收",
+      "chat.orgTask.stripInlineClose": "收起内联验收",
+      "chat.orgTask.stripInlineFiles": "变更文件 {n} 个",
+      "chat.orgTask.stripInlineCommits": "提交 {n} 个",
+      "chat.orgTask.stripInlineNoDiff": "未返回文本 diff（可能只有未跟踪文件或无代码改动），可展开执行结果或打开完整详情查看。",
+      "chat.orgTask.stripRejectEditSummary": "修改标题 / 目标 / 约束 / 验收 / 截止时间（可选）",
       "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "成员",
@@ -1811,6 +1820,15 @@
       "chat.orgTask.stripToastReview": "Task ready for review: {title}",
       "chat.orgTask.stripToastFailed": "Task failed: {title}",
       "chat.orgTask.stripToastDone": "Task completed: {title}",
+      "chat.orgTask.stripViewDiff": "View diff",
+      "chat.orgTask.stripHideDiff": "Hide diff",
+      "chat.orgTask.stripOpenDetail": "Full details",
+      "chat.orgTask.stripInlineReviewAria": "Inline task review",
+      "chat.orgTask.stripInlineClose": "Close inline review",
+      "chat.orgTask.stripInlineFiles": "{n} files changed",
+      "chat.orgTask.stripInlineCommits": "{n} commits",
+      "chat.orgTask.stripInlineNoDiff": "No text diff returned (untracked files only or no code changes); expand run output or open full details.",
+      "chat.orgTask.stripRejectEditSummary": "Edit title / goal / constraints / acceptance / deadline (optional)",
       "chat.groupParticipantsSummary": "{n} participants · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "Member",
@@ -3143,6 +3161,7 @@ const state = {
     chatOrgTaskStripTimer: null,
     chatOrgTaskStripSeen: {},
     chatOrgTaskStripExpandDone: false,
+    chatOrgTaskStripReviewId: '',
     chatOrgTaskStripRefreshing: false,
     // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
     chatSkillEmptyKey: '',
@@ -9402,6 +9421,7 @@ async function selectChatConversation(conversationId) {
     if (state.chatGroupPollTimer) { clearTimeout(state.chatGroupPollTimer); state.chatGroupPollTimer = null; }
     stopChatOrgTaskStripPoll();
     state.chatOrgTaskStripExpandDone = false;
+    state.chatOrgTaskStripReviewId = '';
     state.chatReplyTo = null;
     state.chatMentionOpen = false;
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
@@ -11013,9 +11033,9 @@ async function retryChatTurn(turnId) {
 
   /**
    * Render inner HTML of the persistent org-task status strip (sandbox-safe, escapes all text).
-   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone]
+   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone] @param {string} [reviewOpenId]
    */
-  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone) {
+  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone, reviewOpenId) {
     if (!conversation || conversation.kind !== 'task_group') return '';
     const items = chatOrgTaskStripItems(conversation, tasksById || {});
     if (!items.length) return '';
@@ -11036,12 +11056,16 @@ async function retryChatTurn(turnId) {
       const rawTitle = task && task.title ? String(task.title)
         : (task && task.payload && typeof task.payload.goal === 'string' && task.payload.goal.trim() ? task.payload.goal.trim() : id);
       const title = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
-      html += `<div class="chat-org-task-strip-pill" data-org-task-strip-pill="${esc(id)}" data-status="${esc(status || 'loading')}">`
+      html += `<div class="chat-org-task-strip-pill" data-org-task-strip-pill="${esc(id)}" data-status="${esc(status || 'loading')}"${reviewOpenId === id ? ' data-inline-open="true"' : ''}>`
         + badge
         + `<button type="button" class="chat-org-task-strip-title" data-org-task-strip-open="${esc(id)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(title)}</button>`;
       if (status === 'pending') {
         html += `<button type="button" class="btn small" data-org-task-strip-dispatch="${esc(id)}">${esc(t('chat.orgTask.dispatch'))}</button>`;
-      } else if (status === 'review' || status === 'awaiting_decision') {
+      } else if (status === 'review') {
+        const inlineOpen = reviewOpenId === id;
+        html += `<button type="button" class="btn small primary" data-org-task-strip-review-diff="${esc(id)}" aria-expanded="${inlineOpen ? 'true' : 'false'}">${esc(t(inlineOpen ? 'chat.orgTask.stripHideDiff' : 'chat.orgTask.stripViewDiff'))}</button>`
+          + `<button type="button" class="btn small" data-org-task-strip-open="${esc(id)}">${esc(t('chat.orgTask.stripGoReview'))}</button>`;
+      } else if (status === 'awaiting_decision') {
         html += `<button type="button" class="btn small primary" data-org-task-strip-open="${esc(id)}">${esc(t('chat.orgTask.stripGoReview'))}</button>`;
       }
       html += '</div>';
@@ -11050,6 +11074,101 @@ async function retryChatTurn(turnId) {
       const toggleLabel = expandDone ? t('chat.orgTask.stripHideDone') : t('chat.orgTask.stripShowDone', { n: doneItems.length });
       html += `<button type="button" class="chat-org-task-strip-toggle" data-org-task-strip-toggle="1">${esc(toggleLabel)}</button>`;
     }
+    return html;
+  }
+
+  /**
+   * Render inline review panel HTML for a review org task without opening the group dialog (sandbox-safe, escapes all text).
+   * @param {any} task @param {string} [id]
+   */
+  function renderChatOrgTaskInlineReviewHtml(task, id) {
+    if (!task || typeof task !== 'object') return '';
+    const taskId = String(task.id || id || '');
+    if (!taskId) return '';
+    const status = task.status ? String(task.status) : 'review';
+    const rawTitle = task.title ? String(task.title) : taskId;
+    const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : null;
+    const hasChatGoal = !!(payloadObj && typeof payloadObj.goal === 'string');
+    const resultObj = task.result && typeof task.result === 'object' && !Array.isArray(task.result) ? task.result : null;
+    const wsChanges = resultObj && resultObj.workspaceChanges && typeof resultObj.workspaceChanges === 'object' ? resultObj.workspaceChanges : null;
+    const files = wsChanges && Array.isArray(wsChanges.files) ? wsChanges.files.map(/** @param {any} f */ (f) => String(f)) : [];
+    const aheadCount = wsChanges ? Number(wsChanges.aheadCount) || 0 : 0;
+
+    let html = `<div class="chat-org-task-inline-card" data-org-task-inline-review="${esc(taskId)}">`;
+    html += `<div class="chat-org-task-inline-head">`
+      + `<span class="st ${esc(chatOrgTaskStatusClass(status))}">${esc(chatOrgTaskStatusLabel(status))}</span>`
+      + `<strong class="chat-org-task-inline-title" title="${esc(rawTitle)}">${esc(rawTitle)}</strong>`
+      + `<button type="button" class="chat-org-task-inline-close" data-org-task-strip-review-close="${esc(taskId)}" aria-label="${esc(t('chat.orgTask.stripInlineClose'))}" title="${esc(t('chat.orgTask.stripInlineClose'))}">×</button>`
+      + '</div>';
+
+    if (wsChanges) {
+      const baseRepoText = task.workspaceBaseRepo ? String(task.workspaceBaseRepo) : (wsChanges.baseRepo ? String(wsChanges.baseRepo) : '');
+      html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.stripInlineFiles', { n: files.length }))} · ${esc(t('chat.orgTask.stripInlineCommits', { n: aheadCount }))}`
+        + (baseRepoText ? ` · <code class="chat-org-task-code">${esc(baseRepoText)}</code>` : '') + '</div>';
+      if (wsChanges.error) html += `<div class="chat-org-task-error">${esc(String(wsChanges.error))}</div>`;
+      if (wsChanges.uncommitted) html += `<div class="chat-org-task-error">${esc(t('chat.orgTask.workspaceUncommitted'))}</div>`;
+      if (wsChanges.untracked) html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.workspaceUntracked'))}</div>`;
+    }
+
+    if (status === 'review') {
+      html += `<div class="chat-org-task-inline-actions">`
+        + `<button type="button" class="btn small primary" data-inline-action-btn="1" data-org-task-strip-accept="${esc(taskId)}">${esc(t('chat.orgTask.reviewAccept'))}</button>`
+        + `<button type="button" class="btn small" data-inline-action-btn="1" data-org-task-strip-reject-toggle="${esc(taskId)}" aria-expanded="false" aria-controls="chatOrgTaskInlineRejectBox">${esc(t('chat.orgTask.reviewReject'))}</button>`
+        + `<button type="button" class="btn small" data-org-task-strip-open="${esc(taskId)}">${esc(t('chat.orgTask.stripOpenDetail'))}</button>`
+        + '</div>';
+
+      html += `<div class="chat-org-task-inline-reject" id="chatOrgTaskInlineRejectBox" data-strip-reject-box hidden>`
+        + `<div class="chat-org-task-meta">${esc(t('chat.orgTask.rejectEditHint'))}</div>`
+        + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.orgTask.retryFeedback'))}</b><textarea data-strip-reject-field="feedback" rows="2" maxlength="2000"></textarea></label>`;
+      const deadlineMs = payloadObj && typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
+      html += `<details class="chat-org-task-inline-spec" data-strip-reject-more>`
+        + `<summary>${esc(t('chat.orgTask.stripRejectEditSummary'))}</summary>`
+        + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-strip-reject-field="title" maxlength="200" value="${esc(task.title ? String(task.title) : taskId)}"></label>`;
+      if (hasChatGoal && payloadObj) {
+        html += `<label class="chat-org-task-inline-field"><b>${esc(t('chat.upgrade.goal'))}</b><textarea data-strip-reject-field="goal" rows="2">${esc(payloadObj.goal)}</textarea></label>`
+          + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.upgrade.constraints'))}</b><textarea data-strip-reject-field="constraints" rows="2">${esc(typeof payloadObj.constraints === 'string' ? payloadObj.constraints : '')}</textarea></label>`
+          + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><textarea data-strip-reject-field="acceptance" rows="2">${esc(typeof payloadObj.acceptance === 'string' ? payloadObj.acceptance : '')}</textarea></label>`;
+      }
+      html += `<label class="chat-org-task-inline-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-strip-reject-field="deadlineMinutes">${renderDeadlineMinutesOptions(deadlineMs)}</select></label>`
+        + '</details>'
+        + `<div class="chat-org-task-error" role="alert" data-strip-reject-error></div>`
+        + `<div class="chat-org-task-inline-actions">`
+        + `<button type="button" class="btn small primary" data-inline-action-btn="1" data-org-task-strip-reject-submit="${esc(taskId)}">${esc(t('chat.orgTask.rejectSubmit'))}</button>`
+        + `<button type="button" class="btn small" data-inline-action-btn="1" data-org-task-strip-reject-original="${esc(taskId)}">${esc(t('chat.orgTask.rejectOriginal'))}</button>`
+        + '</div></div>';
+    } else {
+      html += `<div class="chat-org-task-inline-actions"><button type="button" class="btn small" data-org-task-strip-open="${esc(taskId)}">${esc(t('chat.orgTask.stripOpenDetail'))}</button></div>`;
+    }
+
+    if (payloadObj && (hasChatGoal || (typeof payloadObj.acceptance === 'string' && payloadObj.acceptance.trim()))) {
+      html += `<details class="chat-org-task-inline-spec"><summary>${esc(t('chat.orgTask.specSummary'))}</summary><div class="chat-org-task-spec-body">`
+        + (hasChatGoal && payloadObj.goal.trim() ? `<div class="chat-org-task-spec-row"><b>${esc(t('chat.upgrade.goal'))}</b><span>${esc(payloadObj.goal)}</span></div>` : '')
+        + (typeof payloadObj.constraints === 'string' && payloadObj.constraints.trim() ? `<div class="chat-org-task-spec-row"><b>${esc(t('chat.upgrade.constraints'))}</b><span>${esc(payloadObj.constraints)}</span></div>` : '')
+        + (typeof payloadObj.acceptance === 'string' && payloadObj.acceptance.trim() ? `<div class="chat-org-task-spec-row"><b>${esc(t('chat.upgrade.acceptance'))}</b><span>${esc(payloadObj.acceptance)}</span></div>` : '')
+        + '</div></details>';
+    }
+
+    if (files.length) {
+      html += `<div class="chat-org-task-inline-files">`
+        + files.slice(0, 12).map(/** @param {string} f */ (f) => `<code class="chat-org-task-inline-file" title="${esc(f)}">${esc(f)}</code>`).join('')
+        + (files.length > 12 ? `<span class="chat-org-task-meta">+${esc(String(files.length - 12))}</span>` : '')
+        + '</div>';
+    }
+
+    if (wsChanges && wsChanges.diffPatch && String(wsChanges.diffPatch).trim()) {
+      html += `<div class="chat-org-task-inline-diff" data-org-task-strip-inline-diff="${esc(taskId)}">${renderWorkspaceDiffPatch(String(wsChanges.diffPatch))}</div>`;
+    } else {
+      html += `<div class="chat-org-task-hint" data-org-task-strip-inline-nodiff="${esc(taskId)}">${esc(t('chat.orgTask.stripInlineNoDiff'))}</div>`;
+      let resultText = '';
+      if (task.result !== undefined && task.result !== null) {
+        try { resultText = typeof task.result === 'string' ? task.result : JSON.stringify(task.result, null, 2); }
+        catch { resultText = String(task.result); }
+      }
+      if (resultText.trim()) {
+        html += `<details class="chat-org-task-inline-spec"><summary>${esc(t('chat.orgTask.result'))}</summary><pre class="chat-org-task-result">${esc(resultText)}</pre></details>`;
+      }
+    }
+    html += '</div>';
     return html;
   }
 
@@ -11804,26 +11923,196 @@ async function retryChatTurn(turnId) {
 
   function renderChatOrgTaskStrip() {
     const el = $('chatOrgTaskStrip');
-    if (!el) return;
-    if (!chatIsTaskGroup(state.chatConversation)) {
-      if (el.innerHTML) el.innerHTML = '';
-      el.hidden = true;
+    if (el) {
+      if (!chatIsTaskGroup(state.chatConversation)) {
+        if (el.innerHTML) el.innerHTML = '';
+        el.hidden = true;
+      } else {
+        const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone, state.chatOrgTaskStripReviewId || '');
+        if (!html) {
+          if (el.innerHTML) el.innerHTML = '';
+          el.hidden = true;
+        } else {
+          el.hidden = false;
+          if (el.innerHTML !== html) el.innerHTML = html;
+          const agentStatusEl = $('chatGroupAgentStatus');
+          if (agentStatusEl && state.chatConversation && chatIsTaskGroup(state.chatConversation)) {
+            const statusText = chatTaskGroupAgentStatusText(state.chatConversation.id);
+            agentStatusEl.textContent = statusText;
+            agentStatusEl.hidden = !statusText;
+          }
+        }
+      }
+    }
+    renderChatOrgTaskInlineReview();
+  }
+
+  function renderChatOrgTaskInlineReview() {
+    const panel = $('chatOrgTaskInlineReview');
+    if (!panel) return;
+    const id = state.chatOrgTaskStripReviewId ? String(state.chatOrgTaskStripReviewId) : '';
+    const task = id && state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+    const status = task && task.status ? String(task.status) : '';
+    if (!id || !task || status !== 'review' || !chatIsTaskGroup(state.chatConversation)) {
+      if (state.chatOrgTaskStripReviewId) state.chatOrgTaskStripReviewId = '';
+      if (!panel.hidden || panel.innerHTML) {
+        panel.innerHTML = '';
+        panel.hidden = true;
+      }
+      if (panel.dataset) panel.dataset.renderKey = '';
       return;
     }
-    const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone);
-    if (!html) {
-      if (el.innerHTML) el.innerHTML = '';
-      el.hidden = true;
-      return;
+    const renderKey = id + ':' + status;
+    if (!panel.dataset) panel.dataset = {};
+    if (panel.dataset.renderKey === renderKey && panel.innerHTML && !panel.hidden) return;
+    panel.dataset.renderKey = renderKey;
+    panel.innerHTML = renderChatOrgTaskInlineReviewHtml(task, id);
+    panel.hidden = false;
+  }
+
+  /**
+   * Apply returned task snapshot after strip inline review action and resume strip polling.
+   * @param {any} task @param {string} taskId @param {string} fallbackStatus
+   */
+  function applyChatOrgTaskInlineResult(task, taskId, fallbackStatus) {
+    const nextTask = task && task.id ? task : Object.assign({}, (state.chatOrgTaskDetails && state.chatOrgTaskDetails[taskId]) || {}, { id: taskId, status: fallbackStatus });
+    if (!state.chatOrgTaskDetails) state.chatOrgTaskDetails = {};
+    state.chatOrgTaskDetails[taskId] = nextTask;
+    if (state.chatConversationId) {
+      if (!state.chatOrgTaskStripSeen) state.chatOrgTaskStripSeen = {};
+      state.chatOrgTaskStripSeen[String(state.chatConversationId) + ':' + taskId] = String(nextTask.status || fallbackStatus);
     }
-    el.hidden = false;
-    if (el.innerHTML !== html) el.innerHTML = html;
-    const agentStatusEl = $('chatGroupAgentStatus');
-    if (agentStatusEl && state.chatConversation && chatIsTaskGroup(state.chatConversation)) {
-      const statusText = chatTaskGroupAgentStatusText(state.chatConversation.id);
-      agentStatusEl.textContent = statusText;
-      agentStatusEl.hidden = !statusText;
+    state.chatOrgTaskStripReviewId = '';
+    renderChatOrgTaskStrip();
+    stopChatOrgTaskStripPoll();
+    scheduleChatOrgTaskStripPoll();
+  }
+
+  /** @param {any} panel @param {boolean} disabled */
+  function setChatOrgTaskInlineButtonsDisabled(panel, disabled) {
+    if (!panel || !panel.querySelectorAll) return;
+    const buttons = panel.querySelectorAll('[data-inline-action-btn]');
+    for (const btn of buttons) btn.disabled = disabled;
+  }
+
+  /**
+   * Handle strip inline review actions without opening the group dialog.
+   * @param {string} action @param {string} [taskId] @param {any} [panel]
+   */
+  async function handleChatOrgTaskInlineReviewAction(action, taskId, panel) {
+    const id = taskId ? String(taskId) : '';
+    if (action === 'toggle') {
+      if (!id) return false;
+      state.chatOrgTaskStripReviewId = state.chatOrgTaskStripReviewId === id ? '' : id;
+      renderChatOrgTaskStrip();
+      if (state.chatOrgTaskStripReviewId) {
+        const panelEl = $('chatOrgTaskInlineReview');
+        if (panelEl && typeof panelEl.scrollIntoView === 'function') {
+          try { panelEl.scrollIntoView({ block: 'nearest' }); } catch { /* scrollIntoView options unsupported */ }
+        }
+      }
+      return true;
     }
+    if (action === 'close') {
+      state.chatOrgTaskStripReviewId = '';
+      renderChatOrgTaskStrip();
+      return true;
+    }
+    if (!id || !panel) return false;
+    const errBox = panel.querySelector('[data-strip-reject-error]');
+    const setErr = /** @param {string} msg */ (msg) => { if (errBox) errBox.textContent = msg || ''; };
+
+    if (action === 'reject-toggle') {
+      const box = panel.querySelector('[data-strip-reject-box]');
+      if (!box) return false;
+      box.hidden = !box.hidden;
+      const toggleBtn = panel.querySelector('[data-org-task-strip-reject-toggle]');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+      if (!box.hidden) {
+        const feedbackInput = box.querySelector('[data-strip-reject-field="feedback"]');
+        if (feedbackInput && typeof feedbackInput.focus === 'function') feedbackInput.focus();
+      }
+      return true;
+    }
+
+    if (action === 'accept') {
+      if (!(await confirmDialog({ body: t('chat.orgTask.reviewAcceptConfirm'), danger: false }))) return false;
+      setChatOrgTaskInlineButtonsDisabled(panel, true);
+      try {
+        const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/review/accept', {});
+        const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+        applyChatOrgTaskInlineResult(task, id, 'done');
+        toast(t('chat.orgTask.reviewAccepted'), 'ok');
+        return true;
+      } catch (/** @type {any} */ e) {
+        const message = chatOrgTaskErrorText(e, 'chat.orgTask.reviewFailed');
+        toast(message, 'bad');
+        setChatOrgTaskInlineButtonsDisabled(panel, false);
+        return false;
+      }
+    }
+
+    if (action === 'reject-original') {
+      if (!(await confirmDialog({ body: t('chat.orgTask.reviewRejectConfirm'), danger: true }))) return false;
+      setChatOrgTaskInlineButtonsDisabled(panel, true);
+      setErr('');
+      try {
+        const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/dispatch', { retry: true });
+        const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+        applyChatOrgTaskInlineResult(task, id, 'running');
+        toast(t('chat.orgTask.rejectedRerunning'), 'ok');
+        return true;
+      } catch (/** @type {any} */ e) {
+        const message = chatOrgTaskErrorText(e);
+        setErr(message);
+        toast(message, 'bad');
+        setChatOrgTaskInlineButtonsDisabled(panel, false);
+        return false;
+      }
+    }
+
+    if (action === 'reject-submit') {
+      const fieldVal = (/** @type {string} */ name) => {
+        const el = panel.querySelector('[data-strip-reject-field="' + name + '"]');
+        return el && 'value' in el ? String(el.value || '').trim() : '';
+      };
+      const cached = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+      const payloadObj = cached && cached.payload && typeof cached.payload === 'object' && !Array.isArray(cached.payload) ? cached.payload : {};
+      const hasChatGoal = typeof payloadObj.goal === 'string';
+      const titleVal = fieldVal('title');
+      const goalVal = fieldVal('goal');
+      const constraintsVal = fieldVal('constraints');
+      const acceptanceVal = fieldVal('acceptance');
+      if (!titleVal || (hasChatGoal && (!goalVal || !constraintsVal || !acceptanceVal))) {
+        setErr(t('chat.orgTask.retryNeedFields'));
+        const moreBox = panel.querySelector('[data-strip-reject-more]');
+        if (moreBox) moreBox.open = true;
+        return false;
+      }
+      /** @type {Record<string, any>} */
+      const patch = { title: titleVal };
+      if (hasChatGoal) { patch.goal = goalVal; patch.constraints = constraintsVal; patch.acceptance = acceptanceVal; }
+      const dl = fieldVal('deadlineMinutes');
+      patch.deadlineMs = dl ? Number(dl) * 60000 : null;
+      const feedbackVal = fieldVal('feedback');
+      if (feedbackVal) patch.feedback = feedbackVal.slice(0, 2000);
+      setChatOrgTaskInlineButtonsDisabled(panel, true);
+      setErr('');
+      try {
+        const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/dispatch', { retry: true, patch });
+        const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+        applyChatOrgTaskInlineResult(task, id, 'running');
+        toast(t('chat.orgTask.rejectedRerunning'), 'ok');
+        return true;
+      } catch (/** @type {any} */ e) {
+        const message = chatOrgTaskErrorText(e);
+        setErr(message);
+        toast(message, 'bad');
+        setChatOrgTaskInlineButtonsDisabled(panel, false);
+        return false;
+      }
+    }
+    return false;
   }
 
   function stopChatOrgTaskStripPoll() {
@@ -12157,9 +12446,50 @@ async function retryChatTurn(turnId) {
       }
       return;
     }
+    const stripReviewDiff = target.closest('[data-org-task-strip-review-diff]');
+    if (stripReviewDiff) {
+      const taskId = stripReviewDiff.getAttribute('data-org-task-strip-review-diff') || '';
+      if (taskId) await handleChatOrgTaskInlineReviewAction('toggle', taskId);
+      return;
+    }
     const stripOpen = target.closest('[data-org-task-strip-open]');
     if (stripOpen) {
       const taskId = stripOpen.getAttribute('data-org-task-strip-open') || '';
+      if (taskId) await openChatGroupDialog({ taskId });
+    }
+  });
+  if ($('chatOrgTaskInlineReview')) $('chatOrgTaskInlineReview').addEventListener('click', async function (/** @type {any} */ ev) {
+    const target = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!target) return;
+    const panel = $('chatOrgTaskInlineReview');
+    const closeBtn = target.closest('[data-org-task-strip-review-close]');
+    if (closeBtn) {
+      await handleChatOrgTaskInlineReviewAction('close', closeBtn.getAttribute('data-org-task-strip-review-close') || '', panel);
+      return;
+    }
+    const rejectToggleBtn = target.closest('[data-org-task-strip-reject-toggle]');
+    if (rejectToggleBtn) {
+      await handleChatOrgTaskInlineReviewAction('reject-toggle', rejectToggleBtn.getAttribute('data-org-task-strip-reject-toggle') || '', panel);
+      return;
+    }
+    const acceptBtn = target.closest('[data-org-task-strip-accept]');
+    if (acceptBtn) {
+      await handleChatOrgTaskInlineReviewAction('accept', acceptBtn.getAttribute('data-org-task-strip-accept') || '', panel);
+      return;
+    }
+    const rejectSubmitBtn = target.closest('[data-org-task-strip-reject-submit]');
+    if (rejectSubmitBtn) {
+      await handleChatOrgTaskInlineReviewAction('reject-submit', rejectSubmitBtn.getAttribute('data-org-task-strip-reject-submit') || '', panel);
+      return;
+    }
+    const rejectOriginalBtn = target.closest('[data-org-task-strip-reject-original]');
+    if (rejectOriginalBtn) {
+      await handleChatOrgTaskInlineReviewAction('reject-original', rejectOriginalBtn.getAttribute('data-org-task-strip-reject-original') || '', panel);
+      return;
+    }
+    const openDetailBtn = target.closest('[data-org-task-strip-open]');
+    if (openDetailBtn) {
+      const taskId = openDetailBtn.getAttribute('data-org-task-strip-open') || '';
       if (taskId) await openChatGroupDialog({ taskId });
     }
   });
