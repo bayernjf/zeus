@@ -42,6 +42,8 @@ interface Stack {
   orgId: string;
   employeeId: string;
   worker: TaskWorker;
+  org: OrgService;
+  store: MemoryOrgStore;
 }
 
 async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2', opts: { workspaces?: GitWorktreeManager } = {}): Promise<Stack> {
@@ -97,7 +99,7 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2', 
     }),
   }).then((r) => r.json());
   expect(scope).toBeTruthy();
-  return { app, port, orgId: org0.id as string, employeeId: employee.id as string, worker };
+  return { app, port, orgId: org0.id as string, employeeId: employee.id as string, worker, org, store: orgStore };
 }
 
 async function api(port: number, path: string, init: { method?: string; body?: unknown } = {}) {
@@ -282,6 +284,60 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
       expect(lastRun.goal).toBe('只读 README');
       expect(lastRun.remainingMs).toBeLessThanOrEqual(25_000);
       expect(lastRun.remainingMs).toBeGreaterThan(0);
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+    }
+  });
+
+  it('gates failed/review retry with preflight, previews retry patches without mutation, and leaves task/worktree intact on blockers', async () => {
+    let fail = true;
+    const executor: OrgTaskExecutor = {
+      run: () => fail ? Promise.reject(new Error('boom')) : Promise.resolve({ outcome: 'complete', result: { ok: true } }),
+    };
+    const stack = await startStack(executor, 'D0');
+    try {
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId, title: 'retry precheck', employeeId: stack.employeeId,
+          payload: { source: 'chat_task_group', goal: '原目标', constraints: '只改文档', acceptance: '完成', runtimeId: 'codex' },
+        },
+      });
+      const id = (created.body as OrgTask).id;
+      expect((await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' })).status).toBe(202);
+      await pollTask(stack.port, id, (t) => t.status === 'failed');
+
+      // Simulate a failed task whose payload lost a required field.
+      const failed = stack.store.getTask(id)!;
+      stack.store.putTask({ ...failed, payload: { ...(failed.payload as Record<string, unknown>), constraints: '' } });
+
+      const preview = await api(stack.port, `/api/v1/org/tasks/${id}/preflight`, { method: 'POST', body: { retry: true } });
+      expect(preview.status).toBe(200);
+      expect((preview.body as { ready: boolean }).ready).toBe(false);
+      expect((preview.body as { blockers: Array<{ code: string }> }).blockers.some((b) => b.code === 'PAYLOAD_FIELDS_MISSING')).toBe(true);
+      const patchedPreview = await api(stack.port, `/api/v1/org/tasks/${id}/preflight`, {
+        method: 'POST', body: { retry: true, patch: { constraints: '只改文档', goal: '新目标' } },
+      });
+      expect(patchedPreview.status).toBe(200);
+      expect((patchedPreview.body as { ready: boolean }).ready).toBe(true);
+      expect(((stack.store.getTask(id)!.payload as Record<string, unknown>).constraints)).toBe('');
+      expect(stack.store.getTask(id)!.status).toBe('failed');
+
+      const blocked = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST', body: { retry: true } });
+      expect(blocked.status).toBe(400);
+      expect((blocked.body as { code: string }).code).toBe('PAYLOAD_FIELDS_MISSING');
+      expect((blocked.body as { details?: { preflight?: { ready?: boolean } } }).details?.preflight?.ready).toBe(false);
+      expect(stack.store.getTask(id)!.status).toBe('failed');
+
+      fail = false;
+      const retried = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, {
+        method: 'POST', body: { retry: true, patch: { constraints: '只改文档', goal: '新目标' } },
+      });
+      expect(retried.status).toBe(202);
+      const done = await pollTask(stack.port, id, (t) => t.status === 'done');
+      expect((done.payload as Record<string, unknown>).goal).toBe('新目标');
+      expect((done.payload as Record<string, unknown>).constraints).toBe('只改文档');
     } finally {
       stack.worker.stop();
       await stack.app.close();
