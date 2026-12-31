@@ -570,7 +570,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
 
     // Transition review -> done toasts and stops polling because all linked tasks are terminal
     nextStatus = 'done';
-    const secondTimer = timers.findIndex((tm, idx) => idx > 0);
+    const secondTimer = timers.length - 1;
     expect(secondTimer).toBeGreaterThan(0);
     await timers[secondTimer]!.cb();
     await new Promise(resolve => setImmediate(resolve));
