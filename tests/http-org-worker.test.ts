@@ -238,6 +238,56 @@ describe('async org task dispatch over HTTP (T-M7-01/#11)', () => {
     }
   });
 
+  it('reopens a failed task with operator patch edits, enforces deadline override, and rejects invalid patch bodies', async () => {
+    let fail = true;
+    const seen: { goal?: string | undefined; remainingMs?: number | undefined }[] = [];
+    const executor: OrgTaskExecutor = {
+      run: (ctx) => {
+        seen.push({ goal: (ctx.task.payload as { goal?: string }).goal, remainingMs: ctx.remainingMs });
+        if (fail) return Promise.reject(new Error('boom'));
+        return Promise.resolve({ outcome: 'complete', result: { title: ctx.task.title, goal: (ctx.task.payload as { goal?: string }).goal ?? '' } });
+      },
+    };
+    const stack = await startStack(executor, 'D0');
+    try {
+      const headers = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
+      const created = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST', body: { organizationId: stack.orgId, title: '原宽泛任务', payload: { goal: '随便看' }, employeeId: stack.employeeId },
+      });
+      const id = (created.body as OrgTask).id;
+      await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, { method: 'POST' });
+      await pollTask(stack.port, id, (t) => t.status === 'failed');
+
+      for (const badBody of [{ retry: true, patch: 'bad' }, { retry: true, patch: [] }, { retry: true, patch: { title: '   ' } }, { retry: true, patch: { deadlineMs: 5 } }]) {
+        const res = await fetch(`http://127.0.0.1:${stack.port}/api/v1/org/tasks/${id}/dispatch`, {
+          method: 'POST', headers, body: JSON.stringify(badBody),
+        });
+        expect(res.status).toBe(400);
+      }
+      const stillFailed = await fetch(`http://127.0.0.1:${stack.port}/api/v1/org/tasks/${id}`, { headers: { authorization: `Bearer ${TOKEN}` } }).then(r => r.json()) as OrgTask;
+      expect(stillFailed.status).toBe('failed');
+      expect(stillFailed.title).toBe('原宽泛任务');
+
+      fail = false;
+      const retried = await api(stack.port, `/api/v1/org/tasks/${id}/dispatch`, {
+        method: 'POST', body: { retry: true, patch: { title: '改标题与目标', goal: '只读 README', deadlineMs: 25_000 } },
+      });
+      expect(retried.status).toBe(202);
+      const done = await pollTask(stack.port, id, (t) => t.status === 'done');
+      expect(done.title).toBe('改标题与目标');
+      expect(done.result).toEqual({ title: '改标题与目标', goal: '只读 README' });
+      expect((done.payload as Record<string, unknown>).deadlineMs).toBe(25_000);
+      expect(done.error).toBeUndefined();
+      const lastRun = seen[seen.length - 1]!;
+      expect(lastRun.goal).toBe('只读 README');
+      expect(lastRun.remainingMs).toBeLessThanOrEqual(25_000);
+      expect(lastRun.remainingMs).toBeGreaterThan(0);
+    } finally {
+      stack.worker.stop();
+      await stack.app.close();
+    }
+  });
+
   it('pauses at a D2 checkpoint, then resumes after approval to done', async () => {
     const executor: OrgTaskExecutor = {
       run: async (ctx) => {

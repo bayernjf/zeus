@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { DecisionService } from '../decision-service/service.js';
+import { MAX_ORG_TASK_DEADLINE_MS, MIN_TASK_DEADLINE_MS, validateTaskDeadlineMs } from './execution/backoff.js';
 import {
   ExecutorError,
   InMemoryActionStore,
@@ -1168,5 +1169,127 @@ describe('OrgService rejected-task effect re-run (A-3)', () => {
     const second = await service.dispatch(task.id, executor);
     expect(second.task.status).toBe('review');
     expect(effectRuns).toBe(2);
+  });
+});
+
+describe('OrgService task deadline override and edited retry (CHAT-P2-01)', () => {
+  function setup() {
+    let seq = 0;
+    const store = new MemoryOrgStore();
+    let currentOrgId = '';
+    const emp = (orgId: string): Employee => ({
+      format: 'zeus-employee', version: 1, id: 'emp-ops-1', organizationId: orgId,
+      teamId: 'team-ops', staffId: 'ops001', name: 'Ops', nameNorm: 'ops', type: 'agent', status: 'active',
+      profile: { runtimeId: 'codex' }, createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    });
+    const service = new OrgService({
+      store,
+      roster: { getEmployee: id => id === 'emp-ops-1' ? emp(currentOrgId) : undefined, listEmployees: orgId => [emp(orgId)] },
+      clock: () => '2026-10-22T00:00:00.000Z',
+      newId: prefix => `${prefix}-${++seq}`,
+      retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
+      taskDeadlineMs: 60_000,
+    });
+    const org = service.createOrganization({ name: '自营电商', scaleTier: 'small' });
+    currentOrgId = org.id;
+    return { service, store, orgId: org.id };
+  }
+
+  it('validateTaskDeadlineMs enforces integer bounds between MIN and MAX', () => {
+    expect(validateTaskDeadlineMs(undefined)).toBeNull();
+    expect(validateTaskDeadlineMs(null)).toBeNull();
+    expect(validateTaskDeadlineMs('')).toBeNull();
+    expect(validateTaskDeadlineMs(MIN_TASK_DEADLINE_MS)).toBeNull();
+    expect(validateTaskDeadlineMs(MAX_ORG_TASK_DEADLINE_MS)).toBeNull();
+    for (const bad of [0, -1000, MIN_TASK_DEADLINE_MS - 1, MAX_ORG_TASK_DEADLINE_MS + 1, 1500.5, NaN, Infinity, '30000', true, {}]) {
+      expect(typeof validateTaskDeadlineMs(bad)).toBe('string');
+    }
+  });
+
+  it('createTask stores a task-level deadlineMs and runTask budget uses it over the service default', async () => {
+    const { service, orgId } = setup();
+    const rawPayload = { topic: 'deadline' };
+    const task = service.createTask({
+      organizationId: orgId, title: '短时限任务', payload: rawPayload, employeeId: 'emp-ops-1', deadlineMs: 20_000,
+    });
+    expect((rawPayload as Record<string, unknown>).deadlineMs).toBeUndefined();
+    expect((task.payload as Record<string, unknown>).deadlineMs).toBe(20_000);
+    let seenRemaining = 0;
+    const res = await service.dispatch(task.id, {
+      run: async ctx => { seenRemaining = ctx.remainingMs; return { outcome: 'complete', result: { ok: true } }; },
+    });
+    expect(res.task.status).toBe('done');
+    expect(seenRemaining).toBeGreaterThan(0);
+    expect(seenRemaining).toBeLessThanOrEqual(20_000);
+
+    const viaPayload = service.createTask({
+      organizationId: orgId, title: 'payload 内截止时间', payload: { deadlineMs: 45_000 }, employeeId: 'emp-ops-1',
+    });
+    expect((viaPayload.payload as Record<string, unknown>).deadlineMs).toBe(45_000);
+
+    for (const bad of [100, 0, -5, 1.2, 86_400_001, NaN, 'abc'] as unknown[]) {
+      expect(() => service.createTask({
+        organizationId: orgId, title: 'bad', payload: {}, employeeId: 'emp-ops-1', deadlineMs: bad as number,
+      })).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+    }
+    expect(() => service.createTask({
+      organizationId: orgId, title: 'non-obj', payload: ['x'] as never, employeeId: 'emp-ops-1', deadlineMs: 30_000,
+    })).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+  });
+
+  it('retryTask applies edited title/goal/constraints/acceptance/deadlineMs, supports null reset, and rejects invalid patches atomically', async () => {
+    const { service, store, orgId } = setup();
+    const task = service.createTask({
+      organizationId: orgId, title: '宽泛旧任务',
+      payload: { title: '宽泛旧任务', goal: '随便看看', constraints: '无', acceptance: '再说', deadlineMs: 90_000 },
+      employeeId: 'emp-ops-1',
+    });
+    await service.dispatch(task.id, { run: async () => { throw ExecutorError.business('boom'); } });
+    const failed = service.getTask(task.id);
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toBeTruthy();
+
+    const retried = service.retryTask(task.id, {
+      title: '收窄后的任务', goal: '只改 README 一行', constraints: '不动其他文件', acceptance: 'git diff --check 通过', deadlineMs: 15_000,
+    });
+    expect(retried.status).toBe('pending');
+    expect(retried.title).toBe('收窄后的任务');
+    expect(retried.error).toBeUndefined();
+    expect(retried.result).toBeUndefined();
+    const payload = retried.payload as Record<string, unknown>;
+    expect(payload.title).toBe('收窄后的任务');
+    expect(payload.goal).toBe('只改 README 一行');
+    expect(payload.constraints).toBe('不动其他文件');
+    expect(payload.acceptance).toBe('git diff --check 通过');
+    expect(payload.deadlineMs).toBe(15_000);
+    expect(store.getTask(task.id)?.title).toBe('收窄后的任务');
+
+    const pendingConflict = (() => { try { service.retryTask(task.id, { title: 'x' }); return null; } catch (e) { return e; } })();
+    expect(pendingConflict).toMatchObject({ code: ORG_ERROR_CODES.TASK_CONFLICT });
+
+    await service.dispatch(task.id, { run: async () => { throw ExecutorError.business('boom again'); } });
+    expect(service.getTask(task.id).status).toBe('failed');
+
+    const plainRetry = service.retryTask(task.id);
+    expect(plainRetry.status).toBe('pending');
+    expect((plainRetry.payload as Record<string, unknown>).deadlineMs).toBe(15_000);
+
+    await service.dispatch(task.id, { run: async () => { throw ExecutorError.business('third'); } });
+    expect(service.getTask(task.id).status).toBe('failed');
+    const reset = service.retryTask(task.id, { deadlineMs: null });
+    expect(reset.status).toBe('pending');
+    expect('deadlineMs' in (reset.payload as Record<string, unknown>)).toBe(false);
+    expect((reset.payload as Record<string, unknown>).goal).toBe('只改 README 一行');
+
+    await service.dispatch(task.id, { run: async () => { throw ExecutorError.business('fourth'); } });
+    expect(service.getTask(task.id).status).toBe('failed');
+    for (const badPatch of [
+      { title: '  ' }, { goal: '' }, { goal: 'x'.repeat(2001) }, { deadlineMs: 10 }, { deadlineMs: 'soon' as never },
+      [] as never, 'bad' as never, { constraints: '' },
+    ]) {
+      expect(() => service.retryTask(task.id, badPatch as never)).toThrow(thrownMatching({ code: ORG_ERROR_CODES.VALIDATION_FAILED }));
+      expect(service.getTask(task.id).status).toBe('failed');
+    }
+    expect(validateTaskDeadlineMs(service.getTask(task.id).payload && (service.getTask(task.id).payload as Record<string, unknown>).deadlineMs)).toBeNull();
   });
 });

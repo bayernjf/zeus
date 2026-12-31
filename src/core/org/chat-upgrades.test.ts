@@ -510,3 +510,48 @@ describe('CHAT-UP-04 execution confirmation helpers', () => {
     }
   });
 });
+
+describe('CHAT-P2-01 execution deadlineMs form helpers', () => {
+  it('parses, compares and serializes optional deadlineMs with bounds validation', () => {
+    const base = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    expect(parseChatExecutionConfirmation({ ...base, deadlineMs: 300_000 })).toEqual({
+      ok: true, value: { ...base, deadlineMs: 300_000 },
+    });
+    expect(parseChatExecutionConfirmation({ ...base, deadlineMs: '600000' })).toEqual({
+      ok: true, value: { ...base, deadlineMs: 600_000 },
+    });
+    for (const empty of [undefined, null, '']) {
+      expect(parseChatExecutionConfirmation({ ...base, deadlineMs: empty })).toEqual({ ok: true, value: base });
+    }
+    for (const bad of [500, -1000, 86_400_001, 10.5, 'soon', '   x', true, {}]) {
+      expect(parseChatExecutionConfirmation({ ...base, deadlineMs: bad })).toMatchObject({ ok: false });
+    }
+    expect(sameChatExecutionForm(base, { ...base, deadlineMs: 300_000 })).toBe(false);
+    expect(sameChatExecutionForm({ ...base, deadlineMs: 300_000 }, { ...base, deadlineMs: 300_000 })).toBe(true);
+    expect(sameChatExecutionForm({ ...base, deadlineMs: 300_000 }, { ...base, deadlineMs: 600_000 })).toBe(false);
+
+    const store = new MemoryChatStore(() => NOW);
+    const conversation = store.createConversation({
+      employeeId: '', kind: 'task_group', runtimeId: '', title: '时限群', organizationId: 'org-1',
+    });
+    const upgrade = {
+      id: 'upg-dl', conversationId: conversation.id, kind: 'execution' as const,
+      actorPrincipalId: 'prn-owner', idempotencyKey: 'exec-dl', rationale: '限时',
+      messageIds: [], sourceSnapshot: {
+        version: 1 as const, conversationId: conversation.id, capturedAt: NOW.toISOString(),
+        messages: [], messageIds: [],
+      },
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), status: 'requested' as const,
+    };
+    const payload = buildChatExecutionTaskPayload({
+      upgrade, form: { ...base, deadlineMs: 300_000 }, conversationTitle: '时限群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    });
+    expect((payload as Record<string, unknown>).deadlineMs).toBe(300_000);
+    const defaultPayload = buildChatExecutionTaskPayload({
+      upgrade, form: base, conversationTitle: '时限群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    });
+    expect((defaultPayload as Record<string, unknown>).deadlineMs).toBeUndefined();
+  });
+});

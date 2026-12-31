@@ -2060,6 +2060,64 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     expect(badDirect.statusCode).toBe(400);
   });
 
+  it('CHAT-P2-01 confirms Execution with per-task deadlineMs, stays idempotent, and rejects invalid deadlines with 400', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '截止时间表单群' }));
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const makeUpgrade = async (key: string) => {
+      const msg = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+        headers, payload: { content: `限时任务 ${key}` },
+      });
+      const messageId = String((msg.json() as { message: { id: string } }).message.id);
+      const res = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+        headers, payload: { kind: 'execution', messageIds: [messageId], rationale: '限时排期', idempotencyKey: key },
+      });
+      expect(res.statusCode).toBe(201);
+      return String((res.json() as { upgrade: { id: string } }).upgrade.id);
+    };
+    const baseForm = { goal: '整理清单', constraints: '不改代码', acceptance: '输出 markdown', assigneeEmployeeId: 'agent-1' };
+    const badUp = await makeUpgrade('dl-bad-1');
+    for (const bad of [500, -10, 86_400_001, 'not-a-number']) {
+      const badRes = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${badUp}/confirm`,
+        headers, payload: { ...baseForm, deadlineMs: bad },
+      });
+      expect(badRes.statusCode).toBe(400);
+      expect((badRes.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_INVALID');
+    }
+    expect(h.org.listTasks()).toEqual([]);
+
+    const up = await makeUpgrade('dl-ok-1');
+    const confirmed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, deadlineMs: 300_000 },
+    });
+    expect(confirmed.statusCode).toBe(201);
+    const body = confirmed.json() as { task: { id: string; payload: Record<string, unknown> } };
+    expect(body.task.payload.deadlineMs).toBe(300_000);
+
+    const dup = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, deadlineMs: 300_000 },
+    });
+    expect(dup.statusCode).toBe(200);
+    expect(dup.json()).toMatchObject({ duplicate: true, task: { id: body.task.id } });
+    const conflict = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, deadlineMs: 600_000 },
+    });
+    expect(conflict.statusCode).toBe(409);
+
+    const directBad = await h.instance.inject({
+      method: 'POST', url: '/api/v1/org/tasks', headers: AUTH,
+      payload: { organizationId: 'org-1', title: 'bad dl', employeeId: 'agent-1', deadlineMs: 10 },
+    });
+    expect(directBad.statusCode).toBe(400);
+  });
+
   it('CHAT-UP-04 cancels a pending execution upgrade without creating a task and blocks later confirmation', async () => {
     const h = await harness(storeKind);
     const created = await createGroup(h, groupPayload({ title: '取消执行群', agentPolicies: { 'agent-1': 'manual' } }));

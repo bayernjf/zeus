@@ -275,6 +275,60 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain('.chat-workspace-files');
   });
 
+  it('CHAT-P2-01 renders per-task deadline options, deadline meta, and edit-and-retry entry/dialog wiring', () => {
+    const sandbox = sandboxForOrgTasks();
+    const defOpts = sandbox.renderDeadlineMinutesOptions(undefined);
+    expect(defOpts).toContain('<option value="">' + 'chat.upgrade.deadlineDefault:{}' + '</option>');
+    expect(defOpts).toContain('value="5"');
+    expect(defOpts).toContain('value="240"');
+    expect(defOpts).not.toContain('value="45"');
+    const custom = sandbox.renderDeadlineMinutesOptions(45 * 60_000);
+    expect(custom).toContain('value="45" selected');
+    expect(custom.indexOf('value="30"')).toBeLessThan(Number(custom.indexOf('value="45"')));
+    expect(custom.indexOf('value="45"')).toBeLessThan(Number(custom.indexOf('value="60"')));
+
+    const failedWithDeadline = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'failed', error: 'timeout', payload: { deadlineMs: 5 * 60_000 },
+    }, 'task-1');
+    expect(failedWithDeadline).toContain('data-org-task-retry="task-1"');
+    expect(failedWithDeadline).toContain('data-org-task-retry-edit="task-1"');
+    expect(failedWithDeadline).toContain('chat.orgTask.deadlineLabel:{}: chat.orgTask.deadlineMinutes:{&quot;m&quot;:&quot;5&quot;}');
+    const failedNoDeadline = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'failed' }, 'task-1');
+    expect(failedNoDeadline).toContain('data-org-task-retry-edit="task-1"');
+    expect(failedNoDeadline).not.toContain('chat.orgTask.deadlineLabel');
+    const running = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'running' }, 'task-1');
+    expect(running).not.toContain('data-org-task-retry-edit');
+
+    const formHtml = sandbox.renderChatUpgradeSection(CONVERSATION, {
+      isOwner: true, messages: [], members: [{ employeeId: 'emp-agent', role: 'participant', state: 'active' }], orgTasks: {},
+    });
+    expect(formHtml).toContain('data-upgrade-field="deadlineMinutes"');
+
+    expect(HTML).toContain("upgradeFieldValue(createEl, 'deadlineMinutes')");
+    expect(HTML).toContain("upgradeFieldValue(card, 'deadlineMinutes')");
+    expect(HTML).toContain("target.closest('[data-org-task-retry-edit]')");
+    expect(HTML).toContain('data-retry-dialog');
+    expect(HTML).toContain('data-retry-field="goal"');
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch }");
+    expect(HTML).toContain('patch.deadlineMs = dl ? Number(dl) * 60000 : null;');
+    expect(HTML).toContain('.dlg-mask.retry-edit-mask { z-index: 88; }');
+
+    const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
+    const match = block.match(/const RES = (\{[\s\S]*\});/);
+    const sb: { RES?: Record<string, Record<string, string>> } = {};
+    vm.createContext(sb);
+    vm.runInContext(`RES = ${match![1]!};`, sb);
+    const keys = [
+      'chat.upgrade.deadline', 'chat.upgrade.deadlineDefault', 'chat.upgrade.deadlineMinutes',
+      'chat.orgTask.deadlineLabel', 'chat.orgTask.deadlineMinutes', 'chat.orgTask.retryEdit',
+      'chat.orgTask.retryEditTitle', 'chat.orgTask.retryEditHint', 'chat.orgTask.retrySubmit', 'chat.orgTask.titleField', 'chat.orgTask.retryNeedFields',
+    ];
+    for (const key of keys) {
+      expect(typeof sb.RES!['zh-CN']![key] === 'string' && sb.RES!['zh-CN']![key]!.length > 0, `zh ${key}`).toBe(true);
+      expect(typeof sb.RES!.en![key] === 'string' && sb.RES!.en![key]!.length > 0, `en ${key}`).toBe(true);
+    }
+  });
+
   it('has all workspace upgrade and review i18n keys in both zh-CN and en', () => {
     const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
     const match = block.match(/const RES = (\{[\s\S]*\});/);
