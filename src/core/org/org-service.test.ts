@@ -5,6 +5,9 @@
  * awaiting_decision→done; no-match explicit report), and versioned threshold
  * configuration. Pure in-memory, no HTTP.
  */
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { DecisionService } from '../decision-service/service.js';
 import { MAX_ORG_TASK_DEADLINE_MS, MIN_TASK_DEADLINE_MS, validateTaskDeadlineMs } from './execution/backoff.js';
@@ -1291,5 +1294,69 @@ describe('OrgService task deadline override and edited retry (CHAT-P2-01)', () =
       expect(service.getTask(task.id).status).toBe('failed');
     }
     expect(validateTaskDeadlineMs(service.getTask(task.id).payload && (service.getTask(task.id).payload as Record<string, unknown>).deadlineMs)).toBeNull();
+  });
+});
+
+describe('CHAT-WS retry worktree isolation (P1 x P2 cross path)', () => {
+  it('drops leftover chat worktree on retry and re-acquires cleanly, while non-chat pipeline retry keeps it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zeus-ws-leftover-'));
+    const ws1 = join(dir, 'ws-leftover');
+    const ws2 = join(dir, 'ws-clean');
+    mkdirSync(ws1);
+    mkdirSync(ws2);
+    writeFileSync(join(ws1, 'dirty.txt'), 'leftover uncommitted edit');
+    let acquireCalls = 0;
+    const workspaces = {
+      acquire: () => { acquireCalls += 1; return { path: ws2 }; },
+      release: (p: string) => { if (p === ws1) throw new Error('simulated persistent release failure'); },
+      archive: (p: string) => p,
+    } as never;
+    let seq = 0;
+    let orgId = '';
+    const store = new MemoryOrgStore();
+    const emp = (o: string): Employee => ({
+      format: 'zeus-employee', version: 1, id: 'emp-ws', organizationId: o, teamId: 't', staffId: 'ws001',
+      name: 'Ws', nameNorm: 'ws', type: 'agent', status: 'active', profile: { runtimeId: 'codex' },
+      createdAt: '2026-10-22T00:00:00.000Z', updatedAt: '2026-10-22T00:00:00.000Z',
+    });
+    try {
+      const service = new OrgService({
+        store, workspaces, roster: { getEmployee: () => emp(orgId), listEmployees: o => [emp(o)] },
+        clock: () => '2026-10-22T00:00:00.000Z', newId: p => `${p}-${++seq}`,
+        retryPolicy: { maxAttempts: 1, baseBackoffMs: 1, maxBackoffMs: 1, factor: 1, jitter: 0 },
+      });
+      orgId = service.createOrganization({ name: 'ws-org', scaleTier: 'small' }).id;
+
+      const chatTask = service.createTask({
+        organizationId: orgId, title: 'chat ws task', employeeId: 'emp-ws', workspace: { baseRepo: '/fake/repo' },
+        payload: { system: 'chat', source: 'chat_task_group', goal: 'g1', constraints: 'c1', acceptance: 'a1' },
+      });
+      store.putTask({ ...service.getTask(chatTask.id), workspacePath: ws1 });
+      await service.dispatch(chatTask.id, { run: async () => { throw ExecutorError.business('boom-1'); } });
+      expect(service.getTask(chatTask.id).status).toBe('failed');
+      expect(existsSync(join(ws1, 'dirty.txt'))).toBe(true);
+
+      const retried = service.retryTask(chatTask.id, { goal: 'g2', constraints: 'c2', acceptance: 'a2' });
+      expect(retried.status).toBe('pending');
+      expect('workspacePath' in retried).toBe(false);
+
+      let seenWorkspacePath: string | undefined;
+      const runRes = await service.dispatch(chatTask.id, {
+        run: async ctx => { seenWorkspacePath = ctx.task.workspacePath; return { outcome: 'complete', result: { ok: true } }; },
+      });
+      expect(runRes.task.status).toBe('done');
+      expect(acquireCalls).toBeGreaterThanOrEqual(1);
+      expect(seenWorkspacePath).toBe(ws2);
+
+      const plainTask = service.createTask({
+        organizationId: orgId, title: 'pipeline step', employeeId: 'emp-ws', payload: { step: 1 },
+      });
+      store.putTask({ ...service.getTask(plainTask.id), workspacePath: dir });
+      await service.dispatch(plainTask.id, { run: async () => { throw ExecutorError.business('boom-plain'); } });
+      const plainRetried = service.retryTask(plainTask.id);
+      expect(plainRetried.workspacePath).toBe(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
