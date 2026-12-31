@@ -1518,3 +1518,135 @@ describe('CHAT-RETRY-FEEDBACK-01 rerun context snapshot for chat retries and rev
     }
   });
 });
+
+describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-01)', () => {
+  function makePreflightService(opts: { withWorkspace?: boolean } = {}) {
+    const store = new MemoryOrgStore();
+    let orgId = '';
+    const employeesFor = () => [
+      employee({ id: 'emp-a', organizationId: orgId, name: 'Agent A', profile: { runtimeId: 'codex' } }),
+      employee({ id: 'emp-b', organizationId: orgId, staffId: 'ops2', name: 'Agent B', profile: { runtimeId: 'doubao' } }),
+      employee({ id: 'emp-h', organizationId: orgId, staffId: 'hum1', name: 'Human H', type: 'human', profile: {} }),
+      employee({ id: 'emp-off', organizationId: orgId, staffId: 'off1', name: 'Off', status: 'disabled', profile: { runtimeId: 'codex' } }),
+    ];
+    const acquire = vi.fn(() => ({ path: '/tmp/wt-never' }));
+    const svc = new OrgService({
+      store,
+      clock: () => '2026-12-31T00:00:00.000Z',
+      taskDeadlineMs: 600_000,
+      roster: { getEmployee: id => employeesFor().find(e => e.id === id) },
+      ...(opts.withWorkspace ? {
+        workspaces: {
+          acquire,
+          archive: (p: string) => p,
+          release: () => {},
+          validate: (req: { baseRepo: string }) => req.baseRepo === '/repo/bad'
+            ? { ok: false as const, code: 'WORKSPACE_REPO_NOT_ALLOWED' as const, message: `not allowed: ${req.baseRepo}` }
+            : { ok: true as const, repo: req.baseRepo },
+        },
+      } : {}),
+    });
+    orgId = svc.createOrganization({ name: '预检测试' }).id;
+    return { svc, store, orgId, acquire };
+  }
+
+  const chatPayload = (overrides: Record<string, unknown> = {}) => ({
+    source: 'chat_task_group', goal: '改文档', constraints: '只改 docs', acceptance: '文档已提交', ...overrides,
+  });
+
+  it('preflightTask mirrors claim employee/dependency gates and executor chat checks without side effects', () => {
+    const { svc, store, orgId } = makePreflightService();
+    const badId = svc.createTask({ organizationId: orgId, title: 't1', employeeId: 'emp-a', payload: chatPayload({ constraints: '' }) }).id;
+    const before = store.getTask(badId)!;
+    const pre1 = svc.preflightTask(badId);
+    expect(pre1.ready).toBe(false);
+    expect(pre1.blockers.map(b => b.code)).toEqual(['PAYLOAD_FIELDS_MISSING']);
+    expect(pre1.warnings.map(w => w.code)).toEqual(['NO_WORKSPACE_CHAT_ONLY']);
+    expect(store.getTask(badId)).toEqual(before);
+
+    // Runtime mismatch surfaces once payload text fields are complete.
+    svc.updatePendingTask(badId, { constraints: '只改文档' });
+    svc.updateTaskPayload(badId, { runtimeId: 'doubao' });
+    expect(svc.preflightTask(badId).blockers.some(b => b.code === 'RUNTIME_MISMATCH')).toBe(true);
+
+    // Clean chat task is ready with a non-blocking chat-only warning.
+    const cleanId = svc.createTask({ organizationId: orgId, title: 'clean', employeeId: 'emp-a', payload: chatPayload() }).id;
+    const cleanPre = svc.preflightTask(cleanId);
+    expect(cleanPre.ready).toBe(true);
+    expect(cleanPre.warnings.map(w => w.code)).toEqual(['NO_WORKSPACE_CHAT_ONLY']);
+    expect(cleanPre.effective.effectiveDeadlineMs).toBe(600_000);
+    expect(cleanPre.effective.deadlineMs).toBeNull();
+
+    // Human / disabled employees block with orgCode matching claim().
+    for (const [empId, code, orgCode] of [['emp-h', 'EMPLOYEE_HUMAN', 'VALIDATION_FAILED'], ['emp-off', 'EMPLOYEE_INACTIVE', 'EMPLOYEE_INACTIVE']] as const) {
+      const tid = svc.createTask({ organizationId: orgId, title: empId, employeeId: empId, payload: chatPayload() }).id;
+      const b = svc.preflightTask(tid).blockers.find(x => x.id === 'assignee')!;
+      expect(b.code).toBe(code);
+      expect(b.orgCode).toBe(orgCode);
+    }
+
+    // Dependency block is reported as TASK_BLOCKED with retryable/details.
+    const depId = svc.createTask({ organizationId: orgId, title: 'dep', employeeId: 'emp-a', payload: chatPayload(), dependsOn: [cleanId] }).id;
+    const depB = svc.preflightTask(depId).blockers.find(x => x.id === 'dependencies')!;
+    expect(depB.code).toBe('TASK_BLOCKED');
+    expect(depB.retryable).toBe(true);
+    expect(depB.details?.blockedBy).toEqual([cleanId]);
+
+    // Non-pending task reports TASK_NOT_PENDING.
+    store.putTask({ ...store.getTask(cleanId)!, status: 'done' });
+    expect(svc.preflightTask(cleanId).ready).toBe(false);
+    expect(svc.preflightTask(cleanId).blockers[0]!.code).toBe('TASK_NOT_PENDING');
+  });
+
+  it('updatePendingTask normalizes repo/deadline/employee fields and rejects non-pending or invalid patches atomically', () => {
+    const { svc, store, orgId } = makePreflightService();
+    const t = svc.createTask({
+      organizationId: orgId, title: '原标题', employeeId: 'emp-a',
+      payload: chatPayload({ runtimeId: 'codex' }),
+    });
+    svc.updateTaskPayload(t.id, { workspaceRepo: '/repo/stale' });
+
+    const updated = svc.updatePendingTask(t.id, {
+      title: ' 新标题 ', goal: ' 新目标 ', deadlineMs: 900_000,
+      workspaceBaseRepo: ' /repo/good ', employeeId: 'emp-b',
+    });
+    expect(updated.title).toBe('新标题');
+    expect(updated.workspaceBaseRepo).toBe('/repo/good');
+    expect(updated.reviewRequired).toBe(true);
+    expect(updated.employeeId).toBe('emp-b');
+    expect(updated.assignedAgentId).toBeUndefined();
+    const p = updated.payload as Record<string, unknown>;
+    expect(p.title).toBe('新标题');
+    expect(p.goal).toBe('新目标');
+    expect(p.workspaceRepo).toBe('/repo/good');
+    expect(p.deadlineMs).toBe(900_000);
+    expect(p.runtimeId).toBe('doubao');
+
+    const cleared = svc.updatePendingTask(t.id, { deadlineMs: null, workspaceBaseRepo: null });
+    expect(cleared.workspaceBaseRepo).toBeUndefined();
+    expect(cleared.workspacePolicy).toBeUndefined();
+    expect((cleared.payload as Record<string, unknown>).deadlineMs).toBeUndefined();
+    const preCleared = svc.preflightTask(cleared.id);
+    expect(preCleared.mode).toBe('chat');
+    expect(preCleared.effective.deadlineMs).toBeNull();
+    expect(preCleared.effective.effectiveDeadlineMs).toBe(600_000);
+
+    expect(() => svc.updatePendingTask(t.id, { deadlineMs: 100 })).toThrowError(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    expect(() => svc.updatePendingTask(t.id, { goal: '   ' })).toThrowError(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    expect(store.getTask(t.id)).toEqual(cleared);
+
+    store.putTask({ ...cleared, status: 'failed' });
+    expect(() => svc.updatePendingTask(t.id, { title: 'x' })).toThrowError(expect.objectContaining({ code: 'TASK_CONFLICT' }));
+  });
+
+  it('preflightTask previews candidate patches without persisting or acquiring a worktree', () => {
+    const { svc, orgId, acquire } = makePreflightService({ withWorkspace: true });
+    const t = svc.createTask({ organizationId: orgId, title: 'w', employeeId: 'emp-a', workspace: { baseRepo: '/repo/good' }, payload: chatPayload() });
+    const preview = svc.preflightTask(t.id, { workspaceBaseRepo: '/repo/bad' });
+    expect(preview.ready).toBe(false);
+    expect(preview.blockers.some(b => b.code === 'WORKSPACE_REPO_NOT_ALLOWED')).toBe(true);
+    expect(svc.getTask(t.id).workspaceBaseRepo).toBe('/repo/good');
+    expect(svc.preflightTask(t.id).ready).toBe(true);
+    expect(acquire).not.toHaveBeenCalled();
+  });
+});
