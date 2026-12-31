@@ -347,6 +347,9 @@
       "chat.orgTask.retryEditHint": "修改仅作用于本次重试，保存后立即重开并派发。截止时间选默认会清除该任务此前的自定义截止时间。",
       "chat.orgTask.retrySubmit": "保存并重新派发",
       "chat.orgTask.retryNeedFields": "请填写任务标题，以及完整的目标、约束与验收标准",
+      "chat.orgTask.retryFeedback": "补充反馈（传给执行 agent）",
+      "chat.orgTask.retryFeedbackHint": "可选。只填这句反馈、不改上方目标字段时，直接点主按钮重跑也会把反馈带给本轮 agent；重跑后详情卡会显示最近一次重跑反馈。",
+      "chat.orgTask.lastRunFeedback": "上轮重跑反馈",
       "chat.orgTask.titleField": "任务标题",
       "chat.orgTask.cancelFailed": "取消失败：{msg}",
       "chat.orgTask.assignee": "负责人",
@@ -1767,6 +1770,9 @@
       "chat.orgTask.retryEditHint": "Edits apply to this retry only and run immediately on save. Choosing Default clears any previous task-level deadline override.",
       "chat.orgTask.retrySubmit": "Save & dispatch",
       "chat.orgTask.retryNeedFields": "Enter a task title and fill in goal, constraints and acceptance",
+      "chat.orgTask.retryFeedback": "Operator feedback (sent to the agent)",
+      "chat.orgTask.retryFeedbackHint": "Optional. Fill only this note without editing the fields above and click the primary rerun button; it is sent to the agent for this run and shown on the task card.",
+      "chat.orgTask.lastRunFeedback": "Last rerun feedback",
       "chat.orgTask.titleField": "Task title",
       "chat.orgTask.cancelFailed": "Cancel failed: {msg}",
       "chat.orgTask.assignee": "Assignee",
@@ -10813,6 +10819,10 @@ async function retryChatTurn(turnId) {
     if (taskPayloadObj && typeof taskPayloadObj.deadlineMs === 'number' && taskPayloadObj.deadlineMs > 0) {
       html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.deadlineLabel'))}: ${esc(t('chat.orgTask.deadlineMinutes', { m: String(Math.round(taskPayloadObj.deadlineMs / 60000)) }))}</div>`;
     }
+    const rerunCtx = taskPayloadObj && taskPayloadObj.rerunContext && typeof taskPayloadObj.rerunContext === 'object' && !Array.isArray(taskPayloadObj.rerunContext) ? taskPayloadObj.rerunContext : null;
+    if (rerunCtx && typeof rerunCtx.feedback === 'string' && rerunCtx.feedback.trim()) {
+      html += `<div class="chat-org-task-hint" data-org-task-rerun-feedback="${esc(taskId)}">${esc(t('chat.orgTask.lastRunFeedback'))}: ${esc(rerunCtx.feedback)}</div>`;
+    }
     if (task.error) html += `<div class="chat-org-task-error" role="alert">${esc(t('chat.orgTask.error'))}: ${esc(String(task.error))}</div>`;
     const resultObj = task.result && typeof task.result === 'object' && !Array.isArray(task.result) ? task.result : null;
     const wsChanges = resultObj && resultObj.workspaceChanges && typeof resultObj.workspaceChanges === 'object' ? resultObj.workspaceChanges : null;
@@ -10984,6 +10994,8 @@ async function retryChatTurn(turnId) {
       }
       const deadlineMs = typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
       html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-retry-field="deadlineMinutes">${renderDeadlineMinutesOptions(deadlineMs)}</select></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.orgTask.retryFeedback'))}</b><textarea data-retry-field="feedback" rows="2" maxlength="2000"></textarea></label>`
+        + `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryFeedbackHint'))}</div>`
         + `<div class="chat-org-task-hint">${esc(t(isReviewReject ? 'chat.orgTask.rejectEditHint' : 'chat.orgTask.retryEditHint'))}</div>`
         + '<div class="chat-org-task-error" role="alert" data-retry-error></div>'
         + `<div class="chat-upgrade-actions"><button type="button" class="btn primary" data-retry-submit>${esc(t(isReviewReject ? 'chat.orgTask.rejectSubmit' : 'chat.orgTask.retrySubmit'))}</button>`
@@ -11051,6 +11063,8 @@ async function retryChatTurn(turnId) {
         if (hasChatGoal) { patch.goal = goalVal; patch.constraints = constraintsVal; patch.acceptance = acceptanceVal; }
         const dl = fieldVal('deadlineMinutes');
         patch.deadlineMs = dl ? Number(dl) * 60000 : null;
+        const feedbackVal = fieldVal('feedback');
+        if (feedbackVal) patch.feedback = feedbackVal;
         submitBtn.disabled = true;
         setRetryError('');
         api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch })

@@ -20,6 +20,13 @@ import type { Json } from '../types.js';
 import { ExecutorError } from './errors.js';
 import type { ExecutorCompletion, ExecutorContext, OrgTaskExecutorV2 } from './contract.js';
 
+export interface ChatRerunContext {
+  priorStatus?: string;
+  priorError?: string;
+  priorOutput?: string;
+  feedback?: string;
+}
+
 export interface ChatOrgTaskPayload {
   source: 'chat_task_group';
   goal: string;
@@ -32,6 +39,7 @@ export interface ChatOrgTaskPayload {
   rationale?: string;
   sourceMessageIds?: string[];
   runtimeId?: string;
+  rerunContext?: ChatRerunContext;
 }
 
 export interface ChatOrgTaskEmployeeProfile {
@@ -157,6 +165,24 @@ function requirePayloadText(value: Record<string, unknown>, field: string): stri
   return raw.trim();
 }
 
+function cleanRerunContext(raw: unknown): ChatRerunContext | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const clip = (v: unknown, max: number): string | undefined =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+  const priorStatus = clip(obj.priorStatus, 40);
+  const priorError = clip(obj.priorError, 2000);
+  const priorOutput = clip(obj.priorOutput, 1500);
+  const feedback = clip(obj.feedback, 2000);
+  if (!priorStatus && !priorError && !priorOutput && !feedback) return undefined;
+  return {
+    ...(priorStatus ? { priorStatus } : {}),
+    ...(priorError ? { priorError } : {}),
+    ...(priorOutput ? { priorOutput } : {}),
+    ...(feedback ? { feedback } : {}),
+  };
+}
+
 export function parseChatOrgTaskPayload(raw: unknown): ChatOrgTaskPayload {
   const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   if (value.source !== 'chat_task_group' && value.system !== 'chat') {
@@ -165,6 +191,7 @@ export function parseChatOrgTaskPayload(raw: unknown): ChatOrgTaskPayload {
   const sourceMessageIds = Array.isArray(value.sourceMessageIds)
     ? value.sourceMessageIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
     : undefined;
+  const rerunContext = cleanRerunContext(value.rerunContext);
   return {
     source: 'chat_task_group',
     goal: requirePayloadText(value, 'goal'),
@@ -183,6 +210,7 @@ export function parseChatOrgTaskPayload(raw: unknown): ChatOrgTaskPayload {
     ...(typeof value.rationale === 'string' && value.rationale.trim() ? { rationale: value.rationale.trim() } : {}),
     ...(sourceMessageIds && sourceMessageIds.length ? { sourceMessageIds } : {}),
     ...(typeof value.runtimeId === 'string' && value.runtimeId.trim() ? { runtimeId: value.runtimeId.trim() } : {}),
+    ...(rerunContext ? { rerunContext } : {}),
   };
 }
 
@@ -202,6 +230,18 @@ export function buildChatOrgTaskPrompt(input: ChatOrgTaskPromptInput, workspace?
     ...(input.sourceMessageIds?.length ? [`来源消息：${input.sourceMessageIds.join(', ')}`] : []),
     '请直接执行该任务，完成后给出结果、验证依据与遗留风险。',
   ];
+  const rerun = input.rerunContext;
+  if (rerun && (rerun.priorStatus || rerun.priorError || rerun.priorOutput || rerun.feedback)) {
+    lines.push(
+      '',
+      '[上一轮执行与复核反馈（本轮为驳回/失败后的重跑）]',
+      ...(rerun.priorStatus ? [`- 上一轮结束状态：${rerun.priorStatus === 'review' ? 'review（未通过人审）' : rerun.priorStatus}`] : []),
+      ...(rerun.priorError ? [`- 上一轮失败原因：${rerun.priorError}`] : []),
+      ...(rerun.priorOutput ? [`- 上一轮结果摘要：${rerun.priorOutput}`] : []),
+      ...(rerun.feedback ? [`- 操作者 / 人审反馈：${rerun.feedback}`] : []),
+      '- 请针对上述失败原因和反馈调整本轮做法（例如超时则缩小范围或先补齐环境；人审指出的问题优先修正），不要不加改变地重复上一轮失败或被驳回的做法。',
+    );
+  }
   if (workspace) {
     lines.push(
       '',

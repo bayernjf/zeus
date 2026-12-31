@@ -272,6 +272,8 @@ export interface RetryOrgTaskPatch {
   acceptance?: string;
   /** Milliseconds; null clears the task override back to the server default. */
   deadlineMs?: number | null;
+  /** Operator feedback for the next run; stored in payload.rerunContext and sent to chat agents. */
+  feedback?: string;
 }
 
 /** F5.1: create a goal record (flat intent, no OKR hierarchy). */

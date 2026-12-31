@@ -292,3 +292,23 @@ describe('ChatOrgTaskExecutor workspace binding', () => {
     expect(seen).toEqual([dir]);
   });
 });
+
+describe('CHAT-RETRY-FEEDBACK-01 rerun context prompt block', () => {
+  it('includes prior failure, output summary, and operator feedback only on reruns, with truncation caps', () => {
+    const firstPrompt = buildChatOrgTaskPrompt({ ...parseChatOrgTaskPayload(chatPayload), taskTitle: 't' });
+    expect(firstPrompt).not.toContain('[上一轮执行与复核反馈');
+    const longErr = 'E'.repeat(2600);
+    const parsed = parseChatOrgTaskPayload({
+      ...chatPayload,
+      rerunContext: { priorStatus: 'failed', priorError: longErr, priorOutput: 'partial draft output', feedback: '先补依赖再跑脚本' },
+    });
+    expect(parsed.rerunContext?.priorError).toHaveLength(2000);
+    const prompt = buildChatOrgTaskPrompt({ ...parsed, taskTitle: '重跑任务' });
+    expect(prompt).toContain('[上一轮执行与复核反馈（本轮为驳回/失败后的重跑）]');
+    expect(prompt).toContain('上一轮结束状态：failed');
+    expect(prompt).toContain('partial draft output');
+    expect(prompt).toContain('操作者 / 人审反馈：先补依赖再跑脚本');
+    expect(prompt).toContain('不要不加改变地重复上一轮失败或被驳回的做法');
+    expect(prompt).not.toContain('E'.repeat(2001));
+  });
+});
