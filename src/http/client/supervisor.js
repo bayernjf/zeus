@@ -350,6 +350,8 @@
       "chat.orgTask.retryFeedback": "补充反馈（传给执行 agent）",
       "chat.orgTask.retryFeedbackHint": "可选。只填这句反馈、不改上方目标字段时，直接点主按钮重跑也会把反馈带给本轮 agent；重跑后详情卡会显示最近一次重跑反馈。",
       "chat.orgTask.lastRunFeedback": "上轮重跑反馈",
+      "chat.orgTask.specSummary": "执行要求与验收标准",
+      "chat.orgTask.viewSourceMessages": "查看来源消息",
       "chat.orgTask.titleField": "任务标题",
       "chat.orgTask.cancelFailed": "取消失败：{msg}",
       "chat.orgTask.assignee": "负责人",
@@ -1773,6 +1775,8 @@
       "chat.orgTask.retryFeedback": "Operator feedback (sent to the agent)",
       "chat.orgTask.retryFeedbackHint": "Optional. Fill only this note without editing the fields above and click the primary rerun button; it is sent to the agent for this run and shown on the task card.",
       "chat.orgTask.lastRunFeedback": "Last rerun feedback",
+      "chat.orgTask.specSummary": "Task spec & acceptance criteria",
+      "chat.orgTask.viewSourceMessages": "View source message",
       "chat.orgTask.titleField": "Task title",
       "chat.orgTask.cancelFailed": "Cancel failed: {msg}",
       "chat.orgTask.assignee": "Assignee",
@@ -10816,6 +10820,20 @@ async function retryChatTurn(turnId) {
       html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.runningHint'))}</div>`;
     }
     const taskPayloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : null;
+    if (taskPayloadObj && ((typeof taskPayloadObj.goal === 'string' && taskPayloadObj.goal.trim()) || (typeof taskPayloadObj.acceptance === 'string' && taskPayloadObj.acceptance.trim()))) {
+      const srcIds = Array.isArray(taskPayloadObj.sourceMessageIds)
+        ? taskPayloadObj.sourceMessageIds.filter(/** @param {any} id */ (id) => typeof id === 'string' && id.trim().length > 0).slice(0, 20)
+        : [];
+      const specConvId = typeof taskPayloadObj.conversationId === 'string' ? taskPayloadObj.conversationId : '';
+      html += `<details class="chat-workspace-summary chat-org-task-spec" data-org-task-spec="${esc(taskId)}" open>`
+        + `<summary>${esc(t('chat.orgTask.specSummary'))}</summary>`
+        + '<div class="chat-org-task-spec-body">'
+        + (typeof taskPayloadObj.goal === 'string' && taskPayloadObj.goal.trim() ? `<div class="chat-org-task-spec-row"><b>${esc(t('chat.upgrade.goal'))}</b><span>${esc(taskPayloadObj.goal)}</span></div>` : '')
+        + (typeof taskPayloadObj.constraints === 'string' && taskPayloadObj.constraints.trim() ? `<div class="chat-org-task-spec-row"><b>${esc(t('chat.upgrade.constraints'))}</b><span>${esc(taskPayloadObj.constraints)}</span></div>` : '')
+        + (typeof taskPayloadObj.acceptance === 'string' && taskPayloadObj.acceptance.trim() ? `<div class="chat-org-task-spec-row"><b>${esc(t('chat.upgrade.acceptance'))}</b><span>${esc(taskPayloadObj.acceptance)}</span></div>` : '')
+        + (srcIds.length ? `<div class="chat-org-task-row"><button type="button" class="btn small" data-org-task-source-msg="${esc(srcIds[0])}" data-org-task-source-conv="${esc(specConvId)}">${esc(t('chat.orgTask.viewSourceMessages'))}${srcIds.length > 1 ? ` (${srcIds.length})` : ''}</button></div>` : '')
+        + '</div></details>';
+    }
     if (taskPayloadObj && typeof taskPayloadObj.deadlineMs === 'number' && taskPayloadObj.deadlineMs > 0) {
       html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.deadlineLabel'))}: ${esc(t('chat.orgTask.deadlineMinutes', { m: String(Math.round(taskPayloadObj.deadlineMs / 60000)) }))}</div>`;
     }
@@ -11270,6 +11288,19 @@ async function retryChatTurn(turnId) {
           const message = chatOrgTaskErrorText(e);
           toast(message, 'bad');
           updateChatOrgTaskHostError(taskId, message);
+        }
+        return;
+      }
+      const taskSourceBtn = target.closest('[data-org-task-source-msg]');
+      if (taskSourceBtn) {
+        const messageId = taskSourceBtn.getAttribute('data-org-task-source-msg') || '';
+        const convId = taskSourceBtn.getAttribute('data-org-task-source-conv') || '';
+        if (!messageId) return;
+        close();
+        if (convId && convId !== state.chatConversationId) {
+          await openChatSearchHit({ id: messageId, conversationId: convId });
+        } else {
+          await jumpToChatMessage(messageId);
         }
         return;
       }
