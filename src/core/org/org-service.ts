@@ -39,6 +39,7 @@ import {
   type TaskSettlement,
   type ToolInvoker,
 } from './execution/index.js';
+import { validateTaskDeadlineMs } from './execution/backoff.js';
 import {
   ORG_ERROR_CODES as EC,
   OrgServiceError,
@@ -58,8 +59,7 @@ import {
   type OrgTaskProgress,
   type PositionBudget,
   type ScaleTier,
-  type UpdateOrgGoalInput,
-} from './types.js';
+  type UpdateOrgGoalInput, type RetryOrgTaskPatch } from './types.js';
 import { fitPositionToSop, sopBySkill, sopByWorkflow } from './sop/index.js';
 import type { PositionSop } from './sop/index.js';
 import { goalTemplateById } from './goal-templates.js';
@@ -380,6 +380,43 @@ export class OrgService {
         throw new OrgServiceError(EC.VALIDATION_FAILED, 'employee belongs to another organization');
       }
     }
+    const payloadObj = input.payload && typeof input.payload === 'object' && !Array.isArray(input.payload)
+      ? input.payload as Record<string, unknown>
+      : null;
+    const rawDeadline = input.deadlineMs !== undefined ? input.deadlineMs : payloadObj?.deadlineMs;
+    const deadlineProblem = validateTaskDeadlineMs(rawDeadline);
+    if (deadlineProblem) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, deadlineProblem);
+    }
+    const normalizedDeadline = typeof rawDeadline === 'number' ? rawDeadline : undefined;
+    if (input.deadlineMs !== undefined && !payloadObj) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'per-task deadlineMs requires an object payload');
+    }
+    const normalizedPayload: Json = normalizedDeadline !== undefined && payloadObj
+      ? { ...payloadObj, deadlineMs: normalizedDeadline } as Json
+      : input.payload;
+    let workspaceInput: CreateOrgTaskInput['workspace'];
+    if (input.workspace !== undefined) {
+      const ws = input.workspace as { baseRepo?: unknown; baseRef?: unknown; policy?: unknown };
+      if (!ws || typeof ws !== 'object' || typeof ws.baseRepo !== 'string' || ws.baseRepo.trim() === '') {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.baseRepo must be a non-empty string');
+      }
+      const baseRepo = ws.baseRepo.trim();
+      if (baseRepo.length > 500) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.baseRepo must be at most 500 characters');
+      }
+      if (ws.baseRef !== undefined && (typeof ws.baseRef !== 'string' || ws.baseRef.trim() === '')) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.baseRef must be a non-empty string');
+      }
+      if (ws.policy !== undefined && ws.policy !== 'archive' && ws.policy !== 'discard') {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'workspace.policy must be "archive" or "discard"');
+      }
+      workspaceInput = {
+        baseRepo,
+        ...(typeof ws.baseRef === 'string' ? { baseRef: ws.baseRef.trim() } : {}),
+        ...(ws.policy === 'archive' || ws.policy === 'discard' ? { policy: ws.policy } : {}),
+      };
+    }
     // Idempotent create: a repeat request with the same key (within the same
     // organization) returns the existing task instead of creating a duplicate.
     const idempotencyKey = input.idempotencyKey?.trim() || undefined;
@@ -396,17 +433,17 @@ export class OrgService {
       id,
       organizationId: input.organizationId,
       title,
-      payload: input.payload,
+      payload: normalizedPayload,
       ...(input.requiredSkill ? { requiredSkill: input.requiredSkill } : {}),
       ...(input.employeeId ? { employeeId: input.employeeId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(dependsOn.length ? { dependsOn } : {}),
       ...(input.reviewRequired ? { reviewRequired: true } : {}),
-      ...(input.workspace
+      ...(workspaceInput
         ? {
-            workspaceBaseRepo: input.workspace.baseRepo,
-            ...(input.workspace.baseRef ? { workspaceBaseRef: input.workspace.baseRef } : {}),
-            workspacePolicy: input.workspace.policy ?? 'discard',
+            workspaceBaseRepo: workspaceInput.baseRepo,
+            ...(workspaceInput.baseRef ? { workspaceBaseRef: workspaceInput.baseRef } : {}),
+            workspacePolicy: workspaceInput.policy ?? 'discard',
           }
         : {}),
       status: 'pending',
@@ -1110,6 +1147,11 @@ export class OrgService {
     return this.store.deleteTask(taskId);
   }
 
+  /** Whether an F1.2 workspace manager is assembled (tasks can run in worktrees). */
+  hasWorkspaceManager(): boolean {
+    return this.workspaces !== undefined;
+  }
+
   /**
    * Create the task worktree ahead of execution. Apollo's `provision` exposed
    * this explicitly; normal dispatch still acquires lazily when no path exists.
@@ -1311,12 +1353,57 @@ export class OrgService {
    * keep a still-present worktree so the caller can reset it to the last
    * completed prefix commit.
    */
-  retryTask(taskId: string): OrgTask {
+  retryTask(taskId: string, patch?: RetryOrgTaskPatch): OrgTask {
     const task = this.getTask(taskId);
     if (task.status !== 'failed') {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not failed (status=${task.status})`);
     }
-    return this.reopenForPipeline(task, 'pipeline retry');
+    if (patch === undefined) return this.reopenForPipeline(task, 'pipeline retry');
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'retry patch must be an object');
+    }
+    const cleanText = (value: unknown, label: string, maxChars: number): string => {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > maxChars) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, `${label} must be a non-empty string of at most ${maxChars} characters`);
+      }
+      return value.trim();
+    };
+    const nextTitle = patch.title !== undefined ? cleanText(patch.title, 'title', 200) : task.title;
+    const hasBodyPatch = patch.goal !== undefined || patch.constraints !== undefined
+      || patch.acceptance !== undefined || patch.deadlineMs !== undefined;
+    const currentPayload = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload)
+      ? task.payload as Record<string, unknown>
+      : null;
+    if (hasBodyPatch && !currentPayload) {
+      throw new OrgServiceError(EC.VALIDATION_FAILED, 'this task has a non-object payload and cannot patch goal/deadline fields');
+    }
+    let nextPayload: Json | undefined;
+    if (currentPayload && hasBodyPatch) {
+      const nextObj: Record<string, unknown> = { ...currentPayload };
+      if (patch.goal !== undefined) nextObj.goal = cleanText(patch.goal, 'goal', 2000);
+      if (patch.constraints !== undefined) nextObj.constraints = cleanText(patch.constraints, 'constraints', 2000);
+      if (patch.acceptance !== undefined) nextObj.acceptance = cleanText(patch.acceptance, 'acceptance', 2000);
+      if (patch.deadlineMs !== undefined) {
+        if (patch.deadlineMs === null) {
+          delete nextObj.deadlineMs;
+        } else {
+          const problem = validateTaskDeadlineMs(patch.deadlineMs);
+          if (problem) throw new OrgServiceError(EC.VALIDATION_FAILED, problem);
+          nextObj.deadlineMs = patch.deadlineMs;
+        }
+      }
+      if (patch.title !== undefined) nextObj.title = nextTitle;
+      nextPayload = nextObj as Json;
+    }
+    const note = hasBodyPatch || patch.title !== undefined ? 'pipeline retry (with operator edits)' : 'pipeline retry';
+    return this.reopenForPipeline(task, note, { title: nextTitle, ...(nextPayload !== undefined ? { payload: nextPayload } : {}) });
+  }
+
+  /** Resolve the per-task wall-clock deadline (payload.deadlineMs) or server default. */
+  private effectiveTaskDeadlineMs(task: OrgTask): number {
+    const p = task.payload as Record<string, unknown> | null;
+    const raw = p && typeof p === 'object' && !Array.isArray(p) ? p.deadlineMs : undefined;
+    return typeof raw === 'number' && validateTaskDeadlineMs(raw) === null ? raw : this.taskDeadlineMs;
   }
 
   /**
@@ -1332,7 +1419,7 @@ export class OrgService {
     return this.reopenForPipeline(task, 'pipeline rerun');
   }
 
-  private reopenForPipeline(task: OrgTask, note: string): OrgTask {
+  private reopenForPipeline(task: OrgTask, note: string, overrides?: { title?: string; payload?: Json }): OrgTask {
     // A-3: a retried / re-run pipeline step re-claims the task and replays its
     // action cache; clear it so the re-run re-spawns rather than re-reading the
     // settled results of the previous attempt.
@@ -1349,6 +1436,8 @@ export class OrgService {
     } = task;
     const next: OrgTask = {
       ...rest,
+      ...(overrides?.title !== undefined ? { title: overrides.title } : {}),
+      ...(overrides?.payload !== undefined ? { payload: overrides.payload } : {}),
       ...(workspacePath && existsSync(workspacePath) ? { workspacePath } : {}),
       status: 'pending',
       updatedAt: this.clock(),
@@ -1437,7 +1526,7 @@ export class OrgService {
         ...(lastDecision ? { lastDecision } : {}),
         actionStore,
         retryPolicy: this.retryPolicy,
-        deadlineMs: this.taskDeadlineMs,
+        deadlineMs: this.effectiveTaskDeadlineMs(task),
         maxDecisionHops: this.maxDecisionHops,
         ...(plan.credentialRefs && plan.credentialRefs.length
           ? { credentialRefs: [...plan.credentialRefs] }

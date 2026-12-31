@@ -11,7 +11,7 @@
  *     runtime's allow-list + the board URL) so it can call the board without
  *     inheriting the host's ZEUS_*TOKEN*, DB paths or cloud credentials.
  */
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RuntimeCommandPolicy } from '../../execution/apollo/agent-runtime/runtime-registry.js';
 import { describeRateLimit, detectRateLimit } from '../../execution/apollo/agent-runtime/rate-limit.js';
@@ -201,6 +201,8 @@ export interface ChatTurnInput {
   runtimeId?: string | undefined;
   /** External cancellation (org task worker deadline / cancel). */
   signal?: AbortSignal | undefined;
+  /** When set, the runtime runs directly in this existing directory (e.g. a task worktree) instead of a fresh scratch dir. */
+  cwdOverride?: string | undefined;
 }
 
 export interface ChatTurnExecutor {
@@ -217,12 +219,21 @@ export function createChatTurnExecutor(deps: ChatTurnExecutorDeps): ChatTurnExec
       throw new RunFailure('runtime_missing', `chat names runtime "${runtime}", which is not registered`);
     }
     const startedAt = now();
-    const dir = join(
-      deps.runsRoot,
-      input.conversation.id,
-      startedAt.toISOString().replace(/[:.]/g, '-'),
-    );
-    mkdirSync(dir, { recursive: true });
+    const overrideDir = input.cwdOverride?.trim();
+    const dir = overrideDir
+      ? overrideDir
+      : join(
+          deps.runsRoot,
+          input.conversation.id,
+          startedAt.toISOString().replace(/[:.]/g, '-'),
+        );
+    if (overrideDir) {
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+        throw new RunFailure('exit_error', `chat working directory does not exist: ${dir}`);
+      }
+    } else {
+      mkdirSync(dir, { recursive: true });
+    }
 
     const prompt = buildChatPrompt({
       systemPrompt: input.systemPrompt,

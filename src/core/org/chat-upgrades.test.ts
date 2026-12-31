@@ -356,6 +356,52 @@ describe('CHAT-UP-04 execution confirmation helpers', () => {
     });
   });
 
+  it('parses optional workspaceRepo with baseRepo alias and carries it into form comparison and payload', () => {
+    const base = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    const withRepo = parseChatExecutionConfirmation({ ...base, workspaceRepo: '  /repo/zeus  ' });
+    expect(withRepo).toEqual({ ok: true, value: { ...base, workspaceRepo: '/repo/zeus' } });
+    expect(parseChatExecutionConfirmation({ ...base, baseRepo: '/repo/nudge' })).toEqual({
+      ok: true, value: { ...base, workspaceRepo: '/repo/nudge' },
+    });
+    expect(parseChatExecutionConfirmation({ ...base, workspaceRepo: '   ' })).toEqual({
+      ok: true, value: base,
+    });
+    expect(parseChatExecutionConfirmation({ ...base, workspaceRepo: 42 })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({ ...base, workspaceRepo: 'x'.repeat(501) })).toMatchObject({ ok: false });
+    expect(parseChatExecutionConfirmation({
+      ...base, workspaceRepo: '/repo/a', baseRepo: '/repo/b',
+    })).toMatchObject({ ok: false });
+    expect(sameChatExecutionForm(base, base)).toBe(true);
+    expect(sameChatExecutionForm(base, { ...base, workspaceRepo: '/repo/a' })).toBe(false);
+    expect(sameChatExecutionForm(
+      { ...base, workspaceRepo: '/repo/a' }, { ...base, workspaceRepo: '/repo/a' },
+    )).toBe(true);
+    expect(sameChatExecutionForm(
+      { ...base, workspaceRepo: '/repo/a' }, { ...base, workspaceRepo: '/repo/b' },
+    )).toBe(false);
+
+    const store = new MemoryChatStore(() => NOW);
+    const conversation = store.createConversation({
+      employeeId: '', kind: 'task_group', runtimeId: '', title: '改代码群', organizationId: 'org-1',
+    });
+    const upgrade = {
+      id: 'upg-ws', conversationId: conversation.id, kind: 'execution' as const,
+      actorPrincipalId: 'prn-owner', idempotencyKey: 'exec-ws', rationale: '需要改文档',
+      messageIds: [], sourceSnapshot: {
+        version: 1 as const, conversationId: conversation.id, capturedAt: NOW.toISOString(),
+        messages: [], messageIds: [],
+      },
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), status: 'requested' as const,
+    };
+    const payload = buildChatExecutionTaskPayload({
+      upgrade,
+      form: { ...base, workspaceRepo: '/repo/zeus' },
+      conversationTitle: '改代码群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    }) as Record<string, unknown>;
+    expect(payload.workspaceRepo).toBe('/repo/zeus');
+  });
+
   it('rejects missing, blank, non-string, conflicting and overlong confirmation fields', () => {
     const valid = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
     expect(parseChatExecutionConfirmation(null)).toMatchObject({ ok: false });
@@ -462,5 +508,50 @@ describe('CHAT-UP-04 execution confirmation helpers', () => {
       expect(store.getConversationUpgradeByKey(conversation.id, 'exec-key-2')).toMatchObject({ status: 'cancelled' });
       db?.close();
     }
+  });
+});
+
+describe('CHAT-P2-01 execution deadlineMs form helpers', () => {
+  it('parses, compares and serializes optional deadlineMs with bounds validation', () => {
+    const base = { goal: '目标', constraints: '约束', acceptance: '验收', assigneeEmployeeId: 'agent-1' };
+    expect(parseChatExecutionConfirmation({ ...base, deadlineMs: 300_000 })).toEqual({
+      ok: true, value: { ...base, deadlineMs: 300_000 },
+    });
+    expect(parseChatExecutionConfirmation({ ...base, deadlineMs: '600000' })).toEqual({
+      ok: true, value: { ...base, deadlineMs: 600_000 },
+    });
+    for (const empty of [undefined, null, '']) {
+      expect(parseChatExecutionConfirmation({ ...base, deadlineMs: empty })).toEqual({ ok: true, value: base });
+    }
+    for (const bad of [500, -1000, 86_400_001, 10.5, 'soon', '   x', true, {}]) {
+      expect(parseChatExecutionConfirmation({ ...base, deadlineMs: bad })).toMatchObject({ ok: false });
+    }
+    expect(sameChatExecutionForm(base, { ...base, deadlineMs: 300_000 })).toBe(false);
+    expect(sameChatExecutionForm({ ...base, deadlineMs: 300_000 }, { ...base, deadlineMs: 300_000 })).toBe(true);
+    expect(sameChatExecutionForm({ ...base, deadlineMs: 300_000 }, { ...base, deadlineMs: 600_000 })).toBe(false);
+
+    const store = new MemoryChatStore(() => NOW);
+    const conversation = store.createConversation({
+      employeeId: '', kind: 'task_group', runtimeId: '', title: '时限群', organizationId: 'org-1',
+    });
+    const upgrade = {
+      id: 'upg-dl', conversationId: conversation.id, kind: 'execution' as const,
+      actorPrincipalId: 'prn-owner', idempotencyKey: 'exec-dl', rationale: '限时',
+      messageIds: [], sourceSnapshot: {
+        version: 1 as const, conversationId: conversation.id, capturedAt: NOW.toISOString(),
+        messages: [], messageIds: [],
+      },
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), status: 'requested' as const,
+    };
+    const payload = buildChatExecutionTaskPayload({
+      upgrade, form: { ...base, deadlineMs: 300_000 }, conversationTitle: '时限群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    });
+    expect((payload as Record<string, unknown>).deadlineMs).toBe(300_000);
+    const defaultPayload = buildChatExecutionTaskPayload({
+      upgrade, form: base, conversationTitle: '时限群',
+      actor: { principalId: 'prn-owner', employeeId: 'human-a', username: 'owner' },
+    });
+    expect((defaultPayload as Record<string, unknown>).deadlineMs).toBeUndefined();
   });
 });

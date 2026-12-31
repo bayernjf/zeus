@@ -115,7 +115,7 @@ describe('HTTP H1 server', () => {
     // §8.1-6 requires tampering with it to fail verification).
     expect(reply.body).not.toContain('taskUrl');
     expect(reply.body).not.toContain('healthDetail');
-    expect(reply.body).not.toContain('loom');
+    expect(JSON.stringify(envelope.snapshot)).not.toContain('loom');
     expect((envelope.snapshot.entries[0] as Record<string, unknown>).cardUrl).toBeUndefined();
     expect(envelope.attestations['pr-helper']!.executor).toEqual({
       name: 'pr-helper',

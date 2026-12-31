@@ -170,4 +170,184 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("chatOrgTaskErrorText(e, 'chat.orgTask.cancelFailed')");
   });
 
+
+  it('maps /api/v1/apollo/repos path items into workspace options', async () => {
+    const sandbox = sandboxForOrgTasks();
+    sandbox.api = async () => ({
+      repos: [
+        { path: '/Users/x/git-e2e-test', name: 'git-e2e-test', exists: true, branch: 'main' },
+        { path: '/Users/x/missing', name: 'missing', exists: false, branch: null },
+        { repo: '/Users/x/legacy', exists: true, branch: 'dev' },
+      ],
+    });
+    const repos = await sandbox.loadChatUpgradeRepos();
+    expect(repos).toEqual([
+      { repo: '/Users/x/git-e2e-test', name: 'git-e2e-test' },
+      { repo: '/Users/x/legacy', name: 'legacy' },
+    ]);
+    expect(sandbox.renderChatUpgradeWorkspaceOptions('/Users/x/git-e2e-test')).toContain('value="/Users/x/git-e2e-test" selected');
+  });
+
+  it('renders workspace repo select options escaped and passes workspaceRepo on confirm', () => {
+    const sandbox = sandboxForOrgTasks();
+    vm.runInContext('chatUpgradeReposCache = [{ repo: "/repos/alpha", name: "alpha<repo>" }, { repo: "/repos/beta", name: "beta" }];', sandbox);
+    const opts = sandbox.renderChatUpgradeWorkspaceOptions('/repos/beta');
+    expect(opts).toContain('<option value="">' + 'chat.upgrade.workspaceRepoNone:{}' + '</option>');
+    expect(opts).toContain('value="/repos/alpha"');
+    expect(opts).toContain('alpha&lt;repo&gt;');
+    expect(opts).toContain('value="/repos/beta" selected');
+    expect(opts).not.toContain('alpha<repo>');
+    expect(sandbox.renderChatUpgradeWorkspaceOptions('')).not.toContain('selected');
+
+    const formHtml = sandbox.renderChatUpgradeSection(CONVERSATION, {
+      isOwner: true,
+      messages: [],
+      members: [{ employeeId: 'emp-agent', role: 'participant', state: 'active' }],
+      orgTasks: {},
+    });
+    expect(formHtml).toContain('data-upgrade-field="workspaceRepo"');
+
+    expect(HTML).toContain('data-upgrade-field="workspaceRepo"');
+    expect(HTML).toContain('renderChatUpgradeWorkspaceOptions(execution.workspaceRepo)');
+    expect(HTML).toContain('const workspaceRepo = upgradeFieldValue(createEl, \'workspaceRepo\');');
+    expect(HTML).toContain('const workspaceRepo = upgradeFieldValue(card, \'workspaceRepo\');');
+    expect(HTML).toContain('if (workspaceRepo) form.workspaceRepo = workspaceRepo;');
+    expect(HTML).toContain("api('GET', '/api/v1/apollo/repos')");
+    expect(HTML).toContain('loadChatUpgradeRepos().then(');
+  });
+
+  it('shows workspace change summary and review accept/reject actions only for review status', () => {
+    const sandbox = sandboxForOrgTasks();
+    const review = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1',
+      status: 'review',
+      result: {
+        arm: 'chat',
+        workspace: { path: '/tmp/ws/<b>x</b>', baseRepo: '/repos/alpha' },
+        workspaceChanges: {
+          path: '/tmp/ws/<b>x</b>', baseRepo: '/repos/alpha', baseCommit: 'abc123', headCommit: 'def456',
+          aheadCount: 2, uncommitted: 1, untracked: 3,
+          files: ['docs/a.md', '<img src=x onerror=1>'],
+          diffStat: ' docs/a.md | 2 +-\n<script>alert(1)</script>',
+        },
+      },
+    }, 'task-1');
+    expect(review).toContain('data-org-task-status="review"');
+    expect(review).toContain('data-org-task-review-accept="task-1"');
+    expect(review).toContain('data-org-task-review-reject="task-1"');
+    expect(review).toContain('data-org-task-workspace-changes="task-1"');
+    expect(review).toContain('chat.orgTask.workspaceChanges');
+    expect(review).toContain('chat.orgTask.workspaceCommits:{}: 2');
+    expect(review).toContain('chat.orgTask.workspaceUncommitted:{}');
+    expect(review).toContain('chat.orgTask.workspaceUntracked:{}');
+    expect(review).toContain('docs/a.md');
+    expect(review).toContain('&lt;img src=x onerror=1&gt;');
+    expect(review).not.toContain('<img src=x');
+    expect(review).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(review).not.toContain('<script>alert(1)</script>');
+    expect(review).toContain('/tmp/ws/&lt;b&gt;x&lt;/b&gt;');
+    expect(review).toContain('<details class="chat-org-task-result-wrap"><summary>');
+    expect(review).toContain('data-org-task-cancel="task-1"');
+
+    const reviewNoChanges = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'review' }, 'task-1');
+    expect(reviewNoChanges).toContain('data-org-task-review-accept="task-1"');
+    expect(reviewNoChanges).not.toContain('data-org-task-workspace-changes=');
+
+    for (const status of ['pending', 'running', 'done', 'failed']) {
+      const html = sandbox.renderChatOrgTaskDetail({
+        id: 'task-1', status,
+        result: { workspaceChanges: { aheadCount: 1, files: ['a.txt'], diffStat: '' } },
+      }, 'task-1');
+      expect(html, status).not.toContain('data-org-task-review-accept=');
+      expect(html, status).not.toContain('data-org-task-review-reject=');
+    }
+    const done = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'done', result: { workspaceChanges: { aheadCount: 1, files: ['a.txt'] } },
+    }, 'task-1');
+    expect(done).toContain('<details class="chat-org-task-result-wrap">');
+
+    expect(HTML).toContain("target.closest('[data-org-task-review-accept]')");
+    expect(HTML).toContain("target.closest('[data-org-task-review-reject]')");
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/accept'");
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/reject'");
+    expect(HTML).toContain("confirmDialog({ body: t(isAccept ? 'chat.orgTask.reviewAcceptConfirm' : 'chat.orgTask.reviewRejectConfirm'), danger: !isAccept })");
+    expect(HTML).toContain('.chat-workspace-summary');
+    expect(HTML).toContain('.chat-workspace-files');
+  });
+
+  it('CHAT-P2-01 renders per-task deadline options, deadline meta, and edit-and-retry entry/dialog wiring', () => {
+    const sandbox = sandboxForOrgTasks();
+    const defOpts = sandbox.renderDeadlineMinutesOptions(undefined);
+    expect(defOpts).toContain('<option value="">' + 'chat.upgrade.deadlineDefault:{}' + '</option>');
+    expect(defOpts).toContain('value="5"');
+    expect(defOpts).toContain('value="240"');
+    expect(defOpts).not.toContain('value="45"');
+    const custom = sandbox.renderDeadlineMinutesOptions(45 * 60_000);
+    expect(custom).toContain('value="45" selected');
+    expect(custom.indexOf('value="30"')).toBeLessThan(Number(custom.indexOf('value="45"')));
+    expect(custom.indexOf('value="45"')).toBeLessThan(Number(custom.indexOf('value="60"')));
+
+    const failedWithDeadline = sandbox.renderChatOrgTaskDetail({
+      id: 'task-1', status: 'failed', error: 'timeout', payload: { deadlineMs: 5 * 60_000 },
+    }, 'task-1');
+    expect(failedWithDeadline).toContain('data-org-task-retry="task-1"');
+    expect(failedWithDeadline).toContain('data-org-task-retry-edit="task-1"');
+    expect(failedWithDeadline).toContain('chat.orgTask.deadlineLabel:{}: chat.orgTask.deadlineMinutes:{&quot;m&quot;:&quot;5&quot;}');
+    const failedNoDeadline = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'failed' }, 'task-1');
+    expect(failedNoDeadline).toContain('data-org-task-retry-edit="task-1"');
+    expect(failedNoDeadline).not.toContain('chat.orgTask.deadlineLabel');
+    const running = sandbox.renderChatOrgTaskDetail({ id: 'task-1', status: 'running' }, 'task-1');
+    expect(running).not.toContain('data-org-task-retry-edit');
+
+    const formHtml = sandbox.renderChatUpgradeSection(CONVERSATION, {
+      isOwner: true, messages: [], members: [{ employeeId: 'emp-agent', role: 'participant', state: 'active' }], orgTasks: {},
+    });
+    expect(formHtml).toContain('data-upgrade-field="deadlineMinutes"');
+
+    expect(HTML).toContain("upgradeFieldValue(createEl, 'deadlineMinutes')");
+    expect(HTML).toContain("upgradeFieldValue(card, 'deadlineMinutes')");
+    expect(HTML).toContain("target.closest('[data-org-task-retry-edit]')");
+    expect(HTML).toContain('data-retry-dialog');
+    expect(HTML).toContain('data-retry-field="goal"');
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch }");
+    expect(HTML).toContain('patch.deadlineMs = dl ? Number(dl) * 60000 : null;');
+    expect(HTML).toContain('.dlg-mask.retry-edit-mask { z-index: 88; }');
+
+    const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
+    const match = block.match(/const RES = (\{[\s\S]*\});/);
+    const sb: { RES?: Record<string, Record<string, string>> } = {};
+    vm.createContext(sb);
+    vm.runInContext(`RES = ${match![1]!};`, sb);
+    const keys = [
+      'chat.upgrade.deadline', 'chat.upgrade.deadlineDefault', 'chat.upgrade.deadlineMinutes',
+      'chat.orgTask.deadlineLabel', 'chat.orgTask.deadlineMinutes', 'chat.orgTask.retryEdit',
+      'chat.orgTask.retryEditTitle', 'chat.orgTask.retryEditHint', 'chat.orgTask.retrySubmit', 'chat.orgTask.titleField', 'chat.orgTask.retryNeedFields',
+    ];
+    for (const key of keys) {
+      expect(typeof sb.RES!['zh-CN']![key] === 'string' && sb.RES!['zh-CN']![key]!.length > 0, `zh ${key}`).toBe(true);
+      expect(typeof sb.RES!.en![key] === 'string' && sb.RES!.en![key]!.length > 0, `en ${key}`).toBe(true);
+    }
+  });
+
+  it('has all workspace upgrade and review i18n keys in both zh-CN and en', () => {
+    const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
+    const match = block.match(/const RES = (\{[\s\S]*\});/);
+    const sandbox: { RES?: Record<string, Record<string, string>> } = {};
+    vm.createContext(sandbox);
+    vm.runInContext(`RES = ${match![1]!};`, sandbox);
+    const zh = sandbox.RES!['zh-CN']!;
+    const en = sandbox.RES!.en!;
+    const keys = [
+      'chat.upgrade.workspaceRepo', 'chat.upgrade.workspaceRepoNone', 'chat.upgrade.workspaceHint',
+      'chat.orgTask.workspace', 'chat.orgTask.workspaceChanges', 'chat.orgTask.workspaceCommits',
+      'chat.orgTask.workspaceFiles', 'chat.orgTask.workspaceUncommitted', 'chat.orgTask.workspaceUntracked',
+      'chat.orgTask.workspaceDiffStat', 'chat.orgTask.reviewAccept', 'chat.orgTask.reviewReject',
+      'chat.orgTask.reviewAcceptConfirm', 'chat.orgTask.reviewRejectConfirm',
+      'chat.orgTask.reviewAccepted', 'chat.orgTask.reviewRejected', 'chat.orgTask.reviewFailed',
+    ];
+    for (const key of keys) {
+      expect(typeof zh[key] === 'string' && zh[key].length > 0, `zh ${key}`).toBe(true);
+      expect(typeof en[key] === 'string' && en[key].length > 0, `en ${key}`).toBe(true);
+    }
+  });
 });

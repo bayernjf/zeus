@@ -25,6 +25,10 @@ import { DEFAULT_POLICY_V1 } from '../src/core/grading/default-policy.js';
 import { DecisionAuditChain } from '../src/core/audit/audit-chain.js';
 import { MemoryStore } from '../src/memory/memory-store.js';
 import { MemoryOrgStore, OrgService } from '../src/core/org/index.js';
+import { GitWorktreeManager } from '../src/core/org/workspace/git-worktree.js';
+import { execFileSync } from 'node:child_process';
+
+import { realpathSync } from 'node:fs';
 
 const TOKEN = 'operator-secret';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -63,7 +67,10 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
+async function harness(
+  storeKind: 'memory' | 'sqlite' = 'memory',
+  opts: { workspaceAllowedRepos?: string[]; workspaces?: GitWorktreeManager } = {},
+) {
   const store = storeKind === 'sqlite'
     ? (() => {
         db = openSqlite(':memory:');
@@ -146,6 +153,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     },
     clock: () => NOW.toISOString(),
     newId: prefix => `${prefix}-${++orgSeq}`,
+    ...(opts.workspaces ? { workspaces: opts.workspaces } : {}),
   });
   org.createOrganization({ id: 'org-1', name: '测试组织' });
   const chat: ChatDeps = {
@@ -158,6 +166,7 @@ async function harness(storeKind: 'memory' | 'sqlite' = 'memory') {
     decisions,
     memory,
     org,
+    ...(opts.workspaceAllowedRepos ? { workspaceAllowedRepos: () => opts.workspaceAllowedRepos! } : {}),
     employees: () => employees,
     runtimes: () => ['doubao'],
     resolveTaskAnchor: (kind, objectId) => anchors.get(`${kind}:${objectId}`),
@@ -1942,6 +1951,171 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     });
     expect(h.store.listMessages(id).map(message => [message.id, message.content, message.replyToMessageId]))
       .toEqual(beforeMessages);
+  });
+
+  it('CHAT-WORKSPACE confirms Execution with an allow-listed workspaceRepo and validates it fail-closed', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'zeus-chat-ws-repo-'));
+    const repo2 = mkdtempSync(join(tmpdir(), 'zeus-chat-ws-repo2-'));
+    const wsRoot = mkdtempSync(join(tmpdir(), 'zeus-chat-ws-root-'));
+    tempDirs.push(repo, repo2, wsRoot);
+    for (const dir of [repo, repo2]) {
+      execFileSync('git', ['init', '-q'], { cwd: dir });
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-qm', 'init'], { cwd: dir });
+    }
+    const canonicalRepo = realpathSync(repo);
+    const workspaces = new GitWorktreeManager({ root: wsRoot, allowedRepos: [repo, repo2] });
+
+    // 1) No allow-list configured -> 503 fail-closed before any task exists.
+    const noAllow = await harness(storeKind);
+    const noAllowGroup = await createGroup(noAllow, groupPayload({ title: '白名单未配群' }));
+    const noAllowId = String((noAllowGroup.json() as { conversation: { id: string } }).conversation.id);
+    const h0Headers = { cookie: noAllow.ownerCookie, 'x-zeus-csrf': noAllow.ownerCsrf };
+    const createUp = async (h: H, convId: string, key: string) => {
+      const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+      const msg = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${convId}/messages`,
+        headers, payload: { content: `改 README ${key}` },
+      });
+      expect(msg.statusCode).toBe(201);
+      const messageId = String((msg.json() as { message: { id: string } }).message.id);
+      const res = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${convId}/upgrades`,
+        headers,
+        payload: { kind: 'execution', messageIds: [messageId], rationale: '改文档', idempotencyKey: key },
+      });
+      expect(res.statusCode).toBe(201);
+      return String((res.json() as { upgrade: { id: string } }).upgrade.id);
+    };
+    function h0HeadersFor(h: H) { return { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf }; }
+    const up0 = await createUp(noAllow, noAllowId, 'ws-no-allow');
+    const baseForm = {
+      goal: '在 README 追加一行说明', constraints: '只改 README.md',
+      acceptance: 'README.md 有新增行', assigneeEmployeeId: 'agent-1',
+    };
+    const deniedNoAllow = await noAllow.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${noAllowId}/upgrades/${up0}/confirm`,
+      headers: h0Headers, payload: { ...baseForm, workspaceRepo: repo },
+    });
+    expect(deniedNoAllow.statusCode).toBe(503);
+    expect((deniedNoAllow.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_WORKSPACE_UNAVAILABLE');
+    expect(noAllow.org.listTasks()).toEqual([]);
+
+    // 2) Allow-list configured, non-allow-listed path -> 400; no worktree manager -> 503.
+    const noMgr = await harness(storeKind, { workspaceAllowedRepos: [repo] });
+    const noMgrGroup = await createGroup(noMgr, groupPayload({ title: '无工作区管理器群' }));
+    const noMgrId = String((noMgrGroup.json() as { conversation: { id: string } }).conversation.id);
+    const upNoMgr = await createUp(noMgr, noMgrId, 'ws-no-mgr');
+    const notAllowed = await noMgr.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${noMgrId}/upgrades/${upNoMgr}/confirm`,
+      headers: h0HeadersFor(noMgr), payload: { ...baseForm, workspaceRepo: '/etc' },
+    });
+    expect(notAllowed.statusCode).toBe(400);
+    expect((notAllowed.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_REPO_NOT_ALLOWED');
+    const mgrMissing = await noMgr.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${noMgrId}/upgrades/${upNoMgr}/confirm`,
+      headers: h0HeadersFor(noMgr), payload: { ...baseForm, workspaceRepo: repo },
+    });
+    expect(mgrMissing.statusCode).toBe(503);
+    expect((mgrMissing.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_WORKSPACE_UNAVAILABLE');
+    expect(noMgr.org.listTasks()).toEqual([]);
+
+    // 3) Full binding: canonicalizes realpath, creates reviewRequired pending task, enforces idempotency.
+    const h = await harness(storeKind, { workspaceAllowedRepos: [repo, repo2], workspaces });
+    const created = await createGroup(h, groupPayload({ title: '绑定工作区群' }));
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const up = await createUp(h, id, 'ws-full-1');
+    const headers = h0HeadersFor(h);
+    const confirmed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, workspaceRepo: `${repo}/.` },
+    });
+    expect(confirmed.statusCode).toBe(201);
+    const body = confirmed.json() as { task: Record<string, unknown> & { payload: Record<string, unknown> } };
+    expect(body.task).toMatchObject({
+      status: 'pending', employeeId: 'agent-1',
+      workspaceBaseRepo: canonicalRepo, workspacePolicy: 'discard', reviewRequired: true,
+    });
+    expect(body.task.payload.workspaceRepo).toBe(canonicalRepo);
+    expect(body.task.workspacePath).toBeUndefined();
+
+    const dup = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, workspaceRepo: canonicalRepo },
+    });
+    expect(dup.statusCode).toBe(200);
+    expect(dup.json()).toMatchObject({ duplicate: true, task: { id: body.task.id } });
+
+    const conflict = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, workspaceRepo: repo2 },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect((conflict.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_CONFLICT');
+
+    // Direct org task API validates workspace.baseRepo shape fail-closed (400, not a silent bad row).
+    const badDirect = await h.instance.inject({
+      method: 'POST', url: '/api/v1/org/tasks', headers: AUTH,
+      payload: { organizationId: 'org-1', title: 'bad', workspace: { baseRepo: '   ' } },
+    });
+    expect(badDirect.statusCode).toBe(400);
+  });
+
+  it('CHAT-P2-01 confirms Execution with per-task deadlineMs, stays idempotent, and rejects invalid deadlines with 400', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '截止时间表单群' }));
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const makeUpgrade = async (key: string) => {
+      const msg = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+        headers, payload: { content: `限时任务 ${key}` },
+      });
+      const messageId = String((msg.json() as { message: { id: string } }).message.id);
+      const res = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`,
+        headers, payload: { kind: 'execution', messageIds: [messageId], rationale: '限时排期', idempotencyKey: key },
+      });
+      expect(res.statusCode).toBe(201);
+      return String((res.json() as { upgrade: { id: string } }).upgrade.id);
+    };
+    const baseForm = { goal: '整理清单', constraints: '不改代码', acceptance: '输出 markdown', assigneeEmployeeId: 'agent-1' };
+    const badUp = await makeUpgrade('dl-bad-1');
+    for (const bad of [500, -10, 86_400_001, 'not-a-number']) {
+      const badRes = await h.instance.inject({
+        method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${badUp}/confirm`,
+        headers, payload: { ...baseForm, deadlineMs: bad },
+      });
+      expect(badRes.statusCode).toBe(400);
+      expect((badRes.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_INVALID');
+    }
+    expect(h.org.listTasks()).toEqual([]);
+
+    const up = await makeUpgrade('dl-ok-1');
+    const confirmed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, deadlineMs: 300_000 },
+    });
+    expect(confirmed.statusCode).toBe(201);
+    const body = confirmed.json() as { task: { id: string; payload: Record<string, unknown> } };
+    expect(body.task.payload.deadlineMs).toBe(300_000);
+
+    const dup = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, deadlineMs: 300_000 },
+    });
+    expect(dup.statusCode).toBe(200);
+    expect(dup.json()).toMatchObject({ duplicate: true, task: { id: body.task.id } });
+    const conflict = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${up}/confirm`,
+      headers, payload: { ...baseForm, deadlineMs: 600_000 },
+    });
+    expect(conflict.statusCode).toBe(409);
+
+    const directBad = await h.instance.inject({
+      method: 'POST', url: '/api/v1/org/tasks', headers: AUTH,
+      payload: { organizationId: 'org-1', title: 'bad dl', employeeId: 'agent-1', deadlineMs: 10 },
+    });
+    expect(directBad.statusCode).toBe(400);
   });
 
   it('CHAT-UP-04 cancels a pending execution upgrade without creating a task and blocks later confirmation', async () => {

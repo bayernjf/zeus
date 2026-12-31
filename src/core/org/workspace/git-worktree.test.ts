@@ -228,3 +228,36 @@ describe('OrgService workspace wiring (F1.2)', () => {
     expect(result.task.workspacePath).toBeUndefined();
   });
 });
+
+
+describe('OrgService workspace input validation and manager probe', () => {
+  it('rejects malformed workspace inputs at createTask and reports manager presence', () => {
+    const repo = makeRepo();
+    const root = tempDir('zeus-ws-root-');
+    const manager = new GitWorktreeManager({ root, allowedRepos: [repo] });
+    const bare = setupService();
+    expect(bare.service.hasWorkspaceManager()).toBe(false);
+    const { service, org } = setupService(manager);
+    expect(service.hasWorkspaceManager()).toBe(true);
+
+    for (const bad of [
+      { baseRepo: '' },
+      { baseRepo: '   ' },
+      { baseRepo: 123 },
+      { baseRepo: repo, baseRef: '  ' },
+      { baseRepo: repo, policy: 'delete' },
+    ]) {
+      expect(() => service.createTask({
+        organizationId: org.id, title: 'bad', payload: {}, employeeId: WS_EMPLOYEE_ID,
+        workspace: bad as never,
+      })).toThrowError(/workspace/);
+    }
+    expect(service.listTasks(org.id)).toHaveLength(0);
+
+    const okTask = service.createTask({
+      organizationId: org.id, title: 'ok', payload: {}, employeeId: WS_EMPLOYEE_ID,
+      workspace: { baseRepo: ` ${repo} ` },
+    });
+    expect(okTask.workspaceBaseRepo).toBe(repo);
+  });
+});

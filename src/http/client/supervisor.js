@@ -275,6 +275,12 @@
       "chat.upgrade.goal": "目标",
       "chat.upgrade.constraints": "约束",
       "chat.upgrade.acceptance": "验收标准",
+      "chat.upgrade.workspaceRepo": "绑定工作区仓库（可选）",
+      "chat.upgrade.workspaceRepoNone": "不绑定仓库（仅对话/命令）",
+      "chat.upgrade.workspaceHint": "绑定后任务在隔离 git worktree 修改代码并提交，完成后需在此人工验收合并回主仓。",
+      "chat.upgrade.deadline": "截止时间",
+      "chat.upgrade.deadlineDefault": "默认（使用服务配置）",
+      "chat.upgrade.deadlineMinutes": "{m} 分钟",
       "chat.upgrade.assignee": "负责人",
       "chat.upgrade.assigneePick": "选择负责人",
       "chat.upgrade.title": "任务标题（可选）",
@@ -314,6 +320,28 @@
       "chat.orgTask.cancel": "取消任务",
       "chat.orgTask.cancelConfirm": "确定取消这个任务？运行中的执行会被中止。",
       "chat.orgTask.cancelled": "任务已取消",
+      "chat.orgTask.workspace": "工作区仓库",
+      "chat.orgTask.workspaceChanges": "代码变更摘要",
+      "chat.orgTask.workspaceCommits": "领先提交",
+      "chat.orgTask.workspaceFiles": "变更文件",
+      "chat.orgTask.workspaceUncommitted": "有未提交改动（验收合并可能被阻止，可驳回重跑）",
+      "chat.orgTask.workspaceUntracked": "含未跟踪文件（需提交才会合入）",
+      "chat.orgTask.workspaceDiffStat": "查看 diff 统计",
+      "chat.orgTask.reviewAccept": "验收合并",
+      "chat.orgTask.reviewReject": "驳回重跑",
+      "chat.orgTask.reviewAcceptConfirm": "确认将 worktree 的提交合并回基线仓库？合并成功后任务转为已完成并清理工作区。",
+      "chat.orgTask.reviewRejectConfirm": "确认驳回？本次未合并的 worktree 改动将被丢弃，工作区释放后任务回到「待派发」，可修改后重新派发。",
+      "chat.orgTask.reviewAccepted": "已验收合并到基线，任务已完成",
+      "chat.orgTask.reviewRejected": "已驳回，任务回到待派发",
+      "chat.orgTask.reviewFailed": "操作失败：{msg}",
+      "chat.orgTask.deadlineLabel": "截止时间",
+      "chat.orgTask.deadlineMinutes": "{m} 分钟（任务级）",
+      "chat.orgTask.retryEdit": "修改后重试",
+      "chat.orgTask.retryEditTitle": "修改后重新派发任务",
+      "chat.orgTask.retryEditHint": "修改仅作用于本次重试，保存后立即重开并派发。截止时间选默认会清除该任务此前的自定义截止时间。",
+      "chat.orgTask.retrySubmit": "保存并重新派发",
+      "chat.orgTask.retryNeedFields": "请填写任务标题，以及完整的目标、约束与验收标准",
+      "chat.orgTask.titleField": "任务标题",
       "chat.orgTask.cancelFailed": "取消失败：{msg}",
       "chat.orgTask.assignee": "负责人",
       "chat.orgTask.updated": "更新时间",
@@ -1661,6 +1689,12 @@
       "chat.upgrade.goal": "Goal",
       "chat.upgrade.constraints": "Constraints",
       "chat.upgrade.acceptance": "Acceptance criteria",
+      "chat.upgrade.workspaceRepo": "Bind workspace repo (optional)",
+      "chat.upgrade.workspaceRepoNone": "No repo (chat / command only)",
+      "chat.upgrade.workspaceHint": "When bound, the task edits code and commits in an isolated git worktree; review and merge here to land changes.",
+      "chat.upgrade.deadline": "Task deadline",
+      "chat.upgrade.deadlineDefault": "Default (server setting)",
+      "chat.upgrade.deadlineMinutes": "{m} min",
       "chat.upgrade.assignee": "Assignee",
       "chat.upgrade.assigneePick": "Choose assignee",
       "chat.upgrade.title": "Task title (optional)",
@@ -1700,6 +1734,28 @@
       "chat.orgTask.cancel": "Cancel task",
       "chat.orgTask.cancelConfirm": "Cancel this task? A running execution will be aborted.",
       "chat.orgTask.cancelled": "Task cancelled",
+      "chat.orgTask.workspace": "Workspace repo",
+      "chat.orgTask.workspaceChanges": "Code changes",
+      "chat.orgTask.workspaceCommits": "Commits ahead",
+      "chat.orgTask.workspaceFiles": "Changed files",
+      "chat.orgTask.workspaceUncommitted": "Uncommitted changes present (merge may be blocked; you can reject to rerun)",
+      "chat.orgTask.workspaceUntracked": "Includes untracked files (must be committed to merge)",
+      "chat.orgTask.workspaceDiffStat": "Show diff stat",
+      "chat.orgTask.reviewAccept": "Approve & merge",
+      "chat.orgTask.reviewReject": "Reject & reopen",
+      "chat.orgTask.reviewAcceptConfirm": "Merge the worktree commits back into the base repo? On success the task becomes done and the worktree is cleaned up.",
+      "chat.orgTask.reviewRejectConfirm": "Reject this review? Unmerged worktree changes will be discarded and the task returns to pending for another run.",
+      "chat.orgTask.reviewAccepted": "Merged into base; task done",
+      "chat.orgTask.reviewRejected": "Rejected; task returned to pending",
+      "chat.orgTask.reviewFailed": "Action failed: {msg}",
+      "chat.orgTask.deadlineLabel": "Deadline",
+      "chat.orgTask.deadlineMinutes": "{m} min (task override)",
+      "chat.orgTask.retryEdit": "Edit & retry",
+      "chat.orgTask.retryEditTitle": "Edit task and retry",
+      "chat.orgTask.retryEditHint": "Edits apply to this retry only and run immediately on save. Choosing Default clears any previous task-level deadline override.",
+      "chat.orgTask.retrySubmit": "Save & dispatch",
+      "chat.orgTask.retryNeedFields": "Enter a task title and fill in goal, constraints and acceptance",
+      "chat.orgTask.titleField": "Task title",
       "chat.orgTask.cancelFailed": "Cancel failed: {msg}",
       "chat.orgTask.assignee": "Assignee",
       "chat.orgTask.updated": "Updated",
@@ -10602,6 +10658,9 @@ async function retryChatTurn(turnId) {
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><input type="text" data-upgrade-field="acceptance" aria-label="${esc(t('chat.upgrade.acceptance'))}"></label>`
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.assignee'))}</b>${assigneeSelect('')}</label>`
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.workspaceRepo'))}</b><select data-upgrade-field="workspaceRepo" aria-label="${esc(t('chat.upgrade.workspaceRepo'))}">${renderChatUpgradeWorkspaceOptions('')}</select></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-upgrade-field="deadlineMinutes" aria-label="${esc(t('chat.upgrade.deadline'))}">${renderDeadlineMinutesOptions(undefined)}</select></label>`
+        + `<div class="chat-org-task-hint">${esc(t('chat.upgrade.workspaceHint'))}</div>`
         + `<div class="chat-group-field">${esc(t('chat.upgrade.confirmHint'))}</div>`
         + '</div>'
         + `<button type="button" class="btn primary" data-upgrade-submit>${esc(t('chat.upgrade.submit'))}</button>`
@@ -10632,6 +10691,8 @@ async function retryChatTurn(turnId) {
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><input type="text" data-upgrade-field="acceptance" value="${esc(execution.acceptance || '')}" aria-label="${esc(t('chat.upgrade.acceptance'))}"></label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.assignee'))}</b>${assigneeSelect(execution.assigneeEmployeeId || '')}</label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.title'))}</b><input type="text" data-upgrade-field="title" value="${esc(execution.title || '')}" aria-label="${esc(t('chat.upgrade.title'))}"></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.workspaceRepo'))}</b><select data-upgrade-field="workspaceRepo" aria-label="${esc(t('chat.upgrade.workspaceRepo'))}">${renderChatUpgradeWorkspaceOptions(execution.workspaceRepo)}</select></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-upgrade-field="deadlineMinutes" aria-label="${esc(t('chat.upgrade.deadline'))}">${renderDeadlineMinutesOptions(execution.deadlineMs)}</select></label>`
           + '<div class="chat-upgrade-actions">'
           + `<button type="button" class="btn primary" data-upgrade-confirm="${esc(up.id)}">${esc(status === 'failed' ? t('chat.upgrade.retry') : t('chat.upgrade.confirm'))}</button>`
           + (status === 'requested' ? `<button type="button" class="btn" data-upgrade-cancel="${esc(up.id)}">${esc(t('chat.upgrade.cancel'))}</button>` : '')
@@ -10710,7 +10771,8 @@ async function retryChatTurn(turnId) {
       + (task.employeeId ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.assignee'))}: <code>${esc(task.employeeId)}</code></span>` : '')
       + (task.updatedAt ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.updated'))}: ${esc(String(task.updatedAt))}</span>` : '')
       + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button>` : '')
-      + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button>` : '')
+      + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button><button type="button" class="btn small" data-org-task-retry-edit="${esc(taskId)}">${esc(t('chat.orgTask.retryEdit'))}</button>` : '')
+      + (status === 'review' ? `<button type="button" class="btn small primary" data-org-task-review-accept="${esc(taskId)}">${esc(t('chat.orgTask.reviewAccept'))}</button><button type="button" class="btn small" data-org-task-review-reject="${esc(taskId)}">${esc(t('chat.orgTask.reviewReject'))}</button>` : '')
       + (cancellable ? `<button type="button" class="btn small danger" data-org-task-cancel="${esc(taskId)}">${esc(t('chat.orgTask.cancel'))}</button>` : '')
       + `<button type="button" class="btn small" data-org-task-refresh="${esc(taskId)}">${esc(t('chat.orgTask.refresh'))}</button>`
       + '</div>';
@@ -10719,14 +10781,104 @@ async function retryChatTurn(turnId) {
     } else if (status === 'running' || status === 'dispatched') {
       html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.runningHint'))}</div>`;
     }
+    const taskPayloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : null;
+    if (taskPayloadObj && typeof taskPayloadObj.deadlineMs === 'number' && taskPayloadObj.deadlineMs > 0) {
+      html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.deadlineLabel'))}: ${esc(t('chat.orgTask.deadlineMinutes', { m: String(Math.round(taskPayloadObj.deadlineMs / 60000)) }))}</div>`;
+    }
     if (task.error) html += `<div class="chat-org-task-error" role="alert">${esc(t('chat.orgTask.error'))}: ${esc(String(task.error))}</div>`;
-    if (resultText) html += `<details class="chat-org-task-result-wrap" open><summary>${esc(t('chat.orgTask.result'))}</summary><pre class="chat-org-task-result">${esc(resultText)}</pre></details>`;
+    const resultObj = task.result && typeof task.result === 'object' && !Array.isArray(task.result) ? task.result : null;
+    const wsChanges = resultObj && resultObj.workspaceChanges && typeof resultObj.workspaceChanges === 'object' ? resultObj.workspaceChanges : null;
+    const baseRepoText = task.workspaceBaseRepo ? String(task.workspaceBaseRepo) : (wsChanges && wsChanges.baseRepo ? String(wsChanges.baseRepo) : '');
+    if (baseRepoText) {
+      html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.workspace'))}: <code class="chat-org-task-code">${esc(baseRepoText)}</code></div>`;
+    }
+    if (wsChanges) {
+      const files = Array.isArray(wsChanges.files) ? wsChanges.files.map(/** @param {any} f */ (f) => String(f)) : [];
+      html += `<div class="chat-workspace-summary" data-org-task-workspace-changes="${esc(taskId)}">`;
+      html += `<div class="chat-org-task-hint"><b>${esc(t('chat.orgTask.workspaceChanges'))}</b></div>`;
+      html += `<div class="chat-org-task-meta">${esc(t('chat.orgTask.workspaceCommits'))}: ${esc(String(Number(wsChanges.aheadCount) || 0))} · ${esc(t('chat.orgTask.workspaceFiles'))}: ${esc(String(files.length))}</div>`;
+      if (wsChanges.error) html += `<div class="chat-org-task-error">${esc(String(wsChanges.error))}</div>`;
+      if (wsChanges.uncommitted) html += `<div class="chat-org-task-error">${esc(t('chat.orgTask.workspaceUncommitted'))}</div>`;
+      if (wsChanges.untracked) html += `<div class="chat-org-task-hint">${esc(t('chat.orgTask.workspaceUntracked'))}</div>`;
+      if (files.length) {
+        html += `<ul class="chat-workspace-files">${files.slice(0, 30).map(/** @param {string} f */ (f) => `<li><code class="chat-org-task-code">${esc(f)}</code></li>`).join('')}</ul>`;
+        if (files.length > 30) html += `<div class="chat-org-task-meta">+${esc(String(files.length - 30))}</div>`;
+      }
+      if (wsChanges.diffStat) html += `<details class="chat-org-task-result-wrap"><summary>${esc(t('chat.orgTask.workspaceDiffStat'))}</summary><pre class="chat-org-task-result">${esc(String(wsChanges.diffStat))}</pre></details>`;
+      html += '</div>';
+    }
+    if (resultText) html += `<details class="chat-org-task-result-wrap"${wsChanges ? '' : ' open'}><summary>${esc(t('chat.orgTask.result'))}</summary><pre class="chat-org-task-result">${esc(resultText)}</pre></details>`;
     if (errorMessage) html += `<div class="chat-org-task-error" role="alert">${esc(errorMessage)}</div>`;
     html += '</div>';
     return html;
   }
 
+  /** @type {{ repo: string, name: string }[] | null} */
+  let chatUpgradeReposCache = null;
+  /** @type {Promise<{ repo: string, name: string }[]> | null} */
+  let chatUpgradeReposPromise = null;
+
+  async function loadChatUpgradeRepos() {
+    if (chatUpgradeReposCache) return chatUpgradeReposCache;
+    if (chatUpgradeReposPromise) return chatUpgradeReposPromise;
+    chatUpgradeReposPromise = api('GET', '/api/v1/apollo/repos').then((data) => {
+      const repos = data && Array.isArray(data.repos) ? data.repos : [];
+      chatUpgradeReposCache = repos
+        .filter((/** @type {any} */ r) => r && r.exists && r.branch && (typeof r.repo === 'string' || typeof r.path === 'string'))
+        .map((/** @type {any} */ r) => {
+          const repoPath = typeof r.repo === 'string' && r.repo ? String(r.repo) : String(r.path);
+          return {
+            repo: repoPath,
+            name: String(r.name || repoPath.split('/').filter(Boolean).pop() || repoPath),
+          };
+        });
+      return chatUpgradeReposCache || [];
+    }).catch(() => chatUpgradeReposCache || []).finally(() => {
+      chatUpgradeReposPromise = null;
+    });
+    return chatUpgradeReposPromise;
+  }
+
+  /** @param {unknown} [selectedMs] */
+  function renderDeadlineMinutesOptions(selectedMs) {
+    const raw = typeof selectedMs === 'number' && Number.isFinite(selectedMs) && selectedMs > 0 ? Math.round(selectedMs / 60000) : 0;
+    const preset = [5, 10, 15, 20, 30, 60, 120, 240];
+    const mins = raw && preset.indexOf(raw) < 0 ? [...preset, raw].sort((a, b) => a - b) : preset;
+    let out = `<option value="">${esc(t('chat.upgrade.deadlineDefault'))}</option>`;
+    for (const m of mins) {
+      out += `<option value="${m}"${m === raw ? ' selected' : ''}>${esc(t('chat.upgrade.deadlineMinutes', { m }))}</option>`;
+    }
+    return out;
+  }
+
+  /** @param {string} [selected] */
+  function renderChatUpgradeWorkspaceOptions(selected) {
+    const repos = chatUpgradeReposCache || [];
+    const value = String(selected || '');
+    let seenSelected = false;
+    const opts = [`<option value="">${esc(t('chat.upgrade.workspaceRepoNone'))}</option>`];
+    for (const item of repos) {
+      if (item.repo === value) seenSelected = true;
+      opts.push(`<option value="${esc(item.repo)}"${item.repo === value ? ' selected' : ''} title="${esc(item.repo)}">${esc(item.name)}</option>`);
+    }
+    if (value && !seenSelected) {
+      opts.push(`<option value="${esc(value)}" selected>${esc(value)}</option>`);
+    }
+    return opts.join('');
+  }
+
+  function populateChatUpgradeWorkspaceSelects() {
+    const selects = document.querySelectorAll('select[data-upgrade-field="workspaceRepo"]');
+    for (const el of selects) {
+      const select = /** @type {HTMLSelectElement} */ (el);
+      const current = select.value || '';
+      select.innerHTML = renderChatUpgradeWorkspaceOptions(current);
+      select.value = current;
+    }
+  }
+
   async function openChatGroupDialog() {
+    loadChatUpgradeRepos().then(() => { try { populateChatUpgradeWorkspaceSelects(); } catch { /* dialog closed */ } }).catch(() => {});
     const focusUpgrades = arguments.length > 0 && !!arguments[0];
     const conversationId = state.chatConversationId;
     if (!conversationId || !chatIsTaskGroup(state.chatConversation)) return;
@@ -10744,6 +10896,7 @@ async function retryChatTurn(turnId) {
     const close = () => {
       for (const timer of chatOrgTaskTimers.values()) clearTimeout(timer);
       chatOrgTaskTimers.clear();
+      document.querySelectorAll('.dlg-mask.retry-edit-mask').forEach(el => el.remove());
       if (mask.parentNode) mask.parentNode.removeChild(mask);
     };
     const body = mask.querySelector('.dlg-body');
@@ -10768,6 +10921,99 @@ async function retryChatTurn(turnId) {
       for (const host of hosts) {
         if (host.getAttribute('data-org-task-host') === taskId) host.innerHTML = renderChatOrgTaskDetail(cached || null, taskId, message);
       }
+    };
+
+    /** Open an edit-and-retry dialog for a failed org task; keeps user input on errors. */
+    /** @param {string} taskId */
+    const openChatOrgTaskRetryDialog = async (taskId) => {
+      if (!taskId) return;
+      document.querySelectorAll('.dlg-mask.retry-edit-mask').forEach(el => el.remove());
+      let task;
+      try {
+        task = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(taskId));
+      } catch (/** @type {any} */ e) {
+        toast(chatOrgTaskErrorText(e), 'bad');
+        return;
+      }
+      if (!task || !task.id || task.status !== 'failed') {
+        toast(t('chat.orgTask.reviewFailed', { msg: String(task && task.status ? task.status : '') }), 'bad');
+        return;
+      }
+      const taskIdStr = String(task.id);
+      const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
+      const hasChatGoal = typeof payloadObj.goal === 'string';
+      const retryMask = document.createElement('div');
+      retryMask.className = 'dlg-mask retry-edit-mask';
+      let html = `<div class="dlg chat-upgrade-create" role="dialog" aria-modal="true" data-retry-dialog="${esc(taskIdStr)}">`
+        + `<div class="dlg-title">${esc(t('chat.orgTask.retryEditTitle'))}</div>`
+        + `<div class="chat-upgrade-field"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-retry-field="title" maxlength="200" value="${esc(task.title || '')}"></div>`;
+      if (hasChatGoal) {
+        html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.goal'))}</b><textarea data-retry-field="goal" rows="2">${esc(payloadObj.goal)}</textarea></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.constraints'))}</b><textarea data-retry-field="constraints" rows="2">${esc(typeof payloadObj.constraints === 'string' ? payloadObj.constraints : '')}</textarea></label>`
+          + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.acceptance'))}</b><textarea data-retry-field="acceptance" rows="2">${esc(typeof payloadObj.acceptance === 'string' ? payloadObj.acceptance : '')}</textarea></label>`;
+      }
+      const deadlineMs = typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
+      html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-retry-field="deadlineMinutes">${renderDeadlineMinutesOptions(deadlineMs)}</select></label>`
+        + `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryEditHint'))}</div>`
+        + '<div class="chat-org-task-error" role="alert" data-retry-error></div>'
+        + `<div class="chat-upgrade-actions"><button type="button" class="btn primary" data-retry-submit>${esc(t('chat.orgTask.retrySubmit'))}</button><button type="button" class="btn" data-retry-close>${esc(t('dlg.cancel'))}</button></div>`
+        + '</div>';
+      retryMask.innerHTML = html;
+      const fieldVal = (/** @type {string} */ name) => {
+        const el = retryMask.querySelector(`[data-retry-field="${name}"]`);
+        return el && 'value' in el ? String(el.value || '').trim() : '';
+      };
+      const errBox = /** @type {HTMLElement | null} */ (retryMask.querySelector('[data-retry-error]'));
+      const setRetryError = (/** @type {string} */ msg) => { if (errBox) errBox.textContent = msg || ''; };
+      const closeRetryDialog = () => {
+        window.removeEventListener('keydown', onRetryKey, true);
+        if (retryMask.parentNode) retryMask.parentNode.removeChild(retryMask);
+      };
+      /** @param {KeyboardEvent} ev */
+      const onRetryKey = (ev) => { if (ev.key === 'Escape' && !document.querySelector('.dlg-mask.confirm-mask')) closeRetryDialog(); };
+      retryMask.addEventListener('click', (ev) => {
+        const tgt = /** @type {any} */ (ev.target);
+        if (!tgt || !tgt.closest) return;
+        if (ev.target === retryMask || tgt.closest('[data-retry-close]')) { closeRetryDialog(); return; }
+        const submitBtn = tgt.closest('[data-retry-submit]');
+        if (!submitBtn) return;
+        const titleVal = fieldVal('title');
+        const goalVal = fieldVal('goal');
+        const constraintsVal = fieldVal('constraints');
+        const acceptanceVal = fieldVal('acceptance');
+        if (!titleVal || (hasChatGoal && (!goalVal || !constraintsVal || !acceptanceVal))) {
+          setRetryError(t(hasChatGoal ? 'chat.orgTask.retryNeedFields' : 'chat.orgTask.titleField'));
+          return;
+        }
+        /** @type {Record<string, any>} */
+        const patch = { title: titleVal };
+        if (hasChatGoal) { patch.goal = goalVal; patch.constraints = constraintsVal; patch.acceptance = acceptanceVal; }
+        const dl = fieldVal('deadlineMinutes');
+        patch.deadlineMs = dl ? Number(dl) * 60000 : null;
+        submitBtn.disabled = true;
+        setRetryError('');
+        api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch })
+          .then(async (/** @type {any} */ result) => {
+            closeRetryDialog();
+            const returned = result && result.task && result.task.id ? result.task : null;
+            toast(t('chat.orgTask.retried'), 'ok');
+            if (returned) {
+              updateChatOrgTaskHost(returned);
+              scheduleChatOrgTaskPoll(returned);
+            } else {
+              const loaded = await loadChatOrgTaskIntoDialog(taskIdStr, false);
+              if (loaded) scheduleChatOrgTaskPoll(loaded);
+            }
+          })
+          .catch((/** @type {any} */ e) => {
+            setRetryError(chatOrgTaskErrorText(e));
+            if (submitBtn.isConnected) submitBtn.disabled = false;
+          });
+      });
+      document.body.appendChild(retryMask);
+      window.addEventListener('keydown', onRetryKey, true);
+      const firstInput = retryMask.querySelector('[data-retry-field="title"]');
+      if (firstInput && typeof firstInput.focus === 'function') firstInput.focus();
     };
     /** @param {string} taskId @param {boolean} [silent] */
     const loadChatOrgTaskIntoDialog = async (taskId, silent) => {
@@ -10929,6 +11175,12 @@ async function retryChatTurn(turnId) {
       const setError = /** @param {string} message */ (message) => { if (errorEl) errorEl.textContent = message || ''; };
       const taskDispatchBtn = /** @type {any} */ (target.closest('[data-org-task-dispatch]'));
       const taskRetryBtn = /** @type {any} */ (target.closest('[data-org-task-retry]'));
+      const taskRetryEditBtn = /** @type {any} */ (target.closest('[data-org-task-retry-edit]'));
+      if (taskRetryEditBtn) {
+        const editTaskId = taskRetryEditBtn.getAttribute('data-org-task-retry-edit') || '';
+        if (editTaskId) void openChatOrgTaskRetryDialog(editTaskId);
+        return;
+      }
       if (taskDispatchBtn || taskRetryBtn) {
         const retry = !!taskRetryBtn;
         const taskId = (retry
@@ -10978,6 +11230,39 @@ async function retryChatTurn(turnId) {
           const message = chatOrgTaskErrorText(e, 'chat.orgTask.cancelFailed');
           toast(message, 'bad');
           updateChatOrgTaskHostError(taskId, message);
+        }
+        return;
+      }
+      const taskReviewAcceptBtn = target.closest('[data-org-task-review-accept]');
+      const taskReviewRejectBtn = target.closest('[data-org-task-review-reject]');
+      if (taskReviewAcceptBtn || taskReviewRejectBtn) {
+        const isAccept = !!taskReviewAcceptBtn;
+        const btn = /** @type {any} */ (isAccept ? taskReviewAcceptBtn : taskReviewRejectBtn);
+        const taskId = (isAccept
+          ? btn.getAttribute('data-org-task-review-accept')
+          : btn.getAttribute('data-org-task-review-reject')) || '';
+        if (!taskId) return;
+        if (!(await confirmDialog({ body: t(isAccept ? 'chat.orgTask.reviewAcceptConfirm' : 'chat.orgTask.reviewRejectConfirm'), danger: !isAccept }))) return;
+        btn.disabled = true;
+        try {
+          const result = isAccept
+            ? await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/accept', {})
+            : await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/review/reject', {});
+          const task = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+          if (task) {
+            updateChatOrgTaskHost(task);
+            toast(t(isAccept ? 'chat.orgTask.reviewAccepted' : 'chat.orgTask.reviewRejected'), 'ok');
+          } else {
+            const loaded = await loadChatOrgTaskIntoDialog(taskId, false);
+            if (loaded) updateChatOrgTaskHost(loaded);
+            toast(t(isAccept ? 'chat.orgTask.reviewAccepted' : 'chat.orgTask.reviewRejected'), 'ok');
+          }
+          await loadChatOrgTaskLinks();
+        } catch (/** @type {any} */ e) {
+          const message = chatOrgTaskErrorText(e, 'chat.orgTask.reviewFailed');
+          toast(message, 'bad');
+          updateChatOrgTaskHostError(taskId, message);
+          btn.disabled = false;
         }
         return;
       }
@@ -11045,6 +11330,10 @@ async function retryChatTurn(turnId) {
           };
           const title = upgradeFieldValue(createEl, 'title');
           if (title) form.title = title;
+          const workspaceRepo = upgradeFieldValue(createEl, 'workspaceRepo');
+          if (workspaceRepo) form.workspaceRepo = workspaceRepo;
+          const deadlineMinutes = upgradeFieldValue(createEl, 'deadlineMinutes');
+          if (deadlineMinutes) form.deadlineMs = Number(deadlineMinutes) * 60000;
           if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
             const message = t('chat.upgrade.needExecution');
             toast(message, 'bad'); setError(message); return;
@@ -11061,7 +11350,8 @@ async function retryChatTurn(turnId) {
           renderInfo();
           toast(kind === 'execution' ? t('chat.upgrade.confirmed') : t('chat.upgrade.created'), 'ok');
         } catch (/** @type {any} */ e) {
-          const message = t('chat.upgrade.failed', { msg: e && e.message ? e.message : String(e) });
+          const errMsg = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? e.message : String(e));
+          const message = t('chat.upgrade.failed', { msg: errMsg });
           toast(message, 'bad'); setError(message);
           try { await loadChatThread(); renderInfo(); } catch { /* keep dialog usable */ }
         } finally {
@@ -11083,6 +11373,10 @@ async function retryChatTurn(turnId) {
         };
         const title = upgradeFieldValue(card, 'title');
         if (title) form.title = title;
+        const workspaceRepo = upgradeFieldValue(card, 'workspaceRepo');
+        if (workspaceRepo) form.workspaceRepo = workspaceRepo;
+        const deadlineMinutes = upgradeFieldValue(card, 'deadlineMinutes');
+        if (deadlineMinutes) form.deadlineMs = Number(deadlineMinutes) * 60000;
         if (!form.goal || !form.constraints || !form.acceptance || !form.assigneeEmployeeId) {
           const message = t('chat.upgrade.needExecution');
           toast(message, 'bad'); setError(message); return;
@@ -11094,7 +11388,8 @@ async function retryChatTurn(turnId) {
           renderInfo();
           toast(t('chat.upgrade.confirmed'), 'ok');
         } catch (/** @type {any} */ e) {
-          const message = t('chat.upgrade.failed', { msg: e && e.message ? e.message : String(e) });
+          const errMsg = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? e.message : String(e));
+          const message = t('chat.upgrade.failed', { msg: errMsg });
           toast(message, 'bad'); setError(message);
           try { await loadChatThread(); renderInfo(); } catch { /* keep dialog usable */ }
         }
@@ -11112,7 +11407,8 @@ async function retryChatTurn(turnId) {
           toast(t('chat.upgrade.cancelled'), 'ok');
         } catch (/** @type {any} */ e) {
           upgradeCancel.disabled = false;
-          const message = t('chat.upgrade.failed', { msg: e && e.message ? e.message : String(e) });
+          const errMsg = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? e.message : String(e));
+          const message = t('chat.upgrade.failed', { msg: errMsg });
           toast(message, 'bad'); setError(message);
         }
         return;

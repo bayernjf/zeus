@@ -30,6 +30,7 @@ import {
   type UpdateOrgGoalInput,
 } from '../core/index.js';
 import type { CreateTeamInput, UpdateTeamInput } from '../core/org/roster.js';
+import type { RetryOrgTaskPatch } from '../core/org/types.js';
 import type { ApprovalRequest } from '../core/decision-service/types.js';
 import type { Grade } from '../core/types.js';
 import type { SkillSourceSpec } from '../core/org/skill-catalog.js';
@@ -161,10 +162,14 @@ export async function dispatchTaskRoute(
   }
   try {
     const id = (request.params as { id: string }).id;
-    const body = request.body as { retry?: boolean } | undefined;
+    const body = request.body as { retry?: boolean; patch?: RetryOrgTaskPatch } | undefined;
     const retry = body?.retry === true;
+    const retryPatch = body?.patch;
+    if (retry && retryPatch !== undefined && (!retryPatch || typeof retryPatch !== 'object' || Array.isArray(retryPatch))) {
+      return reply.code(400).send({ code: 'VALIDATION_FAILED', message: 'patch must be an object when retrying', retryable: false });
+    }
     const reopenFailed = (): void => {
-      if (retry && org.getTask(id).status === 'failed') org.retryTask(id);
+      if (retry && org.getTask(id).status === 'failed') org.retryTask(id, retryPatch);
     };
     if (worker) {
       // Async: claim synchronously and persist the handoff, then execute on the
@@ -196,6 +201,41 @@ export async function cancelTaskRoute(
     const id = (request.params as { id: string }).id;
     const body = request.body as { note?: string } | undefined;
     const task = org.cancel(id, body?.note);
+    return reply.send({ task });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+/**
+ * Human review of an org task parked in `review` (e.g. a workspace-bound task):
+ * accept merges the task worktree HEAD back into the base branch and marks it
+ * `done`; a merge block returns 409 TASK_CONFLICT with `details.workspaceMerge`.
+ */
+export async function acceptTaskReviewRoute(
+  org: OrgService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const task = org.acceptTaskReview(id);
+    return reply.send({ task });
+  } catch (thrown) {
+    return sendOrgError(reply, thrown);
+  }
+}
+
+/** Reject a review: discard/release the worktree and reopen the task to `pending`. */
+export async function rejectTaskReviewRoute(
+  org: OrgService,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const id = (request.params as { id: string }).id;
+    const body = request.body as { note?: string } | undefined;
+    const task = org.rejectTaskReview(id, typeof body?.note === 'string' ? body.note : undefined);
     return reply.send({ task });
   } catch (thrown) {
     return sendOrgError(reply, thrown);

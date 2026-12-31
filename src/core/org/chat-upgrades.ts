@@ -6,6 +6,7 @@
  * messages at request time so later target objects can trace back to the exact
  * evidence even if chat retention later trims rows.
  */
+import { validateTaskDeadlineMs } from './execution/backoff.js';
 import {
   CHAT_UPGRADE_KINDS,
   type ChatMessage,
@@ -25,6 +26,7 @@ export const CHAT_UPGRADE_DECISION_MAX_ITEMS = 20;
 export const CHAT_UPGRADE_DECISION_ITEM_MAX_CHARS = 500;
 export const CHAT_UPGRADE_EXECUTION_TEXT_MAX_CHARS = 2000;
 export const CHAT_UPGRADE_EXECUTION_TITLE_MAX_CHARS = 200;
+export const CHAT_UPGRADE_EXECUTION_REPO_MAX_CHARS = 500;
 
 export interface ChatUpgradeDecisionActor {
   principalId: string;
@@ -447,6 +449,18 @@ export function parseChatExecutionConfirmation(
     record, ['assigneeEmployeeId', 'employeeId'], 'assigneeEmployeeId', 200, true,
   );
   if (!assignee.ok) return assignee;
+  const workspaceRepo = parseExecutionTextField(
+    record, ['workspaceRepo', 'baseRepo'], 'workspaceRepo', CHAT_UPGRADE_EXECUTION_REPO_MAX_CHARS, false,
+  );
+  if (!workspaceRepo.ok) return workspaceRepo;
+  const rawDeadline = record.deadlineMs;
+  let deadlineMs: number | undefined;
+  if (rawDeadline !== undefined && rawDeadline !== null && rawDeadline !== '') {
+    const num = typeof rawDeadline === 'number' ? rawDeadline : (typeof rawDeadline === 'string' && rawDeadline.trim() ? Number(rawDeadline) : NaN);
+    const problem = validateTaskDeadlineMs(num);
+    if (problem) return { ok: false, message: problem };
+    deadlineMs = num;
+  }
   return {
     ok: true,
     value: {
@@ -455,6 +469,8 @@ export function parseChatExecutionConfirmation(
       constraints: constraints.value!,
       acceptance: acceptance.value!,
       assigneeEmployeeId: assignee.value!,
+      ...(workspaceRepo.value ? { workspaceRepo: workspaceRepo.value } : {}),
+      ...(deadlineMs !== undefined ? { deadlineMs } : {}),
     },
   };
 }
@@ -464,7 +480,9 @@ export function sameChatExecutionForm(a: ChatUpgradeExecutionForm, b: ChatUpgrad
     && a.goal === b.goal
     && a.constraints === b.constraints
     && a.acceptance === b.acceptance
-    && a.assigneeEmployeeId === b.assigneeEmployeeId;
+    && a.assigneeEmployeeId === b.assigneeEmployeeId
+    && (a.workspaceRepo ?? '') === (b.workspaceRepo ?? '')
+    && (a.deadlineMs ?? 0) === (b.deadlineMs ?? 0);
 }
 
 /**
@@ -486,6 +504,8 @@ export function buildChatExecutionTaskPayload(input: {
     constraints: input.form.constraints,
     acceptance: input.form.acceptance,
     assigneeEmployeeId: input.form.assigneeEmployeeId,
+    ...(input.form.workspaceRepo ? { workspaceRepo: input.form.workspaceRepo } : {}),
+    ...(input.form.deadlineMs ? { deadlineMs: input.form.deadlineMs } : {}),
     rationale: input.upgrade.rationale,
     actor: {
       principalId: input.actor.principalId,

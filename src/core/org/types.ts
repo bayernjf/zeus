@@ -254,12 +254,24 @@ export interface CreateOrgTaskInput {
   dependsOn?: string[];
   /** Park a successful run in `review` until a human accepts/rejects it. */
   reviewRequired?: boolean;
+  /** Per-task wall-clock deadline in ms (1000..86400000); stored in payload.deadlineMs. */
+  deadlineMs?: number;
   /** F1.2: run inside a git worktree of baseRepo (allow-listed, fail-closed). */
   workspace?: {
     baseRepo: string;
     baseRef?: string;
     policy?: 'archive' | 'discard';
   };
+}
+
+/** Operator edits applied when retrying a failed org task. */
+export interface RetryOrgTaskPatch {
+  title?: string;
+  goal?: string;
+  constraints?: string;
+  acceptance?: string;
+  /** Milliseconds; null clears the task override back to the server default. */
+  deadlineMs?: number | null;
 }
 
 /** F5.1: create a goal record (flat intent, no OKR hierarchy). */
