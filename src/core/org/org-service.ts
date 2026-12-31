@@ -1424,6 +1424,13 @@ export class OrgService {
     // action cache; clear it so the re-run re-spawns rather than re-reading the
     // settled results of the previous attempt.
     this.actionStoreFor(task.id).clear();
+    // Chat tasks are single-shot (no DAG prefix step) and never reset a worktree
+    // to a prefix commit on rerun. Never carry over a leftover worktree path
+    // (e.g. left on disk when a failed settlement release threw); release it
+    // first so the next dispatch acquires a clean checkout from the base ref.
+    const p = task.payload as Record<string, unknown> | null;
+    const isChatTask = !!p && typeof p === 'object' && !Array.isArray(p) && (p.system === 'chat' || p.source === 'chat_task_group');
+    if (isChatTask) this.settleWorkspace(task);
     const {
       error: _error,
       failedKind: _failedKind,
@@ -1438,7 +1445,7 @@ export class OrgService {
       ...rest,
       ...(overrides?.title !== undefined ? { title: overrides.title } : {}),
       ...(overrides?.payload !== undefined ? { payload: overrides.payload } : {}),
-      ...(workspacePath && existsSync(workspacePath) ? { workspacePath } : {}),
+      ...(workspacePath && existsSync(workspacePath) && !isChatTask ? { workspacePath } : {}),
       status: 'pending',
       updatedAt: this.clock(),
       transitions: [...task.transitions, { status: 'pending', at: this.clock(), note }],
