@@ -2060,6 +2060,99 @@ describe.each(['memory', 'sqlite'] as const)('Chat V2 M2 security and observabil
     expect(badDirect.statusCode).toBe(400);
   });
 
+  it('CHAT-UP-04 preflights Execution forms without creating rows and blocks invalid confirmations', async () => {
+    const h = await harness(storeKind);
+    const created = await createGroup(h, groupPayload({ title: '执行预检群', agentPolicies: { 'agent-1': 'manual' } }));
+    expect(created.statusCode).toBe(201);
+    const id = String((created.json() as { conversation: { id: string } }).conversation.id);
+    const headers = { cookie: h.ownerCookie, 'x-zeus-csrf': h.ownerCsrf };
+    const sent = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/messages`,
+      headers, payload: { content: '先预检再确认执行任务' },
+    });
+    expect(sent.statusCode).toBe(201);
+    const messageId = String((sent.json() as { message: { id: string } }).message.id);
+    const requested = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades`, headers,
+      payload: { kind: 'execution', messageIds: [messageId], rationale: '排期', idempotencyKey: 'exec-preflight-1' },
+    });
+    expect(requested.statusCode).toBe(201);
+    const upgradeId = String((requested.json() as { upgrade: { id: string } }).upgrade.id);
+    const baseForm = {
+      title: '执行预检任务', goal: '完成预检', constraints: '不改数据',
+      acceptance: '预检通过', assigneeEmployeeId: 'agent-1', deadlineMs: 300_000,
+    };
+
+    const preview = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/execution-preflight`, headers, payload: baseForm,
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toMatchObject({
+      preflight: { taskId: 'draft', status: 'pending', ready: true, mode: 'chat', effective: { deadlineMs: 300_000 } },
+      form: baseForm,
+    });
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationUpgrades(id)).toEqual([
+      expect.objectContaining({ id: upgradeId, status: 'requested' }),
+    ]);
+
+    const humanForm = { ...baseForm, assigneeEmployeeId: 'human-a' };
+    const humanPreview = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/execution-preflight`, headers, payload: humanForm,
+    });
+    expect(humanPreview.statusCode).toBe(200);
+    const humanBody = humanPreview.json() as { preflight: { ready: boolean; blockers: Array<{ code: string }> } };
+    expect(humanBody.preflight.ready).toBe(false);
+    expect(humanBody.preflight.blockers.map(item => item.code)).toContain('EMPLOYEE_HUMAN');
+    expect(h.org.listTasks()).toEqual([]);
+
+    const blockedConfirm = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`,
+      headers, payload: humanForm,
+    });
+    expect(blockedConfirm.statusCode).toBe(400);
+    expect(blockedConfirm.json()).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { preflight: { ready: false, blockers: [expect.objectContaining({ code: 'EMPLOYEE_HUMAN' })] } },
+    });
+    expect(h.org.listTasks()).toEqual([]);
+    expect(h.store.listConversationLinks(id).filter(link => link.kind === 'org_task')).toEqual([]);
+    expect(h.store.listConversationUpgrades(id)).toEqual([
+      expect.objectContaining({ id: upgradeId, status: 'requested' }),
+    ]);
+
+    const invalid = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/execution-preflight`,
+      headers, payload: { ...baseForm, constraints: '' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect((invalid.json() as { code: string }).code).toBe('CHAT_UPGRADE_EXECUTION_INVALID');
+
+    const participantHeaders = { cookie: h.secondCookie, 'x-zeus-csrf': h.secondCsrf };
+    const byParticipant = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/execution-preflight`,
+      headers: participantHeaders, payload: baseForm,
+    });
+    expect(byParticipant.statusCode).toBe(403);
+    expect((byParticipant.json() as { code: string }).code).toBe('CHAT_TASK_GROUP_OWNER_ONLY');
+    const byAgentToken = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/execution-preflight`, headers: AUTH, payload: baseForm,
+    });
+    expect(byAgentToken.statusCode).toBe(401);
+
+    const confirmed = await h.instance.inject({
+      method: 'POST', url: `/api/v1/chat/conversations/${id}/upgrades/${upgradeId}/confirm`,
+      headers, payload: baseForm,
+    });
+    expect(confirmed.statusCode).toBe(201);
+    expect(confirmed.json()).toMatchObject({
+      duplicate: false,
+      upgrade: { id: upgradeId, status: 'completed' },
+      task: { title: '执行预检任务', status: 'pending', employeeId: 'agent-1' },
+    });
+    expect(h.org.listTasks()).toHaveLength(1);
+  });
+
   it('CHAT-P2-01 confirms Execution with per-task deadlineMs, stays idempotent, and rejects invalid deadlines with 400', async () => {
     const h = await harness(storeKind);
     const created = await createGroup(h, groupPayload({ title: '截止时间表单群' }));

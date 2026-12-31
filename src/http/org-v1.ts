@@ -154,7 +154,7 @@ function preflightBlockerStatus(check: OrgTaskPreflightCheck): number {
   return 409;
 }
 
-function sendPreflightBlocked(reply: FastifyReply, preflight: OrgTaskPreflightResult): FastifyReply {
+export function sendPreflightBlocked(reply: FastifyReply, preflight: OrgTaskPreflightResult): FastifyReply {
   const primary = preflight.blockers[0];
   if (!primary) {
     return reply.code(409).send({
