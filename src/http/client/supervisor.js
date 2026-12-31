@@ -388,6 +388,55 @@
       "chat.orgTask.stripInlineCommits": "提交 {n} 个",
       "chat.orgTask.stripInlineNoDiff": "未返回文本 diff（可能只有未跟踪文件或无代码改动），可展开执行结果或打开完整详情查看。",
       "chat.orgTask.stripRejectEditSummary": "修改标题 / 目标 / 约束 / 验收 / 截止时间（可选）",
+      "chat.orgTask.stripPrecheckConfig": "预检/配置",
+      "chat.orgTask.stripPrecheckChipOk": "可派发",
+      "chat.orgTask.stripPrecheckChipBlock": "{n} 项阻塞",
+      "chat.orgTask.stripPrecheckChipWarn": "仅对话",
+      "chat.orgTask.precheckPanelTitle": "派发前预检与配置",
+      "chat.orgTask.precheckPanelAria": "任务派发前预检",
+      "chat.orgTask.precheckReadyBadge": "预检通过",
+      "chat.orgTask.precheckBlockedBadge": "有阻塞项",
+      "chat.orgTask.precheckChecking": "正在预检…",
+      "chat.orgTask.precheckSummaryEmployee": "执行员工",
+      "chat.orgTask.precheckSummaryWorkspace": "工作区",
+      "chat.orgTask.precheckSummaryDeadline": "截止时间",
+      "chat.orgTask.precheckDeadlineDefaultHint": "默认 {m} 分钟",
+      "chat.orgTask.precheckModeWorkspace": "工作区改码（需验收合并）",
+      "chat.orgTask.precheckModeChat": "仅对话/命令（不改基线仓库）",
+      "chat.orgTask.precheckNoEmployee": "未指派员工",
+      "chat.orgTask.precheckEditHint": "保存后立即更新任务；绑定仓库会自动开启人审（改动需验收合并后才会并入基线）。",
+      "chat.orgTask.precheckSave": "保存修改",
+      "chat.orgTask.precheckSaveDispatch": "保存并派发",
+      "chat.orgTask.precheckPreviewEdit": "预览当前填写",
+      "chat.orgTask.precheckSaved": "任务配置已保存",
+      "chat.orgTask.precheckFailed": "预检操作失败：{msg}",
+      "chat.orgTask.precheckBlockedToast": "派发被预检拦截，请在下方处理阻塞项",
+      "chat.orgTask.precheck.msg.DEPENDENCIES_OK": "前置依赖已全部完成或未声明依赖",
+      "chat.orgTask.precheck.msg.TASK_BLOCKED": "前置依赖未完成：{ids}",
+      "chat.orgTask.precheck.msg.ASSIGNEE_OK": "执行员工：{name}（{runtime}）",
+      "chat.orgTask.precheck.msg.EMPLOYEE_REQUIRED": "未指派执行员工",
+      "chat.orgTask.precheck.msg.EMPLOYEE_NOT_FOUND": "执行员工不存在或已被删除",
+      "chat.orgTask.precheck.msg.EMPLOYEE_ORG_MISMATCH": "执行员工不属于本组织",
+      "chat.orgTask.precheck.msg.EMPLOYEE_INACTIVE": "员工「{name}」已停用，无法执行任务",
+      "chat.orgTask.precheck.msg.EMPLOYEE_HUMAN": "「{name}」是人类员工，只能复核不能执行",
+      "chat.orgTask.precheck.msg.RUNTIME_MISSING": "员工「{name}」未配置 Agent Harness（runtimeId）",
+      "chat.orgTask.precheck.msg.SKILL_UNRESOLVED": "员工技能配置无法加载：{msg}",
+      "chat.orgTask.precheck.msg.SOP_OK": "SOP 权限匹配通过",
+      "chat.orgTask.precheck.msg.SOP_MISSING": "找不到对应工作流 SOP：{msg}",
+      "chat.orgTask.precheck.msg.SOP_INCOMPATIBLE": "权限不足以执行 SOP：{msg}",
+      "chat.orgTask.precheck.msg.NO_WORKSPACE_CHAT_ONLY": "未绑定工作区仓库：将在临时目录运行，不会修改基线仓库代码",
+      "chat.orgTask.precheck.msg.WORKSPACE_MANAGER_UNAVAILABLE": "服务端未配置工作区管理器，无法创建工作区",
+      "chat.orgTask.precheck.msg.WORKSPACE_REPO_MISSING": "基线仓库目录不存在：{repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_ALLOWED": "基线仓库不在服务端白名单内：{repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_GIT": "目标目录不是可用的 git 仓库：{repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_BASE_REF_INVALID": "基线分支或引用不存在：{repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_OK": "工作区仓库可用（{repo}）",
+      "chat.orgTask.precheck.msg.PAYLOAD_FIELDS_MISSING": "执行内容缺少必填项：{fields}",
+      "chat.orgTask.precheck.msg.RUNTIME_MISMATCH": "员工运行时为 {employeeRuntime}，任务却指定了 {payloadRuntime}（切换或重选员工后保存会自动对齐）",
+      "chat.orgTask.precheck.msg.PAYLOAD_OK": "目标 / 约束 / 验收标准齐备",
+      "chat.orgTask.precheck.msg.DEADLINE_OVERRIDE": "截止时间：{m} 分钟（按任务自定义）",
+      "chat.orgTask.precheck.msg.DEADLINE_DEFAULT": "截止时间：{m} 分钟（服务端默认）",
+      "chat.orgTask.precheck.msg.TASK_NOT_PENDING": "任务已不在待派发状态（{status}）",
       "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "成员",
@@ -1829,6 +1878,55 @@
       "chat.orgTask.stripInlineCommits": "{n} commits",
       "chat.orgTask.stripInlineNoDiff": "No text diff returned (untracked files only or no code changes); expand run output or open full details.",
       "chat.orgTask.stripRejectEditSummary": "Edit title / goal / constraints / acceptance / deadline (optional)",
+      "chat.orgTask.stripPrecheckConfig": "Preflight / Edit",
+      "chat.orgTask.stripPrecheckChipOk": "Ready",
+      "chat.orgTask.stripPrecheckChipBlock": "{n} blockers",
+      "chat.orgTask.stripPrecheckChipWarn": "Chat only",
+      "chat.orgTask.precheckPanelTitle": "Dispatch preflight & config",
+      "chat.orgTask.precheckPanelAria": "Task dispatch preflight",
+      "chat.orgTask.precheckReadyBadge": "Preflight passed",
+      "chat.orgTask.precheckBlockedBadge": "Blocked",
+      "chat.orgTask.precheckChecking": "Checking preflight...",
+      "chat.orgTask.precheckSummaryEmployee": "Assignee",
+      "chat.orgTask.precheckSummaryWorkspace": "Workspace",
+      "chat.orgTask.precheckSummaryDeadline": "Deadline",
+      "chat.orgTask.precheckDeadlineDefaultHint": "default {m} min",
+      "chat.orgTask.precheckModeWorkspace": "Workspace edit (review required)",
+      "chat.orgTask.precheckModeChat": "Chat / command only (no repo edits)",
+      "chat.orgTask.precheckNoEmployee": "No employee assigned",
+      "chat.orgTask.precheckEditHint": "Saving updates the task immediately. Binding a repo enables human review: changes merge only after you accept them.",
+      "chat.orgTask.precheckSave": "Save changes",
+      "chat.orgTask.precheckSaveDispatch": "Save & dispatch",
+      "chat.orgTask.precheckPreviewEdit": "Preview changes",
+      "chat.orgTask.precheckSaved": "Task config saved",
+      "chat.orgTask.precheckFailed": "Preflight failed: {msg}",
+      "chat.orgTask.precheckBlockedToast": "Dispatch blocked by preflight; resolve the blockers below",
+      "chat.orgTask.precheck.msg.DEPENDENCIES_OK": "All dependencies done (or none declared)",
+      "chat.orgTask.precheck.msg.TASK_BLOCKED": "Unfinished dependencies: {ids}",
+      "chat.orgTask.precheck.msg.ASSIGNEE_OK": "Assignee: {name} ({runtime})",
+      "chat.orgTask.precheck.msg.EMPLOYEE_REQUIRED": "No execution employee assigned",
+      "chat.orgTask.precheck.msg.EMPLOYEE_NOT_FOUND": "Assigned employee no longer exists",
+      "chat.orgTask.precheck.msg.EMPLOYEE_ORG_MISMATCH": "Employee belongs to another organization",
+      "chat.orgTask.precheck.msg.EMPLOYEE_INACTIVE": "Employee '{name}' is disabled and cannot run",
+      "chat.orgTask.precheck.msg.EMPLOYEE_HUMAN": "'{name}' is a human employee; humans review, they do not execute",
+      "chat.orgTask.precheck.msg.RUNTIME_MISSING": "Employee '{name}' has no runtimeId configured",
+      "chat.orgTask.precheck.msg.SKILL_UNRESOLVED": "Employee skills could not be loaded: {msg}",
+      "chat.orgTask.precheck.msg.SOP_OK": "SOP permission fit passed",
+      "chat.orgTask.precheck.msg.SOP_MISSING": "No SOP catalogued for workflow: {msg}",
+      "chat.orgTask.precheck.msg.SOP_INCOMPATIBLE": "Insufficient grants for SOP: {msg}",
+      "chat.orgTask.precheck.msg.NO_WORKSPACE_CHAT_ONLY": "No workspace repo bound: runs in a temporary directory and will not modify a baseline repo",
+      "chat.orgTask.precheck.msg.WORKSPACE_MANAGER_UNAVAILABLE": "Workspace manager is not configured on this server",
+      "chat.orgTask.precheck.msg.WORKSPACE_REPO_MISSING": "Baseline repo directory does not exist: {repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_ALLOWED": "Baseline repo is outside the server allow-list: {repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_REPO_NOT_GIT": "Target directory is not a valid git checkout: {repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_BASE_REF_INVALID": "Baseline branch or ref not found: {repo}",
+      "chat.orgTask.precheck.msg.WORKSPACE_OK": "Workspace repo ready ({repo})",
+      "chat.orgTask.precheck.msg.PAYLOAD_FIELDS_MISSING": "Missing required execution fields: {fields}",
+      "chat.orgTask.precheck.msg.RUNTIME_MISMATCH": "Employee runs on {employeeRuntime} but task names {payloadRuntime} (re-select employee and save to align)",
+      "chat.orgTask.precheck.msg.PAYLOAD_OK": "Goal / constraints / acceptance are complete",
+      "chat.orgTask.precheck.msg.DEADLINE_OVERRIDE": "Deadline: {m} min (custom per-task)",
+      "chat.orgTask.precheck.msg.DEADLINE_DEFAULT": "Deadline: {m} min (server default)",
+      "chat.orgTask.precheck.msg.TASK_NOT_PENDING": "Task is no longer pending ({status})",
       "chat.groupParticipantsSummary": "{n} participants · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "Member",
@@ -3162,6 +3260,9 @@ const state = {
     chatOrgTaskStripSeen: {},
     chatOrgTaskStripExpandDone: false,
     chatOrgTaskStripReviewId: '',
+    chatOrgTaskPrecheckOpenId: '',
+    chatOrgTaskPrecheckCache: {},
+    chatOrgTaskPrecheckVersion: 0,
     chatOrgTaskStripRefreshing: false,
     // 弹层为空时显示的 i18n 键（'' = 没有可显示的空态，直接收起弹层）。
     chatSkillEmptyKey: '',
@@ -9422,6 +9523,8 @@ async function selectChatConversation(conversationId) {
     stopChatOrgTaskStripPoll();
     state.chatOrgTaskStripExpandDone = false;
     state.chatOrgTaskStripReviewId = '';
+    state.chatOrgTaskPrecheckOpenId = '';
+    state.chatOrgTaskPrecheckCache = {};
     state.chatReplyTo = null;
     state.chatMentionOpen = false;
     const selected = (state.chatConversations || []).find(/** @param {any} [conversation] */ conversation => conversation.id === conversationId);
@@ -10870,7 +10973,7 @@ async function retryChatTurn(turnId) {
       + `<span class="st ${esc(cls)}">${esc(chatOrgTaskStatusLabel(status))}</span>`
       + (task.employeeId ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.assignee'))}: <code>${esc(task.employeeId)}</code></span>` : '')
       + (task.updatedAt ? `<span class="chat-org-task-meta">${esc(t('chat.orgTask.updated'))}: ${esc(String(task.updatedAt))}</span>` : '')
-      + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button>` : '')
+      + (status === 'pending' ? `<button type="button" class="btn small primary" data-org-task-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.dispatch'))}</button><button type="button" class="btn small" data-org-task-precheck="${esc(taskId)}">${esc(t('chat.orgTask.stripPrecheckConfig'))}</button>` : '')
       + (status === 'failed' ? `<button type="button" class="btn small primary" data-org-task-retry="${esc(taskId)}">${esc(t('chat.orgTask.retry'))}</button><button type="button" class="btn small" data-org-task-retry-edit="${esc(taskId)}">${esc(t('chat.orgTask.retryEdit'))}</button>` : '')
       + (status === 'review' ? `<button type="button" class="btn small primary" data-org-task-review-accept="${esc(taskId)}">${esc(t('chat.orgTask.reviewAccept'))}</button><button type="button" class="btn small" data-org-task-review-reject="${esc(taskId)}">${esc(t('chat.orgTask.reviewReject'))}</button>` : '')
       + (cancellable ? `<button type="button" class="btn small danger" data-org-task-cancel="${esc(taskId)}">${esc(t('chat.orgTask.cancel'))}</button>` : '')
@@ -11033,9 +11136,9 @@ async function retryChatTurn(turnId) {
 
   /**
    * Render inner HTML of the persistent org-task status strip (sandbox-safe, escapes all text).
-   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone] @param {string} [reviewOpenId]
+   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone] @param {string} [reviewOpenId] @param {Record<string, any>} [precheckById] @param {string} [precheckOpenId]
    */
-  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone, reviewOpenId) {
+  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone, reviewOpenId, precheckById, precheckOpenId) {
     if (!conversation || conversation.kind !== 'task_group') return '';
     const items = chatOrgTaskStripItems(conversation, tasksById || {});
     if (!items.length) return '';
@@ -11056,11 +11159,24 @@ async function retryChatTurn(turnId) {
       const rawTitle = task && task.title ? String(task.title)
         : (task && task.payload && typeof task.payload.goal === 'string' && task.payload.goal.trim() ? task.payload.goal.trim() : id);
       const title = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
-      html += `<div class="chat-org-task-strip-pill" data-org-task-strip-pill="${esc(id)}" data-status="${esc(status || 'loading')}"${reviewOpenId === id ? ' data-inline-open="true"' : ''}>`
+      const pillOpen = reviewOpenId === id || precheckOpenId === id;
+      html += `<div class="chat-org-task-strip-pill" data-org-task-strip-pill="${esc(id)}" data-status="${esc(status || 'loading')}"${pillOpen ? ' data-inline-open="true"' : ''}>`
         + badge
         + `<button type="button" class="chat-org-task-strip-title" data-org-task-strip-open="${esc(id)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(title)}</button>`;
       if (status === 'pending') {
-        html += `<button type="button" class="btn small" data-org-task-strip-dispatch="${esc(id)}">${esc(t('chat.orgTask.dispatch'))}</button>`;
+        const preflight = precheckById && precheckById[id] ? precheckById[id] : null;
+        if (preflight && typeof preflight.ready === 'boolean') {
+          if (preflight.ready) {
+            html += `<span class="chat-org-task-precheck-chip ok">${esc(t('chat.orgTask.stripPrecheckChipOk'))}</span>`;
+          } else if (Array.isArray(preflight.blockers) && preflight.blockers.length) {
+            html += `<span class="chat-org-task-precheck-chip bad">${esc(t('chat.orgTask.stripPrecheckChipBlock', { n: preflight.blockers.length }))}</span>`;
+          } else if (Array.isArray(preflight.warnings) && preflight.warnings.length) {
+            html += `<span class="chat-org-task-precheck-chip warn">${esc(t('chat.orgTask.stripPrecheckChipWarn'))}</span>`;
+          }
+        }
+        const precheckOpen = precheckOpenId === id;
+        html += `<button type="button" class="btn small" data-org-task-strip-precheck="${esc(id)}" aria-expanded="${precheckOpen ? 'true' : 'false'}">${esc(t('chat.orgTask.stripPrecheckConfig'))}</button>`
+          + `<button type="button" class="btn small" data-org-task-strip-dispatch="${esc(id)}">${esc(t('chat.orgTask.dispatch'))}</button>`;
       } else if (status === 'review') {
         const inlineOpen = reviewOpenId === id;
         html += `<button type="button" class="btn small primary" data-org-task-strip-review-diff="${esc(id)}" aria-expanded="${inlineOpen ? 'true' : 'false'}">${esc(t(inlineOpen ? 'chat.orgTask.stripHideDiff' : 'chat.orgTask.stripViewDiff'))}</button>`
@@ -11168,6 +11284,120 @@ async function retryChatTurn(turnId) {
         html += `<details class="chat-org-task-inline-spec"><summary>${esc(t('chat.orgTask.result'))}</summary><pre class="chat-org-task-result">${esc(resultText)}</pre></details>`;
       }
     }
+    html += '</div>';
+    return html;
+  }
+
+  /**
+   * Human-readable text for a preflight check: prefer the localized message keyed by check code,
+   * fall back to the server message when the page has no translation for it.
+   * @param {any} check
+   */
+  function chatOrgTaskPrecheckCheckText(check) {
+    if (!check || typeof check !== 'object') return '';
+    const code = check.code ? String(check.code) : '';
+    if (code) {
+      const key = 'chat.orgTask.precheck.msg.' + code;
+      const text = t(key, check.params && typeof check.params === 'object' ? check.params : {});
+      if (text && text !== key) return text;
+    }
+    return check.message ? String(check.message) : '';
+  }
+
+  /**
+   * Render the verdict badge, mode chip and check list of a preflight result (sandbox-safe).
+   * @param {any} preflight
+   */
+  function renderChatOrgTaskPrecheckResultHtml(preflight) {
+    if (!preflight || typeof preflight !== 'object') {
+      return `<div class="chat-org-task-hint" data-precheck-checking="1">${esc(t('chat.orgTask.precheckChecking'))}</div>`;
+    }
+    const ready = preflight.ready === true;
+    let html = '<div class="chat-org-task-precheck-summary">'
+      + `<span class="st ${ready ? 'ok' : 'bad'}" data-precheck-verdict="${ready ? 'ready' : 'blocked'}">${esc(t(ready ? 'chat.orgTask.precheckReadyBadge' : 'chat.orgTask.precheckBlockedBadge'))}</span>`
+      + `<span class="chat-org-task-precheck-chip ${preflight.mode === 'workspace' ? 'ok' : 'warn'}">${esc(t(preflight.mode === 'workspace' ? 'chat.orgTask.precheckModeWorkspace' : 'chat.orgTask.precheckModeChat'))}</span>`
+      + '</div>';
+    const checks = Array.isArray(preflight.checks) ? preflight.checks : [];
+    html += '<ul class="chat-org-task-precheck-checks">';
+    for (const check of checks) {
+      if (!check || typeof check !== 'object') continue;
+      const severity = check.severity === 'error' ? 'error' : (check.severity === 'warning' ? 'warning' : 'ok');
+      const mark = severity === 'error' ? '✕' : (severity === 'warning' ? '!' : '✓');
+      html += `<li class="chat-org-task-precheck-check" data-check-id="${esc(String(check.id || ''))}" data-check-severity="${severity}" data-check-code="${esc(String(check.code || ''))}">`
+        + `<span class="chat-org-task-precheck-mark" aria-hidden="true">${mark}</span>`
+        + `<span>${esc(chatOrgTaskPrecheckCheckText(check))}</span></li>`;
+    }
+    html += '</ul>';
+    return html;
+  }
+
+  /**
+   * Render the inline pre-dispatch preflight + config editor for a pending org task (sandbox-safe, escapes all text).
+   * @param {any} task @param {string} [id] @param {any} [preflight] @param {any[]} [employees] @param {any[]} [repos]
+   */
+  function renderChatOrgTaskPrecheckHtml(task, id, preflight, employees, repos) {
+    if (!task || typeof task !== 'object') return '';
+    const taskId = String(task.id || id || '');
+    if (!taskId) return '';
+    const status = task.status ? String(task.status) : 'pending';
+    const rawTitle = task.title ? String(task.title) : taskId;
+    const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
+    const hasChatGoal = typeof payloadObj.goal === 'string' || typeof payloadObj.constraints === 'string' || typeof payloadObj.acceptance === 'string';
+    const empId = task.employeeId ? String(task.employeeId) : '';
+    const orgId = task.organizationId ? String(task.organizationId) : '';
+    const ordered = (Array.isArray(employees) ? employees : []).filter(/** @param {any} e */ e => e && e.id).slice().sort((/** @param {any} a @param {any} b */ a, b) => {
+      const rank = /** @param {any} e */ (e) => (e.type === 'agent' && (!e.status || e.status === 'active') ? 0 : 1);
+      return rank(a) - rank(b);
+    });
+    let empSeen = false;
+    let empOpts = `<option value="">${esc(t('chat.orgTask.precheckNoEmployee'))}</option>`;
+    for (const employee of ordered) {
+      if (orgId && employee.organizationId && employee.organizationId !== orgId) continue;
+      const val = String(employee.id);
+      if (val === empId) empSeen = true;
+      const typeLabel = employee.type === 'agent' ? t('chat.agent') : t('chat.human');
+      const statusSuffix = employee.status && employee.status !== 'active' ? ' · ' + String(employee.status) : '';
+      const label = String(employee.name || val) + (employee.staffId ? ' (' + String(employee.staffId) + ')' : '') + ' · ' + typeLabel + statusSuffix;
+      empOpts += `<option value="${esc(val)}"${val === empId ? ' selected' : ''}>${esc(label)}</option>`;
+    }
+    if (empId && !empSeen) empOpts += `<option value="${esc(empId)}" selected>${esc(empId)}</option>`;
+    const repoVal = task.workspaceBaseRepo ? String(task.workspaceBaseRepo) : '';
+    let repoSeen = false;
+    let repoOpts = `<option value="">${esc(t('chat.upgrade.workspaceRepoNone'))}</option>`;
+    for (const item of (Array.isArray(repos) ? repos : [])) {
+      if (!item || !item.repo) continue;
+      const val = String(item.repo);
+      if (val === repoVal) repoSeen = true;
+      repoOpts += `<option value="${esc(val)}"${val === repoVal ? ' selected' : ''} title="${esc(val)}">${esc(item.name || val)}</option>`;
+    }
+    if (repoVal && !repoSeen) repoOpts += `<option value="${esc(repoVal)}" selected>${esc(repoVal)}</option>`;
+    const deadlineMs = typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
+
+    let html = `<div class="chat-org-task-inline-card chat-org-task-precheck-card" data-org-task-precheck-card="${esc(taskId)}">`;
+    html += `<div class="chat-org-task-inline-head">`
+      + `<span class="st ${esc(chatOrgTaskStatusClass(status))}">${esc(chatOrgTaskStatusLabel(status))}</span>`
+      + `<strong class="chat-org-task-inline-title" title="${esc(rawTitle)}">${esc(rawTitle)}</strong>`
+      + `<button type="button" class="chat-org-task-inline-close" data-org-task-precheck-close="${esc(taskId)}" aria-label="${esc(t('chat.orgTask.stripInlineClose'))}" title="${esc(t('chat.orgTask.stripInlineClose'))}">×</button>`
+      + '</div>';
+    html += `<div class="chat-org-task-precheck-result" data-precheck-result>${renderChatOrgTaskPrecheckResultHtml(preflight)}</div>`;
+    html += '<div class="chat-org-task-precheck-form" role="group">'
+      + `<div class="chat-org-task-precheck-hint chat-org-task-hint">${esc(t('chat.orgTask.precheckEditHint'))}</div>`
+      + `<label class="chat-org-task-inline-field chat-org-task-precheck-wide"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-precheck-field="title" maxlength="200" value="${esc(task.title ? String(task.title) : taskId)}"></label>`
+      + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.orgTask.precheckSummaryEmployee'))}</b><select data-precheck-field="employeeId">${empOpts}</select></label>`
+      + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.orgTask.precheckSummaryWorkspace'))}</b><select data-precheck-field="workspaceRepo">${repoOpts}</select></label>`
+      + `<label class="chat-org-task-inline-field"><b>${esc(t('chat.upgrade.deadline'))}</b><select data-precheck-field="deadlineMinutes">${renderDeadlineMinutesOptions(deadlineMs)}</select></label>`;
+    if (hasChatGoal) {
+      html += `<label class="chat-org-task-inline-field chat-org-task-precheck-wide"><b>${esc(t('chat.upgrade.goal'))}</b><textarea data-precheck-field="goal" rows="2" maxlength="2000">${esc(typeof payloadObj.goal === 'string' ? payloadObj.goal : '')}</textarea></label>`
+        + `<label class="chat-org-task-inline-field chat-org-task-precheck-wide"><b>${esc(t('chat.upgrade.constraints'))}</b><textarea data-precheck-field="constraints" rows="2" maxlength="2000">${esc(typeof payloadObj.constraints === 'string' ? payloadObj.constraints : '')}</textarea></label>`
+        + `<label class="chat-org-task-inline-field chat-org-task-precheck-wide"><b>${esc(t('chat.upgrade.acceptance'))}</b><textarea data-precheck-field="acceptance" rows="2" maxlength="2000">${esc(typeof payloadObj.acceptance === 'string' ? payloadObj.acceptance : '')}</textarea></label>`;
+    }
+    html += '</div>';
+    html += '<div class="chat-org-task-error" role="alert" data-precheck-error></div>';
+    html += '<div class="chat-org-task-inline-actions">'
+      + `<button type="button" class="btn small primary" data-inline-action-btn="1" data-org-task-precheck-save-dispatch="${esc(taskId)}">${esc(t('chat.orgTask.precheckSaveDispatch'))}</button>`
+      + `<button type="button" class="btn small" data-inline-action-btn="1" data-org-task-precheck-save="${esc(taskId)}">${esc(t('chat.orgTask.precheckSave'))}</button>`
+      + `<button type="button" class="btn small" data-inline-action-btn="1" data-org-task-precheck-preview="${esc(taskId)}">${esc(t('chat.orgTask.precheckPreviewEdit'))}</button>`
+      + '</div>';
     html += '</div>';
     return html;
   }
@@ -11504,6 +11734,15 @@ async function retryChatTurn(turnId) {
         if (editTaskId) void openChatOrgTaskRetryDialog(editTaskId);
         return;
       }
+      const taskPrecheckBtn = /** @type {any} */ (target.closest('[data-org-task-precheck]'));
+      if (taskPrecheckBtn) {
+        const precheckTaskId = taskPrecheckBtn.getAttribute('data-org-task-precheck') || '';
+        if (precheckTaskId) {
+          close();
+          await handleChatOrgTaskPrecheckAction('open', precheckTaskId);
+        }
+        return;
+      }
       if (taskDispatchBtn || taskRetryBtn) {
         const retry = !!taskRetryBtn;
         const taskId = (retry
@@ -11529,6 +11768,11 @@ async function retryChatTurn(turnId) {
           const message = chatOrgTaskErrorText(e);
           toast(message, 'bad');
           updateChatOrgTaskHostError(taskId, message);
+          const blockedPreflight = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
+          if (blockedPreflight) {
+            if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+            state.chatOrgTaskPrecheckCache[String(taskId)] = blockedPreflight;
+          }
         }
         return;
       }
@@ -11928,7 +12172,7 @@ async function retryChatTurn(turnId) {
         if (el.innerHTML) el.innerHTML = '';
         el.hidden = true;
       } else {
-        const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone, state.chatOrgTaskStripReviewId || '');
+        const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone, state.chatOrgTaskStripReviewId || '', state.chatOrgTaskPrecheckCache || {}, state.chatOrgTaskPrecheckOpenId || '');
         if (!html) {
           if (el.innerHTML) el.innerHTML = '';
           el.hidden = true;
@@ -11945,6 +12189,7 @@ async function retryChatTurn(turnId) {
       }
     }
     renderChatOrgTaskInlineReview();
+    renderChatOrgTaskInlinePrecheck();
   }
 
   function renderChatOrgTaskInlineReview() {
@@ -12004,6 +12249,7 @@ async function retryChatTurn(turnId) {
     if (action === 'toggle') {
       if (!id) return false;
       state.chatOrgTaskStripReviewId = state.chatOrgTaskStripReviewId === id ? '' : id;
+      if (state.chatOrgTaskStripReviewId) state.chatOrgTaskPrecheckOpenId = '';
       renderChatOrgTaskStrip();
       if (state.chatOrgTaskStripReviewId) {
         const panelEl = $('chatOrgTaskInlineReview');
@@ -12108,6 +12354,223 @@ async function retryChatTurn(turnId) {
         const message = chatOrgTaskErrorText(e);
         setErr(message);
         toast(message, 'bad');
+        setChatOrgTaskInlineButtonsDisabled(panel, false);
+        return false;
+      }
+    }
+    return false;
+  }
+
+  function renderChatOrgTaskInlinePrecheck() {
+    const panel = $('chatOrgTaskInlinePrecheck');
+    if (!panel) return;
+    const id = state.chatOrgTaskPrecheckOpenId ? String(state.chatOrgTaskPrecheckOpenId) : '';
+    const task = id && state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+    const status = task && task.status ? String(task.status) : '';
+    if (!id || !task || status !== 'pending' || !chatIsTaskGroup(state.chatConversation)) {
+      if (state.chatOrgTaskPrecheckOpenId) state.chatOrgTaskPrecheckOpenId = '';
+      if (!panel.hidden || panel.innerHTML) {
+        panel.innerHTML = '';
+        panel.hidden = true;
+      }
+      if (panel.dataset) panel.dataset.renderKey = '';
+      return;
+    }
+    const renderKey = id + ':' + status + ':' + (task.updatedAt ? String(task.updatedAt) : '') + ':' + (Number(state.chatOrgTaskPrecheckVersion) || 0);
+    if (!panel.dataset) panel.dataset = {};
+    if (panel.dataset.renderKey === renderKey && panel.innerHTML && !panel.hidden) return;
+    panel.dataset.renderKey = renderKey;
+    const preflight = state.chatOrgTaskPrecheckCache ? state.chatOrgTaskPrecheckCache[id] : null;
+    const employees = Array.isArray(state.chatEmployees) ? state.chatEmployees : [];
+    const repos = (typeof chatUpgradeReposCache !== 'undefined' && Array.isArray(chatUpgradeReposCache)) ? chatUpgradeReposCache : [];
+    panel.innerHTML = renderChatOrgTaskPrecheckHtml(task, id, preflight, employees, repos);
+    panel.hidden = false;
+  }
+
+  /** @param {any} panel @param {any} preflight */
+  function applyChatOrgTaskPrecheckResult(panel, preflight) {
+    if (!panel || !preflight || typeof preflight !== 'object') return;
+    const box = panel.querySelector ? panel.querySelector('[data-precheck-result]') : null;
+    if (box) box.innerHTML = renderChatOrgTaskPrecheckResultHtml(preflight);
+  }
+
+  /**
+   * Collect the operator's edits from the inline precheck form into a PendingOrgTaskPatch.
+   * Returns null when a required text field is empty (chat tasks need goal/constraints/acceptance).
+   * @param {any} panel @param {any} task
+   */
+  function chatOrgTaskPrecheckPatch(panel, task) {
+    const read = /** @param {string} name */ (name) => {
+      const el = panel && panel.querySelector ? panel.querySelector('[data-precheck-field="' + name + '"]') : null;
+      return el && 'value' in el ? String(el.value || '').trim() : '';
+    };
+    const payloadObj = task && task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
+    const hasChatGoal = typeof payloadObj.goal === 'string' || typeof payloadObj.constraints === 'string' || typeof payloadObj.acceptance === 'string';
+    const title = read('title');
+    const goal = read('goal');
+    const constraints = read('constraints');
+    const acceptance = read('acceptance');
+    if (!title || (hasChatGoal && (!goal || !constraints || !acceptance))) return null;
+    /** @type {Record<string, any>} */
+    const patch = { title };
+    if (hasChatGoal) {
+      patch.goal = goal;
+      patch.constraints = constraints;
+      patch.acceptance = acceptance;
+    }
+    const deadlineRaw = read('deadlineMinutes');
+    patch.deadlineMs = deadlineRaw ? Number(deadlineRaw) * 60000 : null;
+    const repo = read('workspaceRepo');
+    patch.workspaceBaseRepo = repo || null;
+    const emp = read('employeeId');
+    if (emp) patch.employeeId = emp;
+    return patch;
+  }
+
+  /**
+   * Handle inline preflight actions (open/toggle/close/preview/save/save-dispatch) without opening the group dialog.
+   * @param {string} action @param {string} [taskId] @param {any} [panel] @param {any} [preflightOpt]
+   */
+  async function handleChatOrgTaskPrecheckAction(action, taskId, panel, preflightOpt) {
+    const id = taskId ? String(taskId) : '';
+    if (action === 'toggle' || action === 'open') {
+      if (!id) return false;
+      const alreadyOpen = action === 'toggle' && String(state.chatOrgTaskPrecheckOpenId || '') === id;
+      if (alreadyOpen) {
+        state.chatOrgTaskPrecheckOpenId = '';
+        renderChatOrgTaskStrip();
+        return true;
+      }
+      state.chatOrgTaskPrecheckOpenId = id;
+      state.chatOrgTaskStripReviewId = '';
+      if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+      if (preflightOpt && typeof preflightOpt.ready === 'boolean') {
+        state.chatOrgTaskPrecheckCache[id] = preflightOpt;
+        try { if (typeof loadChatUpgradeRepos === 'function') await loadChatUpgradeRepos(); } catch { /* optional repo list */ }
+        if (String(state.chatOrgTaskPrecheckOpenId || '') !== id) return true;
+        state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
+        renderChatOrgTaskStrip();
+      } else {
+        delete state.chatOrgTaskPrecheckCache[id];
+        state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
+        renderChatOrgTaskStrip();
+        let loadError = '';
+        try {
+          try { if (typeof loadChatUpgradeRepos === 'function') await loadChatUpgradeRepos(); } catch { /* optional repo list */ }
+          const fetched = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/preflight');
+          if (fetched && typeof fetched.ready === 'boolean') {
+            if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+            state.chatOrgTaskPrecheckCache[id] = fetched;
+          }
+        } catch (/** @type {any} */ e) {
+          loadError = chatOrgTaskErrorText(e);
+          toast(loadError, 'bad');
+        }
+        if (String(state.chatOrgTaskPrecheckOpenId || '') !== id) return true;
+        state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
+        renderChatOrgTaskStrip();
+        if (loadError) {
+          const pe = $('chatOrgTaskInlinePrecheck');
+          const eb = pe && pe.querySelector ? pe.querySelector('[data-precheck-error]') : null;
+          if (eb) eb.textContent = loadError;
+        }
+      }
+      const panelEl = $('chatOrgTaskInlinePrecheck');
+      if (panelEl && typeof panelEl.scrollIntoView === 'function') {
+        try { panelEl.scrollIntoView({ block: 'nearest' }); } catch { /* scrollIntoView options unsupported */ }
+      }
+      return true;
+    }
+    if (action === 'close') {
+      state.chatOrgTaskPrecheckOpenId = '';
+      renderChatOrgTaskStrip();
+      return true;
+    }
+    if (!id || !panel) return false;
+    const errBox = panel.querySelector ? panel.querySelector('[data-precheck-error]') : null;
+    const setErr = /** @param {string} msg */ (msg) => { if (errBox) errBox.textContent = msg || ''; };
+    const task = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+    const patch = chatOrgTaskPrecheckPatch(panel, task || {});
+    if (!patch) {
+      setErr(t('chat.orgTask.retryNeedFields'));
+      return false;
+    }
+
+    if (action === 'preview') {
+      setChatOrgTaskInlineButtonsDisabled(panel, true);
+      setErr('');
+      try {
+        const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/preflight', { patch });
+        if (result && typeof result.ready === 'boolean') {
+          if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+          state.chatOrgTaskPrecheckCache[id] = result;
+          applyChatOrgTaskPrecheckResult(panel, result);
+          renderChatOrgTaskStrip();
+        }
+        return true;
+      } catch (/** @type {any} */ e) {
+        setErr(chatOrgTaskErrorText(e));
+        return false;
+      } finally {
+        setChatOrgTaskInlineButtonsDisabled(panel, false);
+      }
+    }
+
+    if (action === 'save') {
+      setChatOrgTaskInlineButtonsDisabled(panel, true);
+      setErr('');
+      try {
+        const result = await api('PATCH', '/api/v1/org/tasks/' + encodeURIComponent(id), { patch });
+        const savedTask = result && result.task && result.task.id ? result.task : null;
+        const savedPreflight = result && result.preflight && typeof result.preflight.ready === 'boolean' ? result.preflight : null;
+        if (savedTask) {
+          if (!state.chatOrgTaskDetails) state.chatOrgTaskDetails = {};
+          state.chatOrgTaskDetails[id] = savedTask;
+        }
+        if (savedPreflight) {
+          if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+          state.chatOrgTaskPrecheckCache[id] = savedPreflight;
+        }
+        state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
+        renderChatOrgTaskStrip();
+        toast(t('chat.orgTask.precheckSaved'), 'ok');
+        return true;
+      } catch (/** @type {any} */ e) {
+        const message = chatOrgTaskErrorText(e);
+        setErr(message);
+        toast(message, 'bad');
+        setChatOrgTaskInlineButtonsDisabled(panel, false);
+        return false;
+      }
+    }
+
+    if (action === 'save-dispatch') {
+      setChatOrgTaskInlineButtonsDisabled(panel, true);
+      setErr('');
+      try {
+        const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/dispatch', { patch });
+        const taskRes = result && result.task && result.task.id ? result.task : (result && result.id ? result : null);
+        state.chatOrgTaskPrecheckOpenId = '';
+        applyChatOrgTaskInlineResult(taskRes, id, 'running');
+        toast(t('chat.orgTask.dispatched'), 'ok');
+        if (state.chatConversationId && typeof fetchChatConversationDetail === 'function') {
+          void fetchChatConversationDetail(state.chatConversationId).then(() => renderChatGroupBanner()).catch(() => {});
+        }
+        return true;
+      } catch (/** @type {any} */ e) {
+        const message = chatOrgTaskErrorText(e);
+        const blocked = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
+        if (blocked) {
+          if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
+          state.chatOrgTaskPrecheckCache[id] = blocked;
+          applyChatOrgTaskPrecheckResult(panel, blocked);
+          renderChatOrgTaskStrip();
+          toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
+          setErr(message);
+        } else {
+          setErr(message);
+          toast(message, 'bad');
+        }
         setChatOrgTaskInlineButtonsDisabled(panel, false);
         return false;
       }
@@ -12423,6 +12886,12 @@ async function retryChatTurn(turnId) {
       renderChatOrgTaskStrip();
       return;
     }
+    const stripPrecheck = target.closest('[data-org-task-strip-precheck]');
+    if (stripPrecheck) {
+      const precheckTaskId = stripPrecheck.getAttribute('data-org-task-strip-precheck') || '';
+      if (precheckTaskId) await handleChatOrgTaskPrecheckAction('toggle', precheckTaskId);
+      return;
+    }
     const stripDispatch = target.closest('[data-org-task-strip-dispatch]');
     if (stripDispatch) {
       const taskId = stripDispatch.getAttribute('data-org-task-strip-dispatch') || '';
@@ -12441,7 +12910,13 @@ async function retryChatTurn(turnId) {
         scheduleChatOrgTaskStripPoll();
         if (state.chatConversationId) void fetchChatConversationDetail(state.chatConversationId).then(() => renderChatGroupBanner()).catch(() => {});
       } catch (/** @type {any} */ e) {
-        toast(chatOrgTaskErrorText(e), 'bad');
+        const blockedPreflight = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
+        if (blockedPreflight) {
+          toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
+          await handleChatOrgTaskPrecheckAction('open', taskId, null, blockedPreflight);
+        } else {
+          toast(chatOrgTaskErrorText(e), 'bad');
+        }
         if (stripDispatch.isConnected) stripDispatch.disabled = false;
       }
       return;
@@ -12491,6 +12966,31 @@ async function retryChatTurn(turnId) {
     if (openDetailBtn) {
       const taskId = openDetailBtn.getAttribute('data-org-task-strip-open') || '';
       if (taskId) await openChatGroupDialog({ taskId });
+    }
+  });
+  if ($('chatOrgTaskInlinePrecheck')) $('chatOrgTaskInlinePrecheck').addEventListener('click', async function (/** @type {any} */ ev) {
+    const target = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!target) return;
+    const panel = $('chatOrgTaskInlinePrecheck');
+    const closeBtn = target.closest('[data-org-task-precheck-close]');
+    if (closeBtn) {
+      await handleChatOrgTaskPrecheckAction('close', closeBtn.getAttribute('data-org-task-precheck-close') || '', panel);
+      return;
+    }
+    const previewBtn = target.closest('[data-org-task-precheck-preview]');
+    if (previewBtn) {
+      await handleChatOrgTaskPrecheckAction('preview', previewBtn.getAttribute('data-org-task-precheck-preview') || '', panel);
+      return;
+    }
+    const saveBtn = target.closest('[data-org-task-precheck-save]');
+    if (saveBtn) {
+      await handleChatOrgTaskPrecheckAction('save', saveBtn.getAttribute('data-org-task-precheck-save') || '', panel);
+      return;
+    }
+    const saveDispatchBtn = target.closest('[data-org-task-precheck-save-dispatch]');
+    if (saveDispatchBtn) {
+      await handleChatOrgTaskPrecheckAction('save-dispatch', saveDispatchBtn.getAttribute('data-org-task-precheck-save-dispatch') || '', panel);
+      return;
     }
   });
   if ($('chatGroupUpgradeToggle')) $('chatGroupUpgradeToggle').addEventListener('click', function () { openChatGroupDialog(true); });

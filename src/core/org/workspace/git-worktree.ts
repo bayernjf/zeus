@@ -23,6 +23,7 @@ import {
   type WorkspaceManager,
   type WorkspaceMergeResult,
   type WorkspaceRequest,
+  type WorkspaceValidationResult,
   WorkspaceError,
 } from './manager.js';
 
@@ -82,6 +83,38 @@ export class GitWorktreeManager implements WorkspaceManager {
     this.git(repo, ['worktree', 'add', '--detach', target, request.baseRef ?? 'HEAD']);
     this.repoByPath.set(target, repo);
     return { path: target };
+  }
+
+  validate(request: WorkspaceRequest): WorkspaceValidationResult {
+    const baseRepo = String(request.baseRepo || '').trim();
+    if (!baseRepo) {
+      return { ok: false, code: 'WORKSPACE_REPO_MISSING', message: 'base repo is empty' };
+    }
+    let real: string;
+    try {
+      real = realpathSync(resolve(baseRepo));
+    } catch {
+      return { ok: false, code: 'WORKSPACE_REPO_MISSING', message: `base repo does not exist: ${baseRepo}` };
+    }
+    const allowed = this.allowedRepos.some(
+      root => real === root || real.startsWith(root.endsWith(sep) ? root : root + sep),
+    );
+    if (!allowed) {
+      return { ok: false, code: 'WORKSPACE_REPO_NOT_ALLOWED', message: `base repo outside allowed roots: ${baseRepo}` };
+    }
+    try {
+      this.git(real, ['rev-parse', '--git-dir']);
+    } catch {
+      return { ok: false, code: 'WORKSPACE_REPO_NOT_GIT', message: `base repo is not a git checkout: ${baseRepo}` };
+    }
+    if (request.baseRef) {
+      try {
+        this.git(real, ['rev-parse', '--verify', '--end-of-options', `${request.baseRef}^{commit}`]);
+      } catch {
+        return { ok: false, code: 'WORKSPACE_BASE_REF_INVALID', message: `base ref not found in ${baseRepo}: ${request.baseRef}` };
+      }
+    }
+    return { ok: true, repo: real };
   }
 
   archive(path: string): string {
