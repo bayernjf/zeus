@@ -40,6 +40,7 @@ interface Stack {
   app: FastifyInstance;
   port: number;
   orgId: string;
+  teamId: string;
   employeeId: string;
   worker: TaskWorker;
   org: OrgService;
@@ -90,7 +91,7 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2', 
   }).then((r) => r.json());
   const team = await fetch(`http://127.0.0.1:${port}/api/v1/org/teams`, {
     method: 'POST', headers, body: JSON.stringify({ organizationId: org0.id, name: '运营' }),
-  }).then((r) => r.json());
+  }).then((r) => r.json() as Promise<{ id: string }>);
   const employee = await fetch(`http://127.0.0.1:${port}/api/v1/org/employees`, {
     method: 'POST', headers,
     body: JSON.stringify({
@@ -99,7 +100,7 @@ async function startStack(executor: OrgTaskExecutor, scope: 'D0' | 'D2' = 'D2', 
     }),
   }).then((r) => r.json());
   expect(scope).toBeTruthy();
-  return { app, port, orgId: org0.id as string, employeeId: employee.id as string, worker, org, store: orgStore };
+  return { app, port, orgId: org0.id as string, teamId: team.id as string, employeeId: employee.id as string, worker, org, store: orgStore };
 }
 
 async function api(port: number, path: string, init: { method?: string; body?: unknown } = {}) {
@@ -721,6 +722,47 @@ describe('CHAT-DISPATCH-PRECHECK-01 pending preflight and patch HTTP routes', ()
       expect(atomic.status).toBe(202);
       expect(((await api(stack.port, `/api/v1/org/tasks/${incId}`)).body as OrgTask).payload).toMatchObject({ constraints: '只改 precheck.txt', deadlineMs: 180_000 });
       await pollTask(stack.port, incId, t => t.status === 'review').catch(async () => { throw new Error(JSON.stringify((await api(stack.port, `/api/v1/org/tasks/${incId}`)).body)); });
+
+      // Retry config patch: preview can change employee and workspace without mutation, then dispatch persists both.
+      const emp2Res = await api(stack.port, '/api/v1/org/employees', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId, teamId: stack.teamId, name: '二线专员', type: 'agent',
+          profile: { runtimeId: 'codex', skills: [], allowedTools: ['refund.issue'] },
+        },
+      });
+      expect(emp2Res.status).toBe(201);
+      const emp2 = emp2Res.body as { id: string };
+      const retryCreated = await api(stack.port, '/api/v1/org/tasks', {
+        method: 'POST',
+        body: {
+          organizationId: stack.orgId, employeeId: stack.employeeId, title: 'retry config task',
+          workspace: { baseRepo: outsideRepo }, reviewRequired: true, payload: makePayload,
+        },
+      });
+      const retryId = (retryCreated.body as OrgTask).id;
+      stack.store.putTask({ ...stack.store.getTask(retryId)!, status: 'failed', error: 'base repo outside allowed roots' });
+      const retryPatch = {
+        goal: makePayload.goal, constraints: makePayload.constraints, acceptance: makePayload.acceptance,
+        workspaceBaseRepo: repo, employeeId: emp2.id,
+      };
+      const retryPreview = await api(stack.port, `/api/v1/org/tasks/${retryId}/preflight`, {
+        method: 'POST', body: { retry: true, patch: retryPatch },
+      });
+      expect(retryPreview.status).toBe(200);
+      expect((retryPreview.body as { ready: boolean }).ready).toBe(true);
+      expect((retryPreview.body as { effective: { employeeId: string; workspaceBaseRepo: string } }).effective)
+        .toMatchObject({ employeeId: emp2.id, workspaceBaseRepo: repo });
+      const unchangedRetry = (await api(stack.port, `/api/v1/org/tasks/${retryId}`)).body as OrgTask;
+      expect(unchangedRetry).toMatchObject({ status: 'failed', employeeId: stack.employeeId, workspaceBaseRepo: outsideRepo });
+      const retryDispatch = await api(stack.port, `/api/v1/org/tasks/${retryId}/dispatch`, {
+        method: 'POST', body: { retry: true, patch: retryPatch },
+      });
+      expect(retryDispatch.status).toBe(202);
+      const retryReviewing = await pollTask(stack.port, retryId, t => t.status === 'review');
+      expect(retryReviewing.employeeId).toBe(emp2.id);
+      expect(retryReviewing.workspaceBaseRepo).toBe(repo);
+      expect((retryReviewing.payload as Record<string, unknown>).runtimeId).toBe('codex');
     } finally {
       stack.worker.stop();
       await stack.app.close();

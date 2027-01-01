@@ -1627,14 +1627,15 @@ export class OrgService {
     }
     // Validate operator edits BEFORE releasing the worktree so a rejected patch
     // leaves the review state and workspace untouched.
-    const overrides = patch !== undefined ? this.normalizeOperatorTaskPatch(task, patch) : undefined;
+    const normalized = patch !== undefined ? this.normalizeRetryTaskPatch(task, patch) : undefined;
+    const working = normalized ? normalized.candidate : task;
     // Snapshot prior error/output before releasing the worktree mutates state.
-    const p = task.payload as Record<string, unknown> | null;
+    const p = working.payload as Record<string, unknown> | null;
     const isChatTask = !!p && typeof p === 'object' && !Array.isArray(p) && (p.system === 'chat' || p.source === 'chat_task_group');
     const rerunPayload = isChatTask
       ? this.withRerunContextPayload(
-          overrides?.payload !== undefined ? overrides.payload : task.payload,
-          this.buildChatRerunContext(task, overrides?.feedback ?? note),
+          working.payload,
+          this.buildChatRerunContext(task, normalized?.feedback ?? note),
         )
       : undefined;
     this.settleWorkspace(task);
@@ -1651,15 +1652,12 @@ export class OrgService {
       error: _error,
       failedKind: _failedKind,
       ...rest
-    } = task;
-    const baseNote = note?.trim() || (overrides ? 'review rejected (with operator edits)' : 'review rejected');
-    const target = (overrides || rerunPayload !== undefined)
+    } = working;
+    const baseNote = note?.trim() || (normalized?.edited ? 'review rejected (with operator edits)' : 'review rejected');
+    const target = (normalized || rerunPayload !== undefined)
       ? {
           ...rest,
-          title: overrides ? overrides.title : task.title,
-          ...(rerunPayload !== undefined
-            ? { payload: rerunPayload }
-            : overrides?.payload !== undefined ? { payload: overrides.payload } : {}),
+          ...(rerunPayload !== undefined ? { payload: rerunPayload } : {}),
         }
       : rest;
     const pending = this.transition(target, 'pending', baseNote);
@@ -1713,73 +1711,52 @@ export class OrgService {
       throw new OrgServiceError(EC.TASK_CONFLICT, `task ${taskId} is not failed (status=${task.status})`);
     }
     if (patch === undefined) return this.reopenForPipeline(task, 'pipeline retry');
-    const overrides = this.normalizeOperatorTaskPatch(task, patch);
-    const note = overrides.edited ? 'pipeline retry (with operator edits)' : 'pipeline retry';
+    const normalized = this.normalizeRetryTaskPatch(task, patch);
+    const note = normalized.edited ? 'pipeline retry (with operator edits)' : 'pipeline retry';
     return this.reopenForPipeline(task, note, {
-      title: overrides.title,
-      ...(overrides.payload !== undefined ? { payload: overrides.payload } : {}),
-      ...(overrides.feedback !== undefined ? { feedback: overrides.feedback } : {}),
+      candidate: normalized.candidate,
+      ...(normalized.feedback !== undefined ? { feedback: normalized.feedback } : {}),
     });
   }
 
   /** Apply a validated retry/reject patch to a candidate copy without touching the task or workspace. */
   private applyRetryTaskPatch(task: OrgTask, patch?: RetryOrgTaskPatch): OrgTask {
     if (patch === undefined) return task;
-    const overrides = this.normalizeOperatorTaskPatch(task, patch);
-    if (overrides.title === task.title && overrides.payload === undefined) return task;
-    return {
-      ...task,
-      title: overrides.title,
-      ...(overrides.payload !== undefined ? { payload: overrides.payload } : {}),
-    };
+    return this.normalizeRetryTaskPatch(task, patch).candidate;
   }
 
-  /** Validate and normalize an operator retry/reject patch without mutating state. */
-  private normalizeOperatorTaskPatch(
+  /**
+   * Validate and normalize a retry/reject patch into a candidate task copy.
+   * Reuses the pending-task config patch rules (title/body/deadline/employee/workspace)
+   * and adds retry-only feedback; nothing is persisted until the caller reopens the task.
+   */
+  private normalizeRetryTaskPatch(
     task: OrgTask,
     patch: RetryOrgTaskPatch,
-  ): { title: string; payload?: Json; edited: boolean; feedback?: string } {
+  ): { candidate: OrgTask; edited: boolean; feedback?: string } {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new OrgServiceError(EC.VALIDATION_FAILED, 'retry patch must be an object');
     }
-    const cleanText = (value: unknown, label: string, maxChars: number): string => {
-      if (typeof value !== 'string' || !value.trim() || value.trim().length > maxChars) {
-        throw new OrgServiceError(EC.VALIDATION_FAILED, `${label} must be a non-empty string of at most ${maxChars} characters`);
+    const shared: PendingOrgTaskPatch = {};
+    if (patch.title !== undefined) shared.title = patch.title;
+    if (patch.goal !== undefined) shared.goal = patch.goal;
+    if (patch.constraints !== undefined) shared.constraints = patch.constraints;
+    if (patch.acceptance !== undefined) shared.acceptance = patch.acceptance;
+    if (patch.deadlineMs !== undefined) shared.deadlineMs = patch.deadlineMs;
+    if (patch.workspaceBaseRepo !== undefined) shared.workspaceBaseRepo = patch.workspaceBaseRepo;
+    if (patch.employeeId !== undefined) shared.employeeId = patch.employeeId;
+    const hasShared = Object.keys(shared).length > 0;
+    const candidate = hasShared ? this.applyPendingTaskPatch(task, shared) : task;
+    let nextFeedback: string | undefined;
+    if (patch.feedback !== undefined) {
+      if (typeof patch.feedback !== 'string' || !patch.feedback.trim() || patch.feedback.trim().length > 2000) {
+        throw new OrgServiceError(EC.VALIDATION_FAILED, 'feedback must be a non-empty string of at most 2000 characters');
       }
-      return value.trim();
-    };
-    const nextTitle = patch.title !== undefined ? cleanText(patch.title, 'title', 200) : task.title;
-    const hasBodyPatch = patch.goal !== undefined || patch.constraints !== undefined
-      || patch.acceptance !== undefined || patch.deadlineMs !== undefined;
-    const currentPayload = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload)
-      ? task.payload as Record<string, unknown>
-      : null;
-    if (hasBodyPatch && !currentPayload) {
-      throw new OrgServiceError(EC.VALIDATION_FAILED, 'this task has a non-object payload and cannot patch goal/deadline fields');
+      nextFeedback = patch.feedback.trim();
     }
-    let nextPayload: Json | undefined;
-    if (currentPayload && hasBodyPatch) {
-      const nextObj: Record<string, unknown> = { ...currentPayload };
-      if (patch.goal !== undefined) nextObj.goal = cleanText(patch.goal, 'goal', 2000);
-      if (patch.constraints !== undefined) nextObj.constraints = cleanText(patch.constraints, 'constraints', 2000);
-      if (patch.acceptance !== undefined) nextObj.acceptance = cleanText(patch.acceptance, 'acceptance', 2000);
-      if (patch.deadlineMs !== undefined) {
-        if (patch.deadlineMs === null) {
-          delete nextObj.deadlineMs;
-        } else {
-          const problem = validateTaskDeadlineMs(patch.deadlineMs);
-          if (problem) throw new OrgServiceError(EC.VALIDATION_FAILED, problem);
-          nextObj.deadlineMs = patch.deadlineMs;
-        }
-      }
-      if (patch.title !== undefined) nextObj.title = nextTitle;
-      nextPayload = nextObj as Json;
-    }
-    const nextFeedback = patch.feedback !== undefined ? cleanText(patch.feedback, 'feedback', 2000) : undefined;
-    const edited = hasBodyPatch || patch.title !== undefined || nextFeedback !== undefined;
+    const edited = hasShared || nextFeedback !== undefined;
     return {
-      title: nextTitle,
-      ...(nextPayload !== undefined ? { payload: nextPayload } : {}),
+      candidate,
       edited,
       ...(nextFeedback !== undefined ? { feedback: nextFeedback } : {}),
     };
@@ -1827,20 +1804,24 @@ export class OrgService {
     return this.reopenForPipeline(task, 'pipeline rerun');
   }
 
-  private reopenForPipeline(task: OrgTask, note: string, overrides?: { title?: string; payload?: Json; feedback?: string }): OrgTask {
+  private reopenForPipeline(task: OrgTask, note: string, overrides?: { candidate?: OrgTask; feedback?: string }): OrgTask {
     // A-3: a retried / re-run pipeline step re-claims the task and replays its
     // action cache; clear it so the re-run re-spawns rather than re-reading the
     // settled results of the previous attempt.
     this.actionStoreFor(task.id).clear();
+    const source = overrides?.candidate ?? task;
     // Chat tasks are single-shot (no DAG prefix step) and never reset a worktree
     // to a prefix commit on rerun. Never carry over a leftover worktree path
     // (e.g. left on disk when a failed settlement release threw); release it
     // first so the next dispatch acquires a clean checkout from the base ref.
-    const p = task.payload as Record<string, unknown> | null;
+    const p = source.payload as Record<string, unknown> | null;
     const isChatTask = !!p && typeof p === 'object' && !Array.isArray(p) && (p.system === 'chat' || p.source === 'chat_task_group');
+    const workspaceChanged = source.workspaceBaseRepo !== task.workspaceBaseRepo
+      || source.workspaceBaseRef !== task.workspaceBaseRef
+      || source.workspacePolicy !== task.workspacePolicy;
     // Snapshot prior error/output before worktree settlement mutates task state.
     const rerunContext = isChatTask ? this.buildChatRerunContext(task, overrides?.feedback) : undefined;
-    if (isChatTask) this.settleWorkspace(task);
+    if (isChatTask || workspaceChanged) this.settleWorkspace(task);
     const {
       error: _error,
       failedKind: _failedKind,
@@ -1850,16 +1831,14 @@ export class OrgService {
       decisionId: _decisionId,
       workspacePath,
       ...rest
-    } = task;
-    const basePayload = overrides?.payload !== undefined ? overrides.payload : task.payload;
-    const nextPayload = rerunContext !== undefined ? this.withRerunContextPayload(basePayload, rerunContext) : basePayload;
+    } = source;
+    const nextPayload = rerunContext !== undefined
+      ? this.withRerunContextPayload(source.payload, rerunContext)
+      : source.payload;
     const next: OrgTask = {
       ...rest,
-      ...(overrides?.title !== undefined ? { title: overrides.title } : {}),
-      ...(overrides?.payload !== undefined || rerunContext !== undefined
-        ? { ...(nextPayload !== undefined ? { payload: nextPayload } : {}) }
-        : {}),
-      ...(workspacePath && existsSync(workspacePath) && !isChatTask ? { workspacePath } : {}),
+      ...(rerunContext !== undefined && nextPayload !== undefined ? { payload: nextPayload } : {}),
+      ...(workspacePath && existsSync(workspacePath) && !isChatTask && !workspaceChanged ? { workspacePath } : {}),
       status: 'pending',
       updatedAt: this.clock(),
       transitions: [...task.transitions, { status: 'pending', at: this.clock(), note }],
