@@ -61,7 +61,7 @@
 | 看历史批次归档第二卷（Active work 213–276，2026-10-11 – 2026-10-27） | [handoff-archive-2.md](../handoff-archive-2.md) 归档/只读 |
 | 理解个人版与企业版的差异 | [product-portrait.md](product-portrait.md) §4 用户画像 |
 | 理解产品矩阵如何并入 Zeus | [product-portrait.md](product-portrait.md) §7 执行 Agent 式协同 |
-| 查看开放问题 / 缓做项 | [deferred-items.md](deferred-items.md) |
+| 查看开放问题 / 缓做项 | [deferred-items.md](deferred-items.md)（含 #51–#54 M3 任务群后续候选） |
 | 接手某个模块的设计决策 | 对应 [design-\*.md](design-executor-protocol.md)（执行 Agent 协议：A2A 超集，handshake/结果回传/升级/治理） |
 | 看 UI 候选方案 | [design-ui.md](design-ui.md)（草案：A 实时监督台 **已落地** / B 多视图工作台 / C 双门户 / D 终端 TUI **已落地**；立项条件见 deferred #34） |
 | 统一 UI 的颜色/间距/字号与多语言，避免各页样式对不齐 | [design-ui-foundations.md](design-ui-foundations.md) v0.2（现行：design token 三层模型、light/dark + TUI 子集、i18n key/ICU、无裸值与审计等价校验闸门；v0.2 补 §9 实施进展——方案 A Web 监督台 v1.5 首批落地） |
@@ -86,7 +86,7 @@
 | 查 2026-11 及更早的日期段，或 handoff 已滚出的变更记录（2026-12-14 之前的 179 条） | [handoff-archive-2026-12-20.md](handoff-archive-2026-12-20.md)（2026-12-20 滚出，原样搬运、冻结只读；handoff.md 只保留最新 5 条变更） |
 | 接手或跨模块排查：看板、组织、对话各由哪些文件组成、怎么依赖、关键路径怎么走 | [architecture-chat-org-apollo.md](architecture-chat-org-apollo.md) v1.8（2026-12-25：模块总览、依赖方向、三个模块的规则与路径、连接层、测试覆盖；含审查修复后的函数与边界；server.ts / task-lifecycle.ts 拆出 route-support.ts、sse.ts、task-lifecycle-model.ts、task-lifecycle-executor.ts，server.ts 路由 handler 体外置为 memory-routes.ts、diary-routes.ts、skills-routes.ts、intents-routes.ts、escalations-routes.ts、connectors-routes.ts、data-domain-routes.ts、delegation-routes.ts、watches-routes.ts、roster-routes.ts、inbound-a2a-routes.ts、executor-routes.ts、mcp-routes.ts、observability-routes.ts、page-routes.ts、auth-routes.ts、event-stream-routes.ts） |
 | 设计 Human 单聊、任务型群聊、Agent 参与策略与聊天 UX（长回复折叠 / 用户消息定位 / 搜索） | [21-collaboration-chat-v2-design.md](21-collaboration-chat-v2-design.md)（草案：principal 与 employee 分离、human 消息零 runtime、任务锚点群、上下文投影、权限审计与结构化升级） |
-| 查看协作聊天 V2 的分阶段任务、依赖与验收安排 | [22-collaboration-chat-v2-plan.md](22-collaboration-chat-v2-plan.md)（规划基线：M0 Chat UX → M1 Human DM → M2 Task Group → M3 结构化升级；通用群聊延后；实施状态只记 handoff） |
+| 查看协作聊天 V2 的分阶段任务、依赖与验收安排 | [22-collaboration-chat-v2-plan.md](22-collaboration-chat-v2-plan.md)（规划基线：M0 Chat UX → M1 Human DM → M2 Task Group → M3 结构化升级；M3 后续迭代候选见 deferred #51–#54；通用群聊延后；实施状态只记 handoff） |
 | 查看看板 / 组织 / 对话三模块的代码审查发现与处置 | [reviews/2026-12-20-chat-org-apollo-review.md](reviews/2026-12-20-chat-org-apollo-review.md)（审查加修复：20 条发现已处置，deferred #48/#49 已销项并有隔离 E2E 覆盖，另有 2 条保留边界） |
 
 ## 文档状态约定
