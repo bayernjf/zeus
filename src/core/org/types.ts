@@ -264,7 +264,7 @@ export interface CreateOrgTaskInput {
   };
 }
 
-/** Operator edits applied when retrying a failed org task. */
+/** Operator edits applied when retrying a failed org task or rejecting a reviewed task. */
 export interface RetryOrgTaskPatch {
   title?: string;
   goal?: string;
@@ -272,6 +272,10 @@ export interface RetryOrgTaskPatch {
   acceptance?: string;
   /** Milliseconds; null clears the task override back to the server default. */
   deadlineMs?: number | null;
+  /** Base repo to bind; null or empty string clears the binding (chat/command-only mode). */
+  workspaceBaseRepo?: string | null;
+  /** Employee id to assign; must resolve to an employee in the same organization. */
+  employeeId?: string;
   /** Operator feedback for the next run; stored in payload.rerunContext and sent to chat agents. */
   feedback?: string;
 }

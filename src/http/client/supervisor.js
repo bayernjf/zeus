@@ -350,6 +350,7 @@
       "chat.orgTask.retryEdit": "修改后重试",
       "chat.orgTask.retryEditTitle": "修改后重新派发任务",
       "chat.orgTask.retryEditHint": "修改仅作用于本次重试，保存后立即重开并派发。截止时间选默认会清除该任务此前的自定义截止时间。",
+      "chat.orgTask.retryPrecheckHint": "修改执行员工、工作区或任务内容后会自动预检；预检通过后才能保存并重新派发。",
       "chat.orgTask.retrySubmit": "保存并重新派发",
       "chat.orgTask.retryNeedFields": "请填写任务标题，以及完整的目标、约束与验收标准",
       "chat.orgTask.retryFeedback": "补充反馈（传给执行 agent）",
@@ -442,6 +443,7 @@
       "chat.orgTask.precheck.msg.DEADLINE_OVERRIDE": "截止时间：{m} 分钟（按任务自定义）",
       "chat.orgTask.precheck.msg.DEADLINE_DEFAULT": "截止时间：{m} 分钟（服务端默认）",
       "chat.orgTask.precheck.msg.TASK_NOT_PENDING": "任务已不在待派发状态（{status}）",
+      "chat.orgTask.precheck.msg.TASK_NOT_RETRYABLE": "任务当前状态不可重试（{status}）",
       "chat.groupParticipantsSummary": "{n} 位参与者 · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "成员",
@@ -1845,6 +1847,7 @@
       "chat.orgTask.retryEdit": "Edit & retry",
       "chat.orgTask.retryEditTitle": "Edit task and retry",
       "chat.orgTask.retryEditHint": "Edits apply to this retry only and run immediately on save. Choosing Default clears any previous task-level deadline override.",
+      "chat.orgTask.retryPrecheckHint": "Preflight runs automatically after editing the assignee, workspace or task fields; saving and dispatching is blocked until it passes.",
       "chat.orgTask.retrySubmit": "Save & dispatch",
       "chat.orgTask.retryNeedFields": "Enter a task title and fill in goal, constraints and acceptance",
       "chat.orgTask.retryFeedback": "Operator feedback (sent to the agent)",
@@ -1937,6 +1940,7 @@
       "chat.orgTask.precheck.msg.DEADLINE_OVERRIDE": "Deadline: {m} min (custom per-task)",
       "chat.orgTask.precheck.msg.DEADLINE_DEFAULT": "Deadline: {m} min (server default)",
       "chat.orgTask.precheck.msg.TASK_NOT_PENDING": "Task is no longer pending ({status})",
+      "chat.orgTask.precheck.msg.TASK_NOT_RETRYABLE": "Task is not retryable in its current state ({status})",
       "chat.groupParticipantsSummary": "{n} participants · {names}",
       "chat.groupOwner": "Owner",
       "chat.groupMember": "Member",
@@ -11452,20 +11456,8 @@ async function retryChatTurn(turnId) {
     return html;
   }
 
-  /**
-   * Render the inline pre-dispatch preflight + config editor for a pending org task (sandbox-safe, escapes all text).
-   * @param {any} task @param {string} [id] @param {any} [preflight] @param {any[]} [employees] @param {any[]} [repos]
-   */
-  function renderChatOrgTaskPrecheckHtml(task, id, preflight, employees, repos) {
-    if (!task || typeof task !== 'object') return '';
-    const taskId = String(task.id || id || '');
-    if (!taskId) return '';
-    const status = task.status ? String(task.status) : 'pending';
-    const rawTitle = task.title ? String(task.title) : taskId;
-    const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
-    const hasChatGoal = typeof payloadObj.goal === 'string' || typeof payloadObj.constraints === 'string' || typeof payloadObj.acceptance === 'string';
-    const empId = task.employeeId ? String(task.employeeId) : '';
-    const orgId = task.organizationId ? String(task.organizationId) : '';
+  /** @param {any[]} employees @param {string} orgId @param {string} empId */
+  function renderChatOrgTaskEmployeeOptions(employees, orgId, empId) {
     const ordered = (Array.isArray(employees) ? employees : []).filter(/** @param {any} e */ e => e && e.id).slice().sort((/** @param {any} a @param {any} b */ a, b) => {
       const rank = /** @param {any} e */ (e) => (e.type === 'agent' && (!e.status || e.status === 'active') ? 0 : 1);
       return rank(a) - rank(b);
@@ -11482,7 +11474,11 @@ async function retryChatTurn(turnId) {
       empOpts += `<option value="${esc(val)}"${val === empId ? ' selected' : ''}>${esc(label)}</option>`;
     }
     if (empId && !empSeen) empOpts += `<option value="${esc(empId)}" selected>${esc(empId)}</option>`;
-    const repoVal = task.workspaceBaseRepo ? String(task.workspaceBaseRepo) : '';
+    return empOpts;
+  }
+
+  /** @param {any[]} repos @param {string} repoVal */
+  function renderChatOrgTaskWorkspaceOptions(repos, repoVal) {
     let repoSeen = false;
     let repoOpts = `<option value="">${esc(t('chat.upgrade.workspaceRepoNone'))}</option>`;
     for (const item of (Array.isArray(repos) ? repos : [])) {
@@ -11492,6 +11488,26 @@ async function retryChatTurn(turnId) {
       repoOpts += `<option value="${esc(val)}"${val === repoVal ? ' selected' : ''} title="${esc(val)}">${esc(item.name || val)}</option>`;
     }
     if (repoVal && !repoSeen) repoOpts += `<option value="${esc(repoVal)}" selected>${esc(repoVal)}</option>`;
+    return repoOpts;
+  }
+
+  /**
+   * Render the inline pre-dispatch preflight + config editor for a pending org task (sandbox-safe, escapes all text).
+   * @param {any} task @param {string} [id] @param {any} [preflight] @param {any[]} [employees] @param {any[]} [repos]
+   */
+  function renderChatOrgTaskPrecheckHtml(task, id, preflight, employees, repos) {
+    if (!task || typeof task !== 'object') return '';
+    const taskId = String(task.id || id || '');
+    if (!taskId) return '';
+    const status = task.status ? String(task.status) : 'pending';
+    const rawTitle = task.title ? String(task.title) : taskId;
+    const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
+    const hasChatGoal = typeof payloadObj.goal === 'string' || typeof payloadObj.constraints === 'string' || typeof payloadObj.acceptance === 'string';
+    const empId = task.employeeId ? String(task.employeeId) : '';
+    const orgId = task.organizationId ? String(task.organizationId) : '';
+    const empOpts = renderChatOrgTaskEmployeeOptions(employees || [], orgId, empId);
+    const repoVal = task.workspaceBaseRepo ? String(task.workspaceBaseRepo) : '';
+    const repoOpts = renderChatOrgTaskWorkspaceOptions(repos || [], repoVal);
     const deadlineMs = typeof payloadObj.deadlineMs === 'number' && payloadObj.deadlineMs > 0 ? payloadObj.deadlineMs : undefined;
 
     let html = `<div class="chat-org-task-inline-card chat-org-task-precheck-card" data-org-task-precheck-card="${esc(taskId)}">`;
@@ -11589,14 +11605,22 @@ async function retryChatTurn(turnId) {
         toast(t('chat.orgTask.reviewFailed', { msg: String(task && task.status ? task.status : '') }), 'bad');
         return;
       }
+      try { await loadChatUpgradeRepos(); } catch { /* optional repo list */ }
       const taskIdStr = String(task.id);
       const payloadObj = task.payload && typeof task.payload === 'object' && !Array.isArray(task.payload) ? task.payload : {};
       const hasChatGoal = typeof payloadObj.goal === 'string';
+      const employees = Array.isArray(state.chatEmployees) ? state.chatEmployees : [];
+      const repos = (typeof chatUpgradeReposCache !== 'undefined' && Array.isArray(chatUpgradeReposCache)) ? chatUpgradeReposCache : [];
+      const orgId = task.organizationId ? String(task.organizationId) : '';
+      const currentEmpId = task.employeeId ? String(task.employeeId) : '';
+      const currentRepo = task.workspaceBaseRepo ? String(task.workspaceBaseRepo) : '';
       const retryMask = document.createElement('div');
       retryMask.className = 'dlg-mask retry-edit-mask';
       let html = `<div class="dlg chat-upgrade-create" role="dialog" aria-modal="true" data-retry-dialog="${esc(taskIdStr)}" data-retry-mode="${isReviewReject ? 'review' : 'failed'}">`
         + `<div class="dlg-title">${esc(t(isReviewReject ? 'chat.orgTask.rejectEditTitle' : 'chat.orgTask.retryEditTitle'))}</div>`
-        + `<div class="chat-upgrade-field"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-retry-field="title" maxlength="200" value="${esc(task.title || '')}"></div>`;
+        + `<div class="chat-upgrade-field"><b>${esc(t('chat.orgTask.titleField'))}</b><input type="text" data-retry-field="title" maxlength="200" value="${esc(task.title || '')}"></div>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.orgTask.precheckSummaryEmployee'))}</b><select data-retry-field="employeeId">${renderChatOrgTaskEmployeeOptions(employees, orgId, currentEmpId)}</select></label>`
+        + `<label class="chat-upgrade-field"><b>${esc(t('chat.orgTask.precheckSummaryWorkspace'))}</b><select data-retry-field="workspaceRepo">${renderChatOrgTaskWorkspaceOptions(repos, currentRepo)}</select></label>`;
       if (hasChatGoal) {
         html += `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.goal'))}</b><textarea data-retry-field="goal" rows="2">${esc(payloadObj.goal)}</textarea></label>`
           + `<label class="chat-upgrade-field"><b>${esc(t('chat.upgrade.constraints'))}</b><textarea data-retry-field="constraints" rows="2">${esc(typeof payloadObj.constraints === 'string' ? payloadObj.constraints : '')}</textarea></label>`
@@ -11607,8 +11631,11 @@ async function retryChatTurn(turnId) {
         + `<label class="chat-upgrade-field"><b>${esc(t('chat.orgTask.retryFeedback'))}</b><textarea data-retry-field="feedback" rows="2" maxlength="2000"></textarea></label>`
         + `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryFeedbackHint'))}</div>`
         + `<div class="chat-org-task-hint">${esc(t(isReviewReject ? 'chat.orgTask.rejectEditHint' : 'chat.orgTask.retryEditHint'))}</div>`
+        + `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryPrecheckHint'))}</div>`
+        + `<div class="chat-upgrade-precheck" data-retry-precheck-box>${renderChatOrgTaskPrecheckResultHtml(null)}</div>`
         + '<div class="chat-org-task-error" role="alert" data-retry-error></div>'
-        + `<div class="chat-upgrade-actions"><button type="button" class="btn primary" data-retry-submit>${esc(t(isReviewReject ? 'chat.orgTask.rejectSubmit' : 'chat.orgTask.retrySubmit'))}</button>`
+        + `<div class="chat-upgrade-actions"><button type="button" class="btn" data-retry-preflight>${esc(t('chat.upgrade.precheck'))}</button>`
+        + `<button type="button" class="btn primary" data-retry-submit>${esc(t(isReviewReject ? 'chat.orgTask.rejectSubmit' : 'chat.orgTask.retrySubmit'))}</button>`
         + (isReviewReject ? `<button type="button" class="btn" data-retry-original>${esc(t('chat.orgTask.rejectOriginal'))}</button>` : '')
         + `<button type="button" class="btn" data-retry-close>${esc(t('dlg.cancel'))}</button></div>`
         + '</div>';
@@ -11619,7 +11646,105 @@ async function retryChatTurn(turnId) {
       };
       const errBox = /** @type {HTMLElement | null} */ (retryMask.querySelector('[data-retry-error]'));
       const setRetryError = (/** @type {string} */ msg) => { if (errBox) errBox.textContent = msg || ''; };
+      let retryPrecheckSeq = 0;
+      let retryPrecheckKey = '';
+      /** @type {any} */
+      let retryPrecheckResult = null;
+      let retryPrecheckError = '';
+      let retryPrecheckLoading = false;
+      /** @type {Promise<any> | null} */
+      let retryPrecheckPromise = null;
+      const renderRetryPrecheckBox = () => {
+        const box = retryMask.querySelector('[data-retry-precheck-box]');
+        if (!box) return;
+        if (retryPrecheckLoading) {
+          box.innerHTML = `<div class="chat-org-task-hint">${esc(t('chat.orgTask.precheckChecking'))}</div>`;
+          return;
+        }
+        if (retryPrecheckError) {
+          box.innerHTML = `<div class="chat-org-task-error" role="alert">${esc(retryPrecheckError)}</div>`;
+          return;
+        }
+        if (retryPrecheckResult) {
+          const ready = retryPrecheckResult.ready === true;
+          box.innerHTML = `<div class="chat-upgrade-precheck-result" data-retry-precheck-verdict="${ready ? 'ready' : 'blocked'}">`
+            + `${renderChatOrgTaskPrecheckResultHtml(retryPrecheckResult)}`
+            + `<div class="chat-org-task-hint">${esc(t(ready ? 'chat.upgrade.precheckReady' : 'chat.upgrade.precheckBlocked'))}</div>`
+            + '</div>';
+          return;
+        }
+        box.innerHTML = `<div class="chat-org-task-hint">${esc(t('chat.orgTask.retryPrecheckHint'))}</div>`;
+      };
+      const readRetryPatch = () => {
+        const titleVal = fieldVal('title');
+        const goalVal = fieldVal('goal');
+        const constraintsVal = fieldVal('constraints');
+        const acceptanceVal = fieldVal('acceptance');
+        if (!titleVal || (hasChatGoal && (!goalVal || !constraintsVal || !acceptanceVal))) {
+          return { error: t(hasChatGoal ? 'chat.orgTask.retryNeedFields' : 'chat.orgTask.titleField'), patch: null };
+        }
+        const empVal = fieldVal('employeeId');
+        if (!empVal) return { error: t('chat.orgTask.precheck.msg.EMPLOYEE_REQUIRED'), patch: null };
+        /** @type {Record<string, any>} */
+        const patch = { title: titleVal };
+        if (hasChatGoal) { patch.goal = goalVal; patch.constraints = constraintsVal; patch.acceptance = acceptanceVal; }
+        const dl = fieldVal('deadlineMinutes');
+        patch.deadlineMs = dl ? Number(dl) * 60000 : null;
+        if (empVal !== currentEmpId) patch.employeeId = empVal;
+        const repoVal = fieldVal('workspaceRepo');
+        if (repoVal !== currentRepo) patch.workspaceBaseRepo = repoVal || null;
+        const feedbackVal = fieldVal('feedback');
+        if (feedbackVal) patch.feedback = feedbackVal;
+        return { error: '', patch };
+      };
+      const ensureRetryPreflight = async (/** @type {{ force?: boolean }} */ opts) => {
+        const force = !!(opts && opts.force);
+        const { patch } = readRetryPatch();
+        if (!patch) {
+          retryPrecheckSeq += 1;
+          retryPrecheckPromise = null;
+          retryPrecheckLoading = false;
+          retryPrecheckResult = null;
+          retryPrecheckError = '';
+          retryPrecheckKey = '';
+          renderRetryPrecheckBox();
+          return null;
+        }
+        const key = JSON.stringify(patch);
+        if (!force && key === retryPrecheckKey) {
+          if (retryPrecheckPromise) return retryPrecheckPromise;
+          if (retryPrecheckResult || retryPrecheckError) return retryPrecheckResult;
+        }
+        const seq = ++retryPrecheckSeq;
+        retryPrecheckKey = key;
+        retryPrecheckResult = null;
+        retryPrecheckError = '';
+        retryPrecheckLoading = true;
+        renderRetryPrecheckBox();
+        const promise = api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/preflight', { retry: true, patch })
+          .then((/** @type {any} */ result) => {
+            if (seq !== retryPrecheckSeq) return null;
+            if (!result || typeof result.ready !== 'boolean') throw new Error('invalid preflight response');
+            retryPrecheckResult = result;
+            retryPrecheckLoading = false;
+            renderRetryPrecheckBox();
+            return result;
+          })
+          .catch((/** @type {any} */ e) => {
+            if (seq !== retryPrecheckSeq) return null;
+            const raw = e && e.body && e.body.message ? String(e.body.message) : (e && e.message ? String(e.message) : String(e));
+            retryPrecheckError = t('chat.upgrade.precheckFailed', { msg: raw });
+            retryPrecheckLoading = false;
+            renderRetryPrecheckBox();
+            return null;
+          })
+          .finally(() => { if (seq === retryPrecheckSeq) retryPrecheckPromise = null; });
+        retryPrecheckPromise = promise;
+        return promise;
+      };
       const closeRetryDialog = () => {
+        retryPrecheckSeq += 1;
+        retryPrecheckPromise = null;
         window.removeEventListener('keydown', onRetryKey, true);
         if (retryMask.parentNode) retryMask.parentNode.removeChild(retryMask);
       };
@@ -11637,10 +11762,23 @@ async function retryChatTurn(turnId) {
       };
       /** @param {KeyboardEvent} ev */
       const onRetryKey = (ev) => { if (ev.key === 'Escape' && !document.querySelector('.dlg-mask.confirm-mask')) closeRetryDialog(); };
+      retryMask.addEventListener('change', (/** @type {any} */ ev) => {
+        const tgt = ev && ev.target;
+        if (!tgt || !tgt.matches || !tgt.matches('[data-retry-field]')) return;
+        void ensureRetryPreflight({});
+      });
       retryMask.addEventListener('click', async (ev) => {
         const tgt = /** @type {any} */ (ev.target);
         if (!tgt || !tgt.closest) return;
         if (ev.target === retryMask || tgt.closest('[data-retry-close]')) { closeRetryDialog(); return; }
+        const preflightBtn = tgt.closest('[data-retry-preflight]');
+        if (preflightBtn) {
+          preflightBtn.disabled = true;
+          setRetryError('');
+          await ensureRetryPreflight({ force: true });
+          if (preflightBtn.isConnected) preflightBtn.disabled = false;
+          return;
+        }
         const originalBtn = tgt.closest('[data-retry-original]');
         if (originalBtn) {
           if (!(await confirmDialog({ body: t('chat.orgTask.reviewRejectConfirm'), danger: true }))) return;
@@ -11652,7 +11790,18 @@ async function retryChatTurn(turnId) {
             const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true });
             await applyReturnedTask(result);
           } catch (/** @type {any} */ e) {
-            setRetryError(chatOrgTaskErrorText(e));
+            const blocked = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
+            if (blocked) {
+              retryPrecheckResult = blocked;
+              retryPrecheckError = '';
+              retryPrecheckLoading = false;
+              retryPrecheckKey = '';
+              renderRetryPrecheckBox();
+              setRetryError(t('chat.upgrade.precheckBlocked'));
+              toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
+            } else {
+              setRetryError(chatOrgTaskErrorText(e));
+            }
             if (originalBtn.isConnected) originalBtn.disabled = false;
             if (submitBtnOrig && submitBtnOrig.isConnected) submitBtnOrig.disabled = false;
           }
@@ -11660,34 +11809,49 @@ async function retryChatTurn(turnId) {
         }
         const submitBtn = tgt.closest('[data-retry-submit]');
         if (!submitBtn) return;
-        const titleVal = fieldVal('title');
-        const goalVal = fieldVal('goal');
-        const constraintsVal = fieldVal('constraints');
-        const acceptanceVal = fieldVal('acceptance');
-        if (!titleVal || (hasChatGoal && (!goalVal || !constraintsVal || !acceptanceVal))) {
-          setRetryError(t(hasChatGoal ? 'chat.orgTask.retryNeedFields' : 'chat.orgTask.titleField'));
+        const { patch, error } = readRetryPatch();
+        if (!patch) {
+          setRetryError(error);
           return;
         }
-        /** @type {Record<string, any>} */
-        const patch = { title: titleVal };
-        if (hasChatGoal) { patch.goal = goalVal; patch.constraints = constraintsVal; patch.acceptance = acceptanceVal; }
-        const dl = fieldVal('deadlineMinutes');
-        patch.deadlineMs = dl ? Number(dl) * 60000 : null;
-        const feedbackVal = fieldVal('feedback');
-        if (feedbackVal) patch.feedback = feedbackVal;
         submitBtn.disabled = true;
         setRetryError('');
-        api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch })
-          .then(applyReturnedTask)
-          .catch((/** @type {any} */ e) => {
+        const preflight = await ensureRetryPreflight({ force: true });
+        if (!preflight || preflight.ready !== true) {
+          if (submitBtn.isConnected) submitBtn.disabled = false;
+          if (preflight) {
+            setRetryError(t('chat.upgrade.precheckBlocked'));
+            toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
+          } else if (retryPrecheckError) {
+            setRetryError(retryPrecheckError);
+            toast(retryPrecheckError, 'bad');
+          }
+          return;
+        }
+        try {
+          const result = await api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch });
+          await applyReturnedTask(result);
+        } catch (/** @type {any} */ e) {
+          const blocked = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
+          if (blocked) {
+            retryPrecheckResult = blocked;
+            retryPrecheckError = '';
+            retryPrecheckLoading = false;
+            retryPrecheckKey = JSON.stringify(patch);
+            renderRetryPrecheckBox();
+            setRetryError(t('chat.upgrade.precheckBlocked'));
+            toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
+          } else {
             setRetryError(chatOrgTaskErrorText(e));
-            if (submitBtn.isConnected) submitBtn.disabled = false;
-          });
+          }
+          if (submitBtn.isConnected) submitBtn.disabled = false;
+        }
       });
       document.body.appendChild(retryMask);
       window.addEventListener('keydown', onRetryKey, true);
       const firstInput = retryMask.querySelector('[data-retry-field="title"]');
       if (firstInput && typeof firstInput.focus === 'function') firstInput.focus();
+      void ensureRetryPreflight({});
     };
     /** @param {string} taskId @param {boolean} [silent] */
     const loadChatOrgTaskIntoDialog = async (taskId, silent) => {
@@ -11956,12 +12120,17 @@ async function retryChatTurn(turnId) {
           }
         } catch (/** @type {any} */ e) {
           const message = chatOrgTaskErrorText(e);
-          toast(message, 'bad');
           updateChatOrgTaskHostError(taskId, message);
           const blockedPreflight = e && e.body && e.body.details && e.body.details.preflight && typeof e.body.details.preflight.ready === 'boolean' ? e.body.details.preflight : null;
           if (blockedPreflight) {
             if (!state.chatOrgTaskPrecheckCache) state.chatOrgTaskPrecheckCache = {};
             state.chatOrgTaskPrecheckCache[String(taskId)] = blockedPreflight;
+          }
+          if (retry && blockedPreflight && blockedPreflight.status === 'failed') {
+            toast(t('chat.orgTask.precheckBlockedToast'), 'bad');
+            void openChatOrgTaskRetryDialog(taskId);
+          } else {
+            toast(message, 'bad');
           }
         }
         return;
