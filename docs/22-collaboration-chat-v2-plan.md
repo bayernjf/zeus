@@ -378,11 +378,17 @@
 - 失败任务重试（2026-12-30）：`POST /api/v1/org/tasks/:id/dispatch` 接受可选 `{retry:true}`，对 `failed` 任务调用 `OrgService.retryTask` 重开为 pending 后再 claim/派发（清 action 缓存、保留 worktree 规则由 retryTask 负责）；未带 retry 时保持非 pending 原样返回；监督台 `org_task` 回链在 `failed` 状态显示「重新派发」按钮并以 `{retry:true}` 派发，随后恢复状态/进度轮询；无新路由/迁移/env。
 - 验证与记录：全量 **394 文件 / 4329 项**、typecheck/lint（0 error / 1424 warning 基线）/build 过；隔离 serve:8789 + Playwright 390×844 走通新建→提案发言→推进→第 2 轮反驳→推进→收敛决策全流程，0 pageerror、无横向溢出；迭代记录 `docs/iteration/2026-12-30-meeting-write-and-org-task-dispatch.md`。
 
-### M3 后续迭代候选（2027-01-01 登记，未立项）
+### CHAT-RETRY-EDIT-01 实施基线（2027-01-01）
 
-- 背景：CHAT-EXEC-PRECHECK-01 已合入 main，M3 任务群主链路可用；handoff 当前无已授权 P0/P1 活跃待办（仅 Z-06 外部阻塞与 E2.5 冻结）。以下四项来自真实库与监督台代码走查，详细证据、触发条件与候选验收口径登记在 `docs/deferred-items.md` #51–#54，尚未立项。
+- 任务群失败/驳回重试支持修改执行员工与工作区：`RetryOrgTaskPatch` 新增 `employeeId` / `workspaceBaseRepo`，重试与驳回共用 `normalizeRetryTaskPatch` → `applyPendingTaskPatch` 校验并重算 runtime / `reviewRequired`；预检零写入且候选配置进入 `effective`；重开时按候选配置更新任务并处理旧工作区 settle 与 worktree 复用边界。
+- 监督台重试/驳回弹窗新增执行员工/工作区仓库选择器，打开与变更自动调用 `POST /api/v1/org/tasks/:id/preflight {retry:true, patch}` 展示结构化 checks；提交前强制复检，未通过保持弹窗且 0 次 `/dispatch`；直接重试被阻断时自动打开编辑弹窗修正；窄屏高弹窗可滚动不裁切。
+- 验证：全量 **394 文件 / 4383 项**（+2）、typecheck/lint（0 error / 1434 warning）/build 过；真实 8787 只读预检 + 隔离 8789 副本 Playwright 桌面/390×844 通过（blocked 阻止提交、改员工/仓库后 ready、0 pageerror、无横向溢出）；无新路由（268 不变）/迁移/env；详见 `docs/iteration/2027-01-01-chat-retry-edit.md`。
+
+### M3 后续迭代候选（2027-01-01 登记，未立项；#51 已销项）
+
+- 背景：CHAT-EXEC-PRECHECK-01 已合入 main，M3 任务群主链路可用；#51 已按本候选落地并销项（2027-01-01，CHAT-RETRY-EDIT-01）。剩余 #52–#54 来自真实库与监督台代码走查，详细证据、触发条件与候选验收口径登记在 `docs/deferred-items.md`，尚未立项。
 - 候选与建议优先级：
-  - **#51 任务群失败/驳回重试支持修改执行员工与工作区，并展示结构化预检阻塞项**（p1，推荐首选）：补 `RetryOrgTaskPatch` 与重试弹窗，解决失败任务被预检阻断后在界面无法修改配置的问题。
+  - **#51 任务群失败/驳回重试支持修改执行员工与工作区，并展示结构化预检阻塞项**（p1，✅ 已销项 2027-01-01，CHAT-RETRY-EDIT-01）：已补 `RetryOrgTaskPatch` 与重试弹窗，解决失败任务被预检阻断后在界面无法修改配置的问题。
   - **#52 任务群 pending 自动预检失败可见化与手动重试**（p2，低风险）：状态条显示预检失败态和重试入口，避免接口失败与未预检混淆。
   - **#53 任务群状态条补齐 failed 任务操作面与失败摘要**（p2）：failed pill 增加失败摘要与重试/修改入口，减少频繁打开群信息弹层。
   - **#54 预检阻塞项直达修复指引**（p2）：为 `TASK_BLOCKED` / `SKILL_UNRESOLVED` 提供可执行的依赖或员工配置入口，依赖 #51/#52 的展示组件。
@@ -415,7 +421,7 @@
 2. **并行准备 M1 地基**：CHAT-ID-01/02 可与 M0 并行，但 Human DM 必须等身份与发送者投影完成。
 3. **M1 完整闭环后再开 M2**：任务群复用 Human DM 的 seq、read cursor、通知与权限，避免两套投递语义。
 4. **M2 稳定性门禁后做 M3**：没有可靠的参与者、策略与投影，不应提前做结构升级。
-5. **M3 发布后优先做任务群后续打磨**：按真实反馈从 deferred #51–#54 选一项启动，优先 #51（失败/驳回重试修复）或低风险 #52（自动预检失败可见化），不改动 M3 已冻结的权限与预检契约。
+5. **M3 发布后优先做任务群后续打磨**：#51 已完成（CHAT-RETRY-EDIT-01）；后续按真实反馈从 deferred #52–#54 选一项启动，优先低风险 #52（自动预检失败可见化），不改动 M3 已冻结的权限与预检契约。
 6. **M4 不进入当前承诺**：等真实使用证据再决定。
 
 ## 9. 风险与缓解

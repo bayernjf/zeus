@@ -424,12 +424,13 @@
 - **触发条件**：① 同一个 agent 会话连续使用多天，且用户明确反馈旧上下文干扰新问题或 compact 成本/质量问题；② 下一次重做聊天上下文装配或 compact 策略；③ 出现跨天任务需要保留摘要但仍希望隔离原始历史的真实场景。
 - **候选验收口径（触发后）**：逻辑会话与消息历史不复制、不丢失；按天重切只改变上下文投影；当前 segment 之外的原始消息默认不进入模型请求；摘要与显式引用可回指来源消息；重新切割、时区变化与午夜边界有确定性测试；现有搜索、导出、用户消息定位与审计继续可用。
 
-### #51 任务群失败/驳回重试支持修改执行员工与工作区，并展示结构化预检阻塞项
+### #51 任务群失败/驳回重试支持修改执行员工与工作区，并展示结构化预检阻塞项 ✅ 已销项（2027-01-01，CHAT-RETRY-EDIT-01）
 - **缺口**：`RetryOrgTaskPatch` 仅支持 `title` / `goal` / `constraints` / `acceptance` / `deadlineMs` / `feedback`，重试与驳回修改不能改执行员工（`employeeId`）或工作区基仓（`workspaceBaseRepo`）。`POST /api/v1/org/tasks/:id/preflight` 已支持 `{retry:true, patch}` 候选预检，`dispatch` 的 `retry` 分支也已走 `preflightRetryTask` 硬门禁，但监督台重试弹窗没有这两个字段，提交被阻断时只显示单行错误文本，不展示 `renderChatOrgTaskPrecheckResultHtml` 的结构化 checks，也没有就地修复表单。真实库存在失败任务 `task-mxo67sw8-0e98q`（标题 `codebuddy 冒烟 · 2026-12-15T03:57`），错误为 `base repo outside allowed roots: /tmp/cb-smoke`，用户在界面上无法改仓库后重试。
 - **为什么先登记不实施**：改动涉及重试契约（`RetryOrgTaskPatch` / `OrgService.retryTask` / `rejectTaskReview`）、工作区白名单与运行时重算语义、监督台弹窗与 inline preflight 复用，以及真实库验证；本轮只更新项目文档，待 owner 选择下一批启动。
 - **触发条件**：① M3 任务群下一批迭代启动，需要补失败/驳回重试的可修复路径（推荐优先于 #52–#54）；② 出现真实失败/驳回任务因员工停用、员工为 human、技能不可解析或工作区不在白名单而需要在 UI 改配置后重跑。
 - **建议做法（决定后）**：把重试 patch 扩展为可复用 `PendingOrgTaskPatch` 的执行员工/工作区字段，服务端校验组织归属、active agent 与仓库白名单并保持旧 patch 兼容；监督台重试/驳回修改弹窗加入员工与工作区选择，打开与字段变更自动调用 `POST /api/v1/org/tasks/:id/preflight`（`{retry:true, patch}`），展示逐项 checks 并硬拦截未通过提交；dispatch/retry 确认前强制复查同一预检。
 - **候选验收口径**：旧重试表单字段行为不变；改员工后 `payload.runtimeId` / 执行计划按新员工重算；改仓库后通过白名单校验；阻断态保持任务原状态与 worktree 不变；Memory/SQLite 路由测试 + 监督台 VM 测试 + 真实 8787 桌面/手机只读与一次隔离副本验证通过。
+- **销项（2027-01-01，CHAT-RETRY-EDIT-01）**：`RetryOrgTaskPatch` 支持 `employeeId` / `workspaceBaseRepo`，候选补丁复用 `applyPendingTaskPatch` 校验组织/员工/仓库并重算 runtime；重试/驳回弹窗加入员工与仓库选择、打开/字段变更自动预检、结构化阻塞项展示与提交硬门禁（未通过 0 次 `/dispatch`），直接重试阻断自动转编辑弹窗；窄屏高弹窗可滚动不裁切。所有验收口径已覆盖，无新路由/迁移/env，测试 +2（4381→4383，394 文件）。
 
 ### #52 任务群 pending 自动预检失败可见化与手动重试
 - **缺口**：`ensureChatOrgTaskPreflights` 请求失败时只把任务签名写入 `state.chatOrgTaskPrecheckFailed[id] = key`；`renderChatOrgTaskStripHtml` 只在缓存有 `preflight.ready` 时渲染预检 chip，失败态没有任何 chip 或错误提示，且同签名在自动轮询中会被直接跳过。用户看到 pending 任务没有预检结果，无法区分“尚未预检”“接口失败”和“页面未请求”；只能打开内联配置弹层触发一次手动请求。
