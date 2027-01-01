@@ -432,12 +432,13 @@
 - **候选验收口径**：旧重试表单字段行为不变；改员工后 `payload.runtimeId` / 执行计划按新员工重算；改仓库后通过白名单校验；阻断态保持任务原状态与 worktree 不变；Memory/SQLite 路由测试 + 监督台 VM 测试 + 真实 8787 桌面/手机只读与一次隔离副本验证通过。
 - **销项（2027-01-01，CHAT-RETRY-EDIT-01）**：`RetryOrgTaskPatch` 支持 `employeeId` / `workspaceBaseRepo`，候选补丁复用 `applyPendingTaskPatch` 校验组织/员工/仓库并重算 runtime；重试/驳回弹窗加入员工与仓库选择、打开/字段变更自动预检、结构化阻塞项展示与提交硬门禁（未通过 0 次 `/dispatch`），直接重试阻断自动转编辑弹窗；窄屏高弹窗可滚动不裁切。所有验收口径已覆盖，无新路由/迁移/env，测试 +2（4381→4383，394 文件）。
 
-### #52 任务群 pending 自动预检失败可见化与手动重试
+### #52 任务群 pending 自动预检失败可见化与手动重试 ✅ 已销项（2027-01-02，CHAT-PRECHECK-FAIL-01）
 - **缺口**：`ensureChatOrgTaskPreflights` 请求失败时只把任务签名写入 `state.chatOrgTaskPrecheckFailed[id] = key`；`renderChatOrgTaskStripHtml` 只在缓存有 `preflight.ready` 时渲染预检 chip，失败态没有任何 chip 或错误提示，且同签名在自动轮询中会被直接跳过。用户看到 pending 任务没有预检结果，无法区分“尚未预检”“接口失败”和“页面未请求”；只能打开内联配置弹层触发一次手动请求。
 - **为什么先登记不实施**：属于任务群监控体验缺口，改动集中在监督台状态与 i18n；当前不是主流程阻断，待下一批 UI 迭代或出现真实网络/接口失败反馈时再启动。
 - **触发条件**：① M3 任务群状态条下一批体验迭代；② 真实使用中出现预检接口瞬时失败、无登录/权限变化导致 pending 任务长期没有预检 chip 或用户反馈预检状态消失。
 - **建议做法**：在 `state.chatOrgTaskPrecheckFailed` 保存可展示的错误摘要，状态条渲染失败态 chip（含 `role=status` / 可读文本）与“重试预检”按钮；点击清除失败标记与 inflight、重新请求并恢复 chip；自动轮询保留失败记忆但允许显式重试绕过；切会话、任务状态变化和配置变更时按现有规则清理。
 - **候选验收口径**：自动预检失败可见且不重复请求；点击重试可恢复 ready/blocked/warn；切会话不串任务；zh/en 文案对称；VM 正反例覆盖失败→重试成功、旧签名缓存失效与 XSS 转义。
+- **销项（2027-01-02，CHAT-PRECHECK-FAIL-01）**：失败记录改为 `{key,message}` 并在自动失败时重渲染失败 chip（`role=status` + title + CSS 截断）与「重试预检」按钮；`retryChatOrgTaskPreflight` 显式绕过签名记忆、成功恢复 chip、失败重写摘要；切会话/签名变化丢弃迟到结果；zh/en 各 +3 键；VM 正反例覆盖失败→重试恢复、XSS 转义、旧签名失效与迟到结果丢弃；隔离 Playwright 桌面/390×844 验证通过，手机失败态 0 横向溢出。
 
 ### #53 任务群状态条补齐 failed 任务操作面与失败摘要
 - **缺口**：`#chatOrgTaskStrip` 对 `pending` 提供预检配置/派发、对 `review` 提供 diff/去验收、对 `awaiting_decision` 提供去验收，但 `failed` 只渲染状态徽标与标题，没有重试或失败原因摘要；重试、取消或修改都必须打开群信息弹层。真实库 2026-12-31 只读统计：83 个组织任务中 failed 20 个、pending 10 个、review 13 个。
