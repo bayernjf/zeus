@@ -1667,6 +1667,16 @@ describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-0
     expect(svc.preflightRetryTask(t.id, { constraints: '只改文档' }).blockers.some(b => b.code === 'WORKSPACE_REPO_NOT_ALLOWED')).toBe(true);
     store.putTask({ ...before, workspaceBaseRepo: '/repo/good', employeeId: 'emp-off' });
     expect(svc.preflightRetryTask(t.id, { constraints: '只改文档' }).blockers.some(b => b.code === 'EMPLOYEE_INACTIVE')).toBe(true);
+    // Candidate employee/workspace edits are reflected in the retry preview without mutating the task.
+    store.putTask({ ...before, workspaceBaseRepo: '/repo/bad', employeeId: 'emp-off' });
+    const reconfigured = svc.preflightRetryTask(t.id, {
+      constraints: '只改文档', employeeId: 'emp-b', workspaceBaseRepo: '/repo/good',
+    });
+    expect(reconfigured.ready).toBe(true);
+    expect(reconfigured.effective.employeeId).toBe('emp-b');
+    expect(reconfigured.effective.runtimeId).toBe('doubao');
+    expect(reconfigured.effective.workspaceBaseRepo).toBe('/repo/good');
+    expect(store.getTask(t.id)).toMatchObject({ workspaceBaseRepo: '/repo/bad', employeeId: 'emp-off' });
     store.putTask(before);
     expect(() => svc.preflightRetryTask(t.id, { goal: '   ' })).toThrowError(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
     expect(store.getTask(t.id)).toEqual(before);
@@ -1680,6 +1690,45 @@ describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-0
     store.putTask({ ...before, status: 'failed', archived: true });
     expect(svc.preflightRetryTask(t.id).blockers[0]!.code).toBe('TASK_NOT_RETRYABLE');
     expect(acquire).not.toHaveBeenCalled();
+  });
+
+  it('retryTask and rejectTaskReview apply employee/workspace config patches and reject invalid config atomically', () => {
+    const { svc, store, orgId } = makePreflightService({ withWorkspace: true });
+    const t = svc.createTask({
+      organizationId: orgId, title: 'config retry', employeeId: 'emp-a',
+      workspace: { baseRepo: '/repo/good' },
+      payload: chatPayload({ runtimeId: 'codex' }),
+    });
+    store.putTask({ ...store.getTask(t.id)!, status: 'failed', error: 'boom' });
+    const retried = svc.retryTask(t.id, {
+      constraints: '只改文档', feedback: '改用 B 员工', employeeId: 'emp-b', workspaceBaseRepo: '/repo/good2',
+    });
+    expect(retried.status).toBe('pending');
+    expect(retried.employeeId).toBe('emp-b');
+    expect(retried.workspaceBaseRepo).toBe('/repo/good2');
+    expect(retried.reviewRequired).toBe(true);
+    expect(retried.assignedAgentId).toBeUndefined();
+    const payload = retried.payload as Record<string, unknown>;
+    expect(payload.runtimeId).toBe('doubao');
+    expect(payload.workspaceRepo).toBe('/repo/good2');
+    expect(payload.goal).toBe('改文档');
+
+    store.putTask({ ...retried, status: 'failed', error: 'boom2' });
+    expect(() => svc.retryTask(t.id, { employeeId: 'emp-missing' }))
+      .toThrowError(expect.objectContaining({ code: ORG_ERROR_CODES.EMPLOYEE_NOT_FOUND }));
+    expect(store.getTask(t.id)).toMatchObject({ status: 'failed', employeeId: 'emp-b', workspaceBaseRepo: '/repo/good2' });
+
+    store.putTask({ ...store.getTask(t.id)!, status: 'review', reviewRequired: true });
+    const rejected = svc.rejectTaskReview(t.id, undefined, {
+      employeeId: 'emp-a', workspaceBaseRepo: null, feedback: '换回 A 员工并仅对话',
+    });
+    expect(rejected.status).toBe('pending');
+    expect(rejected.employeeId).toBe('emp-a');
+    expect(rejected.workspaceBaseRepo).toBeUndefined();
+    const rejectedPayload = rejected.payload as Record<string, unknown>;
+    expect(rejectedPayload.runtimeId).toBe('codex');
+    expect(rejectedPayload.workspaceRepo).toBeUndefined();
+    expect(JSON.stringify(rejectedPayload.rerunContext)).toContain('换回 A 员工并仅对话');
   });
 
   it('preflightDraftTask validates and preflights a not-yet-created task without side effects', () => {

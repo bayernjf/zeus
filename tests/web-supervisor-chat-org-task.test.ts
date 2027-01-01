@@ -34,7 +34,7 @@ function sandboxForOrgTasks(): Record<string, any> {
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions;`, sandbox);
   return sandbox;
 }
 
@@ -324,6 +324,8 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/dispatch', { retry: true, patch }");
     expect(HTML).toContain('patch.deadlineMs = dl ? Number(dl) * 60000 : null;');
     expect(HTML).toContain('.dlg-mask.retry-edit-mask { z-index: 88; }');
+    expect(HTML).toContain('.dlg-mask.retry-edit-mask { align-items: flex-start; overflow-y: auto;');
+    expect(HTML).toContain('.dlg-mask.retry-edit-mask > .dlg { margin: auto 0; }');
 
     const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
     const match = block.match(/const RES = (\{[\s\S]*\});/);
@@ -404,6 +406,45 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     expect(HTML).toContain("const feedbackVal = fieldVal('feedback');");
     expect(HTML).toContain('if (feedbackVal) patch.feedback = feedbackVal;');
     expect(HTML).toContain("t('chat.orgTask.retryFeedbackHint')");
+  });
+
+  it('CHAT-RETRY-EDIT-01 lets retry/reject edit assignee and workspace and gates submit on retry preflight', () => {
+    const sandbox = sandboxForOrgTasks();
+    const empOpts = sandbox.renderChatOrgTaskEmployeeOptions([
+      { id: 'emp-a', organizationId: 'org-1', name: 'Agent <A>', type: 'agent', profile: {} },
+      { id: 'emp-other', organizationId: 'org-2', name: 'Other Org', type: 'agent', profile: {} },
+    ], 'org-1', 'emp-a');
+    expect(empOpts).toContain('value="emp-a" selected');
+    expect(empOpts).toContain('Agent &lt;A&gt;');
+    expect(empOpts).not.toContain('emp-other');
+    const missingEmpOpts = sandbox.renderChatOrgTaskEmployeeOptions([], 'org-1', 'emp-missing');
+    expect(missingEmpOpts).toContain('<option value="emp-missing" selected>emp-missing</option>');
+    const repoOpts = sandbox.renderChatOrgTaskWorkspaceOptions([{ repo: '/repo/good', name: 'Good' }], '/repo/missing');
+    expect(repoOpts).toContain('<option value="/repo/missing" selected>/repo/missing</option>');
+
+    expect(HTML).toContain('data-retry-field="employeeId"');
+    expect(HTML).toContain('data-retry-field="workspaceRepo"');
+    expect(HTML).toContain('renderChatOrgTaskEmployeeOptions(employees, orgId, currentEmpId)');
+    expect(HTML).toContain('renderChatOrgTaskWorkspaceOptions(repos, currentRepo)');
+    expect(HTML).toContain('data-retry-precheck-box');
+    expect(HTML).toContain('data-retry-preflight');
+    expect(HTML).toContain("'/api/v1/org/tasks/' + encodeURIComponent(taskIdStr) + '/preflight', { retry: true, patch }");
+    expect(HTML).toContain("if (empVal !== currentEmpId) patch.employeeId = empVal;");
+    expect(HTML).toContain("if (repoVal !== currentRepo) patch.workspaceBaseRepo = repoVal || null;");
+    expect(HTML).toContain('if (!preflight || preflight.ready !== true)');
+    expect(HTML).toContain('retryPrecheckResult = blocked;');
+    expect(HTML).toContain("if (retry && blockedPreflight && blockedPreflight.status === 'failed')");
+    expect(HTML).toContain('void openChatOrgTaskRetryDialog(taskId);');
+
+    const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
+    const match = block.match(/const RES = (\{[\s\S]*\});/);
+    const sb: { RES?: Record<string, Record<string, string>> } = {};
+    vm.createContext(sb);
+    vm.runInContext(`RES = ${match![1]!};`, sb);
+    for (const key of ['chat.orgTask.retryPrecheckHint', 'chat.orgTask.precheck.msg.TASK_NOT_RETRYABLE']) {
+      expect(typeof sb.RES!['zh-CN']![key] === 'string' && sb.RES!['zh-CN']![key]!.length > 0, `zh ${key}`).toBe(true);
+      expect(typeof sb.RES!.en![key] === 'string' && sb.RES!.en![key]!.length > 0, `en ${key}`).toBe(true);
+    }
   });
 
   it('CHAT-REVIEW-SPEC-01 renders goal/constraints/acceptance spec block and wires source message jump button', () => {
