@@ -1,7 +1,7 @@
 # CHAT-RETRY-EDIT-01：任务群失败/驳回重试支持修改执行员工与工作区
 
 日期：2027-01-01
-状态：已实现，本地门禁、真实 8787 只读预检与隔离 8789 副本 UI 验收通过（未合入 main）
+状态：已实现，本地门禁、真实 8787 只读预检与隔离 8789 副本 UI 验收通过（PR #351 已合入 main，合并提交 `5582150a`）
 
 ## 1. 背景与缺口
 
@@ -53,3 +53,9 @@
     - 切换仓库为 `git-e2e-test`、员工为 `doubao` 后自动 ready，最后一次 preflight payload 含 `employeeId` 与 `workspaceBaseRepo`；
     - 0 pageerror；窄屏 `scrollWidth === innerWidth === 390`，弹窗可滚动且标题顶部 `y=21` 可见；桌面与窄屏按钮可正常操作。
 - 保护：未触碰 `task-myb7of18-046i1`；临时 8789 服务与副本在验收后关闭清理。
+
+## 6. 发布收口
+
+- PR #351（`feat(chat): edit retry employee and workspace`）已用 merge commit 合入 `main`（`5582150a`），PR 检查 18/18 SUCCESS / CLEAN；`main` push CI 运行 `53122210275` 成功。
+- 合并后备份：`/Users/jiangfeng/000mycodes-backups/zeus/zeus-post-retry-edit-main-20270101-235454.sqlite` 与 `.env`（0600，`PRAGMA integrity_check=ok`；org_tasks 83 / chat_sessions 9 / conversations 10）。
+- 收口重建与探测：用 Node v22.23.4 重建 `dist`，`launchctl kickstart -k` 重启 8787（PID 84315 → 47599），`/healthz` 200、`/supervisor` 200 且下发新弹窗滚动 CSS 标记；`task-myb7of18-046i1` 保持 `review`。
