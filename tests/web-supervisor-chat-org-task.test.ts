@@ -34,7 +34,7 @@ function sandboxForOrgTasks(): Record<string, any> {
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')}\n${slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions; this.chatOrgTaskPrecheckKey = chatOrgTaskPrecheckKey;`, sandbox);
   return sandbox;
 }
 
@@ -148,6 +148,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       'chat.orgTask.status.done', 'chat.orgTask.status.failed', 'chat.orgTask.status.cancelled',
       'chat.orgTask.stripTitle', 'chat.orgTask.stripShowDone', 'chat.orgTask.stripHideDone', 'chat.orgTask.stripGoReview',
       'chat.orgTask.stripToastReview', 'chat.orgTask.stripToastFailed', 'chat.orgTask.stripToastDone',
+      'chat.orgTask.stripPrecheckChipFailed', 'chat.orgTask.stripPrecheckRetry', 'chat.orgTask.stripPrecheckFailedUnknown',
     ];
     for (const key of keys) {
       expect(Object.hasOwn(zh, key), `zh ${key}`).toBe(true);
@@ -583,7 +584,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
     };
     runtimeSandbox.t = (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`;
     vm.createContext(runtimeSandbox);
-    const sliceCode = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function chatOrgTaskPrecheckKey(task) {', 'async function openChatTaskGroupDialog()');
+    const sliceCode = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()');
     vm.runInContext(`${sliceCode}
       this.renderChatOrgTaskStrip = renderChatOrgTaskStrip;
       this.scheduleChatOrgTaskStripPoll = scheduleChatOrgTaskStripPoll;
@@ -739,7 +740,7 @@ describe('CHAT-STRIP-REVIEW-01 inline review panel in org task strip', () => {
       encodeURIComponent,
     };
     vm.createContext(sandbox);
-    const code = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function chatOrgTaskPrecheckKey(task) {', 'async function openChatTaskGroupDialog()');
+    const code = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()');
     vm.runInContext(`${code}
       this.renderChatOrgTaskStrip = renderChatOrgTaskStrip;
       this.refreshChatOrgTaskStrip = refreshChatOrgTaskStrip;
@@ -1016,6 +1017,18 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
     expect(warnStrip).toContain('chat-org-task-precheck-chip warn');
     expect(warnStrip).toContain('chat.orgTask.stripPrecheckChipWarn:{}');
 
+    const pendingKey = sb.chatOrgTaskPrecheckKey(pendingTask);
+    const failedStrip = sb.renderChatOrgTaskStripHtml(conv, tasks, false, '', {}, '', { 'task-pc': { key: pendingKey, message: 'preflight down <img onerror=1>' } });
+    expect(failedStrip).toContain('chat-org-task-precheck-chip bad chat-org-task-precheck-chip-fail');
+    expect(failedStrip).toContain('role="status"');
+    expect(failedStrip).toContain('chat.orgTask.stripPrecheckChipFailed:{&quot;msg&quot;:&quot;preflight down &lt;img onerror=1&gt;&quot;}');
+    expect(failedStrip).toContain('data-org-task-strip-precheck-retry="task-pc"');
+    expect(failedStrip).toContain('chat.orgTask.stripPrecheckRetry:{}');
+    expect(failedStrip).not.toContain('<img');
+    const staleFailedStrip = sb.renderChatOrgTaskStripHtml(conv, tasks, false, '', {}, '', { 'task-pc': { key: 'stale|key', message: 'old failure' } });
+    expect(staleFailedStrip).not.toContain('chat.orgTask.stripPrecheckChipFailed');
+    expect(staleFailedStrip).not.toContain('data-org-task-strip-precheck-retry');
+
     const detail = sb.renderChatOrgTaskDetail(pendingTask, 'task-pc');
     expect(detail).toContain('data-org-task-precheck="task-pc"');
     expect(HTML).toContain('id="chatOrgTaskInlinePrecheck"');
@@ -1030,6 +1043,12 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
     expect(HTML).toContain('await ensureChatOrgTaskPreflights(convId);');
     expect(HTML).toContain('void ensureChatOrgTaskPreflights(conv.id);');
     expect(HTML).toContain("api('GET', '/api/v1/org/tasks/' + encodeURIComponent(entry.id) + '/preflight')");
+    expect(HTML).toContain("target.closest('[data-org-task-strip-precheck-retry]')");
+    expect(HTML).toContain('retryChatOrgTaskPreflight');
+    expect(HTML).toContain('chat-org-task-precheck-chip-fail');
+    expect(HTML).toContain('role="status"');
+    expect(HTML).toContain('.chat-org-task-precheck-chip-fail { max-width: min(260px, 60vw); overflow: hidden; text-overflow: ellipsis; }');
+    expect(HTML).toContain('.chat-org-task-strip-pill { flex-wrap: wrap; }');
   });
 
   function makePrecheckRuntime(opts: { task?: Record<string, any>; tasks?: Record<string, any>[]; apiFn: (method: string, url: string, body?: any) => Promise<any> }) {
@@ -1096,11 +1115,13 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
       encodeURIComponent,
     };
     vm.createContext(sandbox);
-    const code = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function chatOrgTaskPrecheckKey(task) {', 'async function openChatTaskGroupDialog()');
+    const code = slice('function chatOrgTaskStripRank(status) {', 'async function openChatGroupDialog()') + '\n' + slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()');
     vm.runInContext(`${code}
       this.renderChatOrgTaskStrip = renderChatOrgTaskStrip;
       this.handleChatOrgTaskPrecheckAction = handleChatOrgTaskPrecheckAction;
       this.ensureChatOrgTaskPreflights = ensureChatOrgTaskPreflights;
+      this.retryChatOrgTaskPreflight = retryChatOrgTaskPreflight;
+      this.chatOrgTaskPrecheckKey = chatOrgTaskPrecheckKey;
     `, sandbox);
     return { sandbox, stripEl, precheckPanelEl, panelStats: () => ({ writes: panelWrites }), errBox, resultBox, fields, buttons, toasts, calls };
   }
@@ -1267,7 +1288,9 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
     await sandbox.ensureChatOrgTaskPreflights('g-pc');
     expect(calls.filter(c => c.url === '/api/v1/org/tasks/task-pc/preflight')).toHaveLength(1);
     expect(sandbox.state.chatOrgTaskPrecheckCache['task-pc']).toBeUndefined();
-    expect(sandbox.state.chatOrgTaskPrecheckFailed['task-pc']).toBeTruthy();
+    expect(sandbox.state.chatOrgTaskPrecheckFailed['task-pc']).toMatchObject({ message: 'preflight down' });
+    expect(stripEl.innerHTML).toContain('data-org-task-strip-precheck-retry="task-pc"');
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipFailed');
     await sandbox.ensureChatOrgTaskPreflights('g-pc');
     expect(calls.filter(c => c.url === '/api/v1/org/tasks/task-pc/preflight')).toHaveLength(1);
 
@@ -1275,5 +1298,81 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
     sandbox.state.chatOrgTaskDetails['task-pc'] = { ...pendingTask, updatedAt: '2026-12-31T12:00:00.000Z' };
     await sandbox.ensureChatOrgTaskPreflights('g-pc');
     expect(calls.filter(c => c.url === '/api/v1/org/tasks/task-pc/preflight')).toHaveLength(2);
+  });
+
+  it('shows auto-preflight failure summary and recovers through explicit retry', async () => {
+    let attempts = 0;
+    const { sandbox, stripEl, calls } = makePrecheckRuntime({
+      apiFn: (method, url) => {
+        if (method === 'GET' && url === '/api/v1/org/tasks/task-pc/preflight') {
+          attempts += 1;
+          if (attempts === 1) return Promise.reject(new Error('preflight down <boom>'));
+          return Promise.resolve({ ...readyPreflight, taskId: 'task-pc' });
+        }
+        return Promise.reject(new Error('unexpected ' + method + ' ' + url));
+      },
+    });
+
+    expect(await sandbox.ensureChatOrgTaskPreflights('g-pc')).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(sandbox.state.chatOrgTaskPrecheckFailed['task-pc']).toEqual({ key: sandbox.chatOrgTaskPrecheckKey(pendingTask), message: 'preflight down <boom>' });
+    expect(stripEl.innerHTML).toContain('role="status"');
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipFailed:{&quot;msg&quot;:&quot;preflight down &lt;boom&gt;&quot;}');
+    expect(stripEl.innerHTML).toContain('data-org-task-strip-precheck-retry="task-pc"');
+    expect(stripEl.innerHTML).not.toContain('<boom>');
+
+    // Auto polling keeps the failure memory and does not refetch the same signature.
+    expect(await sandbox.ensureChatOrgTaskPreflights('g-pc')).toBe(false);
+    expect(calls).toHaveLength(1);
+
+    // Explicit retry bypasses the failure memory and restores the ready chip.
+    expect(await sandbox.retryChatOrgTaskPreflight('task-pc')).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(sandbox.state.chatOrgTaskPrecheckFailed['task-pc']).toBeUndefined();
+    expect(sandbox.state.chatOrgTaskPrecheckCache['task-pc'].ready).toBe(true);
+    expect(stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipOk:{}');
+    expect(stripEl.innerHTML).not.toContain('data-org-task-strip-precheck-retry');
+  });
+
+  it('hides stale failure chips after signature changes and drops late retry results after conversation switches', async () => {
+    let fail = true;
+    const first = makePrecheckRuntime({
+      apiFn: (method, url) => {
+        if (method === 'GET' && url === '/api/v1/org/tasks/task-pc/preflight') {
+          if (fail) return Promise.reject(new Error('still down'));
+          return Promise.resolve({ ...readyPreflight, taskId: 'task-pc' });
+        }
+        return Promise.reject(new Error('unexpected ' + method + ' ' + url));
+      },
+    });
+    await first.sandbox.ensureChatOrgTaskPreflights('g-pc');
+    expect(first.stripEl.innerHTML).toContain('data-org-task-strip-precheck-retry="task-pc"');
+
+    // Task signature change hides the old failure chip until a fresh preflight runs.
+    first.sandbox.state.chatOrgTaskDetails['task-pc'] = { ...pendingTask, updatedAt: '2027-01-02T01:00:00.000Z' };
+    fail = false;
+    first.sandbox.renderChatOrgTaskStrip();
+    expect(first.stripEl.innerHTML).not.toContain('chat.orgTask.stripPrecheckChipFailed');
+    expect(first.stripEl.innerHTML).not.toContain('data-org-task-strip-precheck-retry');
+    expect(await first.sandbox.ensureChatOrgTaskPreflights('g-pc')).toBe(true);
+    expect(first.calls.filter(c => c.url === '/api/v1/org/tasks/task-pc/preflight')).toHaveLength(2);
+    expect(first.stripEl.innerHTML).toContain('chat.orgTask.stripPrecheckChipOk:{}');
+
+    let resolveFetch: ((value: unknown) => void) | undefined;
+    const second = makePrecheckRuntime({
+      apiFn: (method, url) => {
+        if (method === 'GET' && url === '/api/v1/org/tasks/task-pc/preflight') {
+          return new Promise((resolve) => { resolveFetch = resolve; });
+        }
+        return Promise.reject(new Error('unexpected ' + method + ' ' + url));
+      },
+    });
+    const retryPromise = second.sandbox.retryChatOrgTaskPreflight('task-pc');
+    expect(second.calls).toHaveLength(1);
+    second.sandbox.state.chatConversationId = 'g-other';
+    resolveFetch!({ ...readyPreflight, taskId: 'task-pc' });
+    expect(await retryPromise).toBe(false);
+    expect(second.sandbox.state.chatOrgTaskPrecheckCache['task-pc']).toBeUndefined();
+    expect(second.sandbox.state.chatOrgTaskPrecheckFailed['task-pc']).toBeUndefined();
   });
 });
