@@ -398,6 +398,9 @@
       "chat.orgTask.stripPrecheckChipOk": "可派发",
       "chat.orgTask.stripPrecheckChipBlock": "{n} 项阻塞",
       "chat.orgTask.stripPrecheckChipWarn": "仅对话",
+      "chat.orgTask.stripPrecheckChipFailed": "预检失败：{msg}",
+      "chat.orgTask.stripPrecheckRetry": "重试预检",
+      "chat.orgTask.stripPrecheckFailedUnknown": "接口响应异常",
       "chat.orgTask.precheckPanelTitle": "派发前预检与配置",
       "chat.orgTask.precheckPanelAria": "任务派发前预检",
       "chat.orgTask.precheckReadyBadge": "预检通过",
@@ -1895,6 +1898,9 @@
       "chat.orgTask.stripPrecheckChipOk": "Ready",
       "chat.orgTask.stripPrecheckChipBlock": "{n} blockers",
       "chat.orgTask.stripPrecheckChipWarn": "Chat only",
+      "chat.orgTask.stripPrecheckChipFailed": "Preflight failed: {msg}",
+      "chat.orgTask.stripPrecheckRetry": "Retry preflight",
+      "chat.orgTask.stripPrecheckFailedUnknown": "invalid response",
       "chat.orgTask.precheckPanelTitle": "Dispatch preflight & config",
       "chat.orgTask.precheckPanelAria": "Task dispatch preflight",
       "chat.orgTask.precheckReadyBadge": "Preflight passed",
@@ -11261,9 +11267,9 @@ async function retryChatTurn(turnId) {
 
   /**
    * Render inner HTML of the persistent org-task status strip (sandbox-safe, escapes all text).
-   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone] @param {string} [reviewOpenId] @param {Record<string, any>} [precheckById] @param {string} [precheckOpenId]
+   * @param {any} conversation @param {Record<string, any>} tasksById @param {boolean} [expandDone] @param {string} [reviewOpenId] @param {Record<string, any>} [precheckById] @param {string} [precheckOpenId] @param {Record<string, any>} [precheckFailedById]
    */
-  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone, reviewOpenId, precheckById, precheckOpenId) {
+  function renderChatOrgTaskStripHtml(conversation, tasksById, expandDone, reviewOpenId, precheckById, precheckOpenId, precheckFailedById) {
     if (!conversation || conversation.kind !== 'task_group') return '';
     const items = chatOrgTaskStripItems(conversation, tasksById || {});
     if (!items.length) return '';
@@ -11289,14 +11295,26 @@ async function retryChatTurn(turnId) {
         + badge
         + `<button type="button" class="chat-org-task-strip-title" data-org-task-strip-open="${esc(id)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(title)}</button>`;
       if (status === 'pending') {
-        const preflight = precheckById && precheckById[id] ? precheckById[id] : null;
-        if (preflight && typeof preflight.ready === 'boolean') {
-          if (preflight.ready) {
-            html += `<span class="chat-org-task-precheck-chip ok">${esc(t('chat.orgTask.stripPrecheckChipOk'))}</span>`;
-          } else if (Array.isArray(preflight.blockers) && preflight.blockers.length) {
-            html += `<span class="chat-org-task-precheck-chip bad">${esc(t('chat.orgTask.stripPrecheckChipBlock', { n: preflight.blockers.length }))}</span>`;
-          } else if (Array.isArray(preflight.warnings) && preflight.warnings.length) {
-            html += `<span class="chat-org-task-precheck-chip warn">${esc(t('chat.orgTask.stripPrecheckChipWarn'))}</span>`;
+        const preflightKey = chatOrgTaskPrecheckKey(task);
+        const failedRaw = precheckFailedById && precheckFailedById[id] ? precheckFailedById[id] : null;
+        const failedEntry = failedRaw && ((typeof failedRaw === 'object' && String(failedRaw.key || '') === preflightKey) || failedRaw === preflightKey)
+          ? failedRaw : null;
+        if (failedEntry) {
+          const failMsg = typeof failedEntry === 'object' && failedEntry.message
+            ? String(failedEntry.message) : t('chat.orgTask.stripPrecheckFailedUnknown');
+          const failLabel = t('chat.orgTask.stripPrecheckChipFailed', { msg: failMsg });
+          html += `<span class="chat-org-task-precheck-chip bad chat-org-task-precheck-chip-fail" role="status" title="${esc(failLabel)}">${esc(failLabel)}</span>`
+            + `<button type="button" class="btn small" data-org-task-strip-precheck-retry="${esc(id)}">${esc(t('chat.orgTask.stripPrecheckRetry'))}</button>`;
+        } else {
+          const preflight = precheckById && precheckById[id] ? precheckById[id] : null;
+          if (preflight && typeof preflight.ready === 'boolean') {
+            if (preflight.ready) {
+              html += `<span class="chat-org-task-precheck-chip ok">${esc(t('chat.orgTask.stripPrecheckChipOk'))}</span>`;
+            } else if (Array.isArray(preflight.blockers) && preflight.blockers.length) {
+              html += `<span class="chat-org-task-precheck-chip bad">${esc(t('chat.orgTask.stripPrecheckChipBlock', { n: preflight.blockers.length }))}</span>`;
+            } else if (Array.isArray(preflight.warnings) && preflight.warnings.length) {
+              html += `<span class="chat-org-task-precheck-chip warn">${esc(t('chat.orgTask.stripPrecheckChipWarn'))}</span>`;
+            }
           }
         }
         const precheckOpen = precheckOpenId === id;
@@ -12576,6 +12594,19 @@ async function retryChatTurn(turnId) {
   }
 
   /**
+   * Compact, displayable error summary for strip-level preflight failures.
+   * @param {any} [e]
+   */
+  function chatOrgTaskPrecheckErrorMessage(e) {
+    const code = e && e.code ? String(e.code) : '';
+    if (code === 'ORG_EXECUTOR_UNCONFIGURED') return t('chat.orgTask.executorUnconfigured');
+    const bodyMsg = e && e.body && typeof e.body === 'object' && e.body.message ? String(e.body.message) : '';
+    const raw = bodyMsg || (e && e.message ? String(e.message) : (typeof e === 'string' ? e : ''));
+    const line = String(raw || '').replace(/\s+/g, ' ').trim();
+    return line ? line.slice(0, 160) : t('chat.orgTask.stripPrecheckFailedUnknown');
+  }
+
+  /**
    * Signature of the task fields that affect dispatch preflight. Auto-preflight reuses
    * cached results until the task's updatedAt/assignment/workspace changes.
    * @param {any} task
@@ -12637,7 +12668,8 @@ async function retryChatTurn(turnId) {
       if (String(state.chatOrgTaskPrecheckOpenId || '') === id) continue;
       const key = chatOrgTaskPrecheckKey(task);
       if (meta[id] === key && cache[id] && typeof cache[id].ready === 'boolean') continue;
-      if (failed[id] === key) continue;
+      const failure = failed[id];
+      if (failure && ((typeof failure === 'object' && String(failure.key || '') === key) || failure === key)) continue;
       if (inflight[id] === key) continue;
       queue.push({ id, key });
     }
@@ -12661,10 +12693,14 @@ async function retryChatTurn(turnId) {
             rememberChatOrgTaskPreflight(entry.id, fetched, latest);
             changed = true;
           } else {
-            failed[entry.id] = entry.key;
+            failed[entry.id] = { key: entry.key, message: t('chat.orgTask.stripPrecheckFailedUnknown') };
+            changed = true;
           }
-        } catch {
-          if (state.chatConversationId === convId) failed[entry.id] = entry.key;
+        } catch (/** @type {any} */ e) {
+          if (state.chatConversationId === convId) {
+            failed[entry.id] = { key: entry.key, message: chatOrgTaskPrecheckErrorMessage(e) };
+            changed = true;
+          }
         } finally {
           if (inflight[entry.id] === entry.key) delete inflight[entry.id];
         }
@@ -12679,6 +12715,58 @@ async function retryChatTurn(turnId) {
     return changed;
   }
 
+  /**
+   * Explicit retry bypasses a remembered auto-preflight failure for one pending task.
+   * Clears only that task's failure/cache/inflight state, then fetches once and renders the result.
+   * @param {string} taskId
+   */
+  async function retryChatOrgTaskPreflight(taskId) {
+    const id = String(taskId || '');
+    if (!id) return false;
+    const convId = state.chatConversationId;
+    if (!convId || !chatIsTaskGroup(state.chatConversation)) return false;
+    const task = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+    if (!task || String(task.status || '') !== 'pending') return false;
+    const key = chatOrgTaskPrecheckKey(task);
+    if (state.chatOrgTaskPrecheckFailed) delete state.chatOrgTaskPrecheckFailed[id];
+    if (state.chatOrgTaskPrecheckInflight) delete state.chatOrgTaskPrecheckInflight[id];
+    if (state.chatOrgTaskPrecheckCache) delete state.chatOrgTaskPrecheckCache[id];
+    if (state.chatOrgTaskPrecheckMeta) delete state.chatOrgTaskPrecheckMeta[id];
+    if (!state.chatOrgTaskPrecheckInflight) state.chatOrgTaskPrecheckInflight = {};
+    state.chatOrgTaskPrecheckInflight[id] = key;
+    renderChatOrgTaskStrip();
+    /** @param {string} message */
+    const rememberFailure = (message) => {
+      if (state.chatConversationId !== convId) return false;
+      const latest = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+      if (!latest || String(latest.status || '') !== 'pending' || chatOrgTaskPrecheckKey(latest) !== key) return false;
+      if (!state.chatOrgTaskPrecheckFailed) state.chatOrgTaskPrecheckFailed = {};
+      state.chatOrgTaskPrecheckFailed[id] = { key, message };
+      renderChatOrgTaskStrip();
+      return false;
+    };
+    try {
+      const fetched = await api('GET', '/api/v1/org/tasks/' + encodeURIComponent(id) + '/preflight');
+      if (state.chatConversationId !== convId) return false;
+      const latest = state.chatOrgTaskDetails ? state.chatOrgTaskDetails[id] : null;
+      if (!latest || String(latest.status || '') !== 'pending' || chatOrgTaskPrecheckKey(latest) !== key) return false;
+      if (fetched && typeof fetched.ready === 'boolean') {
+        rememberChatOrgTaskPreflight(id, fetched, latest);
+        state.chatOrgTaskPrecheckVersion = (Number(state.chatOrgTaskPrecheckVersion) || 0) + 1;
+        renderChatOrgTaskStrip();
+        return true;
+      }
+      return rememberFailure(t('chat.orgTask.stripPrecheckFailedUnknown'));
+    } catch (/** @type {any} */ e) {
+      return rememberFailure(chatOrgTaskPrecheckErrorMessage(e));
+    } finally {
+      if (state.chatConversationId === convId) {
+        const inflight = state.chatOrgTaskPrecheckInflight;
+        if (inflight && inflight[id] === key) delete inflight[id];
+      }
+    }
+  }
+
   function renderChatOrgTaskStrip() {
     const el = $('chatOrgTaskStrip');
     if (el) {
@@ -12686,7 +12774,7 @@ async function retryChatTurn(turnId) {
         if (el.innerHTML) el.innerHTML = '';
         el.hidden = true;
       } else {
-        const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone, state.chatOrgTaskStripReviewId || '', state.chatOrgTaskPrecheckCache || {}, state.chatOrgTaskPrecheckOpenId || '');
+        const html = renderChatOrgTaskStripHtml(state.chatConversation, state.chatOrgTaskDetails || {}, !!state.chatOrgTaskStripExpandDone, state.chatOrgTaskStripReviewId || '', state.chatOrgTaskPrecheckCache || {}, state.chatOrgTaskPrecheckOpenId || '', state.chatOrgTaskPrecheckFailed || {});
         if (!html) {
           if (el.innerHTML) el.innerHTML = '';
           el.hidden = true;
@@ -13402,6 +13490,15 @@ async function retryChatTurn(turnId) {
     if (stripToggle) {
       state.chatOrgTaskStripExpandDone = !state.chatOrgTaskStripExpandDone;
       renderChatOrgTaskStrip();
+      return;
+    }
+    const stripPrecheckRetry = target.closest('[data-org-task-strip-precheck-retry]');
+    if (stripPrecheckRetry) {
+      const retryTaskId = stripPrecheckRetry.getAttribute('data-org-task-strip-precheck-retry') || '';
+      if (retryTaskId) {
+        stripPrecheckRetry.disabled = true;
+        await retryChatOrgTaskPreflight(retryTaskId);
+      }
       return;
     }
     const stripPrecheck = target.closest('[data-org-task-strip-precheck]');
