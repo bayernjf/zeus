@@ -1,7 +1,7 @@
 # CHAT-PRECHECK-FAIL-01：任务群 pending 自动预检失败可见化与手动重试
 
 日期：2027-01-02
-状态：已实现，本地门禁与隔离 8789 桌面/手机 UI 验收通过（待发布）
+状态：已实现，本地门禁、隔离 8789 桌面/手机 UI 验收通过（PR #353 已合入 main，合并提交 `7dd72377`）
 
 ## 1. 背景与缺口
 
@@ -50,4 +50,6 @@
 
 ## 6. 发布收口
 
-- 待发布。
+- PR #353（`feat(chat): show precheck failures and retry`）已用 merge commit 合入 `main`（`7dd72377`），PR 检查 18/18 SUCCESS / CLEAN；`main` push CI 运行 `53169852518` 9/9 成功。
+- 合并后备份：`/Users/jiangfeng/000mycodes-backups/zeus/zeus-post-precheck-fail-main-20270102-010518.sqlite` 与 `.env`（0600，`PRAGMA integrity_check=ok`；org_tasks 83 / chat_sessions 9 / conversations 10 / chat_upgrade_requests 10 / chat_conversation_links 15）。
+- 收口重建与探测：从 `main` 用 Node v22.23.4 重建 `dist`，`launchctl kickstart -k` 重启 8787（PID 47599 → 51802）；`/healthz` `/` `/supervisor` `/board` `/scheduled` 均 200，下发的 `/supervisor` HTML 含 `retryChatOrgTaskPreflight`、失败 chip 与窄屏胶囊换行规则标记；`task-myb7of18-046i1` 保持 `review`，真实库计数不变。
