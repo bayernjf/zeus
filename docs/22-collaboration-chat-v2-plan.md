@@ -396,14 +396,19 @@
 - 复用现有弹窗与预检：`openChatOrgTaskRetryDialog` 提升到顶层供状态条调用；`retryChatOrgTaskFromStrip` 校验 Owner 后调用 `/dispatch {retry:true}`，成功写回快照并即时刷新状态条/重启轮询，遇 `details.preflight` 阻断打开编辑弹窗展示阻塞项；`openChatOrgTaskRetryEditFromStrip` 复用同一弹窗；zh/en i18n 各 +3 键；无新路由（268 不变）/迁移/env。
 - 验证：全量 **394 文件 / 4387 项**（+2）、typecheck/lint（0 error / 1434 warning）/build 过；隔离 8789 副本 Playwright 桌面 1280×1000 与手机 390×844 验证脱敏/转义、编辑弹窗、阻断预检回显、重试成功后状态条即时变 running、Owner 操作面、44px 触控、0 横向溢出、0 pageerror；详见 `docs/iteration/2027-01-02-chat-strip-failed-actions.md`。
 
-### M3 后续迭代候选（2027-01-01 登记，未立项；#51、#52、#53 已销项）
+### CHAT-PRECHECK-FIX-01 实施基线（2027-01-02）
 
-- 背景：CHAT-EXEC-PRECHECK-01 已合入 main，M3 任务群主链路可用；#51 已按本候选落地并销项（2027-01-01，CHAT-RETRY-EDIT-01），#52 已落地并销项（2027-01-02，CHAT-PRECHECK-FAIL-01），#53 已落地并销项（2027-01-02，CHAT-STRIP-FAIL-01）。剩余 #54 来自真实库与监督台代码走查，详细证据、触发条件与候选验收口径登记在 `docs/deferred-items.md`，尚未立项。
+- 任务群预检阻塞项直达修复指引：`TASK_BLOCKED` 预检 details 增补同组织依赖 `blockedTasks`（标题/状态；缺失与跨组织仅保留 ID 不泄露元数据）；`SKILL_UNRESOLVED` details 增补 `employeeId` / `organizationId` / `employeeName`；监督台 `chatOrgTaskPrecheckCheckFixHtml` 保留原始码与 i18n 文案，渲染转义修复条：已链接依赖显示标题/状态并可打开聚焦任务弹窗，缺失依赖降级为无按钮提示；技能缺失显示「去修改员工技能」入口并在 Org 加载校验后打开员工编辑弹窗（缺失/无权限降级 toast），附同组织 active agent 建议；内联预检、重试弹窗与群弹层三处事件委托接入，zh/en 各 +10 键，窄屏 44px；无新路由（268 不变）/迁移/env。
+- 验证：全量 **394 文件 / 4389 项**（+2）、typecheck/lint（0 error / 1434 warning）/build 过；隔离 8789 副本 Playwright 桌面 1280×1000 与手机 390×844 验证转义、依赖跳转、缺失依赖降级、员工编辑入口、44px 触控、0 横向溢出、0 pageerror，并走通重试弹窗与群弹层交接路由；详见 `docs/iteration/2027-01-02-chat-precheck-fix-actions.md`。
+
+### M3 后续迭代候选（2027-01-01 登记，未立项；#51–#54 已全部销项）
+
+- 背景：CHAT-EXEC-PRECHECK-01 已合入 main，M3 任务群主链路可用；#51 已按本候选落地并销项（2027-01-01，CHAT-RETRY-EDIT-01），#52 已落地并销项（2027-01-02，CHAT-PRECHECK-FAIL-01），#53 已落地并销项（2027-01-02，CHAT-STRIP-FAIL-01），#54 已落地并销项（2027-01-02，CHAT-PRECHECK-FIX-01）。当前无未销项 M3 候选，后续从真实反馈另行登记；历史证据与验收口径保留在 `docs/deferred-items.md`。
 - 候选与建议优先级：
   - **#51 任务群失败/驳回重试支持修改执行员工与工作区，并展示结构化预检阻塞项**（p1，✅ 已销项 2027-01-01，CHAT-RETRY-EDIT-01）：已补 `RetryOrgTaskPatch` 与重试弹窗，解决失败任务被预检阻断后在界面无法修改配置的问题。
   - **#52 任务群 pending 自动预检失败可见化与手动重试**（p2，低风险，✅ 已销项 2027-01-02，CHAT-PRECHECK-FAIL-01）：状态条显示预检失败态和重试入口，避免接口失败与未预检混淆。
   - **#53 任务群状态条补齐 failed 任务操作面与失败摘要**（p2，✅ 已销项 2027-01-02，CHAT-STRIP-FAIL-01）：failed pill 已增加脱敏失败摘要与修改后重试/重新派发入口，减少频繁打开群信息弹层。
-  - **#54 预检阻塞项直达修复指引**（p2）：为 `TASK_BLOCKED` / `SKILL_UNRESOLVED` 提供可执行的依赖或员工配置入口，依赖 #51/#52 的展示组件。
+  - **#54 预检阻塞项直达修复指引**（p2，✅ 已销项 2027-01-02，CHAT-PRECHECK-FIX-01）：`TASK_BLOCKED` / `SKILL_UNRESOLVED` 已提供可执行的依赖任务或员工配置入口，详见上方 CHAT-PRECHECK-FIX-01 实施基线与 `docs/iteration/2027-01-02-chat-precheck-fix-actions.md`。
 - 未纳入本批：真机 iPhone / 屏幕阅读器 / `prefers-reduced-motion` 人工验收仍按 handoff 既有条目跟踪；M4 通用自由群聊维持延后候选，不因本轮登记重启评估。
 
 ## 7. M4：通用自由群聊（延后候选）
