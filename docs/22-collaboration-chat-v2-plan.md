@@ -390,13 +390,19 @@
 - 手动重试与并发边界：`retryChatOrgTaskPreflight` 清除该任务失败/cache/meta/inflight 后直接请求 `GET /api/v1/org/tasks/:id/preflight`，成功写回结果并恢复 chip，失败重写错误摘要；自动轮询保留失败签名记忆不重复请求；切会话或签名变化丢弃迟到结果；zh/en i18n 各 +3 键；窄屏状态条胶囊可换行避免横向溢出；无新路由（268 不变）/迁移/env。
 - 验证：全量 **394 文件 / 4385 项**（+2）、typecheck/lint（0 error / 1434 warning）/build 过；隔离 8789 副本 Playwright 桌面 1280×1000 与手机 390×844 验证自动失败→失败摘要/XSS 转义→轮询不重发→点击「重试预检」恢复 chip，手机失败态无横向溢出、0 pageerror；详见 `docs/iteration/2027-01-02-chat-precheck-retry.md`。
 
-### M3 后续迭代候选（2027-01-01 登记，未立项；#51、#52 已销项）
+### CHAT-STRIP-FAIL-01 实施基线（2027-01-02）
 
-- 背景：CHAT-EXEC-PRECHECK-01 已合入 main，M3 任务群主链路可用；#51 已按本候选落地并销项（2027-01-01，CHAT-RETRY-EDIT-01），#52 已落地并销项（2027-01-02，CHAT-PRECHECK-FAIL-01）。剩余 #53–#54 来自真实库与监督台代码走查，详细证据、触发条件与候选验收口径登记在 `docs/deferred-items.md`，尚未立项。
+- 任务群状态条 failed pill 操作面与失败摘要：`chatOrgTaskFailureSummary` 从 `task.error` / `result.error` / `result.message` / `failedKind` 提取失败摘要，去控制字符、压缩空白并脱敏 Bearer/token/password/API key、sk-/ghp_/gho_/github_pat_/xox 密钥、用户目录与邮箱，Unicode 截断 160/300 字符；`renderChatOrgTaskStripHtml` 第 8 参 `viewerIsOwner` 控制仅在 Owner 时渲染「修改后重试 / 重新派发」按钮；摘要 `role=status`、`title`/`aria-label` 与 CSS 截断。
+- 复用现有弹窗与预检：`openChatOrgTaskRetryDialog` 提升到顶层供状态条调用；`retryChatOrgTaskFromStrip` 校验 Owner 后调用 `/dispatch {retry:true}`，成功写回快照并即时刷新状态条/重启轮询，遇 `details.preflight` 阻断打开编辑弹窗展示阻塞项；`openChatOrgTaskRetryEditFromStrip` 复用同一弹窗；zh/en i18n 各 +3 键；无新路由（268 不变）/迁移/env。
+- 验证：全量 **394 文件 / 4387 项**（+2）、typecheck/lint（0 error / 1434 warning）/build 过；隔离 8789 副本 Playwright 桌面 1280×1000 与手机 390×844 验证脱敏/转义、编辑弹窗、阻断预检回显、重试成功后状态条即时变 running、Owner 操作面、44px 触控、0 横向溢出、0 pageerror；详见 `docs/iteration/2027-01-02-chat-strip-failed-actions.md`。
+
+### M3 后续迭代候选（2027-01-01 登记，未立项；#51、#52、#53 已销项）
+
+- 背景：CHAT-EXEC-PRECHECK-01 已合入 main，M3 任务群主链路可用；#51 已按本候选落地并销项（2027-01-01，CHAT-RETRY-EDIT-01），#52 已落地并销项（2027-01-02，CHAT-PRECHECK-FAIL-01），#53 已落地并销项（2027-01-02，CHAT-STRIP-FAIL-01）。剩余 #54 来自真实库与监督台代码走查，详细证据、触发条件与候选验收口径登记在 `docs/deferred-items.md`，尚未立项。
 - 候选与建议优先级：
   - **#51 任务群失败/驳回重试支持修改执行员工与工作区，并展示结构化预检阻塞项**（p1，✅ 已销项 2027-01-01，CHAT-RETRY-EDIT-01）：已补 `RetryOrgTaskPatch` 与重试弹窗，解决失败任务被预检阻断后在界面无法修改配置的问题。
   - **#52 任务群 pending 自动预检失败可见化与手动重试**（p2，低风险，✅ 已销项 2027-01-02，CHAT-PRECHECK-FAIL-01）：状态条显示预检失败态和重试入口，避免接口失败与未预检混淆。
-  - **#53 任务群状态条补齐 failed 任务操作面与失败摘要**（p2）：failed pill 增加失败摘要与重试/修改入口，减少频繁打开群信息弹层。
+  - **#53 任务群状态条补齐 failed 任务操作面与失败摘要**（p2，✅ 已销项 2027-01-02，CHAT-STRIP-FAIL-01）：failed pill 已增加脱敏失败摘要与修改后重试/重新派发入口，减少频繁打开群信息弹层。
   - **#54 预检阻塞项直达修复指引**（p2）：为 `TASK_BLOCKED` / `SKILL_UNRESOLVED` 提供可执行的依赖或员工配置入口，依赖 #51/#52 的展示组件。
 - 未纳入本批：真机 iPhone / 屏幕阅读器 / `prefers-reduced-motion` 人工验收仍按 handoff 既有条目跟踪；M4 通用自由群聊维持延后候选，不因本轮登记重启评估。
 
@@ -427,7 +433,7 @@
 2. **并行准备 M1 地基**：CHAT-ID-01/02 可与 M0 并行，但 Human DM 必须等身份与发送者投影完成。
 3. **M1 完整闭环后再开 M2**：任务群复用 Human DM 的 seq、read cursor、通知与权限，避免两套投递语义。
 4. **M2 稳定性门禁后做 M3**：没有可靠的参与者、策略与投影，不应提前做结构升级。
-5. **M3 发布后优先做任务群后续打磨**：#51（CHAT-RETRY-EDIT-01）、#52（CHAT-PRECHECK-FAIL-01）已完成；后续按真实反馈从 deferred #53–#54 选一项启动，优先 #53（状态条 failed 操作面与失败摘要），不改动 M3 已冻结的权限与预检契约。
+5. **M3 发布后优先做任务群后续打磨**：#51（CHAT-RETRY-EDIT-01）、#52（CHAT-PRECHECK-FAIL-01）、#53（CHAT-STRIP-FAIL-01）已完成；后续按真实反馈从 deferred #54（预检阻塞项直达修复指引）启动，不改动 M3 已冻结的权限与预检契约。
 6. **M4 不进入当前承诺**：等真实使用证据再决定。
 
 ## 9. 风险与缓解
