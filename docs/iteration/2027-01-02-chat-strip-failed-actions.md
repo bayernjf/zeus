@@ -1,7 +1,7 @@
 # CHAT-STRIP-FAIL-01：任务群状态条补齐 failed 任务操作面与失败摘要
 
 日期：2027-01-02
-状态：已实现，本地门禁、隔离 8789 桌面/手机 UI 验收通过（待提交/PR/发布）
+状态：已实现，本地门禁、隔离 8789 桌面/手机 UI 验收通过（PR #355 已合入 main，合并提交 `1d36a9d0`）
 
 ## 1. 背景与缺口
 
@@ -49,4 +49,6 @@
 
 ## 6. 发布收口
 
-- 待提交、PR、合并与发布后回填。
+- PR #355（`feat(chat): add failed task strip actions`）已用 merge commit 合入 `main`（`1d36a9d0`），PR 检查 18/18 SUCCESS / CLEAN；`main` push CI 运行 `53280842980` 9/9 成功。
+- 合并后备份：`/Users/jiangfeng/000mycodes-backups/zeus/zeus-post-strip-fail-main-20270102-175525.sqlite` 与 `.env`（0600，`PRAGMA integrity_check=ok`；org_tasks 84 / chat_sessions 9 / conversations 10 / chat_upgrade_requests 10 / chat_conversation_links 15）。
+- 收口重建与探测：从 `main` 用 Node v22.23.4 重建 `dist`，`launchctl kickstart -k` 重启 8787（PID 51802 → 21710）；`/healthz` `/` `/supervisor` `/board` `/scheduled` 均 200，下发的 `/supervisor` HTML 含 `chatOrgTaskFailureSummary`、`chat-org-task-fail-summary`、`data-org-task-strip-retry-edit`、`retryChatOrgTaskFromStrip`、`openChatOrgTaskRetryEditFromStrip` 标记；`task-myb7of18-046i1` 保持 `review`，真实库计数不变；临时 8789 服务、`/tmp/zeus53-accept` 副本与构建/探测临时文件已清理。
