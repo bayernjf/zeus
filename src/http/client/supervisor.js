@@ -433,6 +433,16 @@
       "chat.orgTask.precheck.msg.EMPLOYEE_HUMAN": "「{name}」是人类员工，只能复核不能执行",
       "chat.orgTask.precheck.msg.RUNTIME_MISSING": "员工「{name}」未配置 Agent Harness（runtimeId）",
       "chat.orgTask.precheck.msg.SKILL_UNRESOLVED": "员工技能配置无法加载：{msg}",
+      "chat.orgTask.precheck.fixTaskLabel": "查看依赖任务",
+      "chat.orgTask.precheck.fixTaskAria": "查看依赖任务：{title}",
+      "chat.orgTask.precheck.fixDependency": "依赖任务：{title}（{status}）",
+      "chat.orgTask.precheck.fixDependencyMissing": "依赖任务不可用：{id}（不存在或无权查看）",
+      "chat.orgTask.precheck.fixDependencyStatusMissing": "未知",
+      "chat.orgTask.precheck.fixOpenTaskUnavailable": "无法打开依赖任务：不在当前任务群或无权查看",
+      "chat.orgTask.precheck.fixEmployee": "去修改员工技能",
+      "chat.orgTask.precheck.fixEmployeeHint": "到组织页修改「{name}」的技能或运行时",
+      "chat.orgTask.precheck.fixEmployeeUnavailable": "无法打开员工配置：员工不存在或无权访问",
+      "chat.orgTask.precheck.availableAgents": "可用 agent 建议：{names}",
       "chat.orgTask.precheck.msg.SOP_OK": "SOP 权限匹配通过",
       "chat.orgTask.precheck.msg.SOP_MISSING": "找不到对应工作流 SOP：{msg}",
       "chat.orgTask.precheck.msg.SOP_INCOMPATIBLE": "权限不足以执行 SOP：{msg}",
@@ -1936,6 +1946,16 @@
       "chat.orgTask.precheck.msg.EMPLOYEE_HUMAN": "'{name}' is a human employee; humans review, they do not execute",
       "chat.orgTask.precheck.msg.RUNTIME_MISSING": "Employee '{name}' has no runtimeId configured",
       "chat.orgTask.precheck.msg.SKILL_UNRESOLVED": "Employee skills could not be loaded: {msg}",
+      "chat.orgTask.precheck.fixTaskLabel": "Open dependency",
+      "chat.orgTask.precheck.fixTaskAria": "Open dependency task: {title}",
+      "chat.orgTask.precheck.fixDependency": "Dependency: {title} ({status})",
+      "chat.orgTask.precheck.fixDependencyMissing": "Dependency unavailable: {id} (missing or no access)",
+      "chat.orgTask.precheck.fixDependencyStatusMissing": "unknown",
+      "chat.orgTask.precheck.fixOpenTaskUnavailable": "Cannot open dependency: not in this task group or no access",
+      "chat.orgTask.precheck.fixEmployee": "Edit employee skills",
+      "chat.orgTask.precheck.fixEmployeeHint": "Edit {name}'s skills or runtime in Org",
+      "chat.orgTask.precheck.fixEmployeeUnavailable": "Cannot open employee config: missing employee or no access",
+      "chat.orgTask.precheck.availableAgents": "Available agents: {names}",
       "chat.orgTask.precheck.msg.SOP_OK": "SOP permission fit passed",
       "chat.orgTask.precheck.msg.SOP_MISSING": "No SOP catalogued for workflow: {msg}",
       "chat.orgTask.precheck.msg.SOP_INCOMPATIBLE": "Insufficient grants for SOP: {msg}",
@@ -3225,6 +3245,7 @@ const state = {
     orgEmployees: [],
     orgRuntimes: [],
     orgSkillCatalog: [],
+    orgEmployeeFixTarget: null,
     expandedEmployee: null,
     lastRefresh: null,
     recent: loadRecent(),
@@ -4747,8 +4768,15 @@ const employees = [];
       state.orgSkillCatalog = (skillRes && skillRes.skills) || [];
       renderOrg({ organizations, teams, employees });
       await loadMentorships();
+      await consumeOrgEmployeeFixTarget();
+      return true;
     } catch (/** @type {any} */ e) {
       el.innerHTML = emptyRow(t('org.loadFailed', { msg: e.message }));
+      if (state.orgEmployeeFixTarget) {
+        state.orgEmployeeFixTarget = null;
+        toast(t('chat.orgTask.precheck.fixEmployeeUnavailable'), 'bad');
+      }
+      return false;
     }
   }
 
@@ -11272,6 +11300,16 @@ async function retryChatTurn(turnId) {
   }
 
   /**
+   * Whether an org task is linked to the given (current) task-group conversation.
+   * @param {any} conversation @param {string} taskId
+   */
+  function chatOrgTaskLinkedInConversation(conversation, taskId) {
+    const id = String(taskId || '');
+    if (!id || !conversation || !Array.isArray(conversation.links)) return false;
+    return conversation.links.some(/** @param {any} link */ link => link && link.kind === 'org_task' && String(link.objectId || '') === id);
+  }
+
+  /**
    * One-line, credential-redacted failure summary for failed task strip pills.
    * @param {any} task @param {number} [maxLen]
    */
@@ -11560,6 +11598,161 @@ async function retryChatTurn(turnId) {
   }
 
   /**
+   * Actionable entries for high-value preflight blockers (TASK_BLOCKED / SKILL_UNRESOLVED).
+   * Text and attributes are always escaped; entries degrade to plain fallback text when the
+   * dependency or employee cannot be resolved safely.
+   * @param {any} check
+   */
+  function chatOrgTaskPrecheckCheckFixHtml(check) {
+    if (!check || check.severity !== 'error') return '';
+    const code = check.code ? String(check.code) : '';
+    const details = check.details && typeof check.details === 'object' ? check.details : {};
+    const currentState = typeof state === 'object' && state ? state : {};
+    if (code === 'TASK_BLOCKED') {
+      /** @type {string[]} */
+      let blockedBy = Array.isArray(details.blockedBy)
+        ? details.blockedBy.map(/** @param {any} id */ id => String(id || '')).filter(Boolean)
+        : [];
+      if (!blockedBy.length && check.params && check.params.ids) {
+        blockedBy = String(check.params.ids).split(',').map(/** @param {string} id */ id => id.trim()).filter(Boolean);
+      }
+      if (!blockedBy.length) return '';
+      /** @type {Map<string, any>} */
+      const known = new Map();
+      if (Array.isArray(details.blockedTasks)) {
+        for (const item of details.blockedTasks) {
+          if (item && item.id) known.set(String(item.id), item);
+        }
+      }
+      const cached = currentState.chatOrgTaskDetails && typeof currentState.chatOrgTaskDetails === 'object' ? currentState.chatOrgTaskDetails : {};
+      const conversation = currentState.chatConversation || null;
+      let html = '<span class="chat-org-task-precheck-fix" data-precheck-fix-list="TASK_BLOCKED">';
+      for (const id of blockedBy) {
+        const source = known.get(id) || (cached[id] && typeof cached[id] === 'object' ? cached[id] : null);
+        if (!source || (!source.title && !source.status)) {
+          html += `<span class="chat-org-task-precheck-fix-missing" data-precheck-fix-missing-task="${esc(id)}">${esc(t('chat.orgTask.precheck.fixDependencyMissing', { id }))}</span>`;
+          continue;
+        }
+        const title = String(source.title || id);
+        const statusRaw = source.status ? String(source.status) : '';
+        const statusLabel = statusRaw ? chatOrgTaskStatusLabel(statusRaw) : t('chat.orgTask.precheck.fixDependencyStatusMissing');
+        const label = t('chat.orgTask.precheck.fixDependency', { title, status: statusLabel });
+        html += `<span class="chat-org-task-precheck-fix-item" data-precheck-fix-dep="${esc(id)}">`
+          + `<span class="chat-org-task-precheck-fix-text" title="${esc(label)}">${esc(label)}</span>`;
+        if (chatOrgTaskLinkedInConversation(conversation, id)) {
+          const aria = t('chat.orgTask.precheck.fixTaskAria', { title });
+          html += `<button type="button" class="btn small" data-precheck-fix-task="${esc(id)}" aria-label="${esc(aria)}" title="${esc(aria)}">${esc(t('chat.orgTask.precheck.fixTaskLabel'))}</button>`;
+        }
+        html += '</span>';
+      }
+      html += '</span>';
+      return html;
+    }
+    if (code === 'SKILL_UNRESOLVED') {
+      const employeeId = details.employeeId ? String(details.employeeId) : '';
+      const orgId = details.organizationId ? String(details.organizationId) : '';
+      const employeeName = details.employeeName ? String(details.employeeName) : (check.params && check.params.name ? String(check.params.name) : '');
+      if (!employeeId) {
+        return `<span class="chat-org-task-precheck-fix" data-precheck-fix-list="SKILL_UNRESOLVED"><span class="chat-org-task-precheck-fix-missing" data-precheck-fix-missing-employee="1">${esc(t('chat.orgTask.precheck.fixEmployeeUnavailable'))}</span></span>`;
+      }
+      const hint = t('chat.orgTask.precheck.fixEmployeeHint', { name: employeeName || employeeId });
+      let html = '<span class="chat-org-task-precheck-fix" data-precheck-fix-list="SKILL_UNRESOLVED">'
+        + `<button type="button" class="btn small" data-precheck-fix-employee="${esc(employeeId)}" data-precheck-fix-employee-org="${esc(orgId)}" title="${esc(hint)}" aria-label="${esc(hint)}">${esc(t('chat.orgTask.precheck.fixEmployee'))}</button>`;
+      /** @type {any[]} */
+      const pool = [];
+      for (const list of [currentState.chatEmployees, currentState.orgEmployees]) {
+        if (Array.isArray(list)) for (const item of list) pool.push(item);
+      }
+      const seen = new Set([employeeId]);
+      /** @type {string[]} */
+      const names = [];
+      for (const emp of pool) {
+        if (!emp || !emp.id || seen.has(String(emp.id))) continue;
+        if (emp.type !== 'agent' || (emp.status && emp.status !== 'active')) continue;
+        if (orgId && emp.organizationId && String(emp.organizationId) !== orgId) continue;
+        seen.add(String(emp.id));
+        names.push(String(emp.name || emp.id));
+        if (names.length >= 3) break;
+      }
+      if (names.length) {
+        html += `<span class="chat-org-task-precheck-fix-hint" data-precheck-agent-suggestions="1">${esc(t('chat.orgTask.precheck.availableAgents', { names: names.join(', ') }))}</span>`;
+      }
+      html += '</span>';
+      return html;
+    }
+    return '';
+  }
+
+  /**
+   * Open the linked dependency task inside the current task group.
+   * @param {string} taskId
+   */
+  async function openChatOrgTaskPrecheckFixTask(taskId) {
+    const id = String(taskId || '').trim();
+    if (!id || !chatOrgTaskLinkedInConversation(state.chatConversation, id)) {
+      toast(t('chat.orgTask.precheck.fixOpenTaskUnavailable'), 'bad');
+      return false;
+    }
+    try {
+      await openChatGroupDialog({ taskId: id });
+      return true;
+    } catch {
+      toast(t('chat.orgTask.precheck.fixOpenTaskUnavailable'), 'bad');
+      return false;
+    }
+  }
+
+  /**
+   * Navigate to the Org page and open an employee's edit dialog after the org data loads.
+   * Missing employees or missing read permission degrade to a localized toast.
+   * @param {string} employeeId @param {string} [organizationId]
+   */
+  async function openChatOrgTaskPrecheckFixEmployee(employeeId, organizationId) {
+    const id = String(employeeId || '').trim();
+    if (!id) {
+      toast(t('chat.orgTask.precheck.fixEmployeeUnavailable'), 'bad');
+      return false;
+    }
+    state.orgEmployeeFixTarget = { id, orgId: String(organizationId || '').trim() };
+    if (state.view !== 'org') {
+      if (typeof location === 'undefined' || location.hash === '#/org') {
+        return loadOrg();
+      }
+      location.hash = '#/org';
+      return true;
+    }
+    return loadOrg();
+  }
+
+  /**
+   * Consume state.orgEmployeeFixTarget after loadOrg refreshed organizations/employees.
+   * Opens the employee dialog only when the employee exists in a loaded organization.
+   */
+  async function consumeOrgEmployeeFixTarget() {
+    const target = state.orgEmployeeFixTarget;
+    if (!target || typeof target !== 'object') return false;
+    state.orgEmployeeFixTarget = null;
+    const id = String(target.id || '');
+    const orgId = String(target.orgId || '');
+    const emp = (state.orgEmployees || []).find(/** @param {any} e */ e => e && String(e.id) === id && (!orgId || !e.organizationId || String(e.organizationId) === orgId));
+    const org = emp ? (state.orgOrgs || []).find(/** @param {any} o */ o => o && String(o.id) === String(emp.organizationId)) : null;
+    if (!emp || !org) {
+      toast(t('chat.orgTask.precheck.fixEmployeeUnavailable'), 'bad');
+      return false;
+    }
+    try {
+      // The dialog resolves only after the operator closes it; do not block org loading on it.
+      Promise.resolve(openOrgEmployeeDialog(emp.organizationId, emp)).catch(() => {
+        toast(t('chat.orgTask.precheck.fixEmployeeUnavailable'), 'bad');
+      });
+      return true;
+    } catch {
+      toast(t('chat.orgTask.precheck.fixEmployeeUnavailable'), 'bad');
+      return false;
+    }
+  }
+
+  /**
    * Render the verdict badge, mode chip and check list of a preflight result (sandbox-safe).
    * @param {any} preflight
    */
@@ -11580,7 +11773,7 @@ async function retryChatTurn(turnId) {
       const mark = severity === 'error' ? '✕' : (severity === 'warning' ? '!' : '✓');
       html += `<li class="chat-org-task-precheck-check" data-check-id="${esc(String(check.id || ''))}" data-check-severity="${severity}" data-check-code="${esc(String(check.code || ''))}">`
         + `<span class="chat-org-task-precheck-mark" aria-hidden="true">${mark}</span>`
-        + `<span>${esc(chatOrgTaskPrecheckCheckText(check))}</span></li>`;
+        + `<span class="chat-org-task-precheck-text">${esc(chatOrgTaskPrecheckCheckText(check))}${chatOrgTaskPrecheckCheckFixHtml(check)}</span></li>`;
     }
     html += '</ul>';
     return html;
@@ -11909,6 +12102,20 @@ async function retryChatTurn(turnId) {
       const tgt = /** @type {any} */ (ev.target);
       if (!tgt || !tgt.closest) return;
       if (ev.target === retryMask || tgt.closest('[data-retry-close]')) { closeRetryDialog(); return; }
+      const retryFixTask = tgt.closest('[data-precheck-fix-task]');
+      if (retryFixTask) {
+        closeRetryDialog();
+        await openChatOrgTaskPrecheckFixTask(retryFixTask.getAttribute('data-precheck-fix-task') || '');
+        return;
+      }
+      const retryFixEmployee = tgt.closest('[data-precheck-fix-employee]');
+      if (retryFixEmployee) {
+        const empId = retryFixEmployee.getAttribute('data-precheck-fix-employee') || '';
+        const empOrg = retryFixEmployee.getAttribute('data-precheck-fix-employee-org') || '';
+        closeRetryDialog();
+        await openChatOrgTaskPrecheckFixEmployee(empId, empOrg);
+        return;
+      }
       const preflightBtn = tgt.closest('[data-retry-preflight]');
       if (preflightBtn) {
         preflightBtn.disabled = true;
@@ -12399,6 +12606,21 @@ async function retryChatTurn(turnId) {
         taskRefreshBtn.disabled = true;
         const task = await loadChatOrgTaskIntoDialog(taskId, false);
         if (task) scheduleChatOrgTaskPoll(task);
+        return;
+      }
+      const groupFixTask = target.closest('[data-precheck-fix-task]');
+      if (groupFixTask) {
+        const depId = groupFixTask.getAttribute('data-precheck-fix-task') || '';
+        close();
+        await openChatOrgTaskPrecheckFixTask(depId);
+        return;
+      }
+      const groupFixEmployee = target.closest('[data-precheck-fix-employee]');
+      if (groupFixEmployee) {
+        const empId = groupFixEmployee.getAttribute('data-precheck-fix-employee') || '';
+        const empOrg = groupFixEmployee.getAttribute('data-precheck-fix-employee-org') || '';
+        close();
+        await openChatOrgTaskPrecheckFixEmployee(empId, empOrg);
         return;
       }
       const sourceJump = target.closest('[data-upgrade-source-id]');
@@ -13768,6 +13990,19 @@ async function retryChatTurn(turnId) {
     const target = ev.target && ev.target.closest ? ev.target.closest('button') : null;
     if (!target) return;
     const panel = $('chatOrgTaskInlinePrecheck');
+    const fixTaskBtn = target.closest('[data-precheck-fix-task]');
+    if (fixTaskBtn) {
+      await openChatOrgTaskPrecheckFixTask(fixTaskBtn.getAttribute('data-precheck-fix-task') || '');
+      return;
+    }
+    const fixEmployeeBtn = target.closest('[data-precheck-fix-employee]');
+    if (fixEmployeeBtn) {
+      await openChatOrgTaskPrecheckFixEmployee(
+        fixEmployeeBtn.getAttribute('data-precheck-fix-employee') || '',
+        fixEmployeeBtn.getAttribute('data-precheck-fix-employee-org') || ''
+      );
+      return;
+    }
     const closeBtn = target.closest('[data-org-task-precheck-close]');
     if (closeBtn) {
       await handleChatOrgTaskPrecheckAction('close', closeBtn.getAttribute('data-org-task-precheck-close') || '', panel);
