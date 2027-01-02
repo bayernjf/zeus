@@ -1520,12 +1520,13 @@ describe('CHAT-RETRY-FEEDBACK-01 rerun context snapshot for chat retries and rev
 });
 
 describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-01)', () => {
-  function makePreflightService(opts: { withWorkspace?: boolean } = {}) {
+  function makePreflightService(opts: { withWorkspace?: boolean; skills?: { get(id: string): undefined } } = {}) {
     const store = new MemoryOrgStore();
     let orgId = '';
     const employeesFor = () => [
       employee({ id: 'emp-a', organizationId: orgId, name: 'Agent A', profile: { runtimeId: 'codex' } }),
       employee({ id: 'emp-b', organizationId: orgId, staffId: 'ops2', name: 'Agent B', profile: { runtimeId: 'doubao' } }),
+      employee({ id: 'emp-skill', organizationId: orgId, staffId: 'skl1', name: 'Skill Agent', profile: { runtimeId: 'codex', skills: ['missing-skill'] } }),
       employee({ id: 'emp-h', organizationId: orgId, staffId: 'hum1', name: 'Human H', type: 'human', profile: {} }),
       employee({ id: 'emp-off', organizationId: orgId, staffId: 'off1', name: 'Off', status: 'disabled', profile: { runtimeId: 'codex' } }),
     ];
@@ -1535,6 +1536,7 @@ describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-0
       clock: () => '2026-12-31T00:00:00.000Z',
       taskDeadlineMs: 600_000,
       roster: { getEmployee: id => employeesFor().find(e => e.id === id) },
+      ...(opts.skills ? { skills: opts.skills } : {}),
       ...(opts.withWorkspace ? {
         workspaces: {
           acquire,
@@ -1591,6 +1593,27 @@ describe('OrgService pending task preflight and update (CHAT-DISPATCH-PRECHECK-0
     expect(depB.code).toBe('TASK_BLOCKED');
     expect(depB.retryable).toBe(true);
     expect(depB.details?.blockedBy).toEqual([cleanId]);
+    expect(depB.details?.blockedTasks).toEqual([{ id: cleanId, title: 'clean', status: 'pending' }]);
+
+    // Missing dependencies stay in blockedBy but are omitted from readable blockedTasks.
+    store.putTask({ ...store.getTask(depId)!, dependsOn: ['task-ghost'] });
+    const ghostB = svc.preflightTask(depId).blockers.find(x => x.id === 'dependencies')!;
+    expect(ghostB.code).toBe('TASK_BLOCKED');
+    expect(ghostB.details?.blockedBy).toEqual(['task-ghost']);
+    expect(ghostB.details?.blockedTasks).toEqual([]);
+    // A dependency from another organization never leaks title/status through details.
+    store.putTask({ ...store.getTask(cleanId)!, id: 'task-foreign', organizationId: 'org-other', title: 'Foreign Secret' });
+    store.putTask({ ...store.getTask(depId)!, dependsOn: ['task-foreign'] });
+    const foreignB = svc.preflightTask(depId).blockers.find(x => x.id === 'dependencies')!;
+    expect(foreignB.details?.blockedBy).toEqual(['task-foreign']);
+    expect(foreignB.details?.blockedTasks).toEqual([]);
+    store.putTask({ ...store.getTask(depId)!, dependsOn: [cleanId] });
+
+    // SKILL_UNRESOLVED carries the employee locator needed for an Org edit entry.
+    const skillPre = makePreflightService({ skills: { get: () => undefined } });
+    const skillTaskId = skillPre.svc.createTask({ organizationId: skillPre.orgId, title: 'skill task', employeeId: 'emp-skill', payload: chatPayload() }).id;
+    const skillB = skillPre.svc.preflightTask(skillTaskId).blockers.find(x => x.code === 'SKILL_UNRESOLVED')!;
+    expect(skillB.details).toMatchObject({ employeeId: 'emp-skill', organizationId: skillPre.orgId, employeeName: 'Skill Agent' });
 
     // Non-pending task reports TASK_NOT_PENDING.
     store.putTask({ ...store.getTask(cleanId)!, status: 'done' });
