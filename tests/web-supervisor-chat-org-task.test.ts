@@ -34,7 +34,7 @@ function sandboxForOrgTasks(): Record<string, any> {
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')}\n${slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions; this.chatOrgTaskPrecheckKey = chatOrgTaskPrecheckKey;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')}\n${slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions; this.chatOrgTaskPrecheckKey = chatOrgTaskPrecheckKey; this.chatOrgTaskFailureSummary = chatOrgTaskFailureSummary;`, sandbox);
   return sandbox;
 }
 
@@ -149,6 +149,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       'chat.orgTask.stripTitle', 'chat.orgTask.stripShowDone', 'chat.orgTask.stripHideDone', 'chat.orgTask.stripGoReview',
       'chat.orgTask.stripToastReview', 'chat.orgTask.stripToastFailed', 'chat.orgTask.stripToastDone',
       'chat.orgTask.stripPrecheckChipFailed', 'chat.orgTask.stripPrecheckRetry', 'chat.orgTask.stripPrecheckFailedUnknown',
+      'chat.orgTask.stripFailSummary', 'chat.orgTask.stripFailSummaryUnknown', 'chat.orgTask.ownerOnly',
     ];
     for (const key of keys) {
       expect(Object.hasOwn(zh, key), `zh ${key}`).toBe(true);
@@ -566,6 +567,7 @@ describe('CHAT-UP-04 execution task dispatch and result backlink UI', () => {
       },
       $: (id: string) => (id === 'chatOrgTaskStrip' ? stripEl : null),
       chatIsTaskGroup: (c: any) => !!(c && c.kind === 'task_group'),
+      chatTaskGroupOwner: () => true,
       esc,
       tl: (key: string, raw: string) => `${key}(${raw})`,
       chatOrgTaskStatusLabel: (status: string) => `label-${status}`,
@@ -717,6 +719,7 @@ describe('CHAT-STRIP-REVIEW-01 inline review panel in org task strip', () => {
       },
       $: (id: string) => (id === 'chatOrgTaskStrip' ? stripEl : (id === 'chatOrgTaskInlineReview' ? panelEl : null)),
       chatIsTaskGroup: (c: any) => !!(c && c.kind === 'task_group'),
+      chatTaskGroupOwner: () => true,
       chatOrgTaskStatusLabel: (status: string) => `label-${status}`,
       chatOrgTaskStatusClass: (status: string) => (status === 'review' ? 'warn' : status === 'done' ? 'ok' : 'info'),
       renderWorkspaceDiffPatch: (patch: string) => `<pre>${esc(patch)}</pre>`,
@@ -1098,6 +1101,7 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
       },
       $: (id: string) => (id === 'chatOrgTaskStrip' ? stripEl : (id === 'chatOrgTaskInlinePrecheck' ? precheckPanelEl : null)),
       chatIsTaskGroup: (c: any) => !!(c && c.kind === 'task_group'),
+      chatTaskGroupOwner: () => true,
       chatOrgTaskStatusLabel: (status: string) => `label-${status}`,
       chatOrgTaskStatusClass: (status: string) => (status === 'pending' ? 'warn' : status === 'done' ? 'ok' : 'info'),
       renderDeadlineMinutesOptions: (ms?: number) => `<option value="">default</option><option value="15"${ms === 900000 ? ' selected' : ''}>15m</option>`,
@@ -1375,4 +1379,148 @@ describe('CHAT-DISPATCH-PRECHECK-01 inline preflight and pending task editor', (
     expect(second.sandbox.state.chatOrgTaskPrecheckCache['task-pc']).toBeUndefined();
     expect(second.sandbox.state.chatOrgTaskPrecheckFailed['task-pc']).toBeUndefined();
   });
+describe('CHAT-STRIP-FAIL-01 failed task strip summary and actions', () => {
+  const failedTask = {
+    id: 'task-fail',
+    status: 'failed',
+    title: '失败任务',
+    error: 'boom <img src=x onerror=1> Authorization: Bearer sk-secret123456789 token=abc123 /Users/jiangfeng/private/file.txt bob@example.com',
+    payload: { goal: '修复失败' },
+  };
+  const failedConv = {
+    id: 'g-fail',
+    kind: 'task_group',
+    links: [{ kind: 'org_task', objectId: 'task-fail', role: 'context' }],
+  };
+
+  it('renders redacted/escaped failure summary and owner-only retry actions', () => {
+    const sb = sandboxForOrgTasks();
+    const html = sb.renderChatOrgTaskStripHtml(failedConv, { 'task-fail': failedTask }, false, '', {}, '', {}, true);
+    expect(html).toContain('chat-org-task-precheck-chip bad chat-org-task-fail-summary');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-org-task-strip-fail-summary="task-fail"');
+    expect(html).toContain('data-org-task-strip-retry-edit="task-fail"');
+    expect(html).toContain('data-org-task-strip-retry="task-fail"');
+    expect(html).toContain('chat.orgTask.stripFailSummary');
+    expect(html).toContain('chat.orgTask.retryEdit');
+    expect(html).toContain('chat.orgTask.retry');
+    expect(html).toContain('&lt;img src=x onerror=1&gt;');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('[redacted]');
+    expect(html).not.toContain('sk-secret123456789');
+    expect(html).not.toContain('abc123');
+    expect(html).not.toContain('jiangfeng');
+    expect(html).toContain('[email]');
+    expect(html).toContain('~/private/file.txt');
+
+    const readonly = sb.renderChatOrgTaskStripHtml(failedConv, { 'task-fail': failedTask }, false, '', {}, '', {}, false);
+    expect(readonly).toContain('chat-org-task-fail-summary');
+    expect(readonly).toContain('chat.orgTask.stripFailSummary');
+    expect(readonly).not.toContain('data-org-task-strip-retry');
+    expect(readonly).not.toContain('data-org-task-strip-retry-edit');
+
+    const noError = sb.renderChatOrgTaskStripHtml(failedConv, { 'task-fail': { id: 'task-fail', status: 'failed' } }, false, '', {}, '', {}, true);
+    expect(noError).toContain('chat.orgTask.stripFailSummaryUnknown');
+    expect(noError).toContain('data-org-task-strip-retry="task-fail"');
+
+    expect(sb.chatOrgTaskFailureSummary({ error: 'a'.repeat(400) }, 12)).toBe('aaaaaaaaaaa…');
+    expect(sb.chatOrgTaskFailureSummary({ error: 'line1\nline2\t\t password=hunter2&x=1' }, 80)).toContain('password=[redacted]');
+    expect(HTML).toContain("target.closest('[data-org-task-strip-retry-edit]')");
+    expect(HTML).toContain("target.closest('[data-org-task-strip-retry]')");
+    expect(HTML).toContain('openChatOrgTaskRetryEditFromStrip');
+    expect(HTML).toContain('retryChatOrgTaskFromStrip');
+    expect(HTML).toContain('chatTaskGroupOwner(state.chatConversation)');
+    expect(HTML).toContain('state.chatOrgTaskPrecheckFailed || {}, chatTaskGroupOwner(state.chatConversation))');
+    expect(HTML).toContain('chat.orgTask.ownerOnly');
+    expect(HTML).toContain('chat-org-task-fail-summary');
+    expect(HTML).toContain('.chat-org-task-fail-summary { max-width: min(300px, 60vw); overflow: hidden; text-overflow: ellipsis; }');
+    expect(HTML).toContain("api('POST', '/api/v1/org/tasks/' + encodeURIComponent(taskId) + '/dispatch', { retry: true })");
+    expect(HTML).toContain("await openChatOrgTaskRetryDialog(taskId, 'failed');");
+    expect(HTML).toMatch(/@media \(max-width: 760px\)[\s\S]*\.chat-org-task-strip \.btn, \.chat-org-task-strip-toggle \{ min-height: 44px; \}/);
+  });
+
+  it('VM routes failed strip retry, edit, permission guard and blocked preflight', async () => {
+    const makeRuntime = (opts: { owner?: boolean; apiFn?: (method: string, url: string, body: any) => Promise<any> }) => {
+      const calls: { api: any[]; toast: { msg: string; kind: string }[]; dialog: any[]; snapshot: any[] } = { api: [], toast: [], dialog: [], snapshot: [] };
+      let renders = 0;
+      let stops = 0;
+      let schedules = 0;
+      const button = { disabled: false };
+      const sandbox: Record<string, any> = {
+        state: { chatConversation: failedConv, chatConversationId: failedConv.id, chatOrgTaskDetails: {}, chatOrgTaskStripSeen: {}, chatOrgTaskPrecheckCache: {} },
+        t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
+        toast: (msg: string, kind: string) => { calls.toast.push({ msg, kind }); },
+        chatTaskGroupOwner: () => opts.owner !== false,
+        api: (method: string, url: string, body: any) => {
+          calls.api.push({ method, url, body });
+          return opts.apiFn ? opts.apiFn(method, url, body) : Promise.resolve({ task: { id: 'task-fail', status: 'running' } });
+        },
+        applyChatOrgTaskSnapshot: (task: any) => { calls.snapshot.push(task); sandbox.state.chatOrgTaskDetails[task.id] = task; },
+        loadChatOrgTaskSnapshot: () => Promise.resolve(null),
+        renderChatOrgTaskStrip: () => { renders += 1; },
+        stopChatOrgTaskStripPoll: () => { stops += 1; },
+        scheduleChatOrgTaskStripPoll: () => { schedules += 1; },
+        chatOrgTaskErrorText: (e: any) => `err:${String(e && e.message ? e.message : e)}`,
+        openChatOrgTaskRetryDialog: (id: string, mode: string) => { calls.dialog.push({ id, mode }); return Promise.resolve(); },
+        Promise,
+        encodeURIComponent,
+        console,
+      };
+      const code = slice('function chatOrgTaskFailureSummary(', 'function renderChatOrgTaskStripHtml(');
+      vm.createContext(sandbox);
+      vm.runInContext(`${code}
+        this.retryChatOrgTaskFromStrip = retryChatOrgTaskFromStrip;
+        this.openChatOrgTaskRetryEditFromStrip = openChatOrgTaskRetryEditFromStrip;
+      `, sandbox);
+      const callFn = (name: string, id: string, btn: { disabled: boolean }): Promise<unknown> => {
+        const fn = sandbox[name] as ((taskId: string, button: { disabled: boolean }) => unknown) | undefined;
+        return Promise.resolve(fn ? fn(id, btn) : undefined);
+      };
+      return {
+        sandbox, calls, button,
+        stats: () => ({ renders, stops, schedules }),
+        retry: (id: string, btn: { disabled: boolean }): Promise<unknown> => callFn('retryChatOrgTaskFromStrip', id, btn),
+        retryEdit: (id: string, btn: { disabled: boolean }): Promise<unknown> => callFn('openChatOrgTaskRetryEditFromStrip', id, btn),
+      };
+    };
+
+    // Non-owner: no request/dialog, explicit denial toast.
+    const guest = makeRuntime({ owner: false });
+    expect(await guest.retry('task-fail', guest.button)).toBe(false);
+    expect(await guest.retryEdit('task-fail', guest.button)).toBe(false);
+    expect(guest.calls.api).toHaveLength(0);
+    expect(guest.calls.dialog).toHaveLength(0);
+    expect(guest.calls.toast.filter((x: { msg: string }) => x.msg.includes('chat.orgTask.ownerOnly'))).toHaveLength(2);
+    expect(guest.button.disabled).toBe(false);
+
+    // Owner success: retry endpoint, snapshot/seen update, strip render and poll restart.
+    const owner = makeRuntime({});
+    expect(await owner.retry('task-fail', owner.button)).toBe(true);
+    expect(owner.calls.api).toEqual([{ method: 'POST', url: '/api/v1/org/tasks/task-fail/dispatch', body: { retry: true } }]);
+    expect(owner.calls.snapshot).toEqual([{ id: 'task-fail', status: 'running' }]);
+    expect(owner.sandbox.state.chatOrgTaskStripSeen['g-fail:task-fail']).toBe('running');
+    expect(owner.stats()).toEqual({ renders: 1, stops: 1, schedules: 1 });
+    expect(owner.calls.toast.some((x: { msg: string; kind: string }) => x.msg.includes('chat.orgTask.retried') && x.kind === 'ok')).toBe(true);
+    expect(owner.button.disabled).toBe(false);
+
+    // Blocked retry re-opens the existing edit-and-retry dialog to show preflight blockers.
+    const blocked = makeRuntime({
+      apiFn: () => Promise.reject(Object.assign(new Error('preflight blocked'), {
+        body: { details: { preflight: { ready: false, status: 'failed', blockers: [{ code: 'WORKSPACE_REPO_NOT_ALLOWED' }] } } },
+      })),
+    });
+    expect(await blocked.retry('task-fail', blocked.button)).toBe(false);
+    expect(blocked.calls.dialog).toEqual([{ id: 'task-fail', mode: 'failed' }]);
+    expect(blocked.sandbox.state.chatOrgTaskPrecheckCache['task-fail'].ready).toBe(false);
+    expect(blocked.calls.toast.some((x: { msg: string; kind: string }) => x.msg.includes('chat.orgTask.precheckBlockedToast') && x.kind === 'bad')).toBe(true);
+    expect(blocked.button.disabled).toBe(false);
+
+    // Edit action routes to the same retry dialog for failed tasks.
+    const edit = makeRuntime({});
+    expect(await edit.retryEdit('task-fail', edit.button)).toBe(true);
+    expect(edit.calls.dialog).toEqual([{ id: 'task-fail', mode: 'failed' }]);
+    expect(edit.button.disabled).toBe(false);
+  });
+});
+
 });
