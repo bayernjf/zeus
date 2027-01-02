@@ -19,11 +19,20 @@ const esc = (value: unknown): string => String(value ?? '')
   .replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;');
 
-function sandboxForOrgTasks(): Record<string, any> {
+function sandboxForOrgTasks(extra: Record<string, any> = {}): Record<string, any> {
   const sandbox: Record<string, any> = {
     esc,
     t: (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params || {})}`,
     tl: (key: string, raw: string) => `${key}(${raw})`,
+    state: {
+      view: 'chat',
+      chatConversation: { id: 'g1', kind: 'task_group', links: [] },
+      chatOrgTaskDetails: {},
+      chatEmployees: [],
+      orgEmployees: [],
+      orgOrgs: [],
+      orgEmployeeFixTarget: null,
+    },
     chatMemberInfo: (member: any) => ({
       id: String(member && member.employeeId || ''),
       name: String(member && member.employeeId || ''),
@@ -32,9 +41,10 @@ function sandboxForOrgTasks(): Record<string, any> {
       role: String(member && member.role || 'participant'),
     }),
     chatMessageSenderName: (message: any) => String(message && (message.senderName || message.senderEmployeeId) || ''),
+    ...extra,
   };
   vm.createContext(sandbox);
-  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')}\n${slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions; this.chatOrgTaskPrecheckKey = chatOrgTaskPrecheckKey; this.chatOrgTaskFailureSummary = chatOrgTaskFailureSummary;`, sandbox);
+  vm.runInContext(`${slice('function renderChatUpgradeSection(', 'async function openChatGroupDialog()')}\n${slice('function chatOrgTaskPrecheckErrorMessage(e) {', 'async function openChatTaskGroupDialog()')} this.renderChatUpgradeSection = renderChatUpgradeSection; this.renderChatOrgTaskDetail = renderChatOrgTaskDetail; this.chatOrgTaskErrorText = chatOrgTaskErrorText; this.renderChatOrgTaskStripHtml = renderChatOrgTaskStripHtml; this.chatOrgTaskStripItems = chatOrgTaskStripItems; this.chatOrgTaskLinkedInConversation = chatOrgTaskLinkedInConversation; this.renderChatOrgTaskInlineReviewHtml = renderChatOrgTaskInlineReviewHtml; this.renderChatOrgTaskPrecheckHtml = renderChatOrgTaskPrecheckHtml; this.renderChatOrgTaskPrecheckResultHtml = renderChatOrgTaskPrecheckResultHtml; this.chatOrgTaskPrecheckCheckText = chatOrgTaskPrecheckCheckText; this.chatOrgTaskPrecheckCheckFixHtml = chatOrgTaskPrecheckCheckFixHtml; this.openChatOrgTaskPrecheckFixTask = openChatOrgTaskPrecheckFixTask; this.openChatOrgTaskPrecheckFixEmployee = openChatOrgTaskPrecheckFixEmployee; this.consumeOrgEmployeeFixTarget = consumeOrgEmployeeFixTarget; this.renderChatOrgTaskEmployeeOptions = renderChatOrgTaskEmployeeOptions; this.renderChatOrgTaskWorkspaceOptions = renderChatOrgTaskWorkspaceOptions; this.chatOrgTaskPrecheckKey = chatOrgTaskPrecheckKey; this.chatOrgTaskFailureSummary = chatOrgTaskFailureSummary;`, sandbox);
   return sandbox;
 }
 
@@ -1523,4 +1533,194 @@ describe('CHAT-STRIP-FAIL-01 failed task strip summary and actions', () => {
   });
 });
 
+});
+
+describe('CHAT-PRECHECK-FIX-01 actionable preflight blockers', () => {
+  const blockerPreflight = {
+    taskId: 'task-pc', status: 'pending', ready: false, mode: 'chat',
+    checks: [
+      {
+        id: 'dependencies', severity: 'error', code: 'TASK_BLOCKED', message: 'blocked by deps', params: { ids: 'task-dep,task-other,task-missing,task-cached' },
+        details: {
+          blockedBy: ['task-dep', 'task-other', 'task-missing', 'task-cached'],
+          blockedTasks: [
+            { id: 'task-dep', title: '依赖 <b>任务</b>', status: 'pending' },
+            { id: 'task-other', title: '未链接任务', status: 'running' },
+          ],
+        },
+      },
+      {
+        id: 'assignee', severity: 'error', code: 'SKILL_UNRESOLVED', message: 'unknown skill "ghost"', params: { msg: 'unknown skill "ghost"', name: '<Skill & Agent>' },
+        details: { employeeId: 'emp-bad', organizationId: 'org-1', employeeName: '<Skill & Agent>' },
+      },
+      { id: 'workspace', severity: 'warning', code: 'NO_WORKSPACE_CHAT_ONLY', message: 'chat only' },
+    ],
+    blockers: [],
+    warnings: [],
+  };
+
+  it('renders escaped dependency titles/statuses with linked-only task buttons and skill employee entry', () => {
+    const sb = sandboxForOrgTasks({
+      state: {
+        view: 'chat',
+        chatConversation: { id: 'g1', kind: 'task_group', links: [{ kind: 'org_task', objectId: 'task-dep' }, { kind: 'org_task', objectId: 'task-cached' }] },
+        chatOrgTaskDetails: { 'task-cached': { id: 'task-cached', title: '缓存 <任务>', status: 'failed' } },
+        chatEmployees: [
+          { id: 'emp-bad', organizationId: 'org-1', name: '<Skill & Agent>', type: 'agent', status: 'active' },
+          { id: 'emp-a', organizationId: 'org-1', name: 'Alpha', type: 'agent', status: 'active' },
+          { id: 'emp-h', organizationId: 'org-1', name: 'Human', type: 'human', status: 'active' },
+          { id: 'emp-off', organizationId: 'org-1', name: 'Off', type: 'agent', status: 'disabled' },
+          { id: 'emp-other', organizationId: 'org-2', name: 'OtherOrg', type: 'agent', status: 'active' },
+        ],
+        orgEmployees: [
+          { id: 'emp-a', organizationId: 'org-1', name: 'Alpha', type: 'agent', status: 'active' },
+          { id: 'emp-c', organizationId: 'org-1', name: 'Gamma', type: 'agent', status: 'active' },
+        ],
+        orgOrgs: [{ id: 'org-1' }],
+        orgEmployeeFixTarget: null,
+      },
+    });
+    const html = sb.renderChatOrgTaskPrecheckResultHtml(blockerPreflight);
+    // Raw codes and localized check text stay intact.
+    expect(html).toContain('data-check-code="TASK_BLOCKED"');
+    expect(html).toContain('data-check-code="SKILL_UNRESOLVED"');
+    expect(html).toContain('chat.orgTask.precheck.msg.TASK_BLOCKED');
+    expect(html).toContain('chat.orgTask.precheck.msg.SKILL_UNRESOLVED');
+    // Linked dependency title/status + escaped text + button.
+    expect(html).toContain('data-precheck-fix-list="TASK_BLOCKED"');
+    expect(html).toContain('data-precheck-fix-dep="task-dep"');
+    expect(html).toContain('chat.orgTask.precheck.fixDependency:{&quot;title&quot;:&quot;依赖 &lt;b&gt;任务&lt;/b&gt;&quot;,&quot;status&quot;:&quot;chat.orgTask.status.pending(pending)&quot;}');
+    expect(html).not.toContain('<b>任务</b>');
+    expect(html).toContain('data-precheck-fix-task="task-dep"');
+    expect(html).toContain('chat.orgTask.precheck.fixTaskAria:{&quot;title&quot;:&quot;依赖 &lt;b&gt;任务&lt;/b&gt;&quot;}');
+    expect(html).toContain('chat.orgTask.precheck.fixTaskLabel');
+    // Cached task fallback also renders and is linked -> button.
+    expect(html).toContain('data-precheck-fix-dep="task-cached"');
+    expect(html).toContain('缓存 &lt;任务&gt;');
+    expect(html).toContain('data-precheck-fix-task="task-cached"');
+    // Known but unlinked dependency: summary shown, no button.
+    expect(html).toContain('data-precheck-fix-dep="task-other"');
+    expect(html).toContain('未链接任务');
+    expect(html).not.toContain('data-precheck-fix-task="task-other"');
+    // Missing dependency: localized fallback, no button.
+    expect(html).toContain('data-precheck-fix-missing-task="task-missing"');
+    expect(html).toContain('chat.orgTask.precheck.fixDependencyMissing:{&quot;id&quot;:&quot;task-missing&quot;}');
+    expect(html).not.toContain('data-precheck-fix-task="task-missing"');
+    // Skill blocker: employee edit entry with escaped hint + available active same-org agent suggestions.
+    expect(html).toContain('data-precheck-fix-list="SKILL_UNRESOLVED"');
+    expect(html).toContain('data-precheck-fix-employee="emp-bad"');
+    expect(html).toContain('data-precheck-fix-employee-org="org-1"');
+    expect(html).toContain('chat.orgTask.precheck.fixEmployee:{}');
+    expect(html).toContain('chat.orgTask.precheck.fixEmployeeHint:{&quot;name&quot;:&quot;&lt;Skill &amp; Agent&gt;&quot;}');
+    expect(html).toContain('chat.orgTask.precheck.availableAgents:{&quot;names&quot;:&quot;Alpha, Gamma&quot;}');
+    expect(html).toContain('data-precheck-agent-suggestions="1"');
+    expect(html).not.toContain('OtherOrg');
+    expect(html).not.toContain('Off');
+    // Non-error checks expose no fix actions.
+    expect(sb.chatOrgTaskPrecheckCheckFixHtml(blockerPreflight.checks[2])).toBe('');
+
+    // Legacy payload without detail locator degrades to text, no action.
+    const legacy = sb.renderChatOrgTaskPrecheckResultHtml({
+      taskId: 'task-old', ready: false, mode: 'chat',
+      checks: [{ id: 'assignee', severity: 'error', code: 'SKILL_UNRESOLVED', message: 'boom', params: { msg: 'boom' } }],
+      blockers: [], warnings: [],
+    });
+    expect(legacy).toContain('data-precheck-fix-missing-employee="1"');
+    expect(legacy).toContain('chat.orgTask.precheck.fixEmployeeUnavailable');
+    expect(legacy).not.toContain('data-precheck-fix-employee=');
+    // Params-only legacy TASK_BLOCKED still shows missing fallback (no blockedTasks/cache).
+    const legacyDeps = sb.renderChatOrgTaskPrecheckResultHtml({
+      taskId: 'task-old', ready: false, mode: 'chat',
+      checks: [{ id: 'dependencies', severity: 'error', code: 'TASK_BLOCKED', message: 'blocked', params: { ids: 'task-legacy' } }],
+      blockers: [], warnings: [],
+    });
+    expect(legacyDeps).toContain('data-precheck-fix-missing-task="task-legacy"');
+    expect(legacyDeps).not.toContain('data-precheck-fix-task=');
+
+    // Static wiring + styles across inline panel, retry dialog and group dialog.
+    expect(HTML.match(/data-precheck-fix-task/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(HTML.match(/data-precheck-fix-employee/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(HTML).toContain('openChatOrgTaskPrecheckFixTask');
+    expect(HTML).toContain('openChatOrgTaskPrecheckFixEmployee');
+    expect(HTML).toContain('consumeOrgEmployeeFixTarget');
+    expect(HTML).toContain('.chat-org-task-precheck-fix .btn { min-height: 44px; }');
+    const block = HTML.slice(HTML.indexOf('// I18N-RES-BEGIN'), HTML.indexOf('// I18N-RES-END'));
+    const match = block.match(/const RES = (\{[\s\S]*\});/);
+    const resSandbox: { RES?: Record<string, Record<string, string>> } = {};
+    vm.createContext(resSandbox);
+    vm.runInContext(`RES = ${match![1]!};`, resSandbox);
+    for (const key of [
+      'chat.orgTask.precheck.fixTaskLabel', 'chat.orgTask.precheck.fixTaskAria', 'chat.orgTask.precheck.fixDependency',
+      'chat.orgTask.precheck.fixDependencyMissing', 'chat.orgTask.precheck.fixDependencyStatusMissing',
+      'chat.orgTask.precheck.fixOpenTaskUnavailable', 'chat.orgTask.precheck.fixEmployee',
+      'chat.orgTask.precheck.fixEmployeeHint', 'chat.orgTask.precheck.fixEmployeeUnavailable', 'chat.orgTask.precheck.availableAgents',
+    ]) {
+      expect(typeof resSandbox.RES!['zh-CN']![key] === 'string' && resSandbox.RES!['zh-CN']![key]!.length > 0, `zh ${key}`).toBe(true);
+      expect(typeof resSandbox.RES!.en![key] === 'string' && resSandbox.RES!.en![key]!.length > 0, `en ${key}`).toBe(true);
+    }
+  });
+
+  it('VM routes blocker actions and degrades when dependency/employee/permission is unavailable', async () => {
+    const calls: { dialogs: any[]; toasts: { msg: string; kind: string }[]; openEmp: any[]; loadOrg: number } = { dialogs: [], toasts: [], openEmp: [], loadOrg: 0 };
+    const state: Record<string, any> = {
+      view: 'chat',
+      chatConversation: { id: 'g1', kind: 'task_group', links: [{ kind: 'org_task', objectId: 'task-dep' }, { kind: 'org_task', objectId: 'task-boom' }] },
+      chatOrgTaskDetails: {},
+      chatEmployees: [],
+      orgEmployees: [{ id: 'emp-a', organizationId: 'org-1', name: 'Alpha', type: 'agent', status: 'active' }],
+      orgOrgs: [{ id: 'org-1', name: 'Org 1' }],
+      orgEmployeeFixTarget: null,
+    };
+    const location = { hash: '#/chat' };
+    let sb: Record<string, any> = {};
+    sb = sandboxForOrgTasks({
+      state,
+      location,
+      toast: (msg: string, kind: string) => { calls.toasts.push({ msg, kind }); },
+      openChatGroupDialog: (opts: any) => {
+        if (opts.taskId === 'task-boom') return Promise.reject(new Error('boom'));
+        calls.dialogs.push(opts);
+        return Promise.resolve();
+      },
+      openOrgEmployeeDialog: (orgId: string, emp: any) => { calls.openEmp.push({ orgId, id: emp.id }); return Promise.resolve(); },
+      loadOrg: () => { calls.loadOrg += 1; return Promise.resolve(sb.consumeOrgEmployeeFixTarget() as Promise<boolean>); },
+    });
+
+    // Linked dependency opens the focused task dialog.
+    expect(await sb.openChatOrgTaskPrecheckFixTask('task-dep')).toBe(true);
+    expect(calls.dialogs).toEqual([{ taskId: 'task-dep' }]);
+    // Unlinked / empty dependency degrades to toast and no dialog.
+    expect(await sb.openChatOrgTaskPrecheckFixTask('task-other')).toBe(false);
+    expect(await sb.openChatOrgTaskPrecheckFixTask('')).toBe(false);
+    expect(await sb.openChatOrgTaskPrecheckFixTask('task-boom')).toBe(false);
+    expect(calls.dialogs).toEqual([{ taskId: 'task-dep' }]);
+    expect(calls.toasts.filter((x: any) => x.msg.includes('chat.orgTask.precheck.fixOpenTaskUnavailable') && x.kind === 'bad')).toHaveLength(3);
+
+    // Employee entry from chat sets the focus target and navigates to #/org without loading yet.
+    expect(await sb.openChatOrgTaskPrecheckFixEmployee('emp-a', 'org-1')).toBe(true);
+    expect(state.orgEmployeeFixTarget).toEqual({ id: 'emp-a', orgId: 'org-1' });
+    expect(location.hash).toBe('#/org');
+    expect(calls.loadOrg).toBe(0);
+    // After org data loads, consume opens the edit dialog and clears the target.
+    expect(await sb.consumeOrgEmployeeFixTarget()).toBe(true);
+    expect(calls.openEmp).toEqual([{ orgId: 'org-1', id: 'emp-a' }]);
+    expect(state.orgEmployeeFixTarget).toBeNull();
+
+    // Missing employee / org mismatch / empty id all degrade with localized toast.
+    state.orgEmployeeFixTarget = { id: 'emp-missing', orgId: 'org-1' };
+    expect(await sb.consumeOrgEmployeeFixTarget()).toBe(false);
+    state.orgEmployeeFixTarget = { id: 'emp-a', orgId: 'org-2' };
+    expect(await sb.consumeOrgEmployeeFixTarget()).toBe(false);
+    expect(await sb.openChatOrgTaskPrecheckFixEmployee('', 'org-1')).toBe(false);
+    expect(calls.openEmp).toEqual([{ orgId: 'org-1', id: 'emp-a' }]);
+    expect(calls.toasts.filter((x: any) => x.msg.includes('chat.orgTask.precheck.fixEmployeeUnavailable') && x.kind === 'bad')).toHaveLength(3);
+
+    // Already on Org: loadOrg runs immediately and consumes the target.
+    state.view = 'org';
+    location.hash = '#/org';
+    expect(await sb.openChatOrgTaskPrecheckFixEmployee('emp-a', 'org-1')).toBe(true);
+    expect(calls.loadOrg).toBe(1);
+    expect(calls.openEmp).toHaveLength(2);
+    expect(state.orgEmployeeFixTarget).toBeNull();
+  });
 });

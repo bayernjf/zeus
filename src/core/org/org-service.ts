@@ -1354,8 +1354,15 @@ export class OrgService {
       const dependency = this.store.getTask(dependencyId);
       return !dependency || dependency.status !== 'done';
     });
+    // Surface readable dependency titles/statuses for same-org tasks so the supervisor can
+    // render actionable TASK_BLOCKED entries without exposing cross-org task metadata.
+    const blockedTasks = blockedBy.flatMap(dependencyId => {
+      const dependency = this.store.getTask(dependencyId);
+      if (!dependency || dependency.organizationId !== candidate.organizationId) return [];
+      return [{ id: dependency.id, title: dependency.title || dependency.id, status: dependency.status }];
+    });
     checks.push(blockedBy.length
-      ? { id: 'dependencies', severity: 'error', code: 'TASK_BLOCKED', orgCode: EC.TASK_BLOCKED, retryable: true, details: { blockedBy }, message: `task blocked by dependencies: ${blockedBy.join(', ')}`, params: { ids: blockedBy.join(', ') } }
+      ? { id: 'dependencies', severity: 'error', code: 'TASK_BLOCKED', orgCode: EC.TASK_BLOCKED, retryable: true, details: { blockedBy, blockedTasks }, message: `task blocked by dependencies: ${blockedBy.join(', ')}`, params: { ids: blockedBy.join(', ') } }
       : { id: 'dependencies', severity: 'ok', code: 'DEPENDENCIES_OK', message: 'all dependencies are done or none declared', params: {} });
 
     // 2. Employee / execution plan gates (mirror employeePlan() messages and orgCodes).
@@ -1380,7 +1387,7 @@ export class OrgService {
         assigneeCheck = { id: 'assignee', severity: 'ok', code: 'ASSIGNEE_OK', message: `${employee.name} (${plan.agentId})`, params: { name: employee.name, runtime: plan.agentId } };
       } catch (err) {
         const problem = err instanceof Error ? err.message : String(err);
-        assigneeCheck = { id: 'assignee', severity: 'error', code: 'SKILL_UNRESOLVED', orgCode: err instanceof OrgServiceError ? err.code : EC.VALIDATION_FAILED, retryable: false, message: problem, params: { msg: problem, name: employee.name } };
+        assigneeCheck = { id: 'assignee', severity: 'error', code: 'SKILL_UNRESOLVED', orgCode: err instanceof OrgServiceError ? err.code : EC.VALIDATION_FAILED, retryable: false, message: problem, params: { msg: problem, name: employee.name }, details: { employeeId: employee.id, organizationId: employee.organizationId, employeeName: employee.name } };
       }
     }
     checks.push(assigneeCheck);

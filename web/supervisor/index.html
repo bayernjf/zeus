@@ -981,6 +981,11 @@
   .chat-org-task-precheck-check { display: flex; align-items: flex-start; gap: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
   .chat-org-task-precheck-check[data-check-severity="error"] { border-color: var(--st-bad-line); color: var(--bad); }
   .chat-org-task-precheck-check[data-check-severity="warning"] { border-color: var(--st-warn-line); color: var(--warn); }
+  .chat-org-task-precheck-text { min-width: 0; flex: 1; }
+  .chat-org-task-precheck-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+  .chat-org-task-precheck-fix-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+  .chat-org-task-precheck-fix-text { min-width: 0; overflow-wrap: anywhere; }
+  .chat-org-task-precheck-fix-hint, .chat-org-task-precheck-fix-missing { color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
   .chat-org-task-precheck-mark { flex: none; width: 14px; text-align: center; font-weight: 700; }
   .chat-org-task-precheck-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; background: var(--panel); }
   .chat-org-task-precheck-form .chat-org-task-inline-field { margin-top: 0; min-width: 0; }
@@ -1096,6 +1101,7 @@
     .chat-org-task-strip .btn, .chat-org-task-strip-toggle { min-height: 44px; }
     .chat-org-task-inline-review { padding: 8px 12px 10px; }
     .chat-org-task-inline-review .btn, .chat-org-task-inline-close { min-height: 44px; }
+    .chat-org-task-precheck-fix .btn { min-height: 44px; }
     .chat-org-task-precheck-form { grid-template-columns: minmax(0, 1fr); }
     .chat-org-task-precheck-form .chat-org-task-inline-field select, .chat-org-task-precheck-form .chat-org-task-inline-field input, .chat-org-task-precheck-form .chat-org-task-inline-field textarea { min-height: 44px; }
     .chat-org-task-inline-diff { max-height: 300px; }
